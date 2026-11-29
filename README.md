@@ -153,7 +153,7 @@ The pages of this repository's chapter on [the site](https://porelo-ai.github.io
 - [The project file](doc/project-file.md) — everything a `project.yml` can say
 - [Security](doc/security.md), [what a task can reach](doc/reach.md) and [credentials](doc/credentials.md) — how
   an agent is kept in its place
-- [For whoever decides whether an agent may run in an organisation](doc/corporate-security.md)
+- [For whoever decides whether an agent may run in an organization](doc/corporate-security.md)
 - [Running it](doc/running.md) — preparing a machine, the daemon, your own tooling in a task
 - [FAQ](doc/faq.md), [ways of working](doc/way-of-working.md), and
   [the host's own forge](https://github.com/porelo-ai/porelo-host/blob/main/doc/local-forge.md)

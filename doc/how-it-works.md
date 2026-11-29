@@ -1,95 +1,49 @@
 # How Porelo works
 
+Porelo runs an AI agent in a container: a separate workspace with its own tools and network rules.
+Your credential stays on your machine. In a `guarded` project, you review the work before sending it on.
+
+In detail: [How Porelo works in detail](how-it-works-details.md).
+
+Use the [glossary](#glossary) to look up a term.
+
 <img align="left" width="300" src="images/dummy.svg" alt="A crash-test dummy hammering away at a laptop inside a sealed container, while outside the wall a padlock hangs shut and a sulking little cloud stands beside a signpost reading NXDOMAIN">
-
-A plain-language tour of what Porelo does and why. No knowledge of containers, firewalls or git
-internals is assumed: every word is explained where it first appears, and again in the
-[glossary](#glossary) at the end.
-
-If you are not sure this kind of tool is for you, read [three ways of working](way-of-working.md)
-first.
-
-<br clear="left"/>
 
 ## The problem
 
-An **AI agent** is a program that writes and changes code for you. Normally it asks before it does
-anything real: "May I edit this file?", "May I run this command?". Answering all day is tiring, so
-most agents have a mode where they stop asking. Then the agent edits files, deletes things,
-installs software and runs commands on its own, with your computer, your files and your passwords
-in reach.
+You want an agent to work without asking you about every edit and command.
+Start with [three ways of working](way-of-working.md) to choose how work reaches your Git remote.
+For example, in `guarded`, the work waits on your machine for review.
 
-That is convenient, and it is the whole risk. Porelo lets the agent work unattended, but in a room
-it cannot get out of.
+Porelo runs on Linux with podman 5 or newer. Run `porelo doctor` to check the machine. See [getting started](getting-started.md) to install it.
 
-**In one sentence:** each agent works in a sealed container; it can use the tools and the copy of
-your project inside it, it reaches the internet only where you said so, it never holds your real
-credentials, and in the default `guarded` class nothing it produces leaves until somebody has read it.
-
-> **Linux only, podman 5 or newer.** The sealing is done by features of the Linux kernel, which
-> macOS and Windows do not have. Podman is the program that builds the containers; older versions
-> cannot connect your machine's loopback into one, and Porelo refuses to start rather than offer
-> less than it promises. Ubuntu 24.04 ships podman 4; Fedora, Debian 13 and Ubuntu 25.10 or later
-> are fine. `porelo doctor` tells you whether your machine is ready. See
-> [getting started](getting-started.md).
+<br clear="left"/>
 
 ## A task
 
-A **task** is one container doing one piece of work for one project, with one agent inside.
+You want an agent to work on a repository. In your checkout, run:
 
-A **container** is a sealed room for a program. From the inside it looks like a whole computer; from
-the outside it is one process on your machine with the doors shut. Porelo's containers are
-**rootless**: your ordinary user account builds them, not the machine's administrator, so even the
-worst case inside has no more power over the machine than you do, and much less. The container is
-granted none of the special powers a container can have, and nothing inside can gain powers it did
-not start with. The agent runs as an unprivileged user called `agent`.
+```
+porelo task start
+```
 
-A task has a name, unique within its project. Without one, it is named after its repository. That
-name is the container's name, the name of its work at the gate, and the name of its log files.
-The name is not what makes a container a task, though: anything that runs as your account can start a
-container with any name and any labels. **Porelo records the id podman gives the container when it is
-made**, and a container is one of its tasks only while its id is that one. Every act on a task - start,
-stop, remove, attach, its screen - goes to the recorded id, and podman's hooks check it before they give
-a container a resolver and a firewall. A container that only looks like a task is not listed, not
-stopped and not touched.
+Porelo builds an **image**, the tools and Linux files for the container.
+It starts a **task**, one container with one agent, and shows the agent's session.
+The task works in `/workspace`, a copy of the repository.
 
-When you run `porelo task start`, in order:
+- To use a shell, start with `--attach shell`.
+- To run without a terminal, use `-P "do this and that"`.
+- To stop and keep the work, use `porelo task stop`.
+- To resume, use `porelo task start` with the task's name.
+- To remove a task, use `porelo task remove`.
 
-1. Porelo reads the project's settings: which Linux to start from, how locked down the project is,
-   and what the agent may reach.
-2. It builds the **image**, the recipe the container is made from: the Linux the project named,
-   then the agent, pinned and checked against a fingerprint of its exact bytes, then the project's
-   own tools. `--dry-run` shows the recipe without building it.
-3. It writes a firewall and a list of allowed names for this one task, and loads them before the
-   agent starts. If that fails, the container does not start at all. This is **failing closed**:
-   the failure is "nothing runs", never "runs unprotected".
-4. It puts a copy of your repository inside as `/workspace`, cloned from the gate rather than from
-   your working directory, so nothing the agent does can change your own files.
-5. It prints what it wired up: the agent, the stand-in token, the ruleset, how many names resolve,
-   the gate. Those lines are the security model in short; read them.
-6. The agent works. By default you are in its session; `--attach shell` gives you a shell instead,
-   and `-P "do this and that"` runs it **unattended**, with nobody watching.
-
-**A task is kept until you remove it.** Leaving it does not end it, and `porelo task stop` keeps the
-container, the workspace and any work that never reached the gate. `porelo task start` with its name
-brings it back. Only `porelo task remove` destroys anything, and it refuses while work has not
-reached the gate unless you say what to do with it. `--rm` at start throws the container away when
-you leave. After a reboot nothing comes back by itself: `porelo task start --restarted` brings back
-what went down, except a run nobody watches, which stays stopped until it is started again. Where its agent can name the session, a task that comes back continues the
-conversation it was having, not only the files; `porelo task remove` forgets it with everything else the
-task owns. See [commands](commands.md#task).
-
-The agents differ in what they do inside a task, and in how hard their limits hold: see
-[what each agent can and cannot do](agents.md).
+See [commands](commands.md#task) and [what each agent can and cannot do](agents.md).
 
 ## A project, and the project `default`
 
-A **project** is what tasks are started *for*. It is a repository with a `project.yml` in it. A
-project of your organization is read at each start: the start fetches the project's repository and
-takes the settings from the file there, whose newest change must be signed by one of the project's
-admins. A project can span several repositories; a task works on exactly one of them.
-
-The file is short. For the common case:
+You want to choose the task's tools and allowed destinations.
+A **project** is a repository with a `project.yml` file holding those settings.
+For example:
 
 ```yaml
 project:
@@ -101,43 +55,17 @@ egress:
   sets: [maven]
 ```
 
-Every key is in [the project file](project-file.md). A project is not a container and never runs;
-its name is how everything else finds its things.
+This project uses Ubuntu and lets tasks reach the hosts in the `maven` set.
+See [the project file](project-file.md) for each setting.
 
-**You do not need a project to start.** Every machine has the built-in project **`default`**, with
-Porelo's own settings. A `porelo task start` in a checkout no project names works in
-`default`, on the repository named after the checkout's directory, and approved work comes back
-into that checkout. `default` is `guarded`,
-reaches only the agent's provider, refuses blocked connections without asking, and has no
-conversation between tasks: a start there says it has no room and goes on, and a conversation or a
-peer asked for `default` is refused, naming a project repository as the way. Those are its settings
-as it comes. A repository in `default` can change them for itself: its checked-in `porelo.yml`, and
-your own `.porelo.yml` beside it in the checkout, may hold the project file's form, the project's name
-and its repositories aside, and what they change is shown and allowed once on each machine before a
-task runs under it. [The project file](project-file.md#a-repositorys-own-settings-in-default) says
-how they add up.
+To try Porelo with its built-in settings, run `porelo task start` in a checkout.
+The start uses `default`, and approved work comes back to that checkout on a branch of its own.
 
 ## The gate: work leaves only after review
 
-The agent does not push its work to GitHub. It pushes to the **gate**: a copy of your repository on
-your own machine, the **Git mirror**. In a `guarded` project, pushes land in a holding area, not on
-any branch, so nothing you are looking at changes under your feet; an `online` project's gate passes
-the task's own branch on to its `upstream` at once. The gate listens on your machine's loopback
-only; nothing else on your network can reach it, and only the task's own container is connected to it.
-
-The mirror is a **bare repository**: git's database alone (its objects, branches and tags, settings and
-hooks), with no working tree, which is the form a forge keeps a repository in. Nothing in it is
-edited, built or run. Porelo makes it with `git clone --bare --no-hardlinks` from the upstream,
-through the machine's own key lending, or with `git init --bare` when there is no upstream yet. It
-sets the mirror to take pushes over HTTP. There is one per project and repository, in Porelo's data
-directory (`$XDG_DATA_HOME/porelo`): `mirrors/<project>/<repository>.git`, or `mirrors/<project>.git`
-for a repository named as its project. A task's push lands there as `refs/porelo/incoming/<task>`.
-Work is done only in clones of it. One is the task's `/workspace` in the container. The other is
-what `porelo gate checkout` writes: a new repository of its own whose only remote is the mirror,
-with its hooks switched off. It is not a git worktree, so it shares no settings or hooks with the
-mirror.
-
-Then, on your side:
+You want to read an agent's change before sending it on.
+The **gate** holds the task's pushed work in a Git copy on your machine.
+For a project named `myproject` and a task named `backend`:
 
 ```
 porelo gate pending                       # what is waiting
@@ -146,118 +74,27 @@ porelo gate reject -p myproject backend   # discard it, and tell the task
 porelo gate approve -p myproject --commit <full-id> backend  # forward the reviewed commit
 ```
 
-A review captures one full commit ID for its patch, log and printed approval command. Use that command
-to approve exactly what was displayed. A different pending commit is refused. Without `--commit` nothing is
-forwarded, at a terminal or in a script: approval names the waiting commit and the bound command, and exits
-70. Signed approval uses the same commit binding.
+1. Run pending to find waiting work.
+2. Run review to read the change and get its full commit ID.
+3. Run reject to discard it, or approve with that ID to send it on.
 
-A review shows the whole diff or says where it was cut. One daemon reply holds at most 4 MiB, so a
-larger patch is cut at a file boundary, the files read first kept, and the reply names the files whose
-patch it leaves out and the `porelo gate review` command that prints all of it, bound to the captured
-commit and base. Every changed file is
-still listed and ranked from the whole change: a dangerous file beyond the cut is still named dangerous.
-A review whose file list, commits or log are too large as well comes in pages: the reply holds the first
-page of each and says where the rest starts, and the window asks for the next page as a person reads on.
-
-**An example: `default` run `online` against a repository on your own machine.** Give the work a
-bare repository of its own to arrive in, and clone your checkout from it. Your own `.porelo.yml`
-makes the class `online`, which needs a `central`, and names that same bare repository, so the
-checkout's `origin` and the project's `central` are one place:
-
-```
-git init --bare ~/shop-central.git
-git clone file://$HOME/shop-central.git ~/shop
-cd ~/shop
-printf 'project:\n  security_class: "online"\n  central: "file://%s/shop-central.git"\n' "$HOME" > .porelo.yml
-porelo task start shop-work      # asks once to allow both settings, then starts
-```
-
-The agent's branch `porelo/<task>` arrives in `~/shop-central.git` as soon as the task pushes it,
-never on the branch you have checked out. You take it as any other branch:
-`git fetch origin porelo/shop-work`, then merge it. The gate may push that branch with force, so
-keep no work of your own on it.
-
-In `guarded`, `approve` is the only command that sends work anywhere: `porelo approve` brings a
-checkout's task into that checkout as `porelo/<task>`, and `porelo gate approve` forwards a followed
-repository's work to its `upstream` - the immediate Git destination: the host's forge or a central or
-company forge, named in the project file.
-
-A task never sees another task's work, with one named exception: a task started to read it.
-`porelo task start --read-landed foo-1` (Tasks1 Start's `readLanded`) starts a reader whose gate shows it, read
-only, where `foo-1`'s work landed once a gate forwarded it: `git ls-remote origin` lists
-`refs/porelo/landed/foo-1/<branch>`, and `git fetch` brings it as `origin/landed/foo-1/<branch>`.
-Tasks1 List and Watch say in a task's row where its work landed, as `landed`: the branch, the ref,
-the name a reader sees and the commit, `[]` while it waits.
-
-Work still waiting at the gate is seen only by a task started to read exactly that push:
-`porelo task start --right reply --place push:foo-1` (Tasks1 Start's `place.gatePush`), in the
-same project as `foo-1`. Its gate shows that one push, pinned at its head and the base its review
-compares with, as `refs/porelo/pinned/<task>` alone; it serves the task's own copy holding only
-those two commits, so no other waiting push, not even of another task of the same project, can be
-fetched or asked for by its commit, and every push is refused. Its run's conversation is the push's
-threads at the gate, the ones `porelo gate comments` shows, and what it writes there is shown as
-`task NAME`; no account is used and nothing leaves the machine, so this serves a machine without a
-host forge and an `offline` project alike. Such a task gets what a task reading a pull request gets:
-no project services, no `push`, no added credentials, and a clearance that is never `allow` or
-`off`. A push of another project, or a name nothing waits under, is refused before anything is made.
-No other task's work is shown.
-
-What a task may do is set by its four parts, recorded at its first start and kept: `rights`
-(push, reply, open or resolve threads, start, stop, done, report, reject), `readLanded`, the
-account it writes as at a pull request (`writeAs`), and whether it gets the project's services
-(`projectServices`). Porelo decides from the place whether a task works on its own work or on
-another task's, and holds every start to its own rules: a task at another task's work names its
-rights, never pushes and never gets the project's services. See
-[Running](running.md#the-parts-and-place-of-a-tasks-run).
-What a task may do, and who decides, is on one page: [What a task may do](rights.md).
-
-Each project has a **security class**, and the class decides, never a flag on a task. `offline`:
-no external host resolves and no Git work leaves on its own; the Git mirror is the end of the line,
-and `approve` refuses. `guarded`: only what the project declares resolves, and work leaves only after
-gate approval. `online`: the gate passes the task's own branch on to the `upstream` at once, for
-review on the forge. A class is a promise about what cannot happen, so it is never widened: adding a
-destination to an `offline` project does not open it. See [security](security.md).
-
-**A task's comments and replies wait only where its work waits.** At a waiting push at the gate
-nothing is held: a task's comment or reply goes into the push's threads at once, shown as
-"task NAME", where the task that pushed and the task that reads it see each other's items at once.
-Towards a pull request the project's class decides: in a `guarded` project every item waits in
-`porelo gate held` until you release or refuse it; in an `online` project it goes to the forge at
-once, as the task's branch does; an `offline` project has no forge, and an item for a pull request
-there is refused. Nothing in the task decides it. A submission no certified key signed goes at a
-gate push as a signed one does, since nothing leaves the machine; towards a pull request it is
-held, marked `unsigned`, in every class, since only the hold shows you that. An item that went at once
-is not in `gate held`; the event log has it, as an `unheld` line with its task and place. What a
-forge's conversation brings in is read as before.
+For a task started in your checkout in `default`, use `porelo approve` to bring it back as `porelo/<task>`.
+For a followed repository, `porelo gate approve` forwards it to its **upstream**, the Git destination named by the project.
+See [What a task may do](rights.md).
 
 ## The vault and the broker: the container never holds the credential
 
-An agent needs a credential, an API key or a subscription login, to talk to its AI **provider**.
-Handing that key to the container would mean that any bug, any malicious instruction the agent read,
-any careless log line could leak it, and a leaked key works for anyone until you revoke it.
+You want the agent to use your provider account while keeping its credential on your machine.
+For example, run `porelo vault import claude` to copy an existing login into the **vault**, the encrypted credential store.
+See [credentials](credentials.md) for the available ways to sign in.
 
-Porelo does it differently:
-
-- Your real credential lives in the **vault**: an encrypted file on your machine, unlocked with a
-  passphrase. The vault answers with names, kinds and lengths, never with a value. Lose the
-  passphrase and there is no recovery.
-- The container gets a **phantom token** instead: random, valid only for this one task, expiring
-  with it, and worth nothing to anybody else.
-- On the way out, the agent's requests pass through the **broker**, a small process of Porelo's on
-  your side that only this container can reach. It drops the phantom token, adds the real
-  credential and sends the request on.
-- No secret is ever put on a command line, where every user on the machine could read it.
-
-So the provider's website *is* reachable from inside: what is kept in is the credential, not the
-traffic. An agent that leaks everything it holds has leaked something that stops working when the
-task ends. A key for git stays on your machine the same way, in every class: the gate on the host
-uses it, and the container holds neither the key nor a socket that answers with it. See
-[credentials](credentials.md).
+The task gets a **phantom token**, a stand-in for this task alone.
+The **broker**, a process on your machine, adds the real credential when it sends the request to the provider.
 
 ## Egress: nothing is reachable unless named
 
-**Egress** is the container's outbound traffic. It is denied by default. Before the agent runs,
-Porelo loads a firewall that blocks everything, then opens exactly what the project declared:
+You want a build to reach its dependencies. **Egress** means the task's outgoing network traffic.
+Declare the destinations in `project.yml`, for example:
 
 ```yaml
 egress:
@@ -265,112 +102,30 @@ egress:
   domains: ["nexus.corp.example"]     # a host no set covers
 ```
 
-An **egress set** is a named, reviewed group of hosts: `maven`, `nodejs`, `python`, `git-hosting`
-and others; `porelo shield sets` lists them. Naming a set means "reaching npm" is the same thing in
-every project. `domains` is for a host no set covers. **Declaring nothing reaches nothing**, and a
-new Porelo release with more sets does not quietly widen a project.
-
-The refusal happens one step early, at the **resolver**, the phone book that turns a name like
-`github.com` into an address. It answers "no such host" for every name you did not declare, so no
-connection is even attempted:
-
-```
-Could not resolve host: repo.maven.apache.org
-```
-
-An address found some other way opens nothing: the firewall lets through only addresses Porelo's
-resolver handed out or you approved. Declared names open only the web ports 80 and 443, so allowing
-a code-hosting site does not hand the agent an `ssh` channel. Every blocked connection is written
-to the task's log as it happens, whether or not anybody is watching. See [reach](reach.md).
-
-**The clearance prompt.** When a connection is blocked to an address that is not allowed yet, a
-**clearance** decides what happens. With `prompt`, the default, a desktop notification asks
-**Allow** or **Deny**, once per destination and never again, in either direction, so an agent cannot
-wear you down by retrying. A question nobody answers within 60 seconds is a **Deny**: the destination stays
-blocked for the run, and only a person can still allow it, from the interface while the task runs. Without a
-desktop, or without a notification service on it, the question is not dropped: it waits the same 60 seconds for an
-answer from the interface, the task is listed as waiting for it, and `porelo task list --watch` names it above its
-table. `allow`, `deny` and `off` (do not ask) are the other modes; choose one
-with `porelo task start --clearance` on a machine nobody watches, or change a running task with
-`porelo task clearance`. If your build really needs a host, declare it in `project.yml` rather than
-clicking Allow: a clearance is one address on one run, a declaration is reviewed and applies to
-everyone.
+Run `porelo shield sets` to see the available groups of hosts.
+The declaration above opens those groups and the named company server for the next task.
+See [security](security.md) and [what a task can reach](reach.md) for the bounds.
 
 ## Messages between tasks
 
-The tasks of one project can write to each other by task name, through the project's conversation:
-the transport its file names under `mail.transports`. That is how work across several repositories is
-coordinated. A project with no transport is standalone, and its tasks do not message each other.
-Where the conversation lives is in [messages between tasks](messages.md#where-the-conversation-lives);
-a transport is a package of its own, and [writing a transport](transports.md) says what it answers.
+You want tasks in one project to coordinate their work.
+Run `porelo talk` to show and move their messages.
+The project's transport, named under `mail.transports`, carries the conversation.
 
-A message passes a filter on the way, both ways. **The filter refuses** what does not belong in a
-message between agents - an encoded payload, a key, a file - and the sender is told why. A person can
-still read a refused message and deliver it. A project may set `mail.outgoing_filter: reporting`, and
-then a task's outgoing message is only reported, never refused; a person holding it is shown what the
-filter would have refused. A person can hold a peer and read or release what is held, and nothing is
-ever edited. `porelo talk` shows and moves them; see [commands](commands.md#talk).
-
-A task started as a reviewer, whose recorded parts read another task's work, takes part in no
-conversation and writes to its review alone: what it read has not been reviewed, so none of it leaves
-the machine. A message it addresses to anyone else is refused by the rule `readsAnothersWork`, the
-task is told, and nothing of the message is kept; see
-[what the host guarantees](messages.md#what-the-host-guarantees).
+See [messages between tasks](messages.md#where-the-conversation-lives),
+[commands](commands.md#talk), and [writing a transport](transports.md).
 
 ## What Porelo does not do
 
-- **The gate is a review step, not a network control.** It holds because the container has no
-  credential for your code-hosting account, not because that host is unreachable. A usable token
-  left in your work tree could push, whatever the class says. Keep credentials out of the
-  repository.
-- **The secret scan at start is a net, not a proof.** Before the container is made, Porelo searches the tree the
-  task will check out, in the gate's mirror, for the credential forms it knows: forge, provider, cloud, chat,
-  registry, Porelo and web tokens, and a private key's header line. Each finding is said with its file, line and
-  kind, never its text, as `secret         deploy/key:1  looks like a private key; the agent can read it`. The project's
-  `secrets` decides whether the start goes on (`warn`, the default) or ends with exit 65 (`refuse`). Only that one
-  tree is read: a credential removed in an earlier commit is still in the history the task receives, and a form
-  Porelo does not know is not found. A false finding is acknowledged on this machine with
-  [`porelo project secret-known`](commands.md#project), never in the repository.
-- **Declaring a code-hosting set makes that host reachable.** That is legitimate, agents clone
-  dependencies, but it removes one of the two reasons the gate holds. Porelo says so at task start.
-- **The image build is not behind the firewall.** The firewall governs the running task; the build
-  is when you install your tools, and it can fetch from anywhere.
-- **The Fedora package set cannot be complete.** Fedora's package manager downloads from mirrors
-  that differ by region and by day, and each new one raises a prompt. Debian and Ubuntu are covered.
-- **A resolver on the internet still answers.** A program can skip Porelo's resolver and ask one
-  outside. The address it gets opens nothing, but the question itself can carry data out.
+You want to check the limits before trusting a task with code.
+For example, `porelo gate review` shows the patch for you to read.
+A harmful change still needs a person to catch it.
+
+Read [the limits in detail](how-it-works-details.md#what-porelo-does-not-do) before choosing the project's access.
+The model provider can receive anything the agent puts in a prompt; [reach](reach.md) explains this open path.
 
 ## Glossary
 
-| Term | In one sentence |
-|---|---|
-| Agent | The tool that does the work inside the container, installed as a package Porelo discovers rather than knows by name. |
-| Bare repository | A git repository with no working tree: only its database of commits, branches and settings. |
-| Broker | The process on your side that swaps a task's phantom token for the real credential on the way out. |
-| Clearance | What happens when a task reaches something its rules do not allow: `prompt`, `allow`, `deny` or `off`. |
-| Client | Software that talks to one or more nodes and decides nothing itself, such as the CLI. |
-| Container | A sealed, rootless room for one task, built by podman. |
-| `default` | The project every machine has without a file, `guarded` as it comes; a repository in it may change its own settings, each change allowed once per machine. |
-| Egress | A task's outbound traffic: denied unless the project declared it. |
-| Egress set | A named, reviewed group of hosts a project may reach, such as `maven`. |
-| Gate | The one crossing where work leaves your machine, and where somebody reads it first. |
-| Git mirror | The repository's copy on your machine, a bare repository, that a task clones from and pushes to. |
-| Helper | A process on your side serving exactly one task, such as the broker or the gate. |
-| Image | The recipe a task's container is built from: base Linux, agent, project tools. |
-| Mode | How a person is involved in a task: `shell`, `agent` or `unattended`. |
-| Node | A running `porelod` and everything it owns, one per user account, not one per machine. |
-| Operator | The person who owns a node, the only one who can unlock its vault or approve at its gate. |
-| Phantom token | The worthless stand-in a task gets instead of a credential, valid for that task only. |
-| Project | A followed repository with a `project.yml`: one security class and one set of destinations. |
-| Provider | Who serves the models; a credential belongs to the provider, not to the agent. |
-| Repository | One git repository of a project; a task works on exactly one. |
-| Security class | Whether work leaves at all and who reads it first: `offline`, `guarded` or `online`. |
-| Task | One container doing one piece of work for one project, kept until removed. |
-| Upstream | The real remote approved work is forwarded to. |
-| Vault | The encrypted credential store, which answers with names, kinds and lengths, never a value. |
-| Workspace | Where a task's work lives inside the container, a clone, never a mount of your checkout. |
-
-**Words we do not use.** *Host* means a destination in an egress set, never a machine; the machine
-is a **node**. *Box* is informal for a task's container. *Cluster* and *control plane* describe
-nothing here: nodes never talk to, join or discover each other. A *peer* is only ever who a task's
-messages are addressed to.
+You want to look up a term used on this page.
+For example, **node** means one running `porelod` and the resources of its user account.
+The [full glossary](how-it-works-details.md#glossary) defines the technical terms.

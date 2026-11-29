@@ -1,14 +1,15 @@
 # How far a task can get
 
-What a task can **reach**, **hold**, **spend** and **produce**, and what bounds each. It assumes the
-worst case: an agent convinced, by something it read, to work for somebody else.
+This technical reference bounds what a task can **reach**, **hold**, **spend** and **produce**.
+It assumes an agent follows hostile instructions from something it read.
 
 **Porelo does not detect that.** Any useful task reads text outsiders wrote: the repository, issues,
-release notes, build logs. Nothing reliably separates instructions from content. So this page asks
-**what a convinced agent is worth**.
+release notes, build logs. Nothing reliably separates instructions from content. The bounds below describe what that agent can do.
 
 Each guard is one of two kinds:
+
 - a **control** holds even against an agent that tries to get round it;
+
 - an **accident-catcher** stops the ordinary mistake and nothing more.
 
 The numbers here are checked against the code by a test.
@@ -35,7 +36,9 @@ The numbers here are checked against the code by a test.
   usage counting reads it. Either is read for a token grant to its last byte before the request is let
   complete. Anything the agent knows can go into a prompt. **This is the largest open path, and it
   is open on purpose**: closing it closes the task. Porelo records request metadata but raises no alert.
+
 - **Every declared host is a second such channel.** Data fits in a URL to a forge the work clones from.
+
 - **A DNS query sent past the resolver** still gets an answer, though the connection does not.
 
 See [the firewall](security.md) and [DNS](security.md) for how this is enforced.
@@ -68,14 +71,20 @@ The restriction to the task's own project is a control.
 whatever the real credential can at the provider: use tokens, spend money. The only bound is the
 account's own limit at the provider, which Porelo does not set.
 
+### Usage observation
+
 The broker records provider-reported token usage for generation paths ending in `/chat/completions`,
 `/responses`, `/v1/messages`, `:generateContent` and `:streamGenerateContent`, and asks for the streamed
 Chat Completions usage chunk. Counting endpoints and model listings are excluded. Its owner-only
 `usage/<container>.jsonl` record survives removal with a new name and holds counts, model, agent,
 provider, credential and tool names, reported cost and end states. It contains no prompt, answer
-text, tool arguments, credential values or header values. Missing counts stay unknown. Parsing is
+text, tool arguments, credential values or header values.
+
+Missing counts stay unknown. Parsing is
 bounded to 1 MiB per body or event and runs off the relay; a failed reading cannot stop an answer.
 This is observation, with no ceiling on what a task can spend. See [credentials](credentials.md#what-usage-the-proxy-records).
+
+### Resource limits
 
 | | Bound | What it is |
 |---|---|---|
@@ -101,7 +110,9 @@ This is observation, with no ceiling on what a task can spend. See [credentials]
 stopped by nothing above, only by a person reading the patch. Commit signing does not help: it proves
 origin, not intent.
 
-**So the review is ranked.** `porelo gate review` shows first what the task was asked, then every file
+### Review order
+
+**The review is ranked.** `porelo gate review` shows first what the task was asked, then every file
 that is dangerous by kind, however small the change: CI definitions, build scripts, dependency
 manifests and lockfiles, what runs on checkout, files made executable, symbolic links. Then everything
 else; reformatting and generated files last. This is not detection; it only sets what a person reads
@@ -114,12 +125,16 @@ first.
 
 The agent tried to reach something the project did not declare. Nothing can tell you which of two
 things that is:
+
 - an ordinary missing declaration;
+
 - an agent acting on instructions from something it read.
 
 Allow it only if you expected that host. A prompt is asked once per destination and task, and the
 answer, or the silence, is journaled. Silence refuses: a prompt nobody answers within 60 seconds is a Deny, and the
 destination stays blocked for the run unless a person allows it later from the interface while the task runs.
+
+### Host and link-local addresses
 
 **This host, as the task reaches it, is never asked about**, nor is any other IPv4 link-local address, such as a
 cloud's metadata service. The firewall opens only the gate's port and, for a declared host service, TCP 443 there;

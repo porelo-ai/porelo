@@ -1,0 +1,654 @@
+# The project file in detail
+
+This page describes project settings, how layers combine, and how Porelo checks them.
+The [user page](project-file.md) holds the complete project, repository image and repository settings examples.
+
+## Project scope and required fields
+
+| Subject | Contract |
+|---|---|
+| Required fields | `project.name`, `project.security_class` and `image.from`; all other settings have defaults. |
+| Local file | `$XDG_CONFIG_HOME/porelo/projects/NAME/project.yml`; `project.name` must equal `NAME`. A handwritten file needs no repository or organization, is not checked for authorship, and supports offline projects on a person's machine or an account on a host. |
+| Repository file | A committed `project.yml` in the code repository or in a separate project repository that lists code under `repositories`. Porelo never writes this file. |
+| Project with listed repositories | Tasks work only in those repositories. The project's own repository holds the file, planning and issues; no task starts there. There is no default repository. |
+| Project without listed repositories | Tasks work in the project's own repository. |
+| Listing | `porelo project list` shows projects and their repositories. |
+
+A start without a project in a checkout uses `default`. A first start with an ecosystem adapter writes
+`porelo.yml` after the person's yes; that yes allows its settings locally and keeps it in `default`.
+A named project needs a project file. Every key must be known and in the right place; [an unknown key](#a-key-porelo-does-not-know) refuses
+the whole file, with every fault and its line reported.
+
+An organization's project is read at each `task start`, at the commit judged by that start, never from the
+working tree. See [how it reaches a machine](#how-the-file-reaches-a-machine).
+
+## A build tool's repositories
+
+### Adapter settings
+
+- `tool_repositories` selects build-tool repositories. Without it, the tool uses its defaults,
+  which need their hosts allowed by egress.
+- At a new task's start, each installed adapter receives its entries and its `extensions` block.
+  Porelo places the returned settings in the task user's home before the agent's files, preserving
+  owner-only read permissions where required. A resumed task keeps its files.
+- An absent, refusing, failed or timed-out adapter stops the start before anything is created.
+  Two adapters writing one file also stop it. The refusal names the adapter and the action needed,
+  without repeating the adapter's own words.
+- `name` and `url` determine access. A directly reached URL needs its host in egress; otherwise
+  file validation names the line to add. `extensions` grants no access and is limited to
+  16384 JSON bytes and 8 levels.
+
+### Repository broker and credentials
+
+| Credential kind | Storage command or option | Value |
+|---|---|---|
+| Basic | `porelo vault put <name> --type basic` | `user:password`; the password needs at least 12 characters because responses are scanned for the password alone. |
+| Bearer | `--type bearer` | The repository's bearer credential. |
+| Header | `--type header --setting header=<name>` | A header such as `X-JFrog-Art-Api`. |
+
+An entry's `credential` names the vault entry. Its `url` is an HTTPS prefix without a query,
+fragment, `.` or `..` path component. The task accesses it through its repository broker,
+so this host needs no egress entry.
+
+- The adapter receives `http://127.0.0.1:9421/<name>/`; the task environment exposes it as
+  `PORELO_REPOSITORY_<NAME>_URL`.
+- The broker permits only GET and HEAD under that prefix. It drops credential headers from the task,
+  adds the vault's credential, and logs each request. See [reach](reach.md).
+- The task holds no credential or token and never reaches the repository directly.
+
+### First-start discovery
+
+An adapter's `repository.<name>` becomes a repository entry with its host in `egress`.
+An `extension.<key>` setting goes under `extensions.<adapter>`. A first start writes both sections.
+
+## Starting branch
+
+| Start context | Starting branch |
+|---|---|
+| `porelo task start --from develop` | The named branch. |
+| Matching checkout | The checkout's branch. |
+| No matching checkout, root-level `base_branch: develop` | That configured branch. |
+| Otherwise | The repository's default branch. |
+
+- A detached checkout requires `--from`.
+- A branch absent from the mirror refuses the start before container creation. Publish it to the
+  repository's source and fetch, or choose an available branch.
+- The start prints the branch and its source. Review compares against the recorded branch after restarts too.
+- Approval targets the task's forge branch unless a branch is named, with or without a `branch` scheme.
+  An `online` task also forwards to its own forge branch.
+- Trusted image settings still come from `porelo.yml` on the mirror's default branch.
+
+## branch
+
+A forge commonly allows branches only under its own paths, one per kind of work, with rules attached to each. The
+`branch` block makes a task's work arrive there, as `bugfix/porelo/login-fix` instead of `porelo/login-fix`:
+
+### Branch naming at creation
+
+The name is settled at the start from `template` - or from `--branch NAME`, for a name no template makes - and
+must match `pattern` and be a name git takes. A name the pattern refuses, or a placeholder no value fills, is
+refused before anything is made; the start shows the branch, and `porelo task status` keeps showing it as `forge`.
+A resumed task, and a task after the file changed, keeps its branch.
+
+### Online branches
+
+An `online` task's push arrives under it at the upstream. A start whose branch the upstream holds already, or
+whose pattern matches the upstream's default branch, is refused, since the gate passes work on with force. Two
+tasks of one repository never share a branch.
+
+### Approval destination
+
+A `guarded` task's approval goes to it: `porelo gate approve --commit FULL_ID` with no branch approves onto the task's own branch,
+and a branch a person names must match `pattern`, so work reaches only branches the forge's rules cover. A project
+without the block approves onto the task's branch too, `porelo/<task>` unless its start named another, on the
+host's own forge and on any other upstream; an explicit branch still wins, and `--branch main` reaches the
+starting branch.
+
+Host approval opens or reuses a pull request to the default branch. The full commit ID comes from the review;
+a later push needs a new review and approval, including when approval is signed.
+
+### Hidden branches
+
+The pattern also keeps those branches from every task: the gate drops every branch it matches from the mirror
+an agent fetches from, as it drops `porelo/*` without one, so no task sees another task's work at the forge. A
+template without a pattern is refused for that reason.
+
+## Limits
+
+### Task and build resources
+
+| Resource | Default or behavior |
+|---|---|
+| Memory | 8 GB; `limits.memory: none` removes the image build's memory flag. |
+| Processes | 2048 processes. |
+| CPUs | 4; `limits.cpus: none` removes the CPU quota and default thread hint. |
+| `OMP_NUM_THREADS` | CPU limit rounded down, at least 1. A nonempty image value or explicit project value wins. |
+| `nproc` | Uses the thread hint, as do tools relying on it. |
+| `getconf` and `sysconf` | Still report the host's cores; CPU quota throttles actual work. |
+
+Image builds use the project's memory limit and CPU quota. They pass `OMP_NUM_THREADS` to `RUN` steps
+as a build argument, rounded down to at least 1, so `RUN nproc` sees the bound. It is declared after the
+packages layer and before `run` lines and agent layers, and never becomes an image environment variable.
+`limits.cpus: none` omits these resource flags and this argument. Open-file limits remain the runtime's.
+
+### Subagent count and enforcement
+
+- `limits.subagents` bounds simultaneous subagents, not a task's total: 0 means none; 1 or more allows that
+  many at once. `porelo task start --subagents N` takes priority.
+- The count stays with the task, including across stops and reboots. A resumed start accepts `--subagents`
+  with that count; another count returns exit code 64.
+- Negative or nonwhole counts are refused. The adapter maps the count to the agent's own switch.
+- A request exceeding the definition's enforcement ability is refused before creation with exit code 64,
+  naming the agent and what it can enforce. An agent that can only disable subagents cannot accept a positive
+  count. `CanStart` returns `SUBAGENTS_REFUSED` with the same wording.
+
+### Startup files and forge token
+
+| Mode or step | Behavior |
+|---|---|
+| Attended agent | Learns the count only from adapter files. If those cannot be written, the task does not start. |
+| Shell or unattended run | Starts with a diagnostic if files cannot be written; a shell starts no agent, and an unattended request carries the count itself. |
+| Container startup | Writes files before the relay, gate and workspace. A task that cannot start is stopped, whether kept or not. |
+| Workspace file | Writes after checkout and refuses to overwrite a repository-tracked file. |
+| Host forge token | Takes it last, after keeping the task key, so `porelo task remove` can end it. A key that cannot be kept refuses the start with exit code 65 and takes no token. |
+
+### Reports
+
+- `limits.reports` permits 0 reports by default, at most 100 per task. The [MCP endpoint](#a-tasks-mcp-endpoint)
+  must also list `Report` in `mcp.methods`.
+- Each report has a one-line kind requested by the caller's brief and plain text. Porelo numbers reports in
+  the task name's sequence and keeps them with its work records after removal.
+- `Reports` and `porelo task reports` return them; see [running tasks](running.md).
+- The bound counts this task's reports, excluding an earlier task with the same name. It is read for every
+  report, so lowering it affects the next report.
+- A zero or exhausted bound returns `NotAllowed`, naming the bound. A negative, nonwhole or greater-than-100
+  value refuses the file.
+
+## The default model
+
+A task runs on the model its start names (`--model`, or `model` over the daemon), else on the one the repository's own
+`porelo.yml` names under `providers.<provider>.model` for the provider the start settled, else on the project file's,
+else on its agent's own default. The row of every task says which model it runs on, its label and where it came from
+(`start`, `repository`, `project` or `agent`); `ProviderModels` answers the same before a start, one entry per
+provider this machine knows.
+
+### Model syntax
+
+A model is one word. One with a space, a line break or another control character, or one starting with `-`, is
+refused when the file is read, and so is such a `--model`: the model goes on the agent's command line, where it
+would be read as more than a model. A label is one line.
+
+### Provider validation
+
+A provider this machine does not know is refused at the start, by `CanStart` (`UNKNOWN_PROVIDER`) and by
+`CheckProjectFile`, rather than leaving every task on the agent's own default without a word. `porelo providers`
+lists those it knows.
+
+### Agent model support
+
+An agent that takes no model is refused before anything is made when a model is settled for it, by the start
+and by `CanStart` (`MODEL_REFUSED`), whichever file named the model.
+
+### Repository model trust
+
+A repository's model is a setting like its others: in `default` it is allowed once per machine, in an
+organization's project it counts only signed. Until it is allowed, `ProviderModels` and `CanStart` go by the
+project's file alone, and a start is refused as for any setting not allowed. It takes no label from the project's
+file, a label it sets without its model is refused, and `~` for the provider takes the project's entry away whole.
+
+### Recorded models and MCP starts
+
+A task keeps the model it was made with. A stopped task started again runs on its recorded model, not on what
+the files say now. A start through a task's [MCP endpoint](#a-tasks-mcp-endpoint) is judged against `mcp.agents`
+on the model it settles, whichever file named it; one naming no model for an agent with a list is still refused
+with `AgentNotAllowed`, since the endpoint judges it before any file is read.
+
+## A task's MCP endpoint
+
+The `mcp` section lets a task of the project reach Porelo itself, through an MCP endpoint `porelod` serves it: the
+task starts tasks, lists them, reads their state and stops the ones it started, without a person's word, within the
+limits written here. A file without the section gives no task an endpoint.
+
+It is signed with the file, so a change is
+an administrator's commit like every other setting, and a repository's own `porelo.yml` cannot set it. A change takes
+effect at the task's next start or resume: its endpoint then carries the methods and limits the file names, and goes
+when the section is gone; a running task keeps what it was started with.
+
+### Methods and task rights
+
+- `methods` is required. Name daemon methods without the interface, such as `Start`.
+  The endpoint and its interface description expose only those methods.
+- Only methods marked `x-mcp: true` are allowed. `CheckProjectFile` and the daemon refuse unknown names,
+  methods marked `x-mcp: false` (with the marker's reason), and those `McpMethods` lists under `never`.
+  These include stopping every task, irreversible removal and handing out secrets.
+- The list is an upper bound. `Start`, `Stop`, `Done` and `Report` also require the task's recorded
+  `start`, `stop`, `done` and `report` rights. Without a right, the method is omitted from the description
+  and returns `MethodNotFound`.
+- An unreadable rights record grants none of these methods.
+
+### Allowed agents and models
+
+`agents` names the agents a started task may use, each to the models it may be asked for. An agent with
+nothing under it takes any model; one with a list must be started naming one of them, since its own default is not
+something the file can see. A start must name its agent. **Required**: Porelo names no agent itself, so no default
+stands in. The [user page's example](project-file.md) allows `claude` with `opus` or `sonnet`, `codex` and
+`agy`.
+
+### Child task limit
+
+`tasks`, 6 unless the file says otherwise, is the most tasks one task may have running through its endpoint
+at once; a start past it is refused with `ChildLimitReached`.
+
+### Run duration
+
+`minutes`, 240 unless the file says otherwise, is the longest run a start through the endpoint may give;
+`minutes` above it, or a default of 30 above it, is refused with `RunTooLong`, below 1 with `RunTooShort`, and an
+agent or model not allowed with `AgentNotAllowed`.
+
+### Start parameters
+
+A start through the endpoint runs a prompt unattended, in the task's own project: one without a prompt is refused
+with `PromptRequired`, another mode with `UnattendedOnly`, and another project with `ProjectNotItsOwn`.
+
+It may set
+the task's name, repository, branch, starting branch (`from`), prompt, agent, model, minutes, mode, turn limit
+(`maxTurns`), the file's declared `parameters`, `dryRun`, `steps` and the task's parts (`rights`, `readLanded`,
+`projectServices`, `writeAs`); any other parameter, such as `place`, `clearance`, `noGate`, `credentials`,
+`upstream`, `tokenHours`, `subagents`, `provider` or `rm`, is refused with
+`ParameterNotAllowed`. A start of a task another start is making now is refused with `AlreadyStarting`, and each
+start counts toward `tasks` until it returns.
+
+### Parent limits and recorded parts
+
+A task started through the endpoint gets at most the workspace, equipment and rights of the task that starts it,
+with every default resolved first: a workspace that shows no more than the parent's, the project's services only
+where the parent has them, the parent's own account, and rights and landed work read each a part of the parent's.
+
+A
+start asking more is refused with `StartRuleBroken`, the rule `exceedsParent`, naming the part that exceeds, such as
+`rights push` or `workspace own`; a task that reads another task's work therefore starts no task at its own work. A
+start bringing a task back is held to the parts that task recorded, which must still be within its parent's, and
+one naming other parts is refused with `RightsChanged`.
+
+Porelo's own start rules hold for the started task as for
+any other. Such a start names no place, so its task works at its own gate push: an account to write as, which is
+chosen at a pull request alone, is refused there as `InvalidParameter` naming `writeAs`.
+
+### Parent identity, stops and resumes
+
+A task started through the endpoint records the task that started it as its parent, beside its branch and prompt, and
+the event log records a `started` event naming the parent. A stop through the endpoint stops only the task's own:
+one whose recorded parent is another task, or that records none, is refused with `NotItsOwn`.
+
+A start bringing a task
+back, even one whose runtime directory a reboot emptied, is held the same way, and takes only the agent and model the
+task was made with (`MadeWithAnother` otherwise), which the file must still allow. Any other method naming a `task`
+acts only on the caller itself or its own; naming none, or another, is refused with `NotItsOwn`.
+
+Any method naming a
+`project`, a read such as `Pending` or `Review` among them, answers only for the task's own
+project; naming none, or another, is refused with `ProjectNotItsOwn`, and `List` and `Watch` show only its project's
+tasks. Stopping every task stays a person's act.
+
+### Read scope
+
+A reading method answers the task for its own project alone. One naming a `project` is refused another with
+`ProjectNotItsOwn`. `Pending`, `Review` and `ReviewPage` answer a task only for the gate push that is its place: the
+pushing task's own, or the one a task that reads another's work reads, at the commit it is pinned to.
+
+Every other
+waiting push of the project is absent from `Pending` and refused by the other two as `NoSuchPush`, which names no
+other push; a task at a pull request, or without a place, sees none. Their `against` names no ref under
+`refs/porelo/` and only a commit in the history of the one read, else it is refused as `InvalidParameter`.
+
+`List` and `Watch` show the project's tasks, `Projects` and `WatchProjects` its own row, and a
+watch sends nothing when only another project changed. `Events` keeps the rows of the project. The rest answer
+whole, being the account's or the machine's by nature: the machine's egress sets (`Sets`), the project file's schema,
+the methods never offered (`McpMethods`), and the account's time factors and settings (`Limits`, `AccountSettings`).
+
+A method that reads the person's vault, devices, keys, agents or sign-ins, the machine's paths and probes, or what
+other projects keep or claim is not meant for agents, so no section names it.
+
+## Services on this host
+
+`egress.host_services` names services on the task's own host, such as its forge and registry. Each name uses the
+same lower-case host-name syntax as `egress.domains`; a name in both keys is refused when the file is read. Like all
+of `egress`, they are the project's, for a task on any of its repositories. `egress.refused` still wins for a
+service's name or a parent of it.
+
+The task's resolver answers each declared name with the gate's address: `169.254.1.2` under pasta, or the address
+Porelo probes for the gate otherwise. It never asks upstream DNS for that name and never adds the address to the
+ordinary egress allow set. The firewall opens that address on **TCP 443 only**, beside the gate's own port, in
+every security class **including offline**. No host-service declaration opens no additional host port.
+
+Under pasta this reaches the host's loopback. A fallback network must expose the service at the gate's fallback
+address; a listener bound only to loopback may be unreachable there. TLS still uses the declared name; trust in
+its certificate must already be present in the task. Whatever listens on the host's loopback 443 is reachable
+by every task of a project that declares a host service: see [the accepted exposure](decisions.md#declaring-a-host-service-opens-the-hosts-loopback-443).
+
+## A repository's own image
+
+A repository's checked-in top-level `porelo.yml` declares its image under `image:`.
+The image fields are `from`, `run` or `run_file`, and `env`, as in the project file's `image`.
+It may inherit `from` from the project. The trust rules below determine whether settings beyond the image are allowed.
+
+[Example on the user page](project-file.md#a-repositorys-own-image).
+
+### Repository fields and image instructions
+
+- An entry under `repositories` cannot set an image, egress, limits, `build.package_sources`, the class
+  or other task rules. Those rules belong to the project; unsupported keys are refused before image building.
+- A repository's own file can add settings when signed in an organization's project or allowed in `default`.
+  See [its own settings](#a-repositorys-own-settings-in-default).
+
+| Image instruction | Validation |
+|---|---|
+| `RUN`, `ARG`, `ENV` | Allowed in `run`, in both project and repository files. |
+| `COPY --from=<image>@sha256:<digest>` | Allowed only with the required digest; copies from the pinned image, never from the repository. |
+| Other `COPY`, including an image tag or stage | Refused at its line. |
+| `FROM`, `ADD`, `USER`, `ENTRYPOINT` | Refused at its line. |
+
+Porelo's task variables cannot be overridden: `PATH` (`/usr/local/bin:/usr/bin:/bin`, then the task account's
+local `bin` folder last), `HOME` (`/home/agent`), `LANG` (`C.UTF-8`) and per-task `PORELO_*` variables.
+The refusal names the value and asks for the line to be removed.
+
+### Signatures and local allowance
+
+| Project source | Repository-file trust |
+|---|---|
+| Organization | Every change to `porelo.yml` since the last accepted change must have a project admin or developer signature valid on that commit's day. On first use, judge the newest change. Accept image and settings without local questions. |
+| Handwritten local project | Read only the image. Ask locally about its base, each line (including `run_file` text) and each variable, through terminal `porelo task start` or daemon `CanStart` and `AllowSettings`, as for [its own settings in default](#a-repositorys-own-settings-in-default). |
+
+An unsigned change or another signer's change refuses the start, naming file and commit.
+Rewriting history beneath the accepted change also refuses it. Local allowance cannot override a signature refusal.
+
+A project admin or developer can sign the current file:
+
+1. Read it with `porelo project sign-repository-file PROJECT REPOSITORY`.
+2. Sign that revision with `--yes --base REVISION`; `--id ID` makes retries safe.
+
+This pushes an empty signed commit with `Porelo-Signs-Anew: porelo.yml` to `central` from the judged project file,
+on the default branch. With organization, project and repository checkouts, use
+`porelo project sign-repository-file -C PATH --yes` to sign the checkout's read `main` instead.
+The signature accepts the current file, including preceding unsigned changes. Another signer has no effect,
+and signing does not repair rewritten history.
+
+- Settings are settled from the mirror before fetching. If fetching brings different settings, the start says
+  so and the next start uses them.
+- For local image allowance, changed upstream values ask again, including after fetching, before anything builds.
+  First use after an upgrade asks once. `--no-input` or no terminal refuses until a person allows them.
+- Allowance is stored in `$XDG_STATE_HOME/porelo/<project>/allowed/<repository>.json`.
+
+### Build context
+
+The image sees nothing of the repository: the `run` lines run in Porelo's own build directory. What a
+repository ships for its tasks is installed at run time, or fetched by a `run` line against a hash written into it.
+
+### Source branch and fetching
+
+Read from reviewed work only: the repository's mirror at its default branch, never a branch a task pushed
+(`porelo/*`), and a `run_file` only as a plain file of the repository, never a link or a path that leaves it.
+
+On a
+start that fetches, the mirror's file is read again after the gate's fetch, and a refusal from the mirror waits for
+the fetched file to decide; a start that does not fetch (`--dry-run`, `--no-gate`) refuses on the mirror's file as of
+its last fetch and says so.
+
+When the mirror's `HEAD` names a default branch that does not exist, `task start` refuses
+after the fetch, naming the branch, the mirror's branches and the fix, rather than starting with the project's image;
+Each gate refresh updates the mirror's `HEAD` from the
+upstream's symbolic `HEAD` once the mirror holds that branch.
+
+### Image location
+
+The project file names no image for a repository: an entry under `repositories` holding `image` is refused,
+naming the repository's own `porelo.yml` as the place for it.
+
+### Local overrides
+
+A local override lies in `$XDG_CONFIG_HOME/porelo/projects/<project>/<repository>/.porelo.yml`, in the same format,
+never checked in. In `default` it is where a repository added by its address, which has no checkout, keeps its tools
+draft; its image reads that file first, before the `.porelo.yml` and `porelo.yml` of a checkout it was added from.
+
+### Image layering
+
+Each adds to the project's image: the project's `image` first, then the repository's `porelo.yml`, then the
+local override. A value a later one sets, such as `from`, wins; its `run` lines come after the earlier ones; its
+`env` variables join theirs, the later value winning for one name.
+
+In the built-in project `default`, a task started
+from a checkout reads `porelo.yml` there, then `.porelo.yml`, on the default image; approved work lands on
+`porelo/<task>`, never on the checked-out branch, so a task cannot change either file under the person. Removing
+project image entries with `null` or a quoted `"!entry"` is unsupported; the file is refused by its key.
+
+### Source diagnostics and image names
+
+The start and its dry run name each key's source (`base image ... (from ...)`, `image lines from ...`,
+`image env NAME from ...`, and `snippet ... lines from ...`). An image a repository's own sources shape is built as
+`porelo/<project>_<repository>` in its own build directory, so two repositories' images never replace or block each
+other; one shaped by the project's `image` alone keeps `porelo/<project>`.
+
+### Project-wide resource and network rules
+
+A repository's entry in the project file names no egress or limits either: what a task may reach or consume is
+the project's alone, so a repository that needs other rules is another project.
+
+### Review ranking
+
+The review ranks a change to `porelo.yml` or `.porelo.yml` as dangerous: `porelo.yml` chooses the image a task is
+built from, as root and outside the task's firewall (ranked wherever it lies, though only the top-level one is read),
+and `.porelo.yml` is a local override, never to be checked in.
+
+## A repository's own settings in default
+
+In the built-in project `default`, a repository's `porelo.yml`, and the person's `.porelo.yml` beside it in the
+checkout, may hold the project file's form, less `project.name` and `repositories`, which make a project the one it
+is, and `mcp`, which is signed with the project's file alone. Each adds to the project's file, the checked-in file first, then the person's:
+
+[Example on the user page](project-file.md#a-repositorys-own-settings-in-default).
+
+Taking a proposal's tools (`TakeProposal` with `TOOLS` or `TOOLS_AND_DRAFT`) writes the image lines and variables the
+ecosystem adapters found as the checkout's `.porelo.yml`, each with the file it was read from as a comment, the base
+image left to the project. The draft is read back through the image's reader before it is written, and refused if it
+would give other tools.
+
+`/.porelo.yml` is added once to the checkout's `.git/info/exclude` (the shared one, for a
+worktree), so no tracked file changes and `git status` stays clean. A `.porelo.yml` that is there is never written
+over, and a draft with no tools writes nothing. A start asks for each of its lines as for any other. `porelo task
+start` at a terminal offers the same once for a repository of `default` nobody was asked about, and records the
+answer either way.
+
+A first start's draft holds the image lines and hosts the ecosystem adapters found. A yes writes `porelo.yml`,
+adds this checkout to `default`, and allows what the file asks on this machine. A `.porelo.yml` already in the
+checkout is allowed by the same yes, so the question shows each of its lines, and the hash a yes names covers it:
+changed before the yes, it is refused as moved on. A checkout already holding `porelo.yml` needs no first-start
+draft; its settings still need the allowance described below.
+
+An approved first-start `project.yml` remains a local project. A start explains once per checkout
+that `porelo.yml` keeps a repository in `default`; it converts no existing project.
+
+### Merge and removal rules
+
+Mappings merge key by key; a list takes the project's entries, then the file's; a single value the file sets
+wins. `null` removes a key, a quoted `"!entry"` removes that entry from a list, and `"!*"` every entry the
+earlier files gave it. An unquoted `!` is refused at its line, naming the quotes, and so is a removal that matches
+nothing, a key written twice, an alias, or `null` in a list. What the files make is judged as a project file is,
+so a value refused there is refused here too.
+
+### Machine allowance
+
+What they ask is allowed once per machine. A setting that differs from the project's is shown, and a start
+runs under it only once a person on this machine allowed it: `porelo task start` asks in a terminal (`[y/N]`,
+never taken by `--yes`), refuses without one, naming each setting (`+` new, `~` changed, `-` removed), and the
+daemon's `CanStart` answers `SETTINGS_NOT_ALLOWED` with the same list and a hash that `AllowSettings` takes.
+
+### Image allowance
+
+The image is asked like the rest. Its lines run as root while the image is built, with the host's network,
+so the files' image is shown as it reaches the build: `image.from` when it is another base image than the
+project's, each line they add as `image.run[1]`, `image.run[2]`, numbered among their lines, and each variable
+they set or take out as `image.env.NAME`.
+
+A No, `--no-input` or a start with nobody at a terminal builds
+nothing from them: the start is refused, as for any other setting not allowed. `porelo task prepare` builds only
+what was allowed too, and a line written after the question is refused, not built. A file that is a link is not read.
+
+### Changed settings
+
+A later change asks only for what is new, changed or removed since; a file that asks for less asks nothing.
+What was allowed is kept in `$XDG_STATE_HOME/porelo/default/allowed/<repository>.json`.
+
+### Setting source diagnostics
+
+The start and its dry run name each setting's source (`setting  + egress.domains[build.example.org] = ...
+(from porelo.yml of shop)`); a dry run shows what a start would ask and allows nothing.
+
+## How the file reaches a machine
+
+### Start-time verification
+
+A project of an organization is read at each start, and at nothing else. `porelo task start` asks the
+organization for the project's repository and for the keys of the people in it, fetches that repository, and judges
+the newest change to `project.yml`: its commit must be signed by the key of a person with the project's admin role,
+valid at that commit's date. A file it names is not judged, as [the decision](decisions.md#a-projects-own-file-is-judged-by-its-newest-change-alone)
+says.
+
+A file naming another project than the one asked for is refused. What passes is placed on this machine, at the commit judged, never at the tip, and a
+push between the judging and the fetch changes nothing. A task's settings stay what its start placed: what runs, a
+gate and a listing read that, and a change in the repository waits for the next start.
+
+The daemon's `CanStart` is asked at every change in a dialog, so it reads only for a project not on this machine yet, and
+the start has the last word.
+
+### Daemon credentials
+
+A start through the daemon reads with the daemon's environment, which holds no agent of the person's. A project in an
+organization read by ssh with a key only in the person's own agent answers 69 `cannot-say` there, and goes from the command
+line. A token, or a key in the vault or a file, works for both.
+
+| A start | Exit | `reason` | Because |
+|---|---|---|---|
+| goes no further | 69 | `cannot-say` | the forge, the repository or a current reading of the organization is out of reach; a reading kept from before decides nothing, even with the project's repository in reach |
+| goes no further | 65 | `refused-state` | what was read is refused: `words` names the commit and why |
+| goes no further | 66 | `not-opened` | the organization files no repository for the project yet |
+
+### Organization forge addresses
+
+A project's repository on the organization's own forge is reached as the organization is. When `organization.yml`
+names the organization over ssh, as `git@<forge>:...` or `ssh://git@<forge>[:port]/...`, a project repository filed as
+`https://<forge>/<path>` on the same host is read and written over ssh in that form, so a start, `project show`,
+`project sign`, `project sign-repository-file` and `project create-repository` need no forge token where the
+organization needs none. A repository on another host, an https address with a port of its own, and every address of
+an organization named over https are used as filed.
+
+### Missing homeserver
+
+A project of the organization without a homeserver starts with no conversation. Where a room peer is named, or
+`mail.transports.matrix` is given, and neither the file nor this host says where its homeserver is, the task starts all
+the same: the start says once that it has no conversation, that its agents cannot talk to each other, and the step that
+ends it. No homeserver of the account's own is started in its place.
+
+A project admin ends it by naming
+`mail.transports.matrix.homeserver` and, if it wants one, a room in `project.yml` and signing that change; its room is
+then set up as for any project, with the vault holding `matrix-registration-token.<server>` where its tasks register
+(see [a transport that keeps a conversation](transports.md#a-transport-that-keeps-a-conversation)). A project of this
+machine alone keeps the account's own homeserver.
+
+### Certifier refresh
+
+A key revoked in the organization counts until the project's next start. It stays a believed certifier of the
+project's messages on a machine until then: nothing reads the organization between starts. On a host, the host's file
+answers at once, because root keeps it current.
+
+### Host placement files and fetch tokens
+
+A host answers for the organization. A root-owned file for each project, under
+`/etc/porelo-host/organization/projects`, gives the project's keys, its address and where to fetch from, and a start
+reads it instead of asking. A person root has locked cannot read it, and is answered as on any other machine.
+
+Where
+that file's `fetch_from` is the host's own gate, `http://127.0.0.1:<port>/`, the fetch uses a forge token made for this
+person by the host's helper, `porelo-host forge lend-token`, for that fetch alone, kept in memory and given to Git in
+its environment; no other address asks for it. A locked or revoked person is 65 `refused-state`, and anything else
+from the helper is 69 `cannot-say`.
+
+The lent token stands beside the person's own, which stays valid, and the helper
+deletes lends a day old; a fetch that still fails is tried once more with a new token. The homeserver and the room in that file count only when
+`project.yml` names none.
+
+### Central changes on a host
+
+A change at the central forge waits on a host with a forge of its own. There, a start fetches from the host's
+forge, so a commit at the central address reaches it only after `porelo host pull` and a merged task. A deploy
+key can stay listed at the central forge after a project goes: porelo-host's documentation has the detail.
+
+### Project name collisions
+
+A name both the organization and this machine use is the organization's. `porelo project list` shows that one row,
+with its `source`. A person the organization does not list under that name gets no row for it.
+
+### Local project removal
+
+A project of this machine alone is this machine's business. Write its file by hand, or start a task in a checkout
+holding one: nothing judges it, and the person who wrote it runs it. `porelo project remove` takes it away again. A
+project the organization named goes when the organization no longer names it, at the next start of that name.
+
+## A key Porelo does not know
+
+**Every key Porelo does not know is refused, and the file with it.** Ignored, a key would be no setting at all while
+the file looked applied. The refusal names every fault at once, each with the file, its line and the key. Where a key
+belongs elsewhere, it says where, and for a key within two letters of one it knows, the key meant:
+
+    project.yml:3: 'project.securty_class' is not a setting; did you mean 'security_class'?
+    project.yml:7: 'mail.upstream' is not a setting; it belongs under 'project:'
+    project.yml:9: 'image.base_image' is not a setting; write 'from' instead
+    project.yml:14: 'repositories.backend.image' is not a setting; a repository's image is in its own porelo.yml, and the project's is 'image' at the top level
+
+**A file written for a later Porelo is refused by an earlier one**, saying the key is not one this Porelo knows and
+that it may be older than the file: every person who starts a task of the project updates before their next start.
+
+### Unsupported keys and replacements
+
+| Refused key | Write instead |
+|---|---|
+| `base_image` | `from` |
+| `snippet` | `run` |
+| `snippet_file` | `run_file` |
+| `image.package_sources` | `build.package_sources` |
+| `image`, `egress` or `limits` in a `repositories` entry | Put the image in the repository's own file and task rules in the project. |
+
+The refusal names each key's line and replacement. Rewrite the file using the supported form.
+
+A name under `credentials` is lower-case letters, digits, `_` and `-`, a letter or digit first, at most 31, and its
+destination lower-case letters, digits and `-`; two names that become one variable in a task (`a-b` and `a_b`) are
+refused, both named. Porelo does not check what a transport takes under `mail.transports.<scheme>` (the transport
+checks that).
+
+## Reaching a private repository
+
+Git reaches a repository with the person's own credential, chosen by its address. An `ssh` address
+uses their ssh key from the vault: `git.ssh.<host>`, then `git.ssh`, then `ssh.default`. An `https`
+address uses their token stored as `git.token.<host>`. See [credentials](credentials.md) for declaring
+and storing credentials.
+
+The credential needs read access to the project's own repository, which the machine reads for its
+configuration, and write access to work repositories, where it pushes approved work. A token for git
+needs no forge administration right. The forge's API uses a token for its own operations, separately
+from git.
+
+## What is not in here
+
+### Providers
+
+Providers. They are chosen per run: `porelo task start --provider openrouter`. An agent is named per
+repository (`repositories.<repository>.agent`), and `--agent` chooses another for one run.
+
+### Secrets
+
+Secrets. Everyone who can read the repository reads this file. Credentials live in the vault;
+`credentials:` only names vault entries. See [authentication](credentials.md).
+
+### Paths
+
+Paths. Where the workspace, state and gate mirror live is Porelo's choice; `porelo doctor` shows it.
+

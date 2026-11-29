@@ -9,12 +9,17 @@ nav:
     - Start here: index.md
     - The elevator pitch: pitch.md
     - Getting started: getting-started.md
+    - Getting started in detail: getting-started-details.md
     - Using it:
           - How it works: how-it-works.md
+          - How it works in detail: how-it-works-details.md
           - What each agent can and cannot do: agents.md
           - Commands: commands.md
+          - Commands in detail: commands-details.md
           - The project file: project-file.md
+          - The project file in detail: project-file-details.md
           - Messages between tasks: messages.md
+          - Messages between tasks in detail: messages-details.md
           - The review profile: review-profile.md
           - Writing a transport: transports.md
           - Writing a build reader: build-readers.md
@@ -25,14 +30,19 @@ nav:
           - What a task may do: rights.md
           - What a task can reach: reach.md
           - Credentials: credentials.md
+          - Credentials in detail: credentials-details.md
     - Running it: running.md
+    - Running it in detail: running-details.md
     - Time limits: limits.md
     - Account settings: configuration.md
+    - Account settings in detail: configuration-details.md
     - A host a playbook brings up: hosts.md
     - Who may do what in an organization: roles.md
+    - Who may do what in an organization, in detail: roles-details.md
     - Decisions: decisions.md
     - For security officers: corporate-security.md
     - Background:
           - Ways of working: way-of-working.md
           - Why: why.md
     - Building from source: build.md
+    - Building from source in detail: build-details.md

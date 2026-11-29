@@ -1,27 +1,31 @@
 # What each agent can and cannot do
 
-Porelo runs five agents, each as its own package. They do not all behave alike, and some limits hold harder than
-others. This page says what each one does inside a task, at the version named at the top of its column.
-
-**How to read a cell.** **S** means a scenario in the agent's acceptance suite covers it. **M** means somebody ran it by
-hand and saw it, often once and on the CLI alone rather than through Porelo, at the column's version unless the cell
-names an older one. **R** means it comes from the agent's definition, help or source, with no run recorded here. A later
-version of an agent can change any of them. The agent's own repository holds the runs.
-
-**A soft bound is a limit the agent could get around.** Every agent in a task has a shell. Porelo decides what leaves
-the container, but a setting inside the container does not stop the agent reaching around it: it can start another copy
-of its own CLI from that shell, and read any file it can see. A setting below that says "off" means the agent's own
-feature is off, not that this is impossible. What holds whatever the agent does is on
-[what a task can reach](reach.md).
+Porelo runs five agents, each as its own package. They do not all behave alike, and some limits hold harder than others. This page records what each agent does inside a task at the version listed below.
 
 | | [Claude Code](https://github.com/porelo-ai/porelo-claude-code) | [Oh My Pi](https://github.com/porelo-ai/porelo-omp) | [Pi](https://github.com/porelo-ai/porelo-pi) | [Codex CLI](https://github.com/porelo-ai/porelo-codex) | [Antigravity CLI](https://github.com/porelo-ai/porelo-agy) |
 |---|---|---|---|---|---|
 | Name in `--agent` | `claude` | `omp` | `pi` | `codex` | `agy` |
 | Version | 2.1.311 | 18.14.2 | 1.4.0 | 0.163.0 | 1.4.5 |
 
+## How to read a cell
+
+Each cell is marked by how its behavior was established; a later version of an agent can change any of them, and each agent's own repository holds the recorded runs:
+
+- **S** — covered by a scenario in the agent's acceptance suite.
+- **M** — run by hand and observed, often once and on the CLI alone rather than through Porelo, at the column's version unless the cell names an older one.
+- **R** — read from the agent's definition, help, or source, with no run recorded here.
+
+## Soft bounds
+
+A soft bound is a limit the agent could get around inside the container:
+
+- Every agent in a task has a shell, so it can start another copy of its own CLI from that shell and read any file it can see.
+- A row below that says "off" means the agent's own feature is switched off, not that the action is impossible.
+- Porelo controls what leaves the container; the hard limits that hold regardless of what the agent does are on [what a task can reach](reach.md).
+
 ## Signing in
 
-These come from each agent's definition. Its own page says which of them have been run.
+These rows come from each agent's definition; each agent's own page states which paths have been run.
 
 | | Claude Code | Oh My Pi | Pi | Codex CLI | Antigravity CLI |
 |---|---|---|---|---|---|
@@ -41,9 +45,7 @@ These come from each agent's definition. Its own page says which of them have be
 
 ## Subagents, workflows and skills
 
-A task allows no subagents unless `limits.subagents` or `--subagents` says otherwise, as
-[the project file](project-file.md#limits) describes. Porelo's aim is no skills and no workflows in a task at any number;
-the rows below say how far each agent gets there, and Antigravity CLI does not.
+A task allows no subagents unless `limits.subagents` or `--subagents` says otherwise (see [the project file](project-file.md#limits)). Porelo's aim is no skills and no workflows in a task at any number; the table below shows how far each agent gets there, and Antigravity CLI does not.
 
 | | Claude Code | Oh My Pi | Pi | Codex CLI | Antigravity CLI |
 |---|---|---|---|---|---|
@@ -58,5 +60,5 @@ the rows below say how far each agent gets there, and Antigravity CLI does not.
 
 ## What is not on this page
 
-The hosts an agent needs and those it is refused are in `porelo agents --verbose`, for the version installed. Whether a
-repository can bring its own hooks, extensions or settings into a task has not been compared across the five.
+- **Allowed and refused hosts:** run `porelo agents --verbose` for the hosts an installed agent version needs and those it is refused.
+- **Repository-supplied hooks, extensions, and settings:** whether a repository can bring its own into a task has not been compared across the five agents.

@@ -1,25 +1,30 @@
 # A host a playbook brings up
 
-This page is for whoever writes the playbook that puts a project on a server: what it reads from Porelo, and in
-which form. A playbook reads Porelo as a contract, never text meant for a person. The names on this page are kept;
-where one changes, the version a reader checks changes with it.
+This is the technical contract for playbooks that put a project on a server.
+Playbooks read machine-readable answers, never text intended for a person. A contract name change
+requires a change to the version the reader checks.
 
-A host comes up in two plays. The first prepares the machine and needs nothing Porelo knows: the host package that
-runs it writes that play's inventory itself. It ends with Porelo's setup script, taken from the `porelo` package
-rather than downloaded, once the repository is added by the key's pinned fingerprint, as
-[Running Porelo](running.md#preparing-a-machine) says; the script makes the account. The second play runs on the
-host, as that account, once `porelo setup` has run there. It takes its answers from the commands below.
+## Setup plays and task ownership
 
-**The machine installs every agent and starts no task.** The first play installs every agent Porelo's repository
-offers: those the setup script's `--list --json` names with `"kind": "agent"`, passed to it as `--with`. Nobody keeps
-a list; a new agent reaches a host by being published there with `Provides: porelo-agent`. Tasks are the person's,
-started by hand on the host or from the interface, never by a play. Only `down` stops them, every one, before the
-vault is cleared.
+| Play | Runs as | Inputs and result |
+|---|---|---|
+| Prepare the machine | The host package's first play | The package writes its own inventory; it needs no Porelo state. Add the package repository using the key's pinned fingerprint, then run the setup script from the `porelo` package. The script creates the account. See [Running Porelo](running.md#preparing-a-machine). |
+| Configure the account | The account on the host, after `porelo setup` | Reads the answers described below. |
+
+- The first play installs every agent returned by the setup script's `--list --json` with
+  `"kind": "agent"`, passing each as `--with`.
+- Agent packages declare `Provides: porelo-agent`; no playbook keeps an agent list.
+- People start tasks on the host or from the interface. A play starts none.
+- `down` stops every task before clearing the vault.
 
 ## The machine file
 
-The person's machine file lives on their mounted drive. It is theirs: it names the provider, the offer and the zone
-for the first play, which Porelo does not read, and, for the second, the sections Porelo reads:
+| Machine-file fields | Reader |
+|---|---|
+| Provider, offer and zone | The first play; Porelo does not read them. |
+| `project`, `keys` and `access` | The second play. |
+
+The person owns the machine file and keeps it on their mounted drive:
 
 ```yaml
 project:
@@ -35,16 +40,24 @@ access:
 - **`project`**: the project to bring up, where its repository is, and the key or fingerprint its project file must
   be signed with. There is no unverified form: a play never follows what it did not check.
 - **`keys`**: the keys to put into the vault, each by the vault entry's name and its path on the drive, relative to
-  the machine file. A path outside the machine file's directory is refused. Porelo never reads a key here.
+  the machine file. A path outside the machine file's directory is refused.
+
+  Porelo never reads a key here.
 - **`access`**, for a project whose project file names an access repository: the bundle of that repository, beside
-  the project's on the drive, under the same rule as a key's path. Its URL is never fetched, so a project naming an
+  the project's on the drive, under the same rule as a key's path.
+
+  Its URL is never fetched, so a project naming an
   access repository needs it, and one naming none refuses it.
 - **Neither tasks nor agents.** A machine file naming `tasks` or `agents` is refused: the machine installs every
   agent, and which tasks run is decided by the person when they start them.
 
 ## A person's login on a host
 
-On a host a person's login is the name of a Linux account, so a card's login is a lower-case letter, then up to 31 lower-case letters, digits or dashes. A host also refuses `root`, `porelo` and any `porelo-...`. GitHub allows more: a login with a capital is the same login in lower case, and one past 32 characters cannot have a card.
+- A card's login starts with a lowercase letter, followed by up to 31 lowercase letters, digits or dashes.
+- `root`, `porelo` and any `porelo-...` are refused.
+- GitHub logins are normalized to lowercase. A login longer than 32 characters cannot have a card.
+
+The host uses this login as the Linux account name.
 
 ## A credential carried to a host
 
@@ -61,13 +74,19 @@ vault on a host from the window, without typing it again, in three calls on the 
 The window carries the sealed entry from one daemon to the other at once and keeps nothing. A sealed entry opens
 nowhere else, under no other name or kind, and not twice. How it is sealed is in [Security](security.md#a-credential-carried-to-a-host).
 
+### Agent sign-ins
+
 An agent's sign-in on this machine is carried the same way, so a person signed in here need not sign the agent in
 again on the host. The window lists what can be carried, `ImportableCredentials`: each installed agent and provider
 whose sign-in the agent's own file holds, with its kind, never a value. It then asks `SealCredential` for an agent and
-provider instead of a vault entry's name. This machine's daemon reads the sign-in as `ImportCredential` does and
+provider instead of a vault entry's name.
+
+This machine's daemon reads the sign-in as `ImportCredential` does and
 seals it under the name and kind that import would store it under, so the host keeps it where its tasks look; this
 machine's vault is neither opened nor written. What is carried is what an import stores - the sign-in and its
-kind, without a refresh token kept beside it - so a sign-in that expires is signed in again on the host. A failure
+kind, without a refresh token kept beside it - so a sign-in that expires is signed in again on the host.
+
+A failure
 to read it is said without the agent's own words.
 
 ## A host's identity in the person's vault
@@ -82,48 +101,73 @@ written through the daemon alone:
   same host keys and every kept repository unchanged; anything else is `HostIdentityExists` until the person asks
   to replace it.
 - `HostIdentityRead` answers the whole identity, private halves included, for the moment it is piped into the host's
-  setup. A host's own daemon neither keeps nor answers it, as its vault is not the person's. `HostIdentityPublic` answers it without any private half, and
+  setup.
+
+  A host's own daemon neither keeps nor answers it, as its vault is not the person's. `HostIdentityPublic` answers it without any private half, and
   `HostIdentities` names the hosts.
 
-The value is checked whole when it is kept: no unknown field or control character, each repository's title as its
-migration registers it, its key id above 0 and its address at the organization's own forge, one to three host keys of
-distinct types, and each private key one unencrypted OpenSSH key whose public half is the one given. An Ed25519 key's
+### Identity validation
+
+Keeping an identity checks the whole value:
+
+- No unknown field or control character.
+- Each repository has its migration title, a key id above 0 and an address at the organization's forge.
+- One to three host keys, all of distinct types.
+- Each private key is one unencrypted OpenSSH key matching the supplied public half.
+
+An Ed25519 key's
 public half is derived from its seed and every section of the file must name the same; the others' are derived by
 `ssh-keygen` from a copy in a directory of the daemon's own under its runtime directory, removed at once and, after a
-crash, when the daemon starts. A read checks the kept value's fields again and derives nothing. A refusal names the
-field, never a key, and a field the shape does not know by where it is, never by its name. Only the person's own socket reaches these methods, never a task's.
-`porelo vault put` and `porelo vault remove`, and the daemon's methods for an entry or a carried credential, refuse
+crash, when the daemon starts. A read checks the kept value's fields again and derives nothing.
+
+A refusal names the
+field, never a key, and a field the shape does not know by where it is, never by its name. Only the person's own socket reaches these methods, never a task's. `porelo vault put` and `porelo vault remove`, and the daemon's methods for an entry or a carried credential, refuse
 the name, `Credentials` never lists it, and `porelo vault clear` names each of its keys as left at the central forge.
 
 ## Root's person maintenance
 
-The host package provides `/usr/sbin/porelo-host person purge <login>` and `person restore-runtime`.
-Both require the real root uid and hold the same exclusive `forge.conf` lock as the follow. They use
-root's checked people records, fixed program paths and account database; neither grants a new sudo rule.
-The purge target is explicit. Commands that act for their calling person still take that person only
-from `SUDO_USER`, with `SUDO_UID` checked against the account database.
+| Command | Purpose |
+|---|---|
+| `/usr/sbin/porelo-host person purge <login>` | Purge the explicitly named, eligible person. |
+| `person restore-runtime` | Repair admitted people's runtimes for `up`. |
 
-Losing admission removes SSH, group, session and forge access and stops the person's tasks. Matrix
-accounts remain available for readmission. Only absence from every applied project listing and the
-host admins starts the seven-day purge clock; a listed locked member has no purge deadline. The follow
-purges on its first successful pass at or after that deadline. An explicit `person purge` enforces the
-same locked, absent and due conditions. A pending lock is finished before deletion; an incomplete
-organization membership inventory refuses purge. Root, system and unrecorded accounts are refused.
+Both require the real root uid and hold the follow's exclusive `forge.conf` lock. They use root's checked
+people records, fixed program paths and the account database. Neither adds a sudo rule.
+Commands acting for their caller still use only `SUDO_USER`, checking `SUDO_UID` against the account database.
 
-Purge expels the person's Matrix identities and deletes their forge identities and tokens, then stops
-tasks before clearing the vault as that person. Only a transport account kept elsewhere may remain
-after vault cleanup. It stops the user manager before removing the OS account and home, releases the
-person's subordinate IDs, and reserves the login in root's private purged list. A failed step returns
-nonzero and retains retry state; cleanup that temporarily lifts account expiry attempts to expire it
-again and stop its manager even on failure. An already absent account can finish the remaining cleanup.
+### Loss of admission and purge eligibility
 
-For `up`, run `person restore-runtime` as root. It repairs only records with memberships, unlocked and
-without a pending lock: the person-owned 0700 return-socket directory, its missing daemon link and the
-root-owned 0644 tmpfiles rule. A person's existing entry at the daemon link stays, including a dangling
-link. Unsafe directories or boot rules are refused. Each selected person's `user@<uid>.service` is
-restarted; locked, pending and membership-free records are untouched. The JSON answer `{"changed":N}`
-counts people whose runtime files changed, excluding manager restarts, so a repeated file repair answers
-zero even though admitted managers restart again.
+- Losing admission removes SSH, group, session and forge access and stops the person's tasks.
+  Matrix accounts remain available for readmission.
+- Absence from every applied project listing and the host admins starts the seven-day purge clock.
+  A listed locked member has no deadline.
+- The follow purges on its first successful pass at or after the deadline. Explicit `person purge`
+  requires the same locked, absent and due state.
+- A pending lock must finish first. An incomplete organization membership inventory refuses purge.
+- Root, system and unrecorded accounts cannot be purged.
+
+### Purge sequence and failure
+
+1. Expel Matrix identities and delete forge identities and tokens.
+2. Stop tasks, then clear the vault as the person. Only a transport account kept elsewhere may remain.
+3. Stop the user manager before removing the OS account and home.
+4. Release subordinate IDs and reserve the login in root's private purged list.
+
+A failed step returns nonzero and keeps retry state. Cleanup that temporarily lifts account expiry attempts
+to expire it again and stop the manager even on failure. Remaining cleanup can finish after the account is absent.
+
+### Runtime repair
+
+`up` runs `person restore-runtime` as root:
+
+- Select only unlocked records with memberships and no pending lock.
+- Repair the person-owned 0700 return-socket directory, a missing daemon link and the root-owned 0644
+  tmpfiles rule. Keep any existing entry at the daemon link, including a dangling link.
+- Refuse unsafe directories or boot rules.
+- Restart each selected person's `user@<uid>.service`. Leave locked, pending and membership-free records alone.
+
+The JSON answer `{"changed":N}` counts people whose runtime files changed, excluding manager restarts.
+Repeated repair can answer zero while restarting admitted managers again.
 
 ## A host's identity carried to the next rental
 
@@ -134,23 +178,33 @@ and the host key a person's machine pinned stay the same.
 - **`porelo-host identity export`**, as root, prints it on standard output as one JSON object, and nothing else:
   `host`, `organization` (`public`, `private`), `repositories` (`project`, `repository`, `address`, `key_id`,
   `title`, `public`, `private`) and `ssh_host_keys` (`type`, `public`, `private`). A repository is in it once its
-  read key is registered (its key id is above 0); its title is `porelo host <host> project <project>`. A key the
+  read key is registered (its key id is above 0); its title is `porelo host <host> project <project>`.
+
+  A key the
   migration reused, registered under another title, is left out and named on standard error as `<project>/<repository>
   not carried: its key is registered under another title`: `porelo host give-up` could never remove it by this
-  host's title. The SSH host keys are the ed25519, ecdsa and rsa keys of `/etc/ssh` that exist. Export writes
+  host's title. The SSH host keys are the ed25519, ecdsa and rsa keys of `/etc/ssh` that exist.
+
+  Export writes
   nothing, not even the follow's lock file.
 - **`porelo-host identity import`**, as root, reads that object on standard input, at most 256 KiB. It writes the
   SSH host keys first, `/etc/ssh/ssh_host_<type>_key` at 0600 and its `.pub` at 0644, then
   `/etc/porelo-host/organization/read/` as export reads it: the organization key, each repository's key pair and
-  its entry in the project's `repositories.json`, files 0600 in directories 0700. Each file is written whole
+  its entry in the project's `repositories.json`, files 0600 in directories 0700.
+
+  Each file is written whole
   through a staged file beside it and an atomic move.
   - **A fresh host**, with nothing at all under `/etc/porelo-host/organization/read/`, has never carried an
-    identity: its host keys are the first-boot pair the image made. Import replaces them and removes a type the identity does not carry,
+    identity: its host keys are the first-boot pair the image made.
+
+  Import replaces them and removes a type the identity does not carry,
     so the host's keys are then exactly the identity's.
   - **A host that already carries an identity**, or holds anything under its read keys, gets only what is missing.
 
   Every check, the modes of the directories it writes into included, is made before the first write. A write that
-  fails after the first one puts back what the import replaced or removed and removes what it added. Before it
+  fails after the first one puts back what the import replaced or removed and removes what it added.
+
+Before it
   replaces a file, it keeps the old one as a second link beside it, `.porelo-host.kept.<name>`; when putting one back
   fails too, that link stays, since it may hold the only copy of an old host key. Each public
   half is derived by `ssh-keygen` from a private file in `/run/porelo-host/identity-scratch`, root's alone and
@@ -182,69 +236,93 @@ text reaches standard error, the journal or a refusal.
 | a person marked `host_admin` for this host, logged in as themselves | `/run/porelo-host/status.json`, as the last follow wrote it | the host, the organization's state, the commit it follows, the persons with their state, host admin mark and project roles, the projects with their state, reason, time and repositories, and when that follow ran |
 | anyone else | nothing | |
 
-Each follow writes the second view whole, by rename, mode 0640, owned by root and the group `porelo-host-admins`.
-It is built from root's status by naming the fields it may hold, so a field root's status gains later stays out of
-it; it never holds a token, key, pin or fingerprint. The follow keeps that group to exactly the admitted persons the
+Each follow writes the second view whole, by rename, mode 0640, owned by root and the group `porelo-host-admins`. It is built from root's status by naming the fields it may hold, so a field root's status gains later stays out of
+it; it never holds a token, key, pin or fingerprint.
+
+The follow keeps that group to exactly the admitted persons the
 organization marks `host_admin` for this host: it makes the group as root when it is missing, and a person no longer
-marked, locked or pending leaves it at the next follow. A purged person's account leaves with its groups. A group
+marked, locked or pending leaves it at the next follow. A purged person's account leaves with its groups.
+
+A group
 change reaches a login when it starts: a person newly marked logs in again before they read the view, and one no
 longer marked keeps reading it until their open sessions end.
 
-A caller without root gets past the root gate for this one read alone, asked as `org status` or `org status --json`
-and without sudo; any other verb, option or a call through sudo is refused with 77 as before, and such a caller never
-writes. The answer is root's line, or root's JSON, with the view's age: `followed <time>, <n> minutes ago`, or
+### Status access and errors
+
+- A non-root caller may read only `org status` or `org status --json`, without sudo, and never writes.
+- Another verb, option or call through sudo is refused with 77; no write is allowed.
+
+The answer is root's line, or root's JSON, with the view's age: `followed <time>, <n> minutes ago`, or
 `age_seconds` in JSON. A follow that cannot keep the group leaves the last view in place and exits 69, so the view's
 time is what tells a stale one. A host no follow has written the view on yet answers `not followed yet` (`{"followed":null}` in JSON),
-exit 0. A view that is not root's 0640 plain file is refused with 69, as is one that is not UTF-8; one that is not JSON with 65, and a person outside
+exit 0.
+
+A view that is not root's 0640 plain file is refused with 69, as is one that is not UTF-8; one that is not JSON with 65, and a person outside
 the group, who cannot read the file, with 77.
 
 ## Where a host reaches a project's repositories
 
-On a host, whatever `upstream` a row of a project's file says, a row with a `central` is reached at
-`http://127.0.0.1:<git_port>/<project>/<last part of central>.git`, the copy the host's follow keeps, with `<git_port>`
-from `/etc/porelo-host/forge.conf`. So a project filled before it came to a machine needs no refiling, and a task's
-work never reaches a central address past the host's push judge. A task on a row with no `central` is refused, and so
-is a start or a gate command whose `--upstream` names another address. `porelo` and `porelod` read a project alike. Git
-reads that forge for a person's commands with a token asked of the host for each command, so those commands need no
-vault entry, and the token is lent for that forge's address alone. An online task's gate pushes with the task token
-issued for `porelo-<login>`, kept in the task's vault entries. The forge attributes that push to the task account;
-an explicit approval uses the person's token. A missing task token refuses an online task's push.
+| Setting or operation | Host behavior |
+|---|---|
+| Row with `central` | Use `http://127.0.0.1:<git_port>/<project>/<last part of central>.git`, the follow's copy, regardless of `upstream`. Read `<git_port>` from `/etc/porelo-host/forge.conf`. |
+| Row without `central` | Refuse a task on it. |
+| Start or gate command with another `--upstream` | Refuse it. |
+| Person's Git command | Borrow a token from the host for this command and forge address alone; no vault entry is needed. |
+| Online task's gate push | Use the task token issued for `porelo-<login>` and kept in the task's vault entries. Attribute the push to the task account; refuse if the token is missing. |
+| Explicit approval | Use the person's token. |
+
+`porelo` and `porelod` read projects alike. No project refiling is needed, and no task bypasses the host's push judge.
 
 ## The host's published project progress
 
-The follow publishes each applied project's progress beside its central measurements in
-`/etc/porelo-host/organization/central/<project>.json`, including projects waiting before their
-first migration. The timestamped envelope adds `state` and an optional `why`; `host_repositories`
-contains logical project-file repository names with their own progress state and optional reason.
-Central measurement rows continue to name the forge's copies, so a logical name differing from its
-copy's name cannot attach progress to the wrong repository. Reasons are printable and bounded to
-200 code points, including grouped reasons for large projects. Unmigrated projects are published
-without asking central. The file uses the existing root ownership, plain-file, no-symlink, size
-and named-user read ACL rules; the daemon reads at most 1 MiB and refuses the whole answer on an
-unknown field, state, duplicate or malformed value. Older files without progress remain readable.
-The central directory stays closed until updated answers succeed. A standalone distance refresh
-preserves progress for that project and leaves other projects' publications in place; only a full
-follow prunes departed projects.
+### Publication format and validation
+
+| Field or limit | Contract |
+|---|---|
+| Location | `/etc/porelo-host/organization/central/<project>.json`, beside central measurements for every applied project, including those awaiting first migration. |
+| Envelope | Timestamp, `state` and optional `why`. |
+| `host_repositories` | Logical project-file repository names, each with progress state and optional reason. Central measurement rows still name forge copies, preventing mismatched names from attaching progress to another repository. |
+| Reasons | Printable, at most 200 code points, including grouped reasons for large projects. |
+| File access | Root ownership, plain file, no symlinks, size checks and named-user read ACLs. |
+| Daemon read | At most 1 MiB; any unknown field or state, duplicate or malformed value refuses the whole answer. Files without progress remain readable. |
+
+Unmigrated projects are published without asking central. The central directory stays closed until updated
+answers succeed. A standalone distance refresh preserves that project's progress and all other publications;
+only a full follow prunes departed projects.
+
+### Following central
 
 Each follow pass, every five minutes and whenever a person asks one, brings a carried repository's copy up to
-central's `main` by itself where the copy's `main` is an ancestor of it. For a repository other than the project's
+central's `main` by itself where the copy's `main` is an ancestor of it.
+
+For a repository other than the project's
 own, root reads central's `main` with the host's read key for that repository into a private scratch repository
 seeded with the copy's `main`, so only what the copy lacks travels, and fast-forwards the copy's `main` unless a file
 under `.forgejo/workflows`, `.gitea/workflows` or `.github/workflows` changed on the way; such a change waits for a
-person's pull request from `central/main`. The project's own repository follows central's tip the same way, through
+person's pull request from `central/main`.
+
+The project's own repository follows central's tip the same way, through
 the project file Porelo verified: a workflow or an image `snippet_file` holds it at the signed file. The copy is never
-moved backwards or sideways, and the row is measured again after the move. Every project's rows are
+moved backwards or sideways, and the row is measured again after the move.
+
+Every project's rows are
 measured before any copy is moved, and each move has its own minute; one that does not fit in the pass or runs out
 leaves its row `moved-on` until the next pass, and Git checks every object root fetches for it.
-A row's central state is `up-to-date`, `ahead` (the copy holds commits central lacks, and central nothing new), `moved-on` (central holds commits the copy
-lacks and the follow did not take them), `diverged` (each holds commits the other lacks: the copy's own work waits
-for `porelo host pull` and a task that merges `central/main`, then the person's gathered push), or `cannot-say` with
-a reason.
+
+| Central state | Meaning |
+|---|---|
+| `up-to-date` | The copy and central match. |
+| `ahead` | The copy holds commits central lacks; central has nothing new. |
+| `moved-on` | Central holds commits the copy lacks and the follow did not take them. |
+| `diverged` | Both hold commits the other lacks. Use `porelo host pull`, merge `central/main` in a task, then make a person's gathered push. |
+| `cannot-say` | The measurement is unavailable; a reason is supplied. |
+
+### Daemon progress and live copying
 
 `Projects` and `WatchProjects` report this progress as `hostState` and `hostWhy` on projects and
-repositories. Waiting and refused progress can only withhold what the placement file authorizes.
-A project whose placement file does not read stays listed, with `hostFileError` naming the file and
+repositories. Waiting and refused progress can only withhold what the placement file authorizes. A project whose placement file does not read stays listed, with `hostFileError` naming the file and
 why, and every other project is listed as usual.
+
 In particular, `waiting-for-token` withholds carrying until a person supplies the forge token to
 install each new repository's read key and copy it; the host keeps no token. Unavailable or
 malformed publications withhold carrying with `cannot-say` and an explanation naming the refused
@@ -255,15 +333,19 @@ carried, independently of its last central distance.
 each copy: `hostTakingDone`, `hostTakingTotal`, and the fixed UTC start time `hostTakingSince` in
 `Projects` and `WatchProjects`. The counts are absent while the signed repositories are being
 counted; all three fields are absent in other states. `waiting-for-token` means a token is still
-needed, including when a copy failed and its repository's reason explains why.
-Root's `porelo-host org status` answers during the run. Current unlocked project members can read
+needed, including when a copy failed and its repository's reason explains why. Root's `porelo-host org status` answers during the run.
+
+Current unlocked project members can read
 progress and the last measured central distances during the run; membership ACLs are refreshed
 before any progress becomes readable. Root alone can open the follow lock, which is root-owned `0600`. A member's daemon checks the
 published follow PID, its start ticks and the machine boot identity through `/proc`. A missing,
 hidden, terminated or different process, a different boot, or an unreadable identity reports
-`cannot-say`. These identity fields remain inside the member publication. An older Porelo also reports `cannot-say`
-while `taking` is on disk.
-A non-root admin reading a saved `taking` row receives `cannot-say` because it cannot tell a live run from a stopped one, without opening the follow lock.
+`cannot-say`.
+
+These identity fields remain inside the member publication. An older Porelo also reports `cannot-say`
+while `taking` is on disk. A non-root admin reading a saved `taking` row receives `cannot-say` because it cannot tell a live run from a stopped one, without opening the follow lock.
+
+### Conversation before the first task
 
 A project the host carries and the person has not taken on this machine yet lists the host's room as its
 conversation when the host names a homeserver for it, not ready until it is set up. `SetUpMessages(project)` takes the project first, as its first start
@@ -280,77 +362,114 @@ the local mirror or the head fetched from the host's forge into Porelo's own sto
 fields. They are claims in the commit, not a signature or approval judgment.
 Titles and makers are bounded plain text for display; clients must render them as text.
 
-A reply is one varlink message (4 MiB), and no project is refused for having more open pull requests than one holds.
-When the rows do not fit, `pullRequests` and `ended` hold the first of them and `paged` says how many each list holds
+### Paging and saved readings
+
+A reply is one varlink message (4 MiB). More rows than fit one message do not refuse a project. When the rows do not fit, `pullRequests` and `ended` hold the first of them and `paged` says how many each list holds
 in all, names the `reading` and gives `next`; `PullRequestsPage(project, reading, from)` with that `next` answers the
-following rows and its own `next`, until a page has none. Positions run through `pullRequests` and then `ended`, so
+following rows and its own `next`, until a page has none.
+
+Positions run through `pullRequests` and then `ended`, so
 appending each page's two lists to the first reply's gives each list whole, every row once, in order. A reading is the
 one forge read the first reply answered, a `PullRequests` reply or a watch's snapshot: the daemon keeps it ten
-minutes, and at most its 16 newest. A reading no longer kept, or one of another project, answers
+minutes, and at most its 16 newest.
+
+A reading no longer kept, or one of another project, answers
 `PullRequestsReadingGone`, and the client asks `PullRequests` again; a position the daemon did not give answers
 `InvalidParameter` naming `from`. A reply that fits names no reading and keeps none.
+
+### Placement before reading
 
 A project carried for this person can be read before its first start places a `project.yml` on the
 machine. Before the first read, both methods take an unplaced project as a question before a start does:
 the host's helper lends a fetch token, the signed project file is verified and placed, and the file names each
-repository's copy by its central address. A watch takes once before its first round. A refused take answers
+repository's copy by its central address. A watch takes once before its first round.
+
+A refused take answers
 `HostPullRequestsRefused` with the take's reason. A project neither placed nor carried for this person is refused,
 naming the known projects, including carried ones.
+
+### Watching open and ended rows
 
 `WatchPullRequests(project)` with varlink's `more` sends an initial snapshot, then changes, polling five seconds
 after each completed round. `pullRequests` is the complete current open list; `ended` contains confirmed `merged`
 or `closed` rows once per observed transition. These events end individual rows; the watch stays open. A review
-opened and ended entirely between polls can go unseen. Without `more`, the watch answers one snapshot. A snapshot
+opened and ended entirely between polls can go unseen. Without `more`, the watch answers one snapshot.
+
+A snapshot
 that does not fit one message is paged as a `PullRequests` reply is: it carries its first rows and `paged`, it is a
 reading of its own, kept the same way, and `PullRequestsPage` gives its rest while the watch goes on; a snapshot that
 fits carries no `paged`. A newer snapshot's reading may take an older one's place, so a client still paging an older
-snapshot drops it for the newer. The stream ends only on a named error of the watch's own; `PullRequestsReadingGone`
+snapshot drops it for the newer.
+
+The stream ends only on a named error of the watch's own; `PullRequestsReadingGone`
 is only ever an answer to `PullRequestsPage`.
+
+### Tokens and commit makers
 
 Both methods read the vault entry `<name>.person` written by `porelo host forge-token`. The name and port come from
 the same bounded, root-owned plain forge-settings file that command reads. A missing or unusable entry answers
 `MissingHostForgeToken(credential, storeCommand)`, naming `porelo host forge-token`. A locked or unreadable vault is
 `HostPullRequestsRefused` with reason `vault-unreadable`. When the gate's mirror lacks a review head, the reader
 fetches exactly `refs/pull/<number>/head` from that repository's loopback copy into
-`$XDG_STATE_HOME/porelo/reviews/<project>/<repository>.git`. The fetched ref must name exactly the row's head before
+`$XDG_STATE_HOME/porelo/reviews/<project>/<repository>.git`.
+
+The fetched ref must name exactly the row's head before
 its makers are read. The person token reaches git only in its environment, with no proxy or redirects. The gate's
 mirror is never written. Neither method is available to a task through MCP: they use the person's forge identity
 to read work awaiting human judgment.
 
+### Network and process bounds
+
 HTTP stays on the configured port at `127.0.0.1`, with no proxy or redirects, a ten-second connection timeout and
 a twenty-second request timeout. Each HTTP response is limited to 32 MiB, above the largest legal page of pull
-requests, and each daemon reply to one varlink message (4 MiB), the rest in pages as above. Every page of open
+requests, and each daemon reply to one varlink message (4 MiB), the rest in pages as above.
+
+Every page of open
 pull requests is read, as far as the forge says the list goes: a forge may answer fewer than the 50 asked on every
-page, as a Forgejo whose `MAX_RESPONSE_ITEMS` is lower does, so a short page is no end. The list ends where the
+page, as a Forgejo whose `MAX_RESPONSE_ITEMS` is lower does, so a short page is no end.
+
+The list ends where the
 `Link` header names no `rel="next"` page or, without a `Link` header, where `X-Total-Count` pull requests are read;
 a forge that says neither is read to its first empty page. Only the header's word is taken, never its address: the
 next page is asked of the same forge by its number. A page that repeats a pull request already read is refused as an
-unusable answer. Maker queries allow ten seconds and 64
+unusable answer.
+
+Maker queries allow ten seconds and 64
 KiB of output. Review fetches are shallow, keep what they receive in one pack whatever its size, and allow twenty
 seconds per git command; the makers query, each fetch command and the 75 seconds a read waits for another read's
-fetch of the same repository follow the account's `machines` factor. Shown fields keep at most 1000 code points,
+fetch of the same repository follow the account's `machines` factor.
+
+Shown fields keep at most 1000 code points,
 and at most 50 help trailers are returned.
+### Partial failures and carried repositories
+
 A repository the forge answers with an error is refused alone, in the answer's `refused`, with its status, the
 path asked (`/api/v1/repos/<copy>/pulls`, never the host's address or the token) and a reason: `forge-access` for 403
 or 404 (its copy is not made yet or the person is not admitted: an administrator of the host makes it or admits
 them; the forge answers both alike), `forge` for any other status (ask again later), and `not-carried` for an earlier
-row of a repository the host no longer carries. The other repositories still answer, and a refused repository's
+row of a repository the host no longer carries.
+
+The other repositories still answer, and a refused repository's
 earlier rows are kept, not ended, until it answers again. A 401 refuses the whole read with `forge-token`: the forge
-refuses the person token, renewed with `porelo host forge-token`.
-Only the repositories the window shows as carried here are asked: those the host's published progress names taken
-(the project's own goes with the project), within those its project record names. A record names the repositories
+refuses the person token, renewed with `porelo host forge-token`. Only the repositories the window shows as carried here are asked: those the host's published progress names taken
+(the project's own goes with the project), within those its project record names.
+
+A record names the repositories
 the host's card names, and none when the card carries the whole project. Progress that does not read refuses the
-whole read with `not-carried`.
-A bound, a head whose makers cannot be read or fetched, or a forge that cannot be reached refuses the observation and ends a stream
+whole read with `not-carried`. A bound, a head whose makers cannot be read or fetched, or a forge that cannot be reached refuses the observation and ends a stream
 with a named error. Absence alone never means closed. Clients must mark retained data stale and ask again.
 
 ## A person's gathered push and pull
 
 `porelo host push <project> [<repository>...]` sends the host's approved local `main` to central; `porelo host pull
-<project> [<repository>...]` brings central `main` to local `central/main` for reconciliation in a task. These are the
-person's commands, run in their own account, replacing `porelo-host-push` and its `--pull` mode. Pull never changes
-local `main`, and a gathered push never forces central `main`. A rejected push stops before later repositories and
-brings central's missing commits back for a task to merge and obtain approval.
+<project> [<repository>...]` brings central `main` to local `central/main` for reconciliation in a task.
+
+- Run both commands in the person's account, in place of `porelo-host-push` and its `--pull` mode.
+- Pull leaves local `main` unchanged. A gathered push never forces central `main`.
+- A rejected push stops before later repositories and brings back central's missing commits for a task to merge
+  and obtain approval.
+
+### Window stream and write authentication
 
 The window offers the same gathered push through Tasks1 `PushToCentral(project, repositories)`. Repository
 selection accepts project-file keys or forge names and is optional. Its stream names each forge repository and its stage, then lists what was pushed and what was
@@ -365,44 +484,61 @@ exits nonzero; the daemon returns `CentralTokenRefused` with `forge` and `status
 credential and offers no replacement-token command. A token refused during a later transfer retains any earlier
 confirmed pushes in its answer; no rollback is claimed.
 
+### Vault, transfer and cancellation
+
 The daemon asks no passphrase, terminal or sudo password. Unlock the vault through the route it names, or store
 `<forge>.central` with `porelo vault put <forge>.central`, then retry. It uses the same checked programs and existing
 sudo rule as the command. Issuance and transfer hold one account lock so overlapping releases or a separate
 `porelo host forge-token` cannot revoke an active transfer's token. The daemon gives each Git process ten minutes
-and stops it when a streaming client disconnects. A one-shot client can finish sending while still reading. A cut-short write can have reached central; inspect it before retrying.
-Confirmed earlier pushes remain in the result of a later refusal. This release is a person's judgment and is
+and stops it when a streaming client disconnects.
+
+A one-shot client can finish sending while still reading. A cut-short write can have reached central; inspect it before retrying. Confirmed earlier pushes remain in the result of a later refusal. This release is a person's judgment and is
 never offered to a task through MCP, even when listed locally.
 
 Root publishes the forge's `name` and `git_port` in `/etc/porelo-host/forge.conf`. That checked `name` determines the
 vault entries: `<forge>.central` for the person's central token and `<forge>.person` for the freshly issued local
 token. Store the central token with `porelo vault put <forge>.central`. A missing entry in a readable vault names
 this command and runs
-nothing. A non-interactively shut vault also refuses before any process runs. At a terminal, configuration is
+nothing. A non-interactively shut vault also refuses before any process runs.
+
+At a terminal, configuration is
 validated before a passphrase is asked, and that passphrase is kept for this command only. A shut share-only host
 vault names `porelo host unlock <host>`; a device-only vault names its enrolled device. Neither gathered command
 reads a token from stdin or expands argument files.
+
+### Push configuration and Git execution
 
 The person's `$XDG_CONFIG_HOME/porelo-host/push/<project>.conf`, located through the account database, supplies `local`,
 `owner`, `central-ca`, and `repository <forge-name> <project-key> <https-url>` lines. Follow takes each key from the
 verified project file. Several keys for one forge repository repeat the row and resolve to one transfer. Existing
 `repository <forge-name> <https-url>` rows remain readable. Either name selects the same repository; unknown or
 ambiguous names and selecting one repository twice through different names refuse before transfer, naming the
-available key/name pairs. Its directories belong to the person and are not writable by others; `push` is 0700 and
+available key/name pairs.
+
+Its directories belong to the person and are not writable by others; `push` is 0700 and
 the file is 0600. Reads check opened descriptors, refuse links, pipes, NUL bytes and more than 64 KiB, and have a
 ten-second budget. The CA's entire resolved path is root's alone. Root-owned bundle links, including ancestor links
-and relative targets, use the same bounded component walk as the removal check. Without repository arguments, every
+and relative targets, use the same bounded component walk as the removal check.
+
+Without repository arguments, every
 configured repository
 is selected in file order. Git uses a private scratch directory and only the current destination's credential,
 with no redirects, hooks, credential helpers, proxies, automatic maintenance or inherited configuration. Scratch and
 active Git processes
 are cleaned on interruption. Git output is captured completely up to 16 MiB per stream; an unreadable or larger
-reply refuses without displaying a partial diagnostic. Once a process exits, its output pipes have one shared
+reply refuses without displaying a partial diagnostic.
+
+Once a process exits, its output pipes have one shared
 two-second grace period; descendants retaining a pipe cannot hold the command indefinitely.
+
+### Authentication probe
 
 The authentication check uses a root-checked `curl`, with its defaults disabled, the same central CA and credential,
 HTTPS only, and no redirects or proxies. It reads the Git receive advertisement with a fifteen-second deadline;
 captured output is bounded to 16 MiB. Authorization reaches curl only through private stdin. HTTP error bodies
 are discarded, and incomplete error bodies cannot erase an observed `401`.
+
+### Privileged token issuance
 
 The only privileged operation is the existing `porelo-host forge issue-token`, through this exact sudo rule:
 
@@ -418,9 +554,14 @@ keeps `porelo-host project check-central`, the read-only preservation check; `do
 
 ## Ask the host to follow now
 
-Run `porelo host follow` in the person's account on the host. The window runs this command through the host's
-login shell; porelod never invokes the privileged verb. It waits for one follow pass, joining a pass already
-running or requested by another person or the timer. Both waiters receive the same completion, including failure.
+| Caller | Execution |
+|---|---|
+| Person on the host | Run `porelo host follow` in their own account. |
+| Window | Run the same command through the host's login shell. |
+| porelod | Never invoke the privileged verb. |
+
+The command waits for one follow pass, joining a pass already running or requested by another person or the timer.
+Waiters for the same pass receive the same completion, including failure.
 
 The command runs checked system programs from `/`, without a shell or caller environment:
 `sudo -n /usr/sbin/porelo-host org follow-now`. The person comes from sudo's `SUDO_USER` and `SUDO_UID`, checked
@@ -435,12 +576,18 @@ There is no login, service or token argument. The fixed `porelo-host-follow.serv
 `/usr/sbin/porelo-host org follow` as root with no caller credential. The package and this sudo rule must both be
 installed; an older host program answers unavailable and the client names the update it needs.
 
+### Completion and status codes
+
 A completed pass answers `{"invocation":"<32 lowercase hex digits>","completed":true,"exitCode":0}` and exits
 with that pass's status. A failed pass carries its nonzero status in the answer and the process exit code. A
-refusal or inability to obtain a result has no completed answer and a diagnostic on stderr. Status 64 means usage
+refusal or inability to obtain a result has no completed answer and a diagnostic on stderr.
+
+Status 64 means usage
 or a missing sudo identity, 65 means refusal, 69 means unavailable, and 73 means an unsafe or inaccessible host
 file or lock; a completed pass may itself return those nonzero statuses. The client preserves the host's output
 and status; it maps an older host's unknown-verb status 64 to unavailable status 69.
+
+### Wait bounds and invocation receipts
 
 The host waits at most 660 seconds, including a ten-second account lookup bound. The person's process allows
 twelve minutes for that answer. Configuration locks are released before requesting or waiting for the pass.
@@ -457,18 +604,28 @@ it only by that path, through `sudo -n`, never with a shell, and never passes a 
 - **Start:** `porelo-host task start <task>`, standard input the task's certificate line and one line end, after
   Porelo has checked the certificate itself. Exit 0: standard output is the forge token alone, or empty on a host
   without a forge; one trailing line end is not part of it. Porelo keeps the token in the task's vault entries for
-  its gate, never in the container or a file. Any other exit fails the start: 69 is answered as 69, every other
-  code as 65. Porelo shows the helper's standard error, never its standard output.
+  its gate, never in the container or a file.
+
+  Any other exit fails the start: 69 is answered as 69, every other
+  code as 65.
+
+  Porelo shows the helper's standard error, never its standard output.
 - **End:** removing the task runs `porelo-host task end <project> <task>`, which answers
   `{"task":"<task>","ended":true}`; any other answer is reported as not ended.
 - **Record and token:** the host records a task as `/var/lib/porelo-host/tasks/<login>/<project>/<task>.json`, the
   project taken from the certificate's principal (`default` for a task started uncertified), and names its forge
-  token `porelo-task-<project>_<task>`; a project never holds `_`. So one person's tasks of one name in two projects
-  keep their own record and token, and neither's start or end touches the other's. A record of the earlier layout,
+  token `porelo-task-<project>_<task>`; a project never holds `_`.
+
+  So one person's tasks of one name in two projects
+  keep their own record and token, and neither's start or end touches the other's.
+
+  A record of the earlier layout,
   `tasks/<login>/<task>.json`, is still listed and swept, and ended by its token `porelo-task-<task>` when its
   certificate names the project the end names; such records are not moved.
 - **Show:** `porelo task certificate <fingerprint>` asks `porelo-host task show <fingerprint>` for a
   certificate this machine did not keep, and does not believe an answer naming another key.
+
+### Certificate verifier
 
 The helper has Porelo judge the certificate before it records anything, run as root's throwaway user with no home,
 vault or network; it reads only the files its flags name and writes nothing:
@@ -478,9 +635,11 @@ porelo task check-certificate --task <task> --login <login> --keys <file> [--krl
 ```
 
 - **`--keys`** is the person's keys in force, one OpenSSH public key line each, as the host applied them from its
-  verified organization; an empty file refuses every certificate. **`--krl`** is the revocation list in force.
+  verified organization; an empty file refuses every certificate.
+
+  **`--krl`** is the revocation list in force.
 - **`--most-days`** is the longest a certificate may hold, in whole days from 1 to 3650, 7 without it; the host
-  passes its own `certificate_days` from [`host.yml`](configuration.md#the-hosts-settings), never a person's.
+  passes its own `certificate_days` from [`host.yml`](configuration-details.md#the-hosts-settings), never a person's.
 - **Standard input** is one line of at most 16 KiB, ending in at most one line end; anything longer, a second line
   or no line is refused before anything parses it.
 - **Accepted** only as `porelo task start` issues it: one `ssh-ed25519-cert-v01@openssh.com` user certificate,
@@ -506,18 +665,24 @@ porelo task check-certificate --task <task> --login <login> --keys <file> [--krl
 
 ## A task started without a certificate on a host in test mode
 
-A measuring host has no applied organization and no certifier, so no task could start there. Only root switches
-on test mode: its role writes `/etc/porelo-host/test-mode.json` at `up`, `{"v": 1, "switches":
+### Switch file and discovery
+
+A measuring host has no applied organization or certifier. Only root enables test mode: its role writes `/etc/porelo-host/test-mode.json` at `up`, `{"v": 1, "switches":
 ["start-uncertified"], "why": "<text>"}`, and removes it at `down`. The host acts on it only as a regular file, not a
 link, root's, mode `0600`, in root's directories that neither group nor others can write; a file that is missing,
 of another `v`, unreadable or failing a check holds no switch, never all, and a name the host does not know is
-ignored. `sudo porelo-host test-switches --json` answers `{"switches": [...]}`. Where a start gets no certificate,
+ignored. `sudo porelo-host test-switches --json` answers `{"switches": [...]}`.
+
+### Start behavior
+
+Where a start gets no certificate,
 Porelo asks it; without `start-uncertified` it refuses as before. With it, Porelo warns on standard error that the
 task starts **without** a certificate and that what it passes on is vouched for by nobody, asks "Start the task
 without the check? y/N" at a terminal, and takes `--yes` as the answer; without a terminal and without `--yes` it
-refuses. It then runs `porelo-host task start <task>` with an empty standard input, which the host accepts only
-while the switch holds, for a person in `porelo-people` and the project `default`, and records as uncertified.
-No flag of Porelo's turns the check off on a host that is not in test mode, and a start through the daemon is
+refuses.
+
+It then runs `porelo-host task start <task>` with an empty standard input, which the host accepts only
+while the switch holds, for a person in `porelo-people` and the project `default`, and records as uncertified. No flag of Porelo's turns the check off on a host that is not in test mode, and a start through the daemon is
 refused as before.
 
 ## A push judged when it arrives
@@ -543,23 +708,33 @@ porelo commit verify --repository <git-dir> --signers signers --certifiers certi
   without any header whose name starts with `gpgsig` - however the commit is dated: a person's by a key in force,
   verified as git verifies it by each principal `ssh-keygen -Y find-principals` names for the key's lines, a
   task's through its certificate from a certifier, valid now, for `task:<project>:<task>`, or a task's plain key whose
-  recorded certificate would itself be accepted; nothing the KRL revokes. Anything else is refused, and a deleted ref judges
+  recorded certificate would itself be accepted; nothing the KRL revokes.
+
+  Anything else is refused, and a deleted ref judges
   nothing.
 - **The pushed objects are read through the quarantine git gives the hook**; no other git configuration, hook or
   proxy of the account takes effect.
 - **Exit 0 lets the push in; 65 refuses it**, with one line per refused commit on standard error, `<commit>
-  <reason>`, which the hook may show the pusher. Every commit is judged, however many the push brings, so all
+  <reason>`, which the hook may show the pusher.
+
+  Every commit is judged, however many the push brings, so all
   refusals are named at once. The JSON answer on standard output is every verdict with its signer, for the host to
   record; its fields are in [Commands](commands.md#commit).
 - **The commits are walked in windows of 4096**, each handed on as it is judged, so neither the verifier nor the
-  host keeps a list of the push in memory. Every window walks against the refs as they stood when the walk began,
-  so a ref that lands meanwhile hides no commit of the push; refs that cannot be read whole refuse it. Root stages
+  host keeps a list of the push in memory.
+
+  Every window walks against the refs as they stood when the walk began,
+  so a ref that lands meanwhile hides no commit of the push; refs that cannot be read whole refuse it.
+
+  Root stages
   the verdicts it reads under `/var/lib/porelo-host/push`, on disk, not in `/run`, and removes them once the push
-  is answered; a judgement first removes those a killed porelo-host left, older than its own deadline, and names
+  is answered; a judgment first removes those a killed porelo-host left, older than its own deadline, and names
   in its log a folder that cannot be removed.
 - **The pusher sees the first 100 refused commits and how many more are refused.**
 - **The worker may run 270 seconds and the host waits 280** for it, both times the host's `machines` factor from
   `/etc/porelo-host/host.yml`.
+
+### Forge verification badges
 
 The host's forge itself shows these commits as unverified (`no_gpg_keys_found`): Forgejo counts an SSH signature only
 for a key its account holder verified by signing a token in the forge's web settings, which neither the follow nor a
@@ -568,34 +743,41 @@ meant: the push judge above is the check, and the forge's badge is not.
 
 ## Reading a repository's arrivals
 
-Root's push judge appends accepted commit judgements to its private ledger at
+Root's push judge appends accepted commit judgments to its private ledger at
 `/var/lib/porelo-host/arrivals/<project>/<repository>.jsonl` and publishes a complete snapshot at
 `/etc/porelo-host/organization/arrivals/<project>/<repository>.jsonl`. Each UTF-8 JSON line carries the
 recorded `verdict` and UTC `arrived` time. An `accepted` row also carries `commit`, `ref`, and the
 verifier's `signer` object; `migrated` rows identify commits predating the judge, and an `armed` row
-marks installation of the hook. Reading preserves those historical judgements without verifying
-signatures again. The snapshot records the pre-receive judgement, not proof that the forge subsequently
+marks installation of the hook. Reading preserves those historical judgments without verifying
+signatures again. The snapshot records the pre-receive judgment, not proof that the forge subsequently
 updated a ref.
+
+### Publication and reader admission
 
 The snapshot is root-owned, created with mode 0600 and granted named-user read ACLs through the host's
 existing publication helper. Readers are the applied project's unlocked members whose host person
 records are unlocked and not pending, whose cards are present, unrevoked and unexpired in both the
 applied organization and person files, and whose local accounts exist. The ACL mask permits read only;
-others have no access. Publication directories permit traversal without listing (0711). Follow
+others have no access. Publication directories permit traversal without listing (0711).
+
+Follow
 revokes former readers before slow reconciliation and rebuilds snapshots from private ledgers, so an
 upgrade or a membership change needs no new push. Taking off a repository or removing a project
-revokes its publication before deleting private history. A failed publication leaves the answer unavailable.
-If revoking old snapshots fails, their directory stays closed and further publication is refused
+revokes its publication before deleting private history. A failed publication leaves the answer unavailable. If revoking old snapshots fails, their directory stays closed and further publication is refused
 until root repairs the failure and runs `porelo-host org follow` successfully. Complete ledgers are
-streamed when published. Follow scans the private ledger through its locked descriptor with a 128 KiB
+streamed when published.
+
+Follow scans the private ledger through its locked descriptor with a 128 KiB
 bound per line, so ledger growth never prevents another judged push or follow. Arming records pre-hook
 commits and the hook marker privately; the same follow publishes them after admission is complete.
 
+### Daemon reading
+
 Porelod's Tasks1 `Arrivals(project, repository)` reads that file directly, without sudo or a host
 script. It accepts only a regular root-owned file under root-owned directories, with no symlinks and
-no group or other write permission anywhere in the path, using the same checks as central state.
-`state: read` carries `entries` in ledger order. Missing, unreadable, unsafe, oversized or malformed
+no group or other write permission anywhere in the path, using the same checks as central state. `state: read` carries `entries` in ledger order. Missing, unreadable, unsafe, oversized or malformed
 data yields `state: cannot-say`, a named `why`, and no entries; it never means that nothing arrived.
+
 The reader accepts at most 16 MiB, independently of the host's complete publication. An empty file
 is unavailable: an armed repository without commits has an `armed` row. Repository names use the
 forge's lowercase on-disk spelling; callers may use the repository's display casing. A task's MCP
@@ -615,11 +797,15 @@ It asks:
 | `porelo vault put NAME --json` | `{"name", "stored"}` alone on standard output, every other line on standard error; `stored` is false when the entry already held exactly this value, kind and settings, and then nothing is written. The same for `--from-file` and standard input. No part of the value is printed. The play reports a put as changed only where `stored` is true. |
 | `porelo vault status` | Exit 0 open, 3 shut, 4 no vault, 70 for a file that is not a vault. `--json` gives `{"exists", "open", "path"}`. "Open" is proved by reading the vault with what the account keeps. |
 
-**A person locked out.** [Root's person maintenance](#roots-person-maintenance) removes admission and keeps
+### A person locked out
+
+ [Root's person maintenance](#roots-person-maintenance) removes admission and keeps
 the record for retry on failure. Vault cleanup runs as the person, without a terminal or input, only after
 all their tasks have stopped.
 
-**A host nobody sits at.** The second play stops when `porelo vault status` answers 3 or 4, and the vault is
+### A host nobody sits at
+
+ The second play stops when `porelo vault status` answers 3 or 4, and the vault is
 opened from outside: on their own machine a person runs `porelo host unlock HOST --host-key SHA256:... --login ACCOUNT`,
 which derives the share with their key and sends it over ssh, and makes the vault when there is none, as
 [Credentials](credentials.md) says. A host vault has no passphrase and never asks for one.
