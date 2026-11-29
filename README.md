@@ -7,17 +7,25 @@
 
 ### Sandboxing AI agents in YOLO mode using Podman and native Java/GraalVM.
 
-Normally, an AI agent will stop and ask you: "Can I edit this file?" or "Can I run this terminal command?". 
-In YOLO mode, it skips those questions and directly modifies code, deletes files, installs packages, 
-or runs terminal scripts completely unattended.
+Porelo lets an AI agent work in YOLO mode - editing and deleting files, installing packages and running commands
+without asking you first - and keeps your machine safe while it does.
 
-Porelo makes that safe anyway: It runs each agent inside a hardened, rootless container with default-deny
-outbound networking, a credential vault that keeps real keys on the host, a git checkpoint for every run, and
-a desktop notification path for live allow/deny decisions.
+- **A hardened, rootless container per agent**, with outbound network denied by default.
+- **Real keys stay on the host**, in a credential vault.
+- **A git checkpoint for every run.**
+- **Live allow or deny decisions** through a desktop notification.
+- **Interactive or unattended:** in a shell, or headless.
+- **A Flutter client supervises the agents**, wherever they run :construction:
 
-Use the agent as you want: Work locally: interactive in a shell, or headless and unattended.
+For example, a test in your repository fails and you ask Claude Code to fix it:
 
-Supervise agents from a Flutter client — wherever they run :construction:
+```sh
+cd ~/src/my-repository
+porelo task start --agent claude   # Claude Code starts in a container with this repository
+porelo approve                     # afterwards: shows what it changed and asks before taking it
+```
+
+Only on your yes does its commit arrive in your checkout, as a branch of its own beside yours.
 
 **Documentation: [porelo-ai.github.io/core](https://porelo-ai.github.io/core/)**, one chapter of
 [all of Porelo's documentation](https://porelo-ai.github.io).
@@ -27,24 +35,6 @@ Supervise agents from a Flutter client — wherever they run :construction:
 > ruleset loaded into the container's network namespace, OCI hooks, user namespaces,
 > the kernel keyring — none of which exists on macOS or Windows, where a container
 > runtime would put all of it on the far side of a virtual machine.
-
-### What it guarantees
-
-- **Fail-closed egress** — a default-deny firewall is loaded into the container's network namespace before the
-  agent runs; if it cannot be loaded, the container does not start. A project names what its build may reach,
-  e.g. `egress: {sets: [maven]}`, and nothing else resolves.
-- **The key stays on the host** — the container holds a task-scoped stand-in token; a proxy swaps in the real
-  credential on the way out, and a subscription sign-in is renewed on the host. No task holds a key for git.
-- **Work leaves only through the gate** — a task pushes to a gate on the host; in a `guarded` project nothing
-  reaches your repository until you approve it, and an `online` one passes only the task's own branch on.
-- **Nothing to escalate to** — a rootless container, every capability dropped but the two Porelo's own session needs, none for the agent, `no-new-privileges`.
-- **An agent is a package** — its own `.deb`/`.rpm` with its CLI pinned by checksum; Porelo names no agent in its
-  code.
-
-> Porelo is inspired by [Terok AI](https://github.com/terok-ai/terok) — not a fork and not a port, but it owes that
-project a great deal: the architecture, and a lot of hard-won knowledge about how podman, nftables and D-Bus actually
-behave. Big kudos to its developers. If you are more at home in Python, use it. It's a cool project!
-Why build this rather than use it? See [why](doc/why.md)
 
 ## Supported providers and agents
 
@@ -135,6 +125,24 @@ window runs on Windows, as a ZIP or an MSIX: see [the window's chapter](https://
 for both and how to check them.
 
 [Getting started](doc/getting-started.md) explains each step and what goes wrong without it.
+
+## How it keeps an agent in its place
+
+- **Fail-closed egress** — a default-deny firewall is loaded into the container's network namespace before the
+  agent runs; if it cannot be loaded, the container does not start. A project names what its build may reach,
+  e.g. `egress: {sets: [maven]}`, and nothing else resolves.
+- **The key stays on the host** — the container holds a task-scoped stand-in token; a proxy swaps in the real
+  credential on the way out, and a subscription sign-in is renewed on the host. No task holds a key for git.
+- **Work leaves only through the gate** — a task pushes to a gate on the host; in a `guarded` project nothing
+  reaches your repository until you approve it, and an `online` one passes only the task's own branch on.
+- **Nothing to escalate to** — a rootless container, every capability dropped but the two Porelo's own session needs, none for the agent, `no-new-privileges`.
+- **An agent is a package** — its own `.deb`/`.rpm` with its CLI pinned by checksum; Porelo names no agent in its
+  code.
+
+> Porelo is inspired by [Terok AI](https://github.com/terok-ai/terok) — not a fork and not a port, but it owes that
+project a great deal: the architecture, and a lot of hard-won knowledge about how podman, nftables and D-Bus actually
+behave. Big kudos to its developers. If you are more at home in Python, use it. It's a cool project!
+Why build this rather than use it? See [why](doc/why.md)
 
 ## Documentation
 
