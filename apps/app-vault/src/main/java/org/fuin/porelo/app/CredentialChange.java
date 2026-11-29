@@ -3,9 +3,11 @@ package org.fuin.porelo.app;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
+import org.fuin.porelo.supervisor.Grants;
 import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.vault.VaultException;
 import org.fuin.porelo.vault.VaultFile;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Removes a vault entry, or replaces its value, for a caller that cannot be asked anything: the
@@ -114,7 +116,7 @@ public final class CredentialChange {
         final VaultFile.Opener opener = opener(name);
         final Map<String, VaultEntry> held = context.vault().read(opener);
         requireCredential(held, name);
-        if (VaultRemoveCommand.needsTheService(held, name)) {
+        if (needsTheService(held, name)) {
             throw new Refused(Reason.GRANTED, name);
         }
         requireNotBorrowed(name);
@@ -126,10 +128,10 @@ public final class CredentialChange {
                             // removed it since.
                             requireCredential(entries, name);
                             // A grant made since the first read must be ended at its service too.
-                            if (VaultRemoveCommand.needsTheService(entries, name)) {
+                            if (needsTheService(entries, name)) {
                                 throw new Refused(Reason.GRANTED, name);
                             }
-                            VaultRemoveCommand.removeFrom(entries, name);
+                            removeFrom(entries, name);
                             return entries;
                         });
     }
@@ -153,7 +155,7 @@ public final class CredentialChange {
                 .update(
                         opener,
                         entries ->
-                                VaultPutCommand.replace(
+                                VaultPutting.replace(
                                         entries,
                                         name,
                                         // From the entry as it stands under the lock: its kind and
@@ -169,14 +171,11 @@ public final class CredentialChange {
             // must not quietly write.
             throw new Refused(Reason.NO_VALUE, name);
         }
-        String value = VaultPutCommand.fileValue(given, before.type());
+        String value = VaultPutting.fileValue(given, before.type());
         String type = before.type();
         if (org.fuin.porelo.vault.OpenSshPrivateKey.looksLikeAnyPrivateKey(value)) {
             try {
-                value = org.fuin.porelo.vault.StoredKey.toStore(value);
-                // Read back before it is stored, as 'vault put' does: a key that cannot sign is
-                // refused now rather than at the first fetch.
-                org.fuin.porelo.vault.StoredKey.of(value, name);
+                value = VaultPutting.checkedKey(value, name).value();
             } catch (VaultException ex) {
                 throw new Refused(Reason.VALUE_UNREADABLE, name);
             }
@@ -235,5 +234,52 @@ public final class CredentialChange {
                                         || name.equals(task.agent()))
                 .map(TaskInventory.Task::name)
                 .toList();
+    }
+
+    /**
+     * Removes an entry with what was kept for it: its grant, a sign-in's client secret and the
+     * client registered for it.
+     *
+     * @param entries What the vault holds; changed in place.
+     * @param name The entry.
+     * @return Whether anything was there to remove.
+     */
+    static boolean removeFrom(final java.util.Map<String, VaultEntry> entries, final String name) {
+        boolean removed = entries.remove(name) != null;
+        removed |= entries.remove(TaskSecrets.GRANT_PREFIX + name) != null;
+        removed |= entries.remove(TaskSecrets.CLIENT_SECRET_PREFIX + name) != null;
+        removed |= entries.remove(VaultNames.REGISTRATION_PREFIX + name) != null;
+        return removed;
+    }
+
+    /**
+     * Says whether removing an entry first needs its service told: a grant a person gave, a token
+     * nothing here can revoke, or a client registered there.
+     *
+     * @param entries What the vault holds.
+     * @param name The entry.
+     * @return Whether a caller that cannot reach a person must leave the removal to the terminal.
+     */
+    private static boolean needsTheService(
+            final java.util.Map<String, VaultEntry> entries, final String name) {
+        final VaultEntry grant = entries.get(TaskSecrets.GRANT_PREFIX + name);
+        final VaultEntry entry = entries.get(name);
+        return (grant != null && !ownSignIn(grant, entry))
+                || entries.containsKey(VaultNames.REGISTRATION_PREFIX + name);
+    }
+
+    /**
+     * Tells what renews an agent's own sign-in from a person's grant: both are kept as a refresh
+     * token, and only the entry beside it says which. The former is only forgotten on removal; the
+     * latter is revoked at its service.
+     *
+     * @param grant The refresh token kept for the entry, or {@code null}.
+     * @param entry The entry the refresh token is kept for, or {@code null}.
+     * @return Whether {@code grant} renews an agent's own sign-in.
+     */
+    static boolean ownSignIn(final @Nullable VaultEntry grant, final @Nullable VaultEntry entry) {
+        return grant != null
+                && LoginCredentials.REFRESH.equals(grant.type())
+                && !(entry != null && Grants.isGrant(entry.type()));
     }
 }

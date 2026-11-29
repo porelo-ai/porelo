@@ -255,7 +255,7 @@ class CredentialChangeTest {
                         "svc",
                         new VaultEntry("-", "oauth-device"),
                         TaskSecrets.GRANT_PREFIX + "svc",
-                        new VaultEntry(VALUE, VaultAuthorizeCommand.HELD)));
+                        new VaultEntry(VALUE, CredentialLifetime.HELD)));
         final CredentialChange change = new CredentialChange(context, List::of);
 
         final CredentialChange.Refused refused =

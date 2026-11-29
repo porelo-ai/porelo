@@ -105,7 +105,7 @@ class VaultRemoveCommandTest {
                                 "forge",
                                 new VaultEntry("example-token", "oauth-device"),
                                 TaskSecrets.GRANT_PREFIX + "forge",
-                                new VaultEntry("example-grant", VaultAuthorizeCommand.HELD)),
+                                new VaultEntry("example-grant", CredentialLifetime.HELD)),
                         PASSPHRASE);
         try {
             assertThat(execute(context, "vault", "remove", "forge"))
@@ -166,7 +166,7 @@ class VaultRemoveCommandTest {
                                                     base + "/revoke"))),
                             PASSPHRASE);
             keyring.store(PASSPHRASE);
-            VaultAuthorizeCommand.keep(context, "forge", "rt-1");
+            VaultAuthorizing.of(context).keep("forge", "rt-1");
 
             assertThat(execute(context, "vault", "remove", "forge")).as(err.toString()).isZero();
 
@@ -236,7 +236,7 @@ class VaultRemoveCommandTest {
                                                     "token_url",
                                                     "https://github.com/login/oauth/access_token")),
                                     TaskSecrets.GRANT_PREFIX + "copilot",
-                                    new VaultEntry("gho_1", VaultAuthorizeCommand.HELD, Map.of())),
+                                    new VaultEntry("gho_1", CredentialLifetime.HELD, Map.of())),
                             PASSPHRASE);
             keyring.store(PASSPHRASE);
 

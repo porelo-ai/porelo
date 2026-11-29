@@ -30,11 +30,11 @@ class VaultAuthorizeCommandTest {
                         new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),
                         arguments -> 0);
 
-        assertThat(VaultAuthorizeCommand.http(context).connectTimeout())
+        assertThat(VaultAuthorizing.http(context).connectTimeout())
                 .as("at the factor 1.0")
                 .contains(Duration.ofSeconds(30));
         assertThat(
-                        VaultAuthorizeCommand.http(
+                        VaultAuthorizing.http(
                                         context.withAccount(
                                                 AccountConfig.read(
                                                         new java.io.StringReader(
@@ -80,8 +80,8 @@ class VaultAuthorizeCommandTest {
                                                 + "  polling: 10\n  retries: 10\n"),
                                 "t"));
 
-        final VaultAuthorizeCommand.Flow flow = VaultAuthorizeCommand.flowFor(factored, "service");
-        final VaultAuthorizeCommand.Shown shown = flow.start();
+        final VaultAuthorizing.Flow flow = VaultAuthorizing.flowFor(factored, "service");
+        final VaultAuthorizing.Shown shown = flow.start();
         try {
             assertThat(shown.expiresIn()).isEqualTo(Duration.ofMinutes(10));
         } finally {
@@ -240,31 +240,32 @@ class VaultAuthorizeCommandTest {
             context.vault().write(Map.of(), PASSPHRASE);
             keyring.store(PASSPHRASE);
 
-            final VaultAuthorizeCommand.Kept lasting =
-                    VaultAuthorizeCommand.keepGranted(
-                            context,
-                            "copilot",
-                            new DeviceGrant.Outcome("granted", null, "gho_1", null));
-            final VaultAuthorizeCommand.Kept hourly =
-                    VaultAuthorizeCommand.keepGranted(
-                            context,
-                            "hourly",
-                            new DeviceGrant.Outcome("granted", null, "at-1", Duration.ofHours(1)));
-            final VaultAuthorizeCommand.Kept renewed =
-                    VaultAuthorizeCommand.keepGranted(
-                            context,
-                            "forge",
-                            new DeviceGrant.Outcome(
-                                    "granted", "rt-1", "at-1", Duration.ofHours(1)));
+            final VaultAuthorizing.Kept lasting =
+                    VaultAuthorizing.of(context)
+                            .keepGranted(
+                                    "copilot",
+                                    new DeviceGrant.Outcome("granted", null, "gho_1", null));
+            final VaultAuthorizing.Kept hourly =
+                    VaultAuthorizing.of(context)
+                            .keepGranted(
+                                    "hourly",
+                                    new DeviceGrant.Outcome(
+                                            "granted", null, "at-1", Duration.ofHours(1)));
+            final VaultAuthorizing.Kept renewed =
+                    VaultAuthorizing.of(context)
+                            .keepGranted(
+                                    "forge",
+                                    new DeviceGrant.Outcome(
+                                            "granted", "rt-1", "at-1", Duration.ofHours(1)));
 
             assertThat(lasting.kept()).isTrue();
             assertThat(lasting.detail()).contains("does not expire").contains("cannot revoke");
             assertThat(hourly.kept()).isFalse();
             assertThat(hourly.detail()).contains("no refresh token");
-            assertThat(renewed).isEqualTo(new VaultAuthorizeCommand.Kept(true, ""));
+            assertThat(renewed).isEqualTo(new VaultAuthorizing.Kept(true, ""));
             final Map<String, org.fuin.porelo.vault.VaultEntry> grants =
                     context.readableGrants().orElseThrow();
-            assertThat(grants.get("copilot").type()).isEqualTo(VaultAuthorizeCommand.HELD);
+            assertThat(grants.get("copilot").type()).isEqualTo(CredentialLifetime.HELD);
             assertThat(grants.get("copilot").value()).isEqualTo("gho_1");
             assertThat(grants.get("forge").type()).isEqualTo("refresh-token");
             assertThat(grants).doesNotContainKey("hourly");
@@ -298,16 +299,16 @@ class VaultAuthorizeCommandTest {
                         "USER_SCOPED");
         VaultShare.keep(context.paths(), share, Duration.ofMinutes(5));
         try {
-            final VaultAuthorizeCommand.Kept kept =
-                    VaultAuthorizeCommand.keepGranted(
-                            context,
-                            "forge",
-                            new DeviceGrant.Outcome(
-                                    "granted", "rt-1", "at-1", Duration.ofHours(1)));
+            final VaultAuthorizing.Kept kept =
+                    VaultAuthorizing.of(context)
+                            .keepGranted(
+                                    "forge",
+                                    new DeviceGrant.Outcome(
+                                            "granted", "rt-1", "at-1", Duration.ofHours(1)));
 
             assertThat(kept)
                     .as("kept with what opened the vault")
-                    .isEqualTo(new VaultAuthorizeCommand.Kept(true, ""));
+                    .isEqualTo(new VaultAuthorizing.Kept(true, ""));
             assertThat(
                             context.vault()
                                     .read(

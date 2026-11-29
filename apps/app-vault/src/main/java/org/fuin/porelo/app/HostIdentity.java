@@ -454,7 +454,7 @@ public final class HostIdentity {
         try (var left = Files.list(directory)) {
             for (final Path each : left.toList()) {
                 if (Files.isDirectory(each, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
-                    VaultPutCommand.shred(each);
+                    VaultPutting.shred(each);
                 } else {
                     Files.deleteIfExists(each);
                 }
@@ -504,7 +504,7 @@ public final class HostIdentity {
                 return null;
             } finally {
                 if (copies != null) {
-                    VaultPutCommand.shred(copies);
+                    VaultPutting.shred(copies);
                 }
             }
         };

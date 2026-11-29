@@ -1003,10 +1003,10 @@ final class VaultMethods {
                                 INTERFACE + ".StreamRequired", Map.of("method", "Authorize"));
                     }
                     final String name = text(parameters, "name");
-                    final org.fuin.porelo.app.VaultAuthorizeCommand.Flow grant;
-                    final org.fuin.porelo.app.VaultAuthorizeCommand.Shown started;
+                    final org.fuin.porelo.app.VaultAuthorizing.Flow grant;
+                    final org.fuin.porelo.app.VaultAuthorizing.Shown started;
                     try {
-                        grant = org.fuin.porelo.app.VaultAuthorizeCommand.flowFor(context, name);
+                        grant = org.fuin.porelo.app.VaultAuthorizing.flowFor(context, name);
                         started = grant.start();
                     } catch (IllegalArgumentException
                             | org.fuin.porelo.vault.VaultException
@@ -1034,12 +1034,11 @@ final class VaultMethods {
                                 grant.await();
                         // The same decision the terminal makes: a token that never expires is kept
                         // as it is.
-                        final org.fuin.porelo.app.VaultAuthorizeCommand.Kept kept =
+                        final org.fuin.porelo.app.VaultAuthorizing.Kept kept =
                                 "granted".equals(outcome.state())
-                                        ? org.fuin.porelo.app.VaultAuthorizeCommand.keepGranted(
-                                                context, name, outcome)
-                                        : new org.fuin.porelo.app.VaultAuthorizeCommand.Kept(
-                                                false, "");
+                                        ? org.fuin.porelo.app.VaultAuthorizing.of(context)
+                                                .keepGranted(name, outcome)
+                                        : new org.fuin.porelo.app.VaultAuthorizing.Kept(false, "");
                         if ("granted".equals(outcome.state()) && !kept.kept()) {
                             replies.last(
                                     Map.of(

@@ -237,7 +237,7 @@ public class HostForgeTokenCommand implements Callable<Integer>, PoreloFactory.C
                     .update(
                             opener.get(),
                             entries ->
-                                    VaultPutCommand.replace(
+                                    VaultPutting.replace(
                                             entries, entryName, VaultEntry.of(secret)));
         } catch (final VaultException ex) {
             err.println("porelo: the vault refused the person's forge token; unlock it and retry");

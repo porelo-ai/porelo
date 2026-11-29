@@ -83,7 +83,7 @@ class VaultPutCommandTest {
                 TaskSecrets.CLIENT_SECRET_PREFIX + "google-sign-in",
                 org.fuin.porelo.vault.VaultEntry.of("client-secret-1"));
 
-        VaultPutCommand.replace(
+        VaultPutting.replace(
                 entries, "google-sign-in", org.fuin.porelo.vault.VaultEntry.of("a-key"));
 
         assertThat(entries)
@@ -104,10 +104,10 @@ class VaultPutCommandTest {
                 new org.fuin.porelo.vault.VaultEntry(
                         "sk-a-key-long-enough", "api-key", java.util.Map.of("region", "eu"));
 
-        assertThat(VaultPutCommand.put(vault, passphrase, "anthropic", key)).isTrue();
+        assertThat(VaultPutting.put(vault, passphrase, "anthropic", key)).isTrue();
         final byte[] before = java.nio.file.Files.readAllBytes(file);
         assertThat(
-                        VaultPutCommand.put(
+                        VaultPutting.put(
                                 vault,
                                 passphrase,
                                 "anthropic",
@@ -120,7 +120,7 @@ class VaultPutCommandTest {
         assertThat(java.nio.file.Files.readAllBytes(file)).isEqualTo(before);
 
         assertThat(
-                        VaultPutCommand.put(
+                        VaultPutting.put(
                                 vault,
                                 passphrase,
                                 "anthropic",
@@ -129,7 +129,7 @@ class VaultPutCommandTest {
                 .as("a setting dropped is a change")
                 .isTrue();
         assertThat(
-                        VaultPutCommand.put(
+                        VaultPutting.put(
                                 vault,
                                 passphrase,
                                 "anthropic",
@@ -144,7 +144,7 @@ class VaultPutCommandTest {
 
         // A token file an editor saved ends in a newline: read raw, it was another value than the
         // same token piped in, and a second put by file after one by pipe was a change.
-        assertThat(VaultPutCommand.fileValue("sk-a-key-long-enough\n", "api-key"))
+        assertThat(VaultPutting.fileValue("sk-a-key-long-enough\n", "api-key"))
                 .isEqualTo(
                         VaultPutCommand.valueFrom(
                                 "anthropic",
@@ -154,12 +154,12 @@ class VaultPutCommandTest {
                                                 .getBytes(java.nio.charset.StandardCharsets.UTF_8)),
                                 "api-key",
                                 noTerminal()));
-        assertThat(VaultPutCommand.fileValue("", org.fuin.porelo.supervisor.DeviceGrant.KIND))
+        assertThat(VaultPutting.fileValue("", org.fuin.porelo.supervisor.DeviceGrant.KIND))
                 .as("an empty grant's file is a public client, as an empty answer is")
                 .isEqualTo(GrantEntry.NO_SECRET);
         final String key =
                 "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaA==\n-----END OPENSSH PRIVATE KEY-----\n";
-        assertThat(VaultPutCommand.fileValue(key, null))
+        assertThat(VaultPutting.fileValue(key, null))
                 .as("a key is the vault's to read, whole")
                 .isEqualTo(key);
     }
@@ -183,7 +183,7 @@ class VaultPutCommandTest {
                 });
 
         assertThat(
-                        VaultPutCommand.put(
+                        VaultPutting.put(
                                 vault,
                                 passphrase,
                                 "google-sign-in",
@@ -311,12 +311,12 @@ class VaultPutCommandTest {
                         "Client secret for 'github-copilot' (none for a public client: press Enter): ");
         assertThat(VaultPutCommand.prompt("anthropic", "api-key"))
                 .startsWith("Value for 'anthropic' (");
-        assertThat(VaultPutCommand.grantValue("", "oauth-device"))
+        assertThat(VaultPutting.grantValue("", "oauth-device"))
                 .as("a public client")
                 .isEqualTo("-");
-        assertThat(VaultPutCommand.grantValue("", "oauth-code")).isEqualTo("-");
-        assertThat(VaultPutCommand.grantValue("s3cret", "oauth-device")).isEqualTo("s3cret");
-        assertThat(VaultPutCommand.grantValue("", "api-key")).as("a key is never empty").isEmpty();
+        assertThat(VaultPutting.grantValue("", "oauth-code")).isEqualTo("-");
+        assertThat(VaultPutting.grantValue("s3cret", "oauth-device")).isEqualTo("s3cret");
+        assertThat(VaultPutting.grantValue("", "api-key")).as("a key is never empty").isEmpty();
     }
 
     private static org.fuin.porelo.core.credential.Credential declared(
@@ -707,7 +707,7 @@ class VaultPutCommandTest {
         java.nio.file.Files.setPosixFilePermissions(
                 key, java.nio.file.attribute.PosixFilePermissions.fromString("r--------"));
 
-        VaultPutCommand.shred(directory);
+        VaultPutting.shred(directory);
 
         assertThat(directory).as("the key and its directory are gone").doesNotExist();
     }
@@ -1088,6 +1088,85 @@ class VaultPutCommandTest {
             assertThat(err.toString()).contains("host's identity");
         } finally {
             context.forgetTyped();
+        }
+    }
+
+    /** Runs 'vault put' of a name with the input and the extra arguments given. */
+    private int putInput(
+            final PoreloContext context,
+            final String name,
+            final java.io.InputStream input,
+            final String... more) {
+        final picocli.CommandLine command =
+                PoreloCli.commandLine(context.reading(new StandardInput(input, false)));
+        command.setOut(new java.io.PrintWriter(out));
+        command.setErr(new java.io.PrintWriter(err));
+        final java.util.List<String> all =
+                new java.util.ArrayList<>(java.util.List.of("vault", "put", name));
+        all.addAll(java.util.List.of(more));
+        return command.execute(all.toArray(String[]::new));
+    }
+
+    @Test
+    void aReservedNameIsRefusedBeforeAnyInputIsRead(
+            @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) {
+        final PoreloContext context = machine(dir);
+        final boolean[] read = {false};
+        final java.io.InputStream input =
+                new java.io.InputStream() {
+                    @Override
+                    public int read() {
+                        read[0] = true;
+                        return -1;
+                    }
+                };
+        try {
+            assertThat(putInput(context, TaskSecrets.PREFIX + "task", input)).isEqualTo(64);
+
+            assertThat(read[0]).as("standard input was read").isFalse();
+            assertThat(context.vault().read(context.requireOpener())).isEmpty();
+        } finally {
+            PoreloContext.forgetAsked();
+        }
+    }
+
+    @Test
+    void aPublicKeyFileIsRefusedWithExitSeventy(
+            @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) throws IOException {
+        final PoreloContext context = machine(dir);
+        final java.nio.file.Path file =
+                java.nio.file.Files.writeString(dir.resolve("id.pub"), "a-line-of-text");
+        try {
+            assertThat(
+                            putInput(
+                                    context,
+                                    "search-key",
+                                    java.io.InputStream.nullInputStream(),
+                                    "--from-file",
+                                    file.toString()))
+                    .isEqualTo(70);
+
+            assertThat(err.toString()).contains("public key");
+            assertThat(context.vault().read(context.requireOpener()))
+                    .doesNotContainKey("search-key");
+        } finally {
+            PoreloContext.forgetAsked();
+        }
+    }
+
+    @Test
+    void anEmptyValueIsRefusedWithExitTwoAndNothingIsStored(
+            @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) {
+        final PoreloContext context = machine(dir);
+        try {
+            assertThat(putInput(context, "search-key", java.io.InputStream.nullInputStream()))
+                    .isEqualTo(2);
+
+            assertThat(err.toString()).contains("nothing on standard input");
+            assertThat(context.vault().read(context.requireOpener()))
+                    .doesNotContainKey("search-key");
+        } finally {
+            PoreloContext.forgetAsked();
         }
     }
 }

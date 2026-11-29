@@ -21,10 +21,8 @@ import java.util.concurrent.Callable;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
-import org.fuin.porelo.vault.KernelKeyring;
 import org.fuin.porelo.vault.OpenSshPrivateKey;
 import org.fuin.porelo.vault.StdinPassphrase;
-import org.fuin.porelo.vault.StoredKey;
 import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.vault.VaultException;
 import org.fuin.porelo.vault.VaultFile;
@@ -88,7 +86,8 @@ public class HostStopSecretsCommand implements Callable<Integer>, PoreloFactory.
     @Nullable Supplier<@Nullable String> retryReader;
 
     /** Caches only a verified passphrase; replaceable where the test has no kernel keyring. */
-    java.util.function.Predicate<char[]> cache = this::cachePassphrase;
+    java.util.function.Predicate<char[]> cache =
+            passphrase -> SecretsStopping.cache(context, passphrase);
 
     @Override
     public void setContext(final PoreloContext context) {
@@ -319,16 +318,7 @@ public class HostStopSecretsCommand implements Callable<Integer>, PoreloFactory.
                         err.flush();
                         return 65;
                     }
-                    context.vault()
-                            .update(
-                                    opener.get(),
-                                    entries -> {
-                                        prepared.forEach(
-                                                (name, value) ->
-                                                        VaultPutCommand.replace(
-                                                                entries, name, value));
-                                        return entries;
-                                    });
+                    stopping().store(opener.get(), prepared);
                 } catch (final VaultException | IllegalArgumentException ex) {
                     err.println("porelo: vault put refused the keys; unlock the vault and retry");
                     err.flush();
@@ -458,8 +448,7 @@ public class HostStopSecretsCommand implements Callable<Integer>, PoreloFactory.
     }
 
     private void initAndCacheVault(final char[] passphrase, final PrintWriter err) {
-        context.vault().write(Map.of(), passphrase);
-        if (!cache.test(passphrase)) {
+        if (!stopping().initialize(passphrase)) {
             err.println(
                     "porelo: the vault was created; its passphrase could not be cached; run 'porelo vault unlock' before the next command");
             err.flush();
@@ -467,39 +456,22 @@ public class HostStopSecretsCommand implements Callable<Integer>, PoreloFactory.
     }
 
     private boolean unlockAndCacheVault(final char[] passphrase) {
-        final VaultFile vault = context.vault();
-        if (!vault.exists() || !vault.hasPassphrase() || !vault.accepts(passphrase)) {
-            return false;
-        }
-        return cache.test(passphrase);
+        return stopping().unlock(passphrase);
     }
 
-    private boolean cachePassphrase(final char[] passphrase) {
-        if (!KernelKeyring.available()) {
-            return false;
-        }
-        try {
-            new KernelKeyring(context.paths().vault().vaultKeyringKey()).store(passphrase, null);
-            return true;
-        } catch (final VaultException ex) {
-            return false;
-        }
+    private SecretsStopping stopping() {
+        return new SecretsStopping(context.vault(), cache);
     }
 
     private VaultEntry toVaultEntry(final String keyName, final String rawSecret) {
         if (OpenSshPrivateKey.looksLikeAnyPrivateKey(rawSecret)) {
-            final PrintWriter silent = new PrintWriter(java.io.Writer.nullWriter());
             final String converted;
             try {
-                converted = VaultPutCommand.converted(context, rawSecret, silent, silent);
+                converted = VaultPutting.converted(context.runner(), rawSecret, message -> {});
             } catch (final org.fuin.porelo.core.process.CommandException ex) {
                 throw new VaultException("the key could not be converted");
             }
-            if (converted == null) {
-                throw new VaultException("the key could not be converted");
-            }
-            final String stored = StoredKey.toStore(converted);
-            StoredKey.of(stored, keyName);
+            final String stored = VaultPutting.checkedKey(converted, keyName).value();
             return new VaultEntry(stored, "ssh-key", Map.of());
         }
         return VaultEntry.of(rawSecret.strip());

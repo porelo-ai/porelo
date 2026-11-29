@@ -89,7 +89,7 @@ public class VaultRemoveCommand implements Callable<Integer>, PoreloFactory.Cont
             err.flush();
             return 70;
         }
-        if (grant != null && VaultAuthorizeCommand.HELD.equals(grant.type())) {
+        if (grant != null && CredentialLifetime.HELD.equals(grant.type())) {
             // A token that never expires, granted to a public client: the service revokes it only
             // for the application's owner, which this machine is not. Forgetting it here leaves it
             // working there, so that is done only when the person says they know.
@@ -120,9 +120,7 @@ public class VaultRemoveCommand implements Callable<Integer>, PoreloFactory.Cont
                     "not revoked at the service: the token works there until it is revoked "
                             + where);
             out.flush();
-        } else if (grant != null
-                && LoginCredentials.REFRESH.equals(grant.type())
-                && !grantedByAPerson(context.credentials().get(name))) {
+        } else if (CredentialChange.ownSignIn(grant, context.credentials().get(name))) {
             // What renews an agent's own sign-in. The service has no revocation Porelo knows of;
             // the person ends the session there by signing out. Forgotten here with the token it
             // renews.
@@ -163,7 +161,7 @@ public class VaultRemoveCommand implements Callable<Integer>, PoreloFactory.Cont
                     .update(
                             opener,
                             entries -> {
-                                removed[0] = removeFrom(entries, name);
+                                removed[0] = CredentialChange.removeFrom(entries, name);
                                 return entries;
                             });
         } catch (VaultException ex) {
@@ -181,53 +179,6 @@ public class VaultRemoveCommand implements Callable<Integer>, PoreloFactory.Cont
         out.println("removed   " + name);
         out.flush();
         return 0;
-    }
-
-    /**
-     * Removes an entry with what was kept for it: its grant, a sign-in's client secret and the
-     * client registered for it.
-     *
-     * @param entries What the vault holds; changed in place.
-     * @param name The entry.
-     * @return Whether anything was there to remove.
-     */
-    static boolean removeFrom(final java.util.Map<String, VaultEntry> entries, final String name) {
-        boolean removed = entries.remove(name) != null;
-        removed |= entries.remove(TaskSecrets.GRANT_PREFIX + name) != null;
-        removed |= entries.remove(TaskSecrets.CLIENT_SECRET_PREFIX + name) != null;
-        removed |= entries.remove(VaultNames.REGISTRATION_PREFIX + name) != null;
-        return removed;
-    }
-
-    /**
-     * Says whether removing an entry first needs its service told, which only this command does: a
-     * grant a person gave, a token nothing here can revoke, or a client registered there.
-     *
-     * @param entries What the vault holds.
-     * @param name The entry.
-     * @return Whether a caller that cannot reach a person must leave the removal to this command.
-     */
-    static boolean needsTheService(
-            final java.util.Map<String, VaultEntry> entries, final String name) {
-        final VaultEntry grant = entries.get(TaskSecrets.GRANT_PREFIX + name);
-        // What renews an agent's own sign-in is only forgotten here, as the command does.
-        final boolean ownSignIn =
-                grant != null
-                        && LoginCredentials.REFRESH.equals(grant.type())
-                        && !grantedByAPerson(entries.get(name));
-        return (grant != null && !ownSignIn)
-                || entries.containsKey(VaultNames.REGISTRATION_PREFIX + name);
-    }
-
-    /**
-     * Tells a person's grant from what renews an agent's own sign-in: both are kept as a refresh
-     * token, and only the entry beside it says which, so only a grant is revoked at its service.
-     *
-     * @param entry The entry the refresh token is kept for, or {@code null}.
-     * @return true when the entry is of a kind a person grants.
-     */
-    private static boolean grantedByAPerson(@Nullable VaultEntry entry) {
-        return entry != null && Grants.isGrant(entry.type());
     }
 
     /**
@@ -253,7 +204,7 @@ public class VaultRemoveCommand implements Callable<Integer>, PoreloFactory.Cont
         }
         final String refused =
                 ServiceRegistration.delete(
-                        registration, VaultAuthorizeCommand.http(context), context.limits());
+                        registration, VaultAuthorizing.http(context), context.limits());
         if (refused == null) {
             out.println("deleted   the client registered for " + name + " at the service");
         } else if (withoutRevoking) {

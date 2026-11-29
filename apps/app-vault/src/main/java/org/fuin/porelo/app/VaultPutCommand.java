@@ -154,10 +154,11 @@ public class VaultPutCommand implements Callable<Integer>, PoreloFactory.Context
         final BufferedReader piped =
                 new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
         if (tty == null) {
-            return grantValue(readValue(false, () -> new char[0], () -> null, piped), kind);
+            return VaultPutting.grantValue(
+                    readValue(false, () -> new char[0], () -> null, piped), kind);
         }
         try (EchoOff held = EchoOff.hold(terminal)) {
-            return grantValue(
+            return VaultPutting.grantValue(
                     readValue(
                             true,
                             () -> tty.withPrompt(prompt(name, kind)),
@@ -182,191 +183,12 @@ public class VaultPutCommand implements Callable<Integer>, PoreloFactory.Context
      * @return The prompt.
      */
     static String prompt(String name, @org.jspecify.annotations.Nullable String kind) {
-        return granted(kind)
+        return VaultPutting.isGrantKind(kind)
                 ? "Client secret for '" + name + "' (none for a public client: press Enter): "
                 : "Value for '"
                         + name
                         + "' (a pasted key is read to its -----END line; Ctrl-D refuses one cut"
                         + " short, Ctrl-C quits): ";
-    }
-
-    /**
-     * Stores an entry, or leaves the vault as it is when the entry already holds exactly this.
-     *
-     * @param vault The vault.
-     * @param passphrase Its passphrase.
-     * @param name The entry's name.
-     * @param entry What to store.
-     * @return Whether anything was stored.
-     */
-    static boolean put(
-            final org.fuin.porelo.vault.VaultFile vault,
-            final char[] passphrase,
-            final String name,
-            final org.fuin.porelo.vault.VaultEntry entry) {
-        return vault.update(passphrase, entries -> replace(entries, name, entry));
-    }
-
-    /**
-     * Puts an entry in place of whatever had its name.
-     *
-     * <p>A put never carries a sign-in's client secret, so one left from a sign-in it replaces is
-     * that sign-in's, not this entry's, and goes with it.
-     *
-     * @param entries What the vault holds; changed in place.
-     * @param name The entry's name.
-     * @param entry The entry.
-     * @return {@code entries}.
-     */
-    static java.util.Map<String, org.fuin.porelo.vault.VaultEntry> replace(
-            final java.util.Map<String, org.fuin.porelo.vault.VaultEntry> entries,
-            final String name,
-            final org.fuin.porelo.vault.VaultEntry entry) {
-        entries.put(name, entry);
-        entries.remove(TaskSecrets.CLIENT_SECRET_PREFIX + name);
-        return entries;
-    }
-
-    /**
-     * Returns the value to store for a grant: nothing typed is a public client, which has no
-     * secret.
-     *
-     * @param value What was typed or read.
-     * @param kind The entry's kind, or {@code null}.
-     * @return The value, {@value GrantEntry#NO_SECRET} for a grant's empty answer.
-     */
-    /**
-     * Returns the value a file holds as standard input would give it: a private key whole, for the
-     * vault to read; anything else stripped, as a file an editor saved ends in a newline that no
-     * credential has, and an empty grant's file as a public client.
-     *
-     * <p>Read raw, the same token from a file and from standard input were two values, and a put of
-     * the one after the other was a change.
-     *
-     * @param raw What the file holds.
-     * @param kind The kind stated, or {@code null}.
-     * @return The value to store.
-     */
-    static String fileValue(String raw, @org.jspecify.annotations.Nullable String kind) {
-        return org.fuin.porelo.vault.OpenSshPrivateKey.looksLikeAnyPrivateKey(raw)
-                ? raw
-                : grantValue(raw.strip(), kind);
-    }
-
-    static String grantValue(String value, @org.jspecify.annotations.Nullable String kind) {
-        return value.isEmpty() && granted(kind) ? GrantEntry.NO_SECRET : value;
-    }
-
-    private static boolean granted(@org.jspecify.annotations.Nullable String kind) {
-        return org.fuin.porelo.supervisor.DeviceGrant.KIND.equals(kind)
-                || org.fuin.porelo.supervisor.CodeGrant.KIND.equals(kind);
-    }
-
-    /**
-     * Returns the key in a form this machine reads, converting it if it has to.
-     *
-     * <p><strong>The machine does this, not the person.</strong> {@code ssh-keygen} writes RSA keys
-     * in its own container by default, which is not a format read here - and the first answer was a
-     * message telling somebody to run {@code ssh-keygen -p -m PEM} themselves. That is our work to
-     * do: the tool is on this machine, the conversion is one command, and what should be easy is
-     * using your own key rather than knowing which of its formats we happened to implement.
-     *
-     * <p><strong>The original is never touched.</strong> {@code ssh-keygen -p} rewrites a key file
-     * in place, so the conversion runs on a copy in a directory only this account can read, and the
-     * copy is overwritten and removed afterwards. Somebody's daily key is not ours to rewrite.
-     *
-     * @param context The account and its process runner.
-     * @param text The key as it arrived.
-     * @param out Where to report what was done.
-     * @param err Where to report what could not be.
-     * @return The key to store, or {@code null} when it could not be converted.
-     */
-    static @org.jspecify.annotations.Nullable String converted(
-            final PoreloContext context,
-            final String text,
-            final PrintWriter out,
-            final PrintWriter err) {
-
-        if (!org.fuin.porelo.vault.OpenSshPrivateKey.looksLikeOne(text)) {
-            return text;
-        }
-        final org.fuin.porelo.vault.OpenSshPrivateKey.Described described =
-                org.fuin.porelo.vault.OpenSshPrivateKey.describe(text);
-        if (described == null || described.usable() || described.encrypted()) {
-            // Ed25519 is read as it is, and an encrypted key is refused where that is explained.
-            return text;
-        }
-        java.nio.file.Path directory = null;
-        try {
-            directory = java.nio.file.Files.createTempDirectory("porelo-key-");
-            java.nio.file.Files.setPosixFilePermissions(
-                    directory,
-                    java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
-            final java.nio.file.Path copy = directory.resolve("key");
-            java.nio.file.Files.writeString(copy, text);
-            java.nio.file.Files.setPosixFilePermissions(
-                    copy, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
-            final var result =
-                    context.runner()
-                            .run(
-                                    org.fuin.porelo.core.process.Command.of(
-                                            "ssh-keygen",
-                                            "-p",
-                                            "-m",
-                                            "PEM",
-                                            "-N",
-                                            "",
-                                            "-P",
-                                            "",
-                                            "-f",
-                                            copy.toString()));
-            if (!result.successful()) {
-                err.println(
-                        "porelo: this key is in OpenSSH's own format and converting it here"
-                                + " failed: "
-                                + result.standardError().strip());
-                err.flush();
-                return null;
-            }
-            out.println(
-                    "read      an OpenSSH-wrapped key; converted a copy to PEM to store it"
-                            + " (your file is untouched)");
-            return java.nio.file.Files.readString(copy);
-        } catch (final IOException ex) {
-            err.println("porelo: cannot convert this key here: " + ex.getMessage());
-            err.flush();
-            return null;
-        } finally {
-            if (directory != null) {
-                shred(directory);
-            }
-        }
-    }
-
-    /**
-     * Removes a directory that held a key, overwriting what was in it first.
-     *
-     * <p>Not a guarantee on a copy-on-write filesystem, and worth doing anyway: it is the
-     * difference between a key that is gone and a key that is merely unlinked.
-     *
-     * @param directory What to remove.
-     */
-    static void shred(final java.nio.file.Path directory) {
-        try (var entries = java.nio.file.Files.list(directory)) {
-            for (final java.nio.file.Path file : entries.toList()) {
-                try {
-                    final long size = java.nio.file.Files.size(file);
-                    java.nio.file.Files.write(file, new byte[(int) Math.min(size, 1 << 20)]);
-                } catch (final IOException ex) {
-                    // Overwriting is the part that can fail harmlessly; removal below is what
-                    // matters and is attempted either way.
-                }
-                java.nio.file.Files.deleteIfExists(file);
-            }
-            java.nio.file.Files.deleteIfExists(directory);
-        } catch (final IOException ex) {
-            return;
-        }
     }
 
     /**
@@ -507,22 +329,11 @@ public class VaultPutCommand implements Callable<Integer>, PoreloFactory.Context
         // With --json, standard output holds the answer alone, so a play can read it whole.
         final PrintWriter out = json ? err : answer;
 
-        if (name.startsWith(VaultNames.HOST_IDENTITY_PREFIX)) {
-            // Written only through the daemon's checks, which hold its keys to their host.
-            err.println(
-                    "porelo: names starting with '"
-                            + VaultNames.HOST_IDENTITY_PREFIX
-                            + "' hold a host's identity, which Porelo keeps for that host; choose"
-                            + " another");
-            err.flush();
-            return 64;
-        }
-        if (TaskSecrets.reserved(name)) {
-            // Refused before anything is asked for: a name here would look like a task's own token.
-            err.println(
-                    "porelo: names starting with '"
-                            + TaskSecrets.PREFIX
-                            + "' belong to tasks; choose another");
+        try {
+            // Also checked in the service; here it refuses before any input is read.
+            VaultPutting.requireName(name);
+        } catch (VaultPutting.Invalid ex) {
+            err.println("porelo: " + ex.getMessage());
             err.flush();
             return 64;
         }
@@ -562,104 +373,31 @@ public class VaultPutCommand implements Callable<Integer>, PoreloFactory.Context
                 err.flush();
                 return 70;
             }
-            if (fromFile.endsWith(".pub")) {
-                // The public half is not a credential. It is the commonest mistake there is here,
-                // and it fails silently later rather than now.
-                err.println(
-                        "porelo: "
-                                + fromFile
-                                + " is a public key. A machine signs with the"
-                                + " private half - the same path without '.pub'.");
-                err.flush();
-                return 70;
-            }
-            value = fileValue(value, type);
         }
-        if (org.fuin.porelo.vault.OpenSshPrivateKey.looksLikeAnyPrivateKey(value)) {
-            // What a person has is the file they use every day. An Ed25519 key is kept as the seed
-            // inside it, which is what every entry written until now holds; anything else is kept
-            // as the file, because there is nothing smaller that is still the key.
-            //
-            // It is READ BACK before it is stored. A value that goes in and cannot come out is what
-            // happened to an RSA key this morning: stored whole, called present and ready by every
-            // check, and undecodable at the first fetch - where the machine blamed the vault for
-            // being empty.
-            try {
-                value = converted(context, value, out, err);
-                if (value == null) {
-                    return 70;
-                }
-                value = org.fuin.porelo.vault.StoredKey.toStore(value);
-                final org.fuin.porelo.vault.AgentKey read =
-                        org.fuin.porelo.vault.StoredKey.of(value, name);
-                if (type == null) {
-                    type = "ssh-key";
-                }
-                out.println(
-                        "read      "
-                                + read.authorizedKeysLine().split("\\s+")[0]
-                                + "; this machine can sign with it");
-            } catch (final VaultException ex) {
-                err.println("porelo: " + ex.getMessage());
-                err.flush();
-                return 70;
-            }
-        }
-        if (value.isEmpty()) {
-            err.println(
-                    "porelo: nothing on standard input. Use: echo <secret> | porelo vault put "
-                            + name);
-            err.flush();
-            return 2;
-        }
-        final String stored = value;
-        final String malformedEnd = CredentialLifetime.malformedEnd(settings);
-        if (malformedEnd != null) {
-            err.println("porelo: " + malformedEnd + "; nothing was stored");
-            err.flush();
-            return 2;
-        }
-        final org.fuin.porelo.vault.VaultEntry entry;
+        final VaultPutting.Result result;
         try {
-            entry = new org.fuin.porelo.vault.VaultEntry(stored, type, settings);
-        } catch (IllegalArgumentException ex) {
+            result =
+                    new VaultPutting(context.vault(), this::openerForPutting, context.runner())
+                            .put(
+                                    new VaultPutting.Request(name, value, type, settings, fromFile),
+                                    read -> reportRead(read, out));
+        } catch (VaultPutting.Invalid ex) {
             err.println("porelo: " + ex.getMessage());
             err.flush();
-            return 2;
-        }
-
-        final boolean written;
-        if (!context.input().terminal() && context.opener().isEmpty()) {
-            if (!context.vault().exists()) {
-                err.println(
-                        "porelo: there is no vault; create it with porelo vault init --passphrase-command first");
-                err.flush();
-                return 70;
-            }
-            try {
-                context.requirePassphraseSlot();
-            } catch (VaultException ex) {
-                err.println("porelo: " + ex.getMessage());
-                err.flush();
-                return 70;
-            }
-            err.println(
-                    "porelo: the vault is shut and there is no terminal to ask its passphrase; "
-                            + "run porelo vault unlock --passphrase-command first (or --passphrase-stdin)");
-            err.flush();
-            return 70;
-        }
-        try {
-            written =
-                    context.vault()
-                            .update(
-                                    context.requireOpener(),
-                                    entries -> replace(entries, name, entry));
+            return switch (ex.problem()) {
+                case NAME -> 64;
+                case PUBLIC_KEY -> 70;
+                case EMPTY, SETTINGS -> 2;
+            };
         } catch (VaultException ex) {
             err.println("porelo: " + ex.getMessage());
             err.flush();
             return 70;
         }
+        final org.fuin.porelo.vault.VaultEntry entry = result.entry();
+        final boolean written = result.written();
+        final String stored = entry.value();
+        type = entry.type();
         if (json) {
             final java.util.Map<String, Object> said = new java.util.LinkedHashMap<>();
             said.put("name", name);
@@ -698,5 +436,32 @@ public class VaultPutCommand implements Callable<Integer>, PoreloFactory.Context
         }
         out.flush();
         return 0;
+    }
+
+    /** Maps a key preparation event to the terminal's existing output. */
+    private static void reportRead(final VaultPutting.Read read, final PrintWriter out) {
+        if (read.converted()) {
+            out.println(
+                    "read      an OpenSSH-wrapped key; converted a copy to PEM to store it"
+                            + " (your file is untouched)");
+        } else {
+            out.println("read      " + read.algorithm() + "; this machine can sign with it");
+        }
+    }
+
+    /** Obtains an opener after input has been read, without prompting a pipe. */
+    private org.fuin.porelo.vault.VaultFile.Opener openerForPutting() {
+        if (!context.input().terminal() && context.opener().isEmpty()) {
+            if (!context.vault().exists()) {
+                throw new VaultException(
+                        "there is no vault; create it with porelo vault init --passphrase-command"
+                                + " first");
+            }
+            context.requirePassphraseSlot();
+            throw new VaultException(
+                    "the vault is shut and there is no terminal to ask its passphrase; run porelo"
+                            + " vault unlock --passphrase-command first (or --passphrase-stdin)");
+        }
+        return context.requireOpener();
     }
 }

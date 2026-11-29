@@ -186,10 +186,8 @@ class ServiceRegistrationTest {
             throws Exception {
         // Harm: a client registered per authorization or per task, which services rate-limit and
         // which leaves registrations at the service nobody here can see.
-        final VaultAuthorizeCommand.Shown first =
-                VaultAuthorizeCommand.flowFor(context, "forge").start();
-        final VaultAuthorizeCommand.Shown second =
-                VaultAuthorizeCommand.flowFor(context, "forge").start();
+        final VaultAuthorizing.Shown first = VaultAuthorizing.flowFor(context, "forge").start();
+        final VaultAuthorizing.Shown second = VaultAuthorizing.flowFor(context, "forge").start();
 
         assertThat(registrations).as("one registration, however often it is authorized").hasSize(1);
         assertThat(first.code()).isEqualTo("WDJB-MJHT");
@@ -222,8 +220,8 @@ class ServiceRegistrationTest {
     @Test
     void removingTheEntryRevokesTheGrantThenDeletesTheRegistrationAtTheService() throws Exception {
         // Harm: an entry removed here while its registration lives on at the service.
-        VaultAuthorizeCommand.flowFor(context, "forge");
-        VaultAuthorizeCommand.keep(context, "forge", "rt-1");
+        VaultAuthorizing.flowFor(context, "forge");
+        VaultAuthorizing.of(context).keep("forge", "rt-1");
 
         assertThat(execute("vault", "remove", "forge")).as(err.toString()).isZero();
 
@@ -245,7 +243,7 @@ class ServiceRegistrationTest {
             throws Exception {
         // Harm: a registration deleted here that the service still holds, which nobody can then
         // delete there.
-        VaultAuthorizeCommand.flowFor(context, "forge");
+        VaultAuthorizing.flowFor(context, "forge");
         deleteStatus = 500;
 
         assertThat(execute("vault", "remove", "forge")).isEqualTo(1);

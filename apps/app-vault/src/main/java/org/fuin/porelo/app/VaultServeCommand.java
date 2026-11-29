@@ -319,7 +319,7 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                     // Grants are hidden from the credentials; this is the one view of them.
                     final org.fuin.porelo.vault.VaultEntry held =
                             context.readableGrants().map(grants -> grants.get(name)).orElse(null);
-                    if (held != null && VaultAuthorizeCommand.HELD.equals(held.type())) {
+                    if (held != null && CredentialLifetime.HELD.equals(held.type())) {
                         // A grant whose token never expires: attached as it is, as a key would be,
                         // and never as the entry's own value, which is the client's.
                         credentials.put(name, held.value());

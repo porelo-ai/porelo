@@ -1,8 +1,6 @@
 package org.fuin.porelo.app;
 
 import java.io.PrintWriter;
-import java.time.Instant;
-import java.util.Map;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.supervisor.CodeGrant;
 import org.fuin.porelo.supervisor.DeviceGrant;
@@ -70,14 +68,15 @@ public class VaultAuthorizeCommand implements Callable<Integer>, PoreloFactory.C
         if (made != 0) {
             return made;
         }
-        final Flow grant;
+        final VaultAuthorizing.Flow grant;
         try {
-            final String completed = ServiceRegistration.complete(context, name, http(context));
+            final String completed =
+                    ServiceRegistration.complete(context, name, VaultAuthorizing.http(context));
             if (!completed.isEmpty()) {
                 out.println("service   " + completed);
                 out.flush();
             }
-            grant = flowFor(context, name);
+            grant = VaultAuthorizing.flowFor(context, name);
         } catch (IllegalArgumentException | VaultException ex) {
             err.println("porelo: " + ex.getMessage());
             err.flush();
@@ -88,7 +87,7 @@ public class VaultAuthorizeCommand implements Callable<Integer>, PoreloFactory.C
             return 1;
         }
         try {
-            final Shown started = grant.start();
+            final VaultAuthorizing.Shown started = grant.start();
             out.println("open      " + started.link());
             if (!started.code().isEmpty()) {
                 out.println("code      " + started.userCode());
@@ -111,7 +110,8 @@ public class VaultAuthorizeCommand implements Callable<Integer>, PoreloFactory.C
             final DeviceGrant.Outcome outcome = grant.await();
             switch (outcome.state()) {
                 case "granted" -> {
-                    final Kept kept = keepGranted(context, name, outcome);
+                    final VaultAuthorizing.Kept kept =
+                            VaultAuthorizing.of(context).keepGranted(name, outcome);
                     if (!kept.kept()) {
                         err.println("porelo: " + kept.detail());
                         err.flush();
@@ -213,13 +213,7 @@ public class VaultAuthorizeCommand implements Callable<Integer>, PoreloFactory.C
             return 2;
         }
         final VaultEntry entry = java.util.Objects.requireNonNull(choice.entry());
-        context.vault()
-                .update(
-                        opener.get(),
-                        entries -> {
-                            entries.put(name, entry);
-                            return entries;
-                        });
+        VaultAuthorizing.declare(context, opener.get(), name, entry);
         out.println(
                 "entry     "
                         + name
@@ -234,247 +228,5 @@ public class VaultAuthorizeCommand implements Callable<Integer>, PoreloFactory.C
                                 : ""));
         out.flush();
         return 0;
-    }
-
-    /**
-     * What a person is shown: a link, and where a flow needs them, a code to type or a port to
-     * forward.
-     *
-     * @param link The link, whole.
-     * @param code The code to type if the link does not carry it, or empty.
-     * @param port The loopback port the answer comes back to, or 0.
-     * @param expiresIn How long the decision is waited for.
-     */
-    public record Shown(String link, String code, int port, java.time.Duration expiresIn) {
-
-        /**
-         * Returns the code to type.
-         *
-         * @return The code.
-         */
-        public String userCode() {
-            return code;
-        }
-    }
-
-    /** One way a person grants an authorization: shown something, then decided. */
-    public interface Flow {
-
-        /**
-         * Starts: what the person is to be shown.
-         *
-         * @return What to show.
-         * @throws TokenPurchase.Refused If the service refuses or cannot be reached, or the answer
-         *     has nowhere to land.
-         */
-        Shown start() throws TokenPurchase.Refused;
-
-        /**
-         * Waits until the person decided or the time ran out.
-         *
-         * @return What was decided.
-         * @throws TokenPurchase.Refused If the service answers something the flow does not know, or
-         *     cannot be reached.
-         * @throws InterruptedException If interrupted while waiting.
-         */
-        DeviceGrant.Outcome await() throws TokenPurchase.Refused, InterruptedException;
-    }
-
-    /**
-     * Returns how a service is reached for a grant: the account's trusted certificates, and no
-     * redirect followed, since a redirect would carry the request to a host nobody named.
-     *
-     * @param context Where the account's certificates are.
-     * @return The client.
-     */
-    static java.net.http.HttpClient http(PoreloContext context) {
-        return org.fuin.porelo.core.net.TrustedCertificates.builder(
-                        org.fuin.porelo.core.net.TrustedCertificates.file(context.paths().xdg()))
-                .connectTimeout(context.limits().services(java.time.Duration.ofSeconds(30)))
-                .followRedirects(java.net.http.HttpClient.Redirect.NEVER)
-                .build();
-    }
-
-    /**
-     * How long a person has to answer a redirect, where no service says; a person's own time, so it
-     * follows no factor.
-     */
-    static final java.time.Duration REDIRECT_WAIT = java.time.Duration.ofMinutes(10);
-
-    /**
-     * Returns the flow for a vault entry that names a service: the device code where the entry is
-     * of that kind, the redirect otherwise.
-     *
-     * <p>An entry that names only the service is completed first, from the service's metadata and
-     * with a client registered there where it has no client id; an entry completed before is used
-     * as it is.
-     *
-     * @param context Where the vault is.
-     * @param name The entry.
-     * @return The flow.
-     * @throws IllegalArgumentException If the entry is not of a kind a person grants, or lacks a
-     *     setting.
-     * @throws TokenPurchase.Refused If an entry naming only its service cannot be completed.
-     */
-    public static Flow flowFor(PoreloContext context, String name) throws TokenPurchase.Refused {
-        final java.net.http.HttpClient http = http(context);
-        ServiceRegistration.complete(context, name, http);
-        final VaultEntry entry = context.credentials().get(name);
-        if (entry != null && DeviceGrant.KIND.equals(entry.type())) {
-            final DeviceGrant grant =
-                    new DeviceGrant(DeviceGrant.Client.of(entry.value(), entry.settings()), http)
-                            .limitedBy(context.limits());
-            return new Flow() {
-
-                private DeviceGrant.@org.jspecify.annotations.Nullable Started started;
-
-                @Override
-                public Shown start() throws TokenPurchase.Refused {
-                    final DeviceGrant.Started now = grant.start();
-                    started = now;
-                    return new Shown(now.link(), now.userCode(), 0, now.expiresIn());
-                }
-
-                @Override
-                public DeviceGrant.Outcome await()
-                        throws TokenPurchase.Refused, InterruptedException {
-                    return grant.await(
-                            java.util.Objects.requireNonNull(started),
-                            duration -> Thread.sleep(duration));
-                }
-            };
-        }
-        if (entry != null && CodeGrant.KIND.equals(entry.type())) {
-            final CodeGrant grant =
-                    new CodeGrant(CodeGrant.Client.of(entry.value(), entry.settings()), http)
-                            .limitedBy(context.limits());
-            return new Flow() {
-
-                private CodeGrant.@org.jspecify.annotations.Nullable Started started;
-
-                @Override
-                public Shown start() throws TokenPurchase.Refused {
-                    final CodeGrant.Started now = grant.start(REDIRECT_WAIT);
-                    started = now;
-                    return new Shown(now.link(), "", now.port(), now.expiresIn());
-                }
-
-                @Override
-                public DeviceGrant.Outcome await()
-                        throws TokenPurchase.Refused, InterruptedException {
-                    return grant.await(java.util.Objects.requireNonNull(started));
-                }
-            };
-        }
-        throw new IllegalArgumentException(
-                "'"
-                        + name
-                        + "' is not a vault entry of kind "
-                        + DeviceGrant.KIND
-                        + " or "
-                        + CodeGrant.KIND
-                        + "; store one with 'porelo vault put "
-                        + name
-                        + " --type "
-                        + DeviceGrant.KIND
-                        + " --setting client_id=... --setting device_authorization_url=... --setting token_url=..."
-                        + " --setting scopes=...', or with --type "
-                        + CodeGrant.KIND
-                        + " and --setting authorization_url=... in place of the device URL");
-    }
-
-    /**
-     * Keeps a grant in the account's vault, hidden, with who granted it and when.
-     *
-     * <p>A task acting as a person is an audit fact, and the record outlives every task.
-     *
-     * @param context Where the vault is.
-     * @param name The entry the grant is for.
-     * @param refreshToken What the service granted.
-     */
-    public static void keep(PoreloContext context, String name, String refreshToken) {
-        keep(context, name, refreshToken, "refresh-token");
-    }
-
-    /**
-     * Whether a grant was kept, and what to tell the person about it.
-     *
-     * @param kept Whether it is in the vault now.
-     * @param detail Why not, or what to know about what was kept; "" for nothing.
-     */
-    public record Kept(boolean kept, String detail) {}
-
-    /**
-     * Keeps what a person granted, or says why it cannot be kept: one decision for the terminal and
-     * the daemon.
-     *
-     * <p>A refresh token is kept as the grant. A token that never expires and comes with nothing to
-     * renew it - GitHub's device flow for an OAuth app grants exactly that - is kept itself and
-     * attached as it is. One that expires with nothing to renew it is refused here rather than
-     * discovered when a task dies an hour in.
-     *
-     * @param context Where the vault is.
-     * @param name The entry the grant is for.
-     * @param outcome What the service granted.
-     * @return Whether it was kept, and what to say.
-     */
-    public static Kept keepGranted(
-            PoreloContext context, String name, DeviceGrant.Outcome outcome) {
-        if (outcome.refreshToken() == null
-                && outcome.expiresIn() == null
-                && outcome.accessToken() != null) {
-            keep(context, name, outcome.accessToken(), HELD);
-            return new Kept(
-                    true,
-                    "the service gave a token that does not expire, which removing it here cannot"
-                            + " revoke");
-        }
-        if (outcome.refreshToken() == null) {
-            return new Kept(
-                    false,
-                    "the service granted no refresh token, so the grant would end within the hour; ask"
-                            + " for a scope that permits one - often 'offline_access' - and authorize again");
-        }
-        keep(context, name, outcome.refreshToken());
-        return new Kept(true, "");
-    }
-
-    /**
-     * What a kept grant's type is when it is an access token that never expires rather than a
-     * refresh token: the broker attaches it as it is, and nothing here can revoke it at the
-     * service.
-     */
-    public static final String HELD = CredentialLifetime.HELD;
-
-    /**
-     * Keeps a grant in the account's vault, hidden, with who granted it and when.
-     *
-     * @param context Where the vault is.
-     * @param name The entry the grant is for.
-     * @param token What the service granted.
-     * @param type {@code refresh-token}, or {@link #HELD} for an access token that never expires.
-     */
-    public static void keep(PoreloContext context, String name, String token, String type) {
-        final VaultEntry kept =
-                new VaultEntry(
-                        token,
-                        type,
-                        Map.of(
-                                "granted_by",
-                                System.getProperty("user.name", "unknown"),
-                                "granted_at",
-                                Instant.now().toString()));
-        // Whatever opens it without asking first - the daemon's way in is often a device's share -
-        // then the prompt.
-        final org.fuin.porelo.vault.VaultFile.Opener opener = context.requireOpener();
-        context.vault()
-                .update(
-                        opener,
-                        entries -> {
-                            entries.put(TaskSecrets.GRANT_PREFIX + name, kept);
-                            return entries;
-                        });
-        // The question is answered: an interface showing it sees "granted" next.
-        AuthorizationsNeeded.clear(context, name);
     }
 }
