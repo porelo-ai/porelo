@@ -32,6 +32,17 @@ final class ArrivalRecords {
     private ArrivalRecords() {}
 
     /**
+     * Gives the recorder of the arrivals a served gate judges.
+     *
+     * @param context The machine.
+     * @return One that writes to the event log.
+     */
+    static Recorder inEventLog(final PoreloContext context) {
+        return (kind, project, task, detail) ->
+                EventLog.record(context, kind, project, task, detail);
+    }
+
+    /**
      * Returns a judge for a task that has no certificate, so nothing can judge its signatures: it
      * accepts every push the issue judge accepts, as the gate always did for such a task, and
      * records each one as {@code accepted, unsigned} - never a bare {@code accepted}, which reads

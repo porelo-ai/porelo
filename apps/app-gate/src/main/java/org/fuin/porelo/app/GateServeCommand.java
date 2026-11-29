@@ -215,6 +215,26 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
         };
     }
 
+    /** The pass-on of a task's gate to its upstream, which the service holds. */
+    private GitHttpServer.Upstream passingOn(
+            final GitGate gate, final @Nullable String ref, final String branch) {
+        final GatePassing passing = GatePassing.of(gate, ref, branch);
+        return new GitHttpServer.Upstream() {
+            @Override
+            public void refresh() {
+                final String behind = passing.refresh();
+                if (!behind.isEmpty()) {
+                    System.err.println(behind);
+                }
+            }
+
+            @Override
+            public @Nullable String passOn(String taken, String commit) {
+                return passing.passOn(commit);
+            }
+        };
+    }
+
     /** How long a push passed on waits for the forge: as the start settled it, else the file's. */
     private java.time.Duration passingOnWithin(final Project project) {
         return passOnWithin != null
@@ -449,44 +469,7 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
                                             project,
                                             java.util.Objects.requireNonNull(ref),
                                             hostPush)
-                                    : new GitHttpServer.Upstream() {
-                                        @Override
-                                        public void refresh() {
-                                            final String behind = gate.refresh();
-                                            if (!behind.isEmpty()) {
-                                                System.err.println(behind);
-                                            }
-                                        }
-
-                                        @Override
-                                        public @Nullable String passOn(
-                                                String taken, String commit) {
-                                            final String task =
-                                                    ref != null && ref.startsWith(GitGate.INCOMING)
-                                                            ? ref.substring(
-                                                                    GitGate.INCOMING.length())
-                                                            : null;
-                                            // Kept as an approval keeps it: the task's own pull
-                                            // request from that branch is pinned to this head.
-                                            final String refused =
-                                                    gate.passOn(
-                                                            task,
-                                                            java.util.Objects.requireNonNull(
-                                                                    branch),
-                                                            commit);
-                                            if (refused == null
-                                                    && ref != null
-                                                    && ref.startsWith(GitGate.INCOMING)) {
-                                                // As an approval records it: a reader of this
-                                                // task finds its work by where it landed.
-                                                gate.recordLanded(
-                                                        ref.substring(GitGate.INCOMING.length()),
-                                                        java.util.Objects.requireNonNull(branch),
-                                                        commit);
-                                            }
-                                            return refused;
-                                        }
-                                    };
+                                    : passingOn(gate, ref, branch);
             if (pinned != null && (ref != null || passOn)) {
                 err.println("porelo: a reviewer's gate (--pinned) takes no --ref or --pass-on");
                 err.flush();
@@ -577,8 +560,7 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
                                                     ::judge),
                                     projectName,
                                     ref.substring(ref.lastIndexOf('/') + 1),
-                                    (kind, named, task, detail) ->
-                                            EventLog.record(context, kind, named, task, detail),
+                                    ArrivalRecords.inEventLog(context),
                                     java.time.Clock.systemUTC()));
                 } else if (ref != null && ref.startsWith(GitGate.INCOMING)) {
                     // No certificate, so nothing can judge: each push is accepted as before, and
@@ -588,8 +570,7 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
                                     byIssue,
                                     projectName,
                                     ref.substring(ref.lastIndexOf('/') + 1),
-                                    (kind, named, task, detail) ->
-                                            EventLog.record(context, kind, named, task, detail),
+                                    ArrivalRecords.inEventLog(context),
                                     java.time.Clock.systemUTC()));
                 }
                 if (noPush) {
