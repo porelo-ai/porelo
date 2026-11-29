@@ -1,0 +1,342 @@
+package org.fuin.porelo.gate;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * The gate's push, without its transport: one push of a task at a time, from receive-pack to its
+ * answer; what receive-pack wrote judged, a refused ref put back, the task's ref passed on to the
+ * upstream, and the listener told of each commit taken. {@link GitHttpServer}'s handler only maps
+ * an HTTP request to it and its answer to git's protocol.
+ *
+ * <p>Only what receive-pack carried out is judged, put back or passed on: a command it refused
+ * moved nothing. A ref is put back only while it still holds what this push wrote, so a push that
+ * came after and was taken stays.
+ */
+final class GatePush {
+
+    /** What a push answered. */
+    sealed interface Answer permits Busy, Refused, Landed {}
+
+    /**
+     * Another push of the task held the gate for longer than a push waits; nothing ran.
+     *
+     * @param said Why, for the agent.
+     */
+    record Busy(String said) implements Answer {}
+
+    /**
+     * Written, then refused by the judge or the upstream and put back.
+     *
+     * @param said Why, for the agent.
+     */
+    record Refused(String said) implements Answer {}
+
+    /**
+     * Taken: receive-pack's own answer, its status and progress, for the client.
+     *
+     * @param response What receive-pack wrote.
+     */
+    record Landed(byte[] response) implements Answer {
+
+        /** Checks what the record holds. */
+        Landed {
+            Objects.requireNonNull(response, "response");
+        }
+
+        @Override
+        public boolean equals(final Object other) {
+            return other instanceof Landed that && Arrays.equals(response, that.response);
+        }
+
+        @Override
+        public int hashCode() {
+            return Arrays.hashCode(response);
+        }
+
+        @Override
+        public String toString() {
+            return "Landed[" + response.length + " bytes]";
+        }
+    }
+
+    private final Path mirror;
+    private final @Nullable String ref;
+    private final GitHttpServer.GitProcess git;
+    private final ReentrantLock pushing;
+    private final Duration wait;
+    private final GitHttpServer.@Nullable Arrivals arrivals;
+    private final GitHttpServer.@Nullable Upstream upstream;
+    private final GitHttpServer.@Nullable Taken taken;
+
+    /**
+     * Constructor with what one push of a task needs.
+     *
+     * @param mirror The bare mirror.
+     * @param ref The task's incoming ref, or {@code null} for an unscoped gate.
+     * @param git Runs git.
+     * @param pushing Held by one push of the task from receive-pack to its answer.
+     * @param wait The longest a push waits for another of the same task.
+     * @param arrivals Judges what a push brought, or {@code null} when nothing judges.
+     * @param upstream Where the task's ref is passed on, or {@code null} for an offline task.
+     * @param taken Told of each commit the task's ref took, or {@code null}.
+     */
+    GatePush(
+            final Path mirror,
+            final @Nullable String ref,
+            final GitHttpServer.GitProcess git,
+            final ReentrantLock pushing,
+            final Duration wait,
+            final GitHttpServer.@Nullable Arrivals arrivals,
+            final GitHttpServer.@Nullable Upstream upstream,
+            final GitHttpServer.@Nullable Taken taken) {
+        this.mirror = Objects.requireNonNull(mirror, "mirror");
+        this.ref = ref;
+        this.git = Objects.requireNonNull(git, "git");
+        this.pushing = Objects.requireNonNull(pushing, "pushing");
+        this.wait = Objects.requireNonNull(wait, "wait");
+        this.arrivals = arrivals;
+        this.upstream = upstream;
+        this.taken = taken;
+    }
+
+    /**
+     * Runs one push.
+     *
+     * @param receivePack The arguments after {@code git} that run receive-pack on the mirror.
+     * @param body The request body, spooled.
+     * @param commands The push's {@code <old> <new> <ref>} commands.
+     * @param reported The refs receive-pack's answer reports {@code ok}, or {@code null} when the
+     *     client asked for no report.
+     * @return What it answered.
+     * @throws IOException If git fails, or the wait is interrupted.
+     */
+    Answer push(
+            final List<String> receivePack,
+            final Path body,
+            final List<String[]> commands,
+            final Function<byte[], @Nullable Set<String>> reported)
+            throws IOException {
+        // One push at a time, from receive-pack to its answer: a second push that moved the ref
+        // while the first was judged left the first's refusal nothing to put back, and was itself
+        // judged only from the first's commit.
+        final boolean held;
+        try {
+            held = pushing.tryLock(wait.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new IOException("interrupted while waiting for another push", ex);
+        }
+        if (!held) {
+            return new Busy(
+                    "another push of this task was judged or passed on for longer than "
+                            + wait.toSeconds()
+                            + " seconds; nothing was taken - push again");
+        }
+        try {
+            // What receive-pack answers is its status and progress, kilobytes: held, so a refusal
+            // can replace it.
+            final ByteArrayOutputStream response = new ByteArrayOutputStream();
+            git.stream(receivePack, body, response);
+
+            // Only what receive-pack wrote: a command it refused moved nothing, and is neither
+            // judged, put back nor passed on.
+            final List<String[]> written = written(commands);
+            final String judged = judge(written);
+            if (judged != null) {
+                return new Refused(judged);
+            }
+            if (upstream != null) {
+                final String passed = passOn(upstream, written);
+                if (passed != null) {
+                    return new Refused(passed);
+                }
+            }
+            tellTaken(commands, reported.apply(response.toByteArray()));
+            return new Landed(response.toByteArray());
+        } finally {
+            pushing.unlock();
+        }
+    }
+
+    /**
+     * Gives the upstream what a push wrote to the task's ref, and puts the mirror's ref back when
+     * it is refused.
+     *
+     * @param to The upstream.
+     * @param commands The push's {@code <old> <new> <ref>} commands.
+     * @return {@code null} when the upstream took it, else why not, for the agent.
+     */
+    private @Nullable String passOn(final GitHttpServer.Upstream to, final List<String[]> commands)
+            throws IOException {
+        for (final String[] command : commands) {
+            if (!command[2].equals(ref)) {
+                // The rescue beside the task's ref stays on the host.
+                continue;
+            }
+            final String said = to.passOn(command[2], command[1]);
+            if (said == null) {
+                continue;
+            }
+            System.err.println(
+                    "the upstream did not take "
+                            + GitHttpServer.printable(command[2])
+                            + ": "
+                            + said);
+            putBack(command);
+            // As it comes: a forge that refused says so in it, and one that did not answer is not
+            // said to have refused.
+            return said.strip().replace('\n', ' ');
+        }
+        return null;
+    }
+
+    /**
+     * Returns the commands whose ref now stands where the command set it, read from the mirror:
+     * receive-pack may refuse some or all of a push, and says so only to the client.
+     *
+     * @param commands The push's {@code <old> <new> <ref>} commands.
+     * @return Those receive-pack carried out.
+     */
+    private List<String[]> written(final List<String[]> commands) throws IOException {
+        if (arrivals == null && upstream == null) {
+            // Nothing judges or passes on, so nothing needs the mirror read.
+            return commands;
+        }
+        final List<String[]> written = new ArrayList<>();
+        for (final String[] command : commands) {
+            final String now =
+                    new String(
+                                    git.run(
+                                            List.of(
+                                                    "--git-dir",
+                                                    mirror.toString(),
+                                                    "show-ref",
+                                                    "--hash",
+                                                    "--verify",
+                                                    command[2]),
+                                            new byte[0]),
+                                    StandardCharsets.US_ASCII)
+                            .strip();
+            if (GitHttpServer.ZERO.equals(command[1]) ? now.isEmpty() : now.equals(command[1])) {
+                written.add(command);
+            }
+        }
+        return written;
+    }
+
+    /**
+     * Judges what a push wrote to the task's ref, and puts the mirror's ref back when it is
+     * refused.
+     *
+     * @param commands The push's {@code <old> <new> <ref>} commands.
+     * @return {@code null} when every update is accepted or none is judged, else why not.
+     */
+    private @Nullable String judge(final List<String[]> commands) throws IOException {
+        final GitHttpServer.Arrivals judge = arrivals;
+        if (judge == null) {
+            return null;
+        }
+        for (final String[] command : commands) {
+            // The rescue beside the task's ref is the person's, kept on the host and never passed
+            // on; a deletion brings nothing to judge.
+            if (!command[2].equals(ref) || GitHttpServer.ZERO.equals(command[1])) {
+                continue;
+            }
+            String said;
+            try {
+                said = judge.judge(command[0], command[1]);
+            } catch (IOException ex) {
+                // Not judged is not taken: the ref goes back as for a refusal.
+                System.err.println(
+                        "could not judge "
+                                + GitHttpServer.printable(command[1])
+                                + ": "
+                                + ex.getMessage());
+                said = "commit " + command[1] + " could not be judged; push again";
+            }
+            if (said == null) {
+                continue;
+            }
+            System.err.println(
+                    "refused "
+                            + GitHttpServer.printable(command[2])
+                            + ": "
+                            + GitHttpServer.printable(said));
+            putBack(command);
+            return said;
+        }
+        return null;
+    }
+
+    /**
+     * Tells the listener of each commit the task's ref took; what it throws is said in the log,
+     * since the push itself landed.
+     *
+     * @param commands The push's {@code <old> <new> <ref>} commands.
+     * @param ok The refs receive-pack reported {@code ok}, or {@code null} when the client asked
+     *     for no report.
+     */
+    private void tellTaken(final List<String[]> commands, final @Nullable Set<String> ok) {
+        final GitHttpServer.Taken listener = taken;
+        if (listener == null) {
+            return;
+        }
+        for (final String[] command : commands) {
+            // The rescue beside the task's ref is the person's; a deletion brings no commit.
+            if (!command[2].equals(ref) || GitHttpServer.ZERO.equals(command[1])) {
+                continue;
+            }
+            // receive-pack ends well when it refuses a ref too: only its report says it landed.
+            if (ok != null && !ok.contains(command[2])) {
+                continue;
+            }
+            try {
+                listener.taken(command[1]);
+            } catch (RuntimeException ex) {
+                System.err.println(
+                        "could not tell the task of "
+                                + GitHttpServer.printable(command[1])
+                                + ": "
+                                + GitHttpServer.printable(String.valueOf(ex.getMessage())));
+            }
+        }
+    }
+
+    /**
+     * Puts the mirror's ref back to where a push found it, only while it still holds what this push
+     * wrote: a push that came after and was taken stays, and one waiting on a slow forge must not
+     * set it back once it ends.
+     */
+    private void putBack(final String[] command) throws IOException {
+        final List<String> back =
+                GitHttpServer.ZERO.equals(command[0])
+                        ? List.of(
+                                "--git-dir",
+                                mirror.toString(),
+                                "update-ref",
+                                "-d",
+                                command[2],
+                                command[1])
+                        : List.of(
+                                "--git-dir",
+                                mirror.toString(),
+                                "update-ref",
+                                command[2],
+                                command[0],
+                                command[1]);
+        git.run(back, new byte[0]);
+    }
+}

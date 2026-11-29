@@ -631,74 +631,27 @@ public class GitHttpServer implements AutoCloseable {
                 }
             }
 
-            // One push at a time, from receive-pack to its answer: a second push that moved the ref
-            // while the first was judged left the first's refusal nothing to put back, and was
-            // itself judged only from the first's commit.
-            final boolean held;
-            try {
-                held =
-                        pushing.tryLock(
-                                pushWait.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS);
-            } catch (InterruptedException ex) {
-                Thread.currentThread().interrupt();
-                throw new IOException("interrupted while waiting for another push", ex);
-            }
-            if (!held) {
-                exchange.getResponseHeaders()
-                        .add("Content-Type", "application/x-" + service + "-result");
-                exchange.getResponseHeaders().add("Cache-Control", "no-cache");
-                send(
-                        exchange,
-                        refusal(
-                                updated,
-                                "another push of this task was judged or passed on for longer than "
-                                        + pushWait.toSeconds()
-                                        + " seconds; nothing was taken - push again",
-                                capabilities(request)));
-                return;
-            }
-            try {
-                // What receive-pack answers is its status and progress, kilobytes: held, so a
-                // refusal
-                // can replace it.
-                final ByteArrayOutputStream response = new ByteArrayOutputStream();
-                git.stream(
-                        hidingOthers(ref, "receive-pack", "--stateless-rpc", mirror.toString()),
-                        body,
-                        response);
-
-                // Only what receive-pack wrote: a command it refused moved nothing, and is neither
-                // judged, put back nor passed on.
-                final List<String[]> written = written(commands(request));
-                final String judged = judge(written);
-                if (judged != null) {
-                    exchange.getResponseHeaders()
-                            .add("Content-Type", "application/x-" + service + "-result");
-                    exchange.getResponseHeaders().add("Cache-Control", "no-cache");
-                    send(exchange, refusal(updated, judged, capabilities(request)));
-                    return;
-                }
-
-                if (upstream != null) {
-                    final String passed = passOn(written);
-                    if (passed != null) {
-                        exchange.getResponseHeaders()
-                                .add("Content-Type", "application/x-" + service + "-result");
-                        exchange.getResponseHeaders().add("Cache-Control", "no-cache");
-                        send(exchange, refusal(updated, passed, capabilities(request)));
-                        return;
-                    }
-                }
-
-                tellTaken(
-                        commands(request),
-                        reportedOk(response.toByteArray(), capabilities(request)));
-                exchange.getResponseHeaders()
-                        .add("Content-Type", "application/x-" + service + "-result");
-                exchange.getResponseHeaders().add("Cache-Control", "no-cache");
-                send(exchange, response.toByteArray());
-            } finally {
-                pushing.unlock();
+            // The push itself is the gate's use case; what is left here is HTTP and git's protocol.
+            final GatePush.Answer answer =
+                    new GatePush(mirror, ref, git, pushing, pushWait, arrivals, upstream, taken)
+                            .push(
+                                    hidingOthers(
+                                            ref,
+                                            "receive-pack",
+                                            "--stateless-rpc",
+                                            mirror.toString()),
+                                    body,
+                                    commands(request),
+                                    response -> reportedOk(response, capabilities(request)));
+            exchange.getResponseHeaders()
+                    .add("Content-Type", "application/x-" + service + "-result");
+            exchange.getResponseHeaders().add("Cache-Control", "no-cache");
+            switch (answer) {
+                case GatePush.Busy busy ->
+                        send(exchange, refusal(updated, busy.said(), capabilities(request)));
+                case GatePush.Refused refusedPush ->
+                        send(exchange, refusal(updated, refusedPush.said(), capabilities(request)));
+                case GatePush.Landed pushed -> send(exchange, pushed.response());
             }
         } finally {
             java.nio.file.Files.deleteIfExists(body);
@@ -842,170 +795,9 @@ public class GitHttpServer implements AutoCloseable {
         }
     }
 
-    /**
-     * Gives the upstream what a push wrote to the task's ref, and puts the mirror's ref back when
-     * it is refused.
-     *
-     * @param commands The push's {@code <old> <new> <ref>} commands.
-     * @return {@code null} when the upstream took it, else why not, for the agent.
-     */
-    private @org.jspecify.annotations.Nullable String passOn(final List<String[]> commands)
-            throws IOException {
-        for (final String[] command : commands) {
-            if (!command[2].equals(ref)) {
-                // The rescue beside the task's ref stays on the host.
-                continue;
-            }
-            final String said =
-                    java.util.Objects.requireNonNull(upstream).passOn(command[2], command[1]);
-            if (said == null) {
-                continue;
-            }
-            System.err.println("the upstream did not take " + printable(command[2]) + ": " + said);
-            putBack(command);
-            // As it comes: a forge that refused says so in it, and one that did not answer is not
-            // said to have refused.
-            return said.strip().replace('\n', ' ');
-        }
-        return null;
-    }
-
     /** A git object name, SHA-1 or SHA-256. */
     private static final java.util.regex.Pattern OBJECT =
             java.util.regex.Pattern.compile("[0-9a-f]{40}|[0-9a-f]{64}");
-
-    /**
-     * Returns the commands whose ref now stands where the command set it, read from the mirror:
-     * receive-pack may refuse some or all of a push, and says so only to the client.
-     *
-     * @param commands The push's {@code <old> <new> <ref>} commands.
-     * @return Those receive-pack carried out.
-     */
-    private List<String[]> written(final List<String[]> commands) throws IOException {
-        if (arrivals == null && upstream == null) {
-            // Nothing judges or passes on, so nothing needs the mirror read.
-            return commands;
-        }
-        final List<String[]> written = new java.util.ArrayList<>();
-        for (final String[] command : commands) {
-            final String now =
-                    new String(
-                                    git.run(
-                                            List.of(
-                                                    "--git-dir",
-                                                    mirror.toString(),
-                                                    "show-ref",
-                                                    "--hash",
-                                                    "--verify",
-                                                    command[2]),
-                                            new byte[0]),
-                                    StandardCharsets.US_ASCII)
-                            .strip();
-            if (ZERO.equals(command[1]) ? now.isEmpty() : now.equals(command[1])) {
-                written.add(command);
-            }
-        }
-        return written;
-    }
-
-    /**
-     * Judges what a push wrote to the task's ref, and puts the mirror's ref back when it is
-     * refused.
-     *
-     * @param commands The push's {@code <old> <new> <ref>} commands.
-     * @return {@code null} when every update is accepted or none is judged, else why not.
-     */
-    private @org.jspecify.annotations.Nullable String judge(final List<String[]> commands)
-            throws IOException {
-        final Arrivals judge = arrivals;
-        if (judge == null) {
-            return null;
-        }
-        for (final String[] command : commands) {
-            // The rescue beside the task's ref is the person's, kept on the host and never passed
-            // on; a deletion brings nothing to judge.
-            if (!command[2].equals(ref) || ZERO.equals(command[1])) {
-                continue;
-            }
-            String said;
-            try {
-                said = judge.judge(command[0], command[1]);
-            } catch (IOException ex) {
-                // Not judged is not taken: the ref goes back as for a refusal.
-                System.err.println(
-                        "could not judge " + printable(command[1]) + ": " + ex.getMessage());
-                said = "commit " + command[1] + " could not be judged; push again";
-            }
-            if (said == null) {
-                continue;
-            }
-            System.err.println("refused " + printable(command[2]) + ": " + printable(said));
-            putBack(command);
-            return said;
-        }
-        return null;
-    }
-
-    /**
-     * Tells the listener of each commit the task's ref took; what it throws is said in the log,
-     * since the push itself landed.
-     *
-     * @param commands The push's {@code <old> <new> <ref>} commands.
-     * @param ok The refs receive-pack reported {@code ok}, or {@code null} when the client asked
-     *     for no report.
-     */
-    private void tellTaken(
-            final List<String[]> commands,
-            final @org.jspecify.annotations.Nullable Set<String> ok) {
-        final Taken listener = taken;
-        if (listener == null) {
-            return;
-        }
-        for (final String[] command : commands) {
-            // The rescue beside the task's ref is the person's; a deletion brings no commit.
-            if (!command[2].equals(ref) || ZERO.equals(command[1])) {
-                continue;
-            }
-            // receive-pack ends well when it refuses a ref too: only its report says it landed.
-            if (ok != null && !ok.contains(command[2])) {
-                continue;
-            }
-            try {
-                listener.taken(command[1]);
-            } catch (RuntimeException ex) {
-                System.err.println(
-                        "could not tell the task of "
-                                + printable(command[1])
-                                + ": "
-                                + printable(String.valueOf(ex.getMessage())));
-            }
-        }
-    }
-
-    /**
-     * Puts the mirror's ref back to where a push found it, only while it still holds what this push
-     * wrote: a push that came after and was taken stays, and one waiting on a slow forge must not
-     * set it back once it ends.
-     */
-    private void putBack(final String[] command) throws IOException {
-        final List<String> back =
-                ZERO.equals(command[0])
-                        ? List.of(
-                                "--git-dir",
-                                mirror.toString(),
-                                "update-ref",
-                                "-d",
-                                command[2],
-                                command[1])
-                        : List.of(
-                                "--git-dir",
-                                mirror.toString(),
-                                "update-ref",
-                                command[2],
-                                command[0],
-                                command[1]);
-        git.run(back, new byte[0]);
-    }
 
     /**
      * Returns git's arguments with every other task's incoming refs hidden, for a gate that serves
