@@ -91,9 +91,19 @@ public class GateRejectCommand implements Callable<Integer>, PoreloFactory.Conte
                             : null;
             final org.fuin.porelo.core.project.Repository chosen =
                     GateSupport.repository(context, project, repository, name);
-            final boolean upstreamHas =
-                    GateSupport.alreadyUpstream(context, project, chosen).contains(name);
-            if (upstreamHas && !force) {
+            final CommentIntake.Parts review = CommentIntake.Parts.of(context);
+            final GateRejecting.Answer answer =
+                    GateRejecting.of(context, review.store(), review.writer())
+                            .reject(
+                                    new GateRejecting.Request(
+                                            project,
+                                            chosen,
+                                            gate,
+                                            name,
+                                            force,
+                                            said,
+                                            GateCaller.TERMINAL));
+            if (!(answer instanceof GateRejecting.Discarded discarded)) {
                 err.println(
                         "porelo: '"
                                 + name
@@ -105,23 +115,8 @@ public class GateRejectCommand implements Callable<Integer>, PoreloFactory.Conte
                 err.flush();
                 return 1;
             }
-            // Read before the ref is gone: the review's threads belong to the commit that waited.
-            final PersonNote.Rejected rejected =
-                    PersonNote.Rejected.waitingIn(context, project, chosen, gate, name);
-            gate.reject(name, upstreamHas, force);
             out.println("discarded " + name);
-            final CommentIntake.Parts review = CommentIntake.Parts.of(context);
-            // The end is kept before the task is told, so a note that cannot be written loses none.
-            final PushRejection.Outcome outcome =
-                    PushRejection.byOwner(
-                            context,
-                            project,
-                            name,
-                            upstreamHas ? "discarded, already upstream" : "discarded",
-                            rejected,
-                            said,
-                            review.store(),
-                            review.writer());
+            final PushRejection.Outcome outcome = discarded.outcome();
             final java.io.IOException untold = outcome.untold();
             if (untold != null) {
                 throw untold;

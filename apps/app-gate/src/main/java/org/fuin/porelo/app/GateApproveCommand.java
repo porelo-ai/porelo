@@ -203,40 +203,37 @@ public class GateApproveCommand implements Callable<Integer>, PoreloFactory.Cont
             final Project project = GateSupport.byName(context, projectName);
             final GitGate gate = gate(project);
             GateSupport.held(gate);
-            final String pullRequest;
-            if (signed) {
-                pullRequest = GateSupport.approveSigned(gate, name, onto, bound);
-                out.println(
-                        TalkReadCommand.shown(
-                                "merged    " + name + " onto " + onto + ", signed, and forwarded"));
-                EventLog.record(
-                        context,
-                        EventLog.APPROVED,
-                        projectName,
-                        name,
-                        "signed and forwarded onto " + onto + ", reviewed at " + bound);
-            } else {
-                pullRequest = gate.approve(name, onto, bound);
-                out.println(TalkReadCommand.shown("forwarded " + name + " to " + onto));
-                EventLog.record(
-                        context,
-                        EventLog.APPROVED,
-                        projectName,
-                        name,
-                        "forwarded onto " + onto + ", reviewed at " + bound);
-            }
-            if (pullRequest != null) {
-                out.println("pull request " + TalkReadCommand.shown(pullRequest));
+            final GateApproving.Approved approved =
+                    GateApproving.of(context)
+                            .approve(
+                                    new GateApproving.Request(
+                                            projectName,
+                                            gate,
+                                            name,
+                                            onto,
+                                            bound,
+                                            signed,
+                                            GateCaller.TERMINAL));
+            out.println(
+                    TalkReadCommand.shown(
+                            signed
+                                    ? "merged    "
+                                            + name
+                                            + " onto "
+                                            + onto
+                                            + ", signed, and forwarded"
+                                    : "forwarded " + name + " to " + onto));
+            if (approved.pullRequest() != null) {
+                out.println("pull request " + TalkReadCommand.shown(approved.pullRequest()));
             }
             out.flush();
-            try {
-                new GateEnds(context).approved(project.name(), gate, name, bound, onto);
-            } catch (java.io.IOException ex) {
+            final java.io.IOException unkept = approved.endUnkept();
+            if (unkept != null) {
                 err.println(
                         "porelo: forwarded "
                                 + TalkReadCommand.shown(name)
                                 + ", and its end could not be kept for the task: "
-                                + TalkReadCommand.shown(String.valueOf(ex.getMessage())));
+                                + TalkReadCommand.shown(String.valueOf(unkept.getMessage())));
                 err.flush();
                 exit = GateEnds.UNKEPT;
                 return null;

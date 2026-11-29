@@ -1,0 +1,2 @@
+title: "A push discarded through the daemon though the upstream already has it, with force, is recorded as already upstream, as at the command line, and a review that cannot be looked up no longer stops a reject at the command line"
+type: fixed

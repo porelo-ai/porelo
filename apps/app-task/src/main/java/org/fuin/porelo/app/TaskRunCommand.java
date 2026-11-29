@@ -1130,7 +1130,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             // project
             // reads it anew.
             try {
-                ProjectTaking.take(context, projectName);
+                TaskStarting.of(context).take(projectName);
             } catch (final ProjectTaking.Refused ex) {
                 err.println("porelo: " + ex.reason() + ": " + ex.getMessage());
                 err.flush();

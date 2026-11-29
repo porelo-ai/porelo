@@ -4350,6 +4350,11 @@ class PoreloDaemonTest {
                                 .containsEntry("rejected", "writer");
                         assertThat(git(mirror, "for-each-ref", "refs/porelo/incoming/"))
                                 .doesNotContain("writer");
+                        // Recorded as the terminal's reject records it: a forced discard of work
+                        // the upstream has never reads as one of work that went nowhere.
+                        assertThat(Files.readString(context(dir).paths().eventLog()))
+                                .contains("\"kind\":\"rejected\"")
+                                .contains("discarded, already upstream, through the daemon");
                     }
                 });
     }

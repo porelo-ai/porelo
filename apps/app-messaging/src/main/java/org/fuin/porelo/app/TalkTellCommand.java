@@ -40,8 +40,8 @@ public class TalkTellCommand implements Callable<Integer>, PoreloFactory.Context
         container = TaskTarget.spelled(context, container);
         final PrintWriter out = spec.commandLine().getOut();
         final PrintWriter err = spec.commandLine().getErr();
-        final Mailbox mailbox = new Mailbox(context.paths().messaging().mailbox(container));
-        if (!mailbox.exists()) {
+        final Talking talking = Talking.of(context);
+        if (!talking.reachable(container)) {
             err.println("porelo: " + container + " has no mailbox");
             err.flush();
             return 1;
@@ -52,22 +52,16 @@ public class TalkTellCommand implements Callable<Integer>, PoreloFactory.Context
             err.flush();
             return 1;
         }
-        final String told;
-        try {
-            told = new PersonNote().tell(mailbox, text, null);
-        } catch (final java.nio.file.NoSuchFileException ex) {
-            if (!mailbox.gone()) {
-                throw ex;
-            }
+        if (!(talking.tell(container, text) instanceof Talking.Delivered told)) {
             // Removed since it was looked at: its mailbox is not made again for the note.
             err.println("porelo: " + container + " has no mailbox");
             err.flush();
             return 1;
         }
-        out.println("told      " + told + " - in the task's inbox now");
+        out.println("told      " + told.message() + " - in the task's inbox now");
         // A person's word to this one task: its agent at rest is told it is there, as for a message
         // that names it.
-        if (new AgentWake(context).announce(mailbox, container, null)) {
+        if (told.woken()) {
             out.println("woken     its agent, at its prompt");
         }
         out.flush();

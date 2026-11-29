@@ -190,47 +190,55 @@ final class MessagingMethods {
         server.method(
                 "Say",
                 (parameters, replies) -> {
-                    final org.fuin.porelo.app.Mailbox mailbox = mailboxOf(context, parameters);
-                    final String refused =
-                            org.fuin.porelo.app.MessageSay.refusal(
-                                    org.fuin.porelo.app.MessageRelease.peersOf(
-                                            context, text(parameters, "task")),
-                                    text(parameters, "peer"));
-                    if (refused != null) {
-                        throw new VarlinkException(
-                                INTERFACE + ".NoSuchPeer",
-                                Map.of("peer", text(parameters, "peer"), "detail", refused));
-                    }
-                    final String written =
-                            new org.fuin.porelo.app.MessageSay()
-                                    .write(
-                                            mailbox,
+                    // A name that is no task's, or a task without a mailbox, is answered as one.
+                    mailboxOf(context, parameters);
+                    final String said =
+                            switch (org.fuin.porelo.app.Talking.of(context)
+                                    .say(
+                                            text(parameters, "task"),
                                             text(parameters, "peer"),
                                             text(parameters, "kind"),
                                             empty(parameters, "context"),
-                                            text(parameters, "text"));
+                                            text(parameters, "text"))) {
+                                case org.fuin.porelo.app.Talking.Gone gone ->
+                                        throw new VarlinkException(
+                                                INTERFACE + ".NoSuchTask",
+                                                Map.of("task", gone.container()));
+                                case org.fuin.porelo.app.Talking.NoSuchPeer refused ->
+                                        throw new VarlinkException(
+                                                INTERFACE + ".NoSuchPeer",
+                                                Map.of(
+                                                        "peer",
+                                                        refused.peer(),
+                                                        "detail",
+                                                        refused.detail()));
+                                case org.fuin.porelo.app.Talking.Written written ->
+                                        written.message();
+                            };
                     // Written, not sent: the next pass puts it through the filter like any other
                     // message, and saying "sent" here would promise something this step does not
                     // do.
-                    replies.last(Map.of("message", written, "outcome", "WRITTEN"));
+                    replies.last(Map.of("message", said, "outcome", "WRITTEN"));
                 });
 
         server.method(
                 "Tell",
                 (parameters, replies) -> {
-                    final org.fuin.porelo.app.Mailbox mailbox = mailboxOf(context, parameters);
+                    mailboxOf(context, parameters);
                     final String said = text(parameters, "text").strip();
                     if (said.isEmpty()) {
                         throw new VarlinkException(
                                 INTERFACE + ".Failed", Map.of("message", "nothing to tell"));
                     }
-                    final String told =
-                            new org.fuin.porelo.app.PersonNote().tell(mailbox, said, null);
-                    // A person's word to this one task: its agent at rest is told it is there
-                    // (2026-10-04).
-                    new org.fuin.porelo.app.AgentWake(context)
-                            .announce(mailbox, mailbox.root().getFileName().toString(), null);
-                    replies.last(Map.of("message", told));
+                    // A person's word to this one task: its agent at rest is told it is there.
+                    if (!(org.fuin.porelo.app.Talking.of(context)
+                                    .tell(text(parameters, "task"), said)
+                            instanceof org.fuin.porelo.app.Talking.Delivered told)) {
+                        throw new VarlinkException(
+                                INTERFACE + ".NoSuchTask",
+                                Map.of("task", text(parameters, "task")));
+                    }
+                    replies.last(Map.of("message", told.message()));
                 });
 
         server.method(

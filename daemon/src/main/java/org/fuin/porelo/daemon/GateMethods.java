@@ -761,15 +761,19 @@ final class GateMethods {
                     Map.of("name", name, "waiting", waiting.commit()));
         }
         final String branch = approvalBranch(parameters, context);
-        final String pullRequest;
+        final org.fuin.porelo.app.GateApproving.Approved approved;
         try {
-            if (flag(parameters, "signed")) {
-                pullRequest =
-                        org.fuin.porelo.app.GateSupport.approveSigned(
-                                gate, text(parameters, "name"), branch, commit);
-            } else {
-                pullRequest = gate.approve(text(parameters, "name"), branch, commit);
-            }
+            approved =
+                    org.fuin.porelo.app.GateApproving.of(context)
+                            .approve(
+                                    new org.fuin.porelo.app.GateApproving.Request(
+                                            text(parameters, "project"),
+                                            gate,
+                                            name,
+                                            branch,
+                                            commit,
+                                            flag(parameters, "signed"),
+                                            org.fuin.porelo.app.GateCaller.DAEMON));
         } catch (org.fuin.porelo.app.PushRefused ex) {
             throw new VarlinkException(INTERFACE + ".PushRefused", ex.details());
         } catch (org.fuin.porelo.gate.GateException.MovedSinceReview ex) {
@@ -782,33 +786,12 @@ final class GateMethods {
             throw new VarlinkException(
                     INTERFACE + ".BranchExists", Map.of("branch", ex.branch(), "at", ex.at()));
         }
-        org.fuin.porelo.app.EventLog.record(
-                context,
-                org.fuin.porelo.app.EventLog.APPROVED,
-                text(parameters, "project"),
-                text(parameters, "name"),
-                (flag(parameters, "signed") ? "signed and forwarded onto " : "forwarded onto ")
-                        + branch
-                        + ", reviewed at "
-                        + commit
-                        + ", through the daemon");
-        @org.jspecify.annotations.Nullable String endUnkept = null;
-        try {
-            new org.fuin.porelo.app.GateEnds(context)
-                    .approved(
-                            text(parameters, "project"),
-                            gate,
-                            text(parameters, "name"),
-                            commit,
-                            branch);
-        } catch (java.io.IOException ex) {
-            endUnkept = unkept("forwarded " + text(parameters, "name"), ex);
-        }
         final Map<String, Object> reply = new java.util.LinkedHashMap<>();
-        reply.put("forwarded", text(parameters, "name"));
+        reply.put("forwarded", name);
         reply.put("branch", branch);
-        if (pullRequest != null) reply.put("pullRequest", pullRequest);
-        if (endUnkept != null) reply.put("endUnkept", endUnkept);
+        if (approved.pullRequest() != null) reply.put("pullRequest", approved.pullRequest());
+        final java.io.IOException notKept = approved.endUnkept();
+        if (notKept != null) reply.put("endUnkept", unkept("forwarded " + name, notKept));
         return reply;
     }
 
@@ -866,40 +849,24 @@ final class GateMethods {
             final org.fuin.porelo.gate.review.ReviewWriter writer) {
         final GitGate gate = gate(parameters, context);
         final String name = text(parameters, "name");
-        if (PoreloDaemon.alreadyUpstream(parameters, context).contains(name)
-                && !flag(parameters, "force")) {
-            // Discarding work somebody pushed upstream by hand records the opposite of what
-            // happened.
+        // The repository the gate was opened for: the review's threads belong to its push.
+        final org.fuin.porelo.core.project.Project project =
+                GateSupport.project(projectFile(parameters, context));
+        final org.fuin.porelo.app.GateRejecting.Answer answer =
+                org.fuin.porelo.app.GateRejecting.of(context, store, writer)
+                        .reject(
+                                new org.fuin.porelo.app.GateRejecting.Request(
+                                        project,
+                                        PoreloDaemon.gateRepository(parameters, project),
+                                        gate,
+                                        name,
+                                        flag(parameters, "force"),
+                                        empty(parameters, "reason"),
+                                        org.fuin.porelo.app.GateCaller.DAEMON));
+        if (!(answer instanceof org.fuin.porelo.app.GateRejecting.Discarded discarded)) {
             throw new VarlinkException(INTERFACE + ".AlreadyUpstream", Map.of("name", name));
         }
-        // Read before the ref is gone, from the repository the gate was opened for: the review's
-        // threads belong to the commit that waited. A lookup that fails never stops the reject.
-        org.fuin.porelo.app.PersonNote.Rejected rejected;
-        try {
-            final org.fuin.porelo.core.project.Project project =
-                    GateSupport.project(projectFile(parameters, context));
-            rejected =
-                    org.fuin.porelo.app.PersonNote.Rejected.waitingIn(
-                            context,
-                            project,
-                            PoreloDaemon.gateRepository(parameters, project),
-                            gate,
-                            name);
-        } catch (final RuntimeException ex) {
-            rejected = org.fuin.porelo.app.PersonNote.Rejected.unreadable(ex);
-        }
-        gate.reject(name, false, true);
-        // The end is kept before the task is told, so a note that cannot be written loses none.
-        final org.fuin.porelo.app.PushRejection.Outcome outcome =
-                org.fuin.porelo.app.PushRejection.byOwner(
-                        context,
-                        GateSupport.byName(context, text(parameters, "project")),
-                        name,
-                        "discarded, through the daemon",
-                        rejected,
-                        empty(parameters, "reason"),
-                        store,
-                        writer);
+        final org.fuin.porelo.app.PushRejection.Outcome outcome = discarded.outcome();
         final java.io.IOException notKept = outcome.unkept();
         if (notKept != null) {
             final Map<String, Object> reply = new java.util.LinkedHashMap<>();

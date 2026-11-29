@@ -61,8 +61,8 @@ public class TalkSayCommand implements Callable<Integer>, PoreloFactory.ContextA
         container = TaskTarget.spelled(context, container);
         final PrintWriter out = spec.commandLine().getOut();
         final PrintWriter err = spec.commandLine().getErr();
-        final Mailbox mailbox = new Mailbox(context.paths().messaging().mailbox(container));
-        if (!mailbox.exists()) {
+        final Talking talking = Talking.of(context);
+        if (!talking.reachable(container)) {
             err.println("porelo: " + container + " has no mailbox");
             err.flush();
             return 1;
@@ -73,24 +73,19 @@ public class TalkSayCommand implements Callable<Integer>, PoreloFactory.ContextA
             err.flush();
             return 1;
         }
-
-        final String refused = MessageSay.refusal(MessageRelease.peersOf(context, container), peer);
-        if (refused != null) {
-            err.println("porelo: " + refused);
-            err.flush();
-            return 1;
-        }
         final String name;
-        try {
-            name = new MessageSay().write(mailbox, peer, kind, contextId, text);
-        } catch (final java.nio.file.NoSuchFileException ex) {
-            if (!mailbox.gone()) {
-                throw ex;
+        switch (talking.say(container, peer, kind, contextId, text)) {
+            case Talking.Gone gone -> {
+                err.println("porelo: " + container + " has no mailbox");
+                err.flush();
+                return 1;
             }
-            // Removed since it was looked at: its mailbox is not made again for the message.
-            err.println("porelo: " + container + " has no mailbox");
-            err.flush();
-            return 1;
+            case Talking.NoSuchPeer refused -> {
+                err.println("porelo: " + refused.detail());
+                err.flush();
+                return 1;
+            }
+            case Talking.Written written -> name = written.message();
         }
         out.println("written   " + name + " - the next pass puts it through the filter");
         out.flush();

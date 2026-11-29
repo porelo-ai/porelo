@@ -1410,9 +1410,10 @@ final class TaskMethods {
                     }
                     // Every start of an organization's project reads it anew, before anything else
                     // asks for its file.
+                    final org.fuin.porelo.app.TaskStarting starting =
+                            org.fuin.porelo.app.TaskStarting.of(context);
                     try {
-                        org.fuin.porelo.app.ProjectTaking.take(
-                                context, text(parameters, "project"));
+                        starting.take(text(parameters, "project"));
                     } catch (final org.fuin.porelo.app.ProjectTaking.Refused ex) {
                         sink.println("porelo: " + ex.reason() + ": " + ex.getMessage());
                         sink.println("porelo: nothing was created");
@@ -1523,15 +1524,16 @@ final class TaskMethods {
                         // given, as the launch asks it.
                         // Not for a task that reads every repository: each one's gate names a host
                         // it never met, and only that repository is left out.
-                        final String unmet =
-                                asked.allRepositories()
-                                        ? null
-                                        : org.fuin.porelo.app.StartCheck.unknownHost(
-                                                context,
-                                                projectFile(parameters, context),
-                                                empty(parameters, "repository"),
-                                                address(parameters, "upstream"));
-                        if (unmet != null) {
+                        final org.fuin.porelo.app.TaskStarting.Refusal refusal =
+                                starting.refusal(
+                                        projectFile(parameters, context),
+                                        empty(parameters, "repository"),
+                                        address(parameters, "upstream"),
+                                        credentials(parameters),
+                                        asked.allRepositories());
+                        if (refusal
+                                instanceof
+                                org.fuin.porelo.app.TaskStarting.UnknownHost(String unmet)) {
                             throw new VarlinkException(
                                     INTERFACE + ".UnknownHostKey",
                                     Map.of(
@@ -1550,17 +1552,11 @@ final class TaskMethods {
                                                     + "; confirm its key with TrustHostKey"
                                                     + " against what its owner publishes, and start again"));
                         }
-                        final String undeclared =
-                                org.fuin.porelo.app.StartCheck.undeclared(
-                                        context,
-                                        projectFile(parameters, context),
-                                        credentials(parameters));
-                        if (undeclared != null) {
+                        if (refusal
+                                instanceof
+                                org.fuin.porelo.app.TaskStarting.Undeclared(String undeclared)) {
                             throw new VarlinkException(
-                                    INTERFACE + ".NoSuchDestination",
-                                    Map.of(
-                                            "name",
-                                            undeclared.substring(0, undeclared.indexOf('\n'))));
+                                    INTERFACE + ".NoSuchDestination", Map.of("name", undeclared));
                         }
                         if (!launch.credentialsReady(sink, sink)) {
                             containerNameRefused(launch.containerNameTaken());
