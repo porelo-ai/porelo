@@ -162,6 +162,15 @@ class PushRejectionActTest {
                         PersonNote.UNTOLD_NO_MAILBOX,
                         PersonNote.UNTOLD_UNWRITTEN);
         for (int i = 0; i < notes.size(); i++) {
+            // A note's name holds only milliseconds before its random id: two written in one
+            // millisecond sort by chance, so each pass reads its own note alone.
+            if (Files.isDirectory(readers.inboxNew())) {
+                try (var earlier = Files.list(readers.inboxNew())) {
+                    for (final Path each : earlier.toList()) {
+                        Files.delete(each);
+                    }
+                }
+            }
             ends.store().keep(PUSHER, waiting);
             PushRejection.act(
                     context,
