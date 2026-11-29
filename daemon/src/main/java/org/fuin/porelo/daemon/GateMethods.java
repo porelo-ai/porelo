@@ -153,6 +153,45 @@ final class GateMethods {
         return new Reading(gate, name, head, against);
     }
 
+    /** Takes pending work through a bundling and says its refusals as the interface's errors. */
+    @FunctionalInterface
+    interface Bundling {
+        org.fuin.porelo.app.PendingBundling.Result bundle(
+                org.fuin.porelo.app.PendingBundling.Request request) throws java.io.IOException;
+    }
+
+    /** Bundles the pending work of a name onto a branch and answers it. */
+    static Map<String, Object> pendingBundle(Bundling bundling, String name, String branch) {
+        try {
+            final var result =
+                    bundling.bundle(new org.fuin.porelo.app.PendingBundling.Request(name, branch));
+            return Map.of(
+                    "bundle",
+                    java.util.Base64.getEncoder().encodeToString(result.bytes()),
+                    "bytes",
+                    result.size());
+        } catch (org.fuin.porelo.app.PendingBundling.TooLarge ex) {
+            throw new VarlinkException(
+                    INTERFACE + ".BundleTooLarge",
+                    Map.of("bytes", ex.bytes(), "limit", GitGate.BUNDLE_LIMIT));
+        } catch (org.fuin.porelo.app.PendingBundling.NoScratch ex) {
+            throw new VarlinkException(
+                    INTERFACE + ".Failed",
+                    Map.of(
+                            "message",
+                            FileFailure.said(
+                                    "no scratch directory for the pending work's bundle",
+                                    ex.failure())));
+        } catch (java.io.IOException ex) {
+            throw new VarlinkException(
+                    INTERFACE + ".Failed",
+                    Map.of(
+                            "message",
+                            FileFailure.said(
+                                    "the pending work of " + name + " cannot be bundled", ex)));
+        }
+    }
+
     /** The commits of a review, newest first, as Review.commits holds them. */
     private static List<Map<String, Object>> commits(final Reading reading) {
         return reading.gate().made(reading.head(), reading.against()).stream()
@@ -676,56 +715,11 @@ final class GateMethods {
                 (parameters, replies) -> {
                     final GitGate gate = gate(parameters, context);
                     final String branch = approvalBranch(parameters, context);
-                    final java.nio.file.Path scratch;
-                    try {
-                        // In a directory of its own, owner-only: a file made and then deleted in
-                        // the shared /tmp freed its name, and anyone could take it - or its '.lock'
-                        // - before git wrote there.
-                        scratch =
-                                java.nio.file.Files.createTempDirectory("porelo-pending-")
-                                        .resolve("pending.bundle");
-                    } catch (java.io.IOException ex) {
-                        throw new VarlinkException(
-                                INTERFACE + ".Failed",
-                                Map.of(
-                                        "message",
-                                        FileFailure.said(
-                                                "no scratch directory for the pending work's bundle",
-                                                ex)));
-                    }
-                    try {
-                        final long size = gate.bundle(text(parameters, "name"), branch, scratch);
-                        if (size > GitGate.BUNDLE_LIMIT) {
-                            throw new VarlinkException(
-                                    INTERFACE + ".BundleTooLarge",
-                                    Map.of("bytes", size, "limit", GitGate.BUNDLE_LIMIT));
-                        }
-                        replies.last(
-                                Map.of(
-                                        "bundle",
-                                        java.util.Base64.getEncoder()
-                                                .encodeToString(
-                                                        java.nio.file.Files.readAllBytes(scratch)),
-                                        "bytes",
-                                        size));
-                    } catch (java.io.IOException ex) {
-                        throw new VarlinkException(
-                                INTERFACE + ".Failed",
-                                Map.of(
-                                        "message",
-                                        FileFailure.said(
-                                                "the pending work of "
-                                                        + text(parameters, "name")
-                                                        + " cannot be bundled",
-                                                ex)));
-                    } finally {
-                        try {
-                            java.nio.file.Files.deleteIfExists(scratch);
-                            java.nio.file.Files.deleteIfExists(scratch.getParent());
-                        } catch (java.io.IOException ex) {
-                            // A temporary file left behind harms nothing.
-                        }
-                    }
+                    replies.last(
+                            pendingBundle(
+                                    new org.fuin.porelo.app.PendingBundling(gate)::bundle,
+                                    text(parameters, "name"),
+                                    branch));
                 });
 
         server.method("Landed", (parameters, replies) -> replies.last(landed(parameters, context)));

@@ -151,7 +151,7 @@ class HostVaultOwnerTest {
             if (state.equals("missing")) java.nio.file.Files.delete(context.vault().path());
             else java.nio.file.Files.move(context.vault().path(), saved);
             if (state.equals("swapped")) context.vault().write(Map.of(), new byte[32]);
-            if (operation.equals("lock")) VaultLockCommand.forget(context);
+            if (operation.equals("lock")) new VaultForgetting(context).forget();
             else
                 assertThat(new VaultClearing(context).clear(false, true).refused())
                         .as("clear releases secrets despite the changed file")
@@ -248,18 +248,20 @@ class HostVaultOwnerTest {
                         .withHostVault(absent);
         assertThatThrownBy(
                         () ->
-                                VaultLockCommand.forget(
-                                        context,
-                                        () -> {
-                                            erased.add("passphrase");
-                                            return org.fuin.porelo.vault.KernelKeyring.Forgotten
-                                                    .CLEARED;
-                                        },
-                                        () -> {
-                                            erased.add("device");
-                                            return org.fuin.porelo.vault.KernelKeyring.Forgotten
-                                                    .CLEARED;
-                                        }))
+                                new VaultForgetting(
+                                                () -> {
+                                                    erased.add("passphrase");
+                                                    return org.fuin.porelo.vault.KernelKeyring
+                                                            .Forgotten.CLEARED;
+                                                },
+                                                () -> {
+                                                    erased.add("device");
+                                                    return org.fuin.porelo.vault.KernelKeyring
+                                                            .Forgotten.CLEARED;
+                                                },
+                                                context::forgetHostVault,
+                                                context.limits())
+                                        .forget())
                 .as("an unanswered daemon still makes lock fail after local erasure")
                 .isInstanceOf(VaultException.class)
                 .hasMessageContaining("passphrase: CLEARED", "device share: CLEARED");

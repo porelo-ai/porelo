@@ -163,7 +163,10 @@ class TaskLogArchiveTest {
         final PoreloContext context = context(dir);
         final Path target = dir.resolve("kept.zip");
 
-        final List<String> files = TaskLogsCommand.archive(context, CONTAINER, target, false);
+        final List<String> files =
+                new TaskLogArchiving(context)
+                        .archive(new TaskLogArchiving.Request(CONTAINER, target, false))
+                        .files();
 
         assertThat(files)
                 .containsExactly(

@@ -56,7 +56,7 @@ class HostStopSecretsCommandTest {
         PoreloContext.forgetAsked();
         if (context != null) {
             try {
-                VaultLockCommand.forget(context);
+                new VaultForgetting(context).forget();
             } catch (final RuntimeException ignored) {
                 // Nothing cached.
             }
@@ -512,7 +512,7 @@ class HostStopSecretsCommandTest {
         assertThat(out.toString() + err.toString()).doesNotContain(VAULT_PASSPHRASE);
 
         PoreloContext.forgetAsked();
-        VaultLockCommand.forget(context);
+        new VaultForgetting(context).forget();
         out.getBuffer().setLength(0);
         err.getBuffer().setLength(0);
         final int cancelExit =

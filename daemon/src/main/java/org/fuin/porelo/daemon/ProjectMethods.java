@@ -2,7 +2,6 @@ package org.fuin.porelo.daemon;
 
 import static org.fuin.porelo.daemon.PoreloDaemon.*;
 
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -233,91 +232,16 @@ final class ProjectMethods {
         server.method(
                 "DeleteBackup",
                 (parameters, replies) -> {
-                    final org.fuin.porelo.app.BackupRecords records =
-                            new org.fuin.porelo.app.BackupRecords(
-                                    context.paths().gate().backupRecords());
-                    final String project = text(parameters, "project");
-                    final java.nio.file.Path bundle =
-                            java.nio.file.Path.of(text(parameters, "bundle")).toAbsolutePath();
-                    // Under every key Backups lists from: a bundle of the project's other
-                    // repository is recorded under that one.
-                    String key = project;
-                    java.util.Optional<org.fuin.porelo.app.BackupRecords.Backup> known =
-                            java.util.Optional.empty();
-                    for (final String each : backupKeys(context, project)) {
-                        known =
-                                records.of(each).stream()
-                                        .filter(backup -> backup.bundle().equals(bundle))
-                                        .findFirst();
-                        if (known.isPresent()) {
-                            key = each;
-                            break;
-                        }
-                    }
-                    if (known.isEmpty()) {
-                        replies.last(
-                                Map.of(
-                                        "outcome",
-                                        "NO_SUCH_BACKUP",
-                                        "fileRemoved",
-                                        false,
-                                        "refs",
-                                        0,
-                                        "detail",
-                                        "no backup of '" + project + "' at " + bundle));
-                        return;
-                    }
-                    if (flag(parameters, "dryRun")) {
-                        replies.last(
-                                Map.of(
-                                        "outcome",
-                                        "PREVIEWED",
-                                        "fileRemoved",
-                                        known.get().present(),
-                                        "refs",
-                                        known.get().refs(),
-                                        "detail",
-                                        ""));
-                        return;
-                    }
-                    try {
-                        final boolean removed = java.nio.file.Files.deleteIfExists(bundle);
-                        records.forget(key, bundle);
-                        replies.last(
-                                Map.of(
-                                        "outcome",
-                                        "DELETED",
-                                        "fileRemoved",
-                                        removed,
-                                        "refs",
-                                        known.get().refs(),
-                                        "detail",
-                                        ""));
-                    } catch (java.io.IOException | RuntimeException ex) {
-                        // The record is left alone when the file could not go: forgetting it would
-                        // hide a bundle that is still on disk, which is worse than an entry
-                        // somebody retries.
-                        replies.last(
-                                Map.of(
-                                        "outcome",
-                                        "FAILED",
-                                        "fileRemoved",
-                                        false,
-                                        "refs",
-                                        known.get().refs(),
-                                        "detail",
-                                        ex instanceof java.io.IOException io
-                                                ? FileFailure.said(
-                                                        "the backup cannot be removed", io)
-                                                : ex instanceof java.io.UncheckedIOException
-                                                                && ex.getCause()
-                                                                        instanceof
-                                                                        java.io.IOException cause
-                                                        ? FileFailure.said(
-                                                                "the backup cannot be removed",
-                                                                cause)
-                                                        : String.valueOf(ex.getMessage())));
-                    }
+                    final var result =
+                            new org.fuin.porelo.app.BackupDeleting(context)
+                                    .delete(
+                                            new org.fuin.porelo.app.BackupDeleting.Request(
+                                                    text(parameters, "project"),
+                                                    java.nio.file.Path.of(
+                                                                    text(parameters, "bundle"))
+                                                            .toAbsolutePath(),
+                                                    flag(parameters, "dryRun")));
+                    replies.last(backupDeleted(result));
                 });
 
         server.method(
@@ -708,31 +632,6 @@ final class ProjectMethods {
     }
 
     /**
-     * Returns the keys a project's backups are recorded under: its own, then each of its
-     * repositories'.
-     *
-     * @param context The machine.
-     * @param project The project's name.
-     * @return The keys; the project's own alone when its file cannot be read.
-     */
-    private static List<String> backupKeys(final PoreloContext context, final String project) {
-        final List<String> keys = new ArrayList<>(List.of(project));
-        try {
-            for (final org.fuin.porelo.core.project.Repository repository :
-                    GateSupport.byName(context, project).allRepositories()) {
-                final String key = GateSupport.recordKey(project, repository.name());
-                if (!keys.contains(key)) {
-                    keys.add(key);
-                }
-            }
-        } catch (RuntimeException ex) {
-            // A project whose file cannot be read still has the backups recorded under its own
-            // name.
-        }
-        return keys;
-    }
-
-    /**
      * Reads the host a call names, on its port, as every answer names it.
      *
      * @param parameters What the call carried.
@@ -789,33 +688,48 @@ final class ProjectMethods {
         };
     }
 
+    /** Says what a backup deletion did, a failure as the words a person can act on. */
+    static Map<String, Object> backupDeleted(org.fuin.porelo.app.BackupDeleting.Result result) {
+        final Exception failure = result.failure();
+        final String detail =
+                failure == null
+                        ? result.detail()
+                        : failure instanceof java.io.IOException io
+                                ? FileFailure.said("the backup cannot be removed", io)
+                                : failure instanceof java.io.UncheckedIOException
+                                                && failure.getCause()
+                                                        instanceof java.io.IOException cause
+                                        ? FileFailure.said("the backup cannot be removed", cause)
+                                        : String.valueOf(failure.getMessage());
+        return Map.of(
+                "outcome",
+                result.outcome().name(),
+                "fileRemoved",
+                result.fileRemoved(),
+                "refs",
+                result.refs(),
+                "detail",
+                detail);
+    }
+
     /** Removes a project of this machine alone, refusing the organization's and the built-in. */
     static Map<String, Object> removeProject(PoreloContext context, Map<String, Object> parameters)
             throws java.io.IOException {
         final String name = text(parameters, "name");
-        if (org.fuin.porelo.app.DefaultProject.is(name)
-                || org.fuin.porelo.app.OrganizationProjects.of(context).organizations(name)) {
-            throw new VarlinkException(
-                    INTERFACE + ".NotAllowed",
-                    Map.of(
-                            "message",
-                            org.fuin.porelo.app.DefaultProject.is(name)
-                                    ? "'" + name + "' is always there and is never removed"
-                                    : name + " is the organization's, and goes with it"));
-        }
-        // Read before anything goes: which of this machine's keys the forge holds for
-        // it is answered below.
-        org.fuin.porelo.core.project.Project known = null;
+        final org.fuin.porelo.app.ProjectRemoving.Result result;
         try {
-            known = org.fuin.porelo.app.GateSupport.byName(context, name);
-        } catch (RuntimeException ex) {
-            // A project whose file cannot be read has no keys this machine can name.
+            result =
+                    new org.fuin.porelo.app.ProjectRemoving(context)
+                            .remove(
+                                    new org.fuin.porelo.app.ProjectRemoving.Request(
+                                            name,
+                                            flag(parameters, "dryRun"),
+                                            flag(parameters, "force")));
+        } catch (org.fuin.porelo.app.ProjectRemoving.NotAllowed ex) {
+            throw new VarlinkException(
+                    INTERFACE + ".NotAllowed", Map.of("message", String.valueOf(ex.getMessage())));
         }
-        // The same refusal 'projects delete' gives, through the same code: a mirror may
-        // hold work nobody reviewed, and this must not be the quiet way to destroy it.
-        final org.fuin.porelo.app.ProjectDeletion.Result deleted =
-                new org.fuin.porelo.app.ProjectDeletion(context)
-                        .delete(name, flag(parameters, "dryRun"), flag(parameters, "force"));
+        final org.fuin.porelo.app.ProjectDeletion.Result deleted = result.deletion();
         if (deleted.outcome() == org.fuin.porelo.app.ProjectDeletion.Outcome.BUILT_IN) {
             throw new VarlinkException(
                     INTERFACE + ".Failed", Map.of("message", String.valueOf(deleted.detail())));
@@ -823,21 +737,8 @@ final class ProjectMethods {
         if (deleted.outcome() == org.fuin.porelo.app.ProjectDeletion.Outcome.NO_SUCH_PROJECT) {
             throw new VarlinkException(INTERFACE + ".NoSuchProject", Map.of("project", name));
         }
-        final boolean refused =
-                deleted.outcome() == org.fuin.porelo.app.ProjectDeletion.Outcome.HOLDS_WORK
-                        || deleted.outcome()
-                                == org.fuin.porelo.app.ProjectDeletion.Outcome.TASKS_RUNNING
-                        || deleted.outcome() == org.fuin.porelo.app.ProjectDeletion.Outcome.FAILED;
-        final List<Map<String, Object>> keys = new java.util.ArrayList<>();
-        if (!refused
-                && deleted.outcome() != org.fuin.porelo.app.ProjectDeletion.Outcome.PREVIEWED) {
-            // This machine's deploy keys for it go from the vault; what they were is
-            // answered, so whoever registered them at the forge removes them there.
-            if (known != null) {
-                org.fuin.porelo.app.LeftDeployKeys.forget(context, known)
-                        .forEach(key -> keys.add(key.asMap()));
-            }
-        }
+        final List<Map<String, Object>> keys =
+                result.keys().stream().map(org.fuin.porelo.app.LeftDeployKeys.Key::asMap).toList();
         return Map.of(
                 "outcome",
                 deleted.outcome().name(),

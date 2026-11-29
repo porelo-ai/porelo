@@ -190,7 +190,7 @@ class IdentityKeePassXcTest {
                 .as("each names its next action")
                 .isNotEmpty()
                 .noneMatch(probe -> probe.state() == Probe.State.MISSING);
-        org.assertj.core.api.Assertions.assertThat(DoctorCommand.ready(probes))
+        org.assertj.core.api.Assertions.assertThat(MachineReadiness.ready(probes))
                 .as("a person with an agent of their own and no KeePassXC stays ready")
                 .isTrue();
     }
@@ -263,7 +263,7 @@ class IdentityKeePassXcTest {
 
     @org.junit.jupiter.api.Test
     void aDaemonAndASetupAskNothingOfKeePassXc() {
-        org.assertj.core.api.Assertions.assertThat(DoctorCommand.probesFor(listing(1, "")))
+        org.assertj.core.api.Assertions.assertThat(MachineReadiness.probesFor(listing(1, "")))
                 .as("a host has no agent to wait for, and porelod no account to look through")
                 .noneMatch(probe -> probe.name().startsWith("keepassxc"));
     }

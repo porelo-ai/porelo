@@ -109,7 +109,7 @@ public class SetupCommand implements Callable<Integer>, PoreloFactory.ContextAwa
         final boolean vault = vault(out, err);
         out.println();
         final java.util.List<String> missing =
-                DoctorCommand.probesFor(context).stream()
+                MachineReadiness.probesFor(context).stream()
                         .filter(probe -> probe.state() == Probe.State.MISSING)
                         .map(Probe::name)
                         .toList();

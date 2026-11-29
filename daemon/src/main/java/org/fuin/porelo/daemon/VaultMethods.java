@@ -21,26 +21,6 @@ final class VaultMethods {
 
     private VaultMethods() {}
 
-    static String declarationCommand(
-            org.fuin.porelo.app.CredentialDeclarations.Check check,
-            org.fuin.porelo.core.credential.Credential declared,
-            @org.jspecify.annotations.Nullable String fromFile) {
-        if (check.outcome() == org.fuin.porelo.app.CredentialDeclarations.Outcome.VAULT_LOCKED) {
-            return check.storeCommand();
-        }
-        return check.storeCommand().isEmpty()
-                        || (fromFile != null
-                                && (check.outcome()
-                                                == org.fuin.porelo.app.CredentialDeclarations
-                                                        .Outcome.MISSING_VALUE
-                                        || check.outcome()
-                                                == org.fuin.porelo.app.CredentialDeclarations
-                                                        .Outcome.EXPIRED))
-                ? org.fuin.porelo.app.CredentialDeclarations.storeCommandFor(
-                        check.credential() == null ? declared : check.credential(), fromFile)
-                : check.storeCommand();
-    }
-
     static boolean forgetHostVault(PoreloContext context, Map<String, Object> parameters) {
         return ownsVault(context, parameters) && context.hostVault().forget();
     }
@@ -55,22 +35,13 @@ final class VaultMethods {
 
     private static boolean resolvedVault(PoreloContext context, Map<String, Object> parameters) {
         try {
-            return vaultLocation(context.vault().path())
-                    .equals(vaultLocation(java.nio.file.Path.of(text(parameters, "vault"))));
-        } catch (java.io.IOException | java.nio.file.InvalidPathException ex) {
+            return org.fuin.porelo.app.HostVaultSharing.owns(
+                    context.vault().path(), java.nio.file.Path.of(text(parameters, "vault")));
+        } catch (java.nio.file.InvalidPathException ex) {
             throw new org.fuin.porelo.vault.VaultException(
                     "Cannot resolve the vault path; check PORELO_VAULT and retry 'porelo vault lock'",
                     ex);
         }
-    }
-
-    private static java.nio.file.Path vaultLocation(java.nio.file.Path path)
-            throws java.io.IOException {
-        final java.nio.file.Path absolute = path.toAbsolutePath().normalize();
-        if (java.nio.file.Files.exists(absolute)) return absolute.toRealPath();
-        final java.nio.file.Path parent = absolute.getParent();
-        if (parent == null) return absolute;
-        return vaultLocation(parent).resolve(absolute.getFileName());
     }
 
     static void requireOwnedVault(PoreloContext context, Map<String, Object> parameters) {
@@ -87,32 +58,54 @@ final class VaultMethods {
     }
 
     static void keepHostVaultShare(PoreloContext context, Map<String, Object> parameters) {
-        requireOwnedVault(context, parameters);
-        final byte[] share;
+        keeping(
+                () ->
+                        new org.fuin.porelo.app.HostVaultSharing(context)
+                                .keep(
+                                        new org.fuin.porelo.app.HostVaultSharing.Request(
+                                                java.nio.file.Path.of(text(parameters, "vault")),
+                                                text(parameters, "share"))));
+    }
+
+    /** Runs a share keeping and says its refusals as the interface's errors. */
+    static void keeping(Runnable keep) {
         try {
-            share = java.util.Base64.getDecoder().decode(text(parameters, "share"));
-        } catch (IllegalArgumentException ex) {
-            context.hostVault().forget();
+            keep.run();
+        } catch (java.nio.file.InvalidPathException ex) {
+            throw new org.fuin.porelo.vault.VaultException(
+                    "porelod owns a different vault; run it with the same PORELO_VAULT setting");
+        } catch (org.fuin.porelo.app.HostVaultSharing.InvalidShare ex) {
             throw new VarlinkException(
                     INTERFACE + ".Failed", Map.of("message", "A share must be base64"));
+        } catch (org.fuin.porelo.vault.NotAHostVaultException ex) {
+            throw new VarlinkException(INTERFACE + ".NotAHostVault", Map.of());
+        } catch (org.fuin.porelo.vault.OtherVaultKeyException ex) {
+            throw new VarlinkException(INTERFACE + ".OtherVaultKey", Map.of());
         }
-        try {
-            if (!context.vault().isHostVault()) {
-                throw new org.fuin.porelo.vault.NotAHostVaultException();
-            }
-            context.hostVault().keep(share);
-        } catch (org.fuin.porelo.vault.VaultException ex) {
-            context.hostVault().forget();
-            if (ex instanceof org.fuin.porelo.vault.NotAHostVaultException) {
-                throw new VarlinkException(INTERFACE + ".NotAHostVault", Map.of());
-            }
-            if (ex instanceof org.fuin.porelo.vault.OtherVaultKeyException) {
-                throw new VarlinkException(INTERFACE + ".OtherVaultKey", Map.of());
-            }
-            throw ex;
-        } finally {
-            java.util.Arrays.fill(share, (byte) 0);
-        }
+    }
+
+    /** Says what a declaration found; the outcome is given only while nothing was recorded. */
+    static Map<String, Object> declared(
+            PoreloContext context, org.fuin.porelo.app.CredentialDeclaring.Result result) {
+        final Map<String, Object> answer = new LinkedHashMap<>();
+        final var connection = result.connection();
+        answer.put(
+                "connection",
+                connection == null
+                        ? Map.of()
+                        : connectionAsMap(
+                                new org.fuin.porelo.app.CredentialDeclarations(context),
+                                connection));
+        if (!result.recorded()) answer.put("outcome", result.outcome());
+        answer.put(
+                "storeCommand",
+                org.fuin.porelo.app.CredentialDeclarations.argumentsOf(result.storeCommand()));
+        answer.put("storeStdin", result.storeCommand().contains("<") ? "the private key file" : "");
+        answer.put("identity", result.identity());
+        answer.put("detail", result.detail());
+        answer.put("replaced", result.replaced());
+        answer.put("recorded", result.recorded());
+        return answer;
     }
 
     /**
@@ -711,109 +704,52 @@ final class VaultMethods {
                     final org.fuin.porelo.core.credential.Credential declared;
                     try {
                         declared =
-                                org.fuin.porelo.app.CredentialDeclarations.named(
-                                        new org.fuin.porelo.core.credential.Credential(
-                                                id,
-                                                kind,
-                                                normalised,
-                                                text(parameters, "user").isEmpty()
-                                                        ? null
-                                                        : text(parameters, "user"),
-                                                purpose.isEmpty()
-                                                        ? org.fuin.porelo.core.credential.Credential
-                                                                .ANY
-                                                        : purpose,
-                                                source));
-                        if (!flag(parameters, "dryRun")) {
-                            // A dry run ANSWERS a refusal rather than raising it: being told what
-                            // would be turned away is the whole reason it is asked. Raising here
-                            // meant the one call that exists to report refusals was the one that
-                            // could not.
-                            org.fuin.porelo.app.CredentialDeclarations.checkPossible(declared);
-                        }
+                                new org.fuin.porelo.core.credential.Credential(
+                                        id,
+                                        kind,
+                                        normalised,
+                                        text(parameters, "user").isEmpty()
+                                                ? null
+                                                : text(parameters, "user"),
+                                        purpose.isEmpty()
+                                                ? org.fuin.porelo.core.credential.Credential.ANY
+                                                : purpose,
+                                        source);
                     } catch (org.fuin.porelo.core.credential.CredentialException ex) {
                         throw new VarlinkException(
                                 INTERFACE + ".Failed",
                                 Map.of("message", String.valueOf(ex.getMessage())));
                     }
-                    final org.fuin.porelo.app.CredentialDeclarations declarations =
-                            new org.fuin.porelo.app.CredentialDeclarations(context);
-                    final String fromFile = text(parameters, "fromFile");
-                    if (flag(parameters, "dryRun")) {
-                        // Nothing is written. Every refusal a real declaration gives, plus - for a
-                        // key - who the forge thinks we are, which catches a key that is for
-                        // another account or another repository at the moment somebody chooses it
-                        // rather than at the first fetch. The better moment by a mile.
-                        final org.fuin.porelo.app.CredentialDeclarations.Check would =
-                                declarations.wouldDeclare(declared);
-                        // Only worth asking when the value is actually there; a key nothing holds
-                        // cannot be offered to a host anyway.
-                        final org.fuin.porelo.app.ForgeIdentity.Answer answer =
-                                would.credential() == null
-                                                || would.outcome()
-                                                        != org.fuin.porelo.app
-                                                                .CredentialDeclarations.Outcome
-                                                                .READY
-                                        ? null
-                                        : org.fuin.porelo.app.ForgeIdentity.ask(
-                                                context,
-                                                declared.match(),
-                                                "declare",
-                                                would.credential());
-                        // A host that turns the key away makes this NOT ready, whatever else is in
-                        // order: the record would be perfect and the first fetch would fail.
-                        final String outcome =
-                                answer != null && answer.refused()
-                                        ? org.fuin.porelo.app.CredentialDeclarations.Outcome
-                                                .KEY_REFUSED
-                                                .name()
-                                        : would.outcome().name();
-                        // What the CHECK said to run, when it said anything: for a machine with no
-                        // vault that is 'vault init', and recomputing it here sent somebody to
-                        // 'vault put' while the sentence beside it said there was nowhere to put
-                        // anything.
-                        final String store = declarationCommand(would, declared, fromFile);
-                        replies.last(
-                                Map.of(
-                                        "connection",
-                                        would.credential() == null
-                                                ? Map.<String, Object>of()
-                                                : connectionAsMap(declarations, would.credential()),
-                                        "outcome",
-                                        outcome,
-                                        "storeCommand",
-                                        org.fuin.porelo.app.CredentialDeclarations.argumentsOf(
-                                                store),
-                                        // Answered the same way the real declaration answers it, or
-                                        // a wizard cannot tell from the check whether step four
-                                        // pipes a file or opens a terminal - which is what it asked
-                                        // the check for.
-                                        "storeStdin",
-                                        store.contains("<") ? "the private key file" : "",
-                                        "identity",
-                                        answer == null ? "" : answer.said(),
-                                        "detail",
-                                        answer != null && answer.refused()
-                                                ? "that host turns this key away: " + answer.said()
-                                                : would.detail(),
-                                        "replaced",
-                                        false,
-                                        "recorded",
-                                        false));
-                        return;
-                    }
-                    // Declaring twice is not an error: a wizard run again has to land in the same
-                    // place. Whether it replaced one is answered, so an interface can say
-                    // "updated".
-                    final boolean replaced =
-                            context.credentialRegistry().all().stream()
-                                    .anyMatch(
-                                            existing ->
-                                                    existing.match().equals(declared.match())
-                                                            && existing.purpose()
-                                                                    .equals(declared.purpose()));
+                    final org.fuin.porelo.app.CredentialDeclaring.Result result;
                     try {
-                        declarations.declare(declared);
+                        result =
+                                new org.fuin.porelo.app.CredentialDeclaring(
+                                                context,
+                                                credential -> {
+                                                    final org.fuin.porelo.app.ForgeIdentity.Answer
+                                                            answer =
+                                                                    org.fuin.porelo.app
+                                                                            .ForgeIdentity.ask(
+                                                                            context,
+                                                                            credential.match(),
+                                                                            "declare",
+                                                                            credential);
+                                                    return answer == null
+                                                            ? null
+                                                            : new org.fuin.porelo.app
+                                                                    .CredentialDeclaring.Identity(
+                                                                    answer.said(),
+                                                                    answer.refused());
+                                                })
+                                        .declare(
+                                                new org.fuin.porelo.app.CredentialDeclaring.Request(
+                                                        declared,
+                                                        text(parameters, "fromFile"),
+                                                        flag(parameters, "dryRun")));
+                    } catch (org.fuin.porelo.core.credential.CredentialException ex) {
+                        throw new VarlinkException(
+                                INTERFACE + ".Failed",
+                                Map.of("message", String.valueOf(ex.getMessage())));
                     } catch (java.io.IOException ex) {
                         throw new VarlinkException(
                                 INTERFACE + ".Failed",
@@ -821,26 +757,7 @@ final class VaultMethods {
                                         "message",
                                         FileFailure.said("the connection cannot be recorded", ex)));
                     }
-                    final org.fuin.porelo.app.CredentialDeclarations.Check check =
-                            declarations.check(declared.match(), declared.purpose());
-                    final String store = declarationCommand(check, declared, fromFile);
-                    replies.last(
-                            Map.of(
-                                    "connection",
-                                    connectionAsMap(declarations, declared),
-                                    "storeCommand",
-                                    org.fuin.porelo.app.CredentialDeclarations.argumentsOf(store),
-                                    // Nothing to pipe when the machine reads its own disk.
-                                    "storeStdin",
-                                    store.contains("<") ? "the private key file" : "",
-                                    "identity",
-                                    "",
-                                    "detail",
-                                    check.detail(),
-                                    "replaced",
-                                    replaced,
-                                    "recorded",
-                                    true));
+                    replies.last(declared(context, result));
                 });
 
         server.method(

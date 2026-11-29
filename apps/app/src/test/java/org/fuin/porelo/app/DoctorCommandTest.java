@@ -112,7 +112,7 @@ class DoctorCommandTest {
                         dir.resolve("agents"));
         final java.util.function.Function<PoreloContext, Probe> vault =
                 each ->
-                        DoctorCommand.probesFor(each).stream()
+                        MachineReadiness.probesFor(each).stream()
                                 .filter(probe -> "vault".equals(probe.name()))
                                 .findFirst()
                                 .orElseThrow();
@@ -137,7 +137,7 @@ class DoctorCommandTest {
                         dir.resolve("agents"));
         final java.util.function.Supplier<java.util.List<Probe>> waiting =
                 () ->
-                        DoctorCommand.probesFor(context).stream()
+                        MachineReadiness.probesFor(context).stream()
                                 .filter(probe -> "messages waiting".equals(probe.name()))
                                 .toList();
         final Path outbox =
@@ -170,7 +170,7 @@ class DoctorCommandTest {
         assertThat(open.openerAsking(false, new PrintWriter(java.io.Writer.nullWriter())))
                 .as("the fixture opens its vault")
                 .isPresent();
-        assertThat(DoctorCommand.probesFor(open))
+        assertThat(MachineReadiness.probesFor(open))
                 .as("an open vault holds nothing back")
                 .noneMatch(probe -> "messages waiting".equals(probe.name()));
     }
@@ -685,7 +685,7 @@ class DoctorCommandTest {
         assertThat(probe.state()).isEqualTo(Probe.State.DEGRADED);
         assertThat(probe.detail()).contains("porelo-task").contains("not loaded");
         assertThat(probe.action()).isEqualTo(AppArmorProfile.INSTALL);
-        assertThat(DoctorCommand.ready(java.util.List.of(probe))).isTrue();
+        assertThat(MachineReadiness.ready(java.util.List.of(probe))).isTrue();
     }
 
     @Test
@@ -728,7 +728,7 @@ class DoctorCommandTest {
         assertThat(probe.action())
                 .as("loading an already loaded profile cannot fix self-entry")
                 .contains("machine-wide");
-        assertThat(DoctorCommand.ready(java.util.List.of(probe)))
+        assertThat(MachineReadiness.ready(java.util.List.of(probe)))
                 .as("lack of the optional lock must not prevent tasks")
                 .isTrue();
     }

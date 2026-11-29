@@ -162,7 +162,7 @@ class LooseFilesTest {
         final Probe probe = DoctorCommand.privateFiles(looseFiles);
 
         assertThat(probe.state()).isEqualTo(Probe.State.DEGRADED);
-        assertThat(DoctorCommand.ready(List.of(probe)))
+        assertThat(MachineReadiness.ready(List.of(probe)))
                 .as("the daemon's answer and this command's stay one")
                 .isTrue();
         assertThat(DoctorCommand.exit(List.of(probe), true)).isEqualTo(1);

@@ -125,7 +125,7 @@ class HostGatherPushTest {
     @AfterEach
     void forget() {
         PoreloContext.forgetAsked();
-        VaultLockCommand.forget(context);
+        new VaultForgetting(context).forget();
     }
 
     private HostGatherPush push() {

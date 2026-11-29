@@ -83,7 +83,7 @@ class HostForgeTokenCommandTest {
         PoreloContext.forgetAsked();
         if (context != null) {
             try {
-                VaultLockCommand.forget(context);
+                new VaultForgetting(context).forget();
             } catch (final RuntimeException ignored) {
                 // Nothing cached.
             }

@@ -317,7 +317,12 @@ public class TaskLogsCommand implements Callable<Integer>, PoreloFactory.Context
                                 TaskLogArchive.defaultName(name, java.time.Instant.now()))
                         : java.nio.file.Path.of(zip);
         try {
-            final List<String> kept = archive(context, container, target, withAgentOutput);
+            final List<String> kept =
+                    new TaskLogArchiving(context)
+                            .archive(
+                                    new TaskLogArchiving.Request(
+                                            container, target, withAgentOutput))
+                            .files();
             if (logs.isEmpty()) {
                 // Not an error: a restart took them, or nothing wrote one. What Porelo says about
                 // the task is in it.
@@ -345,65 +350,5 @@ public class TaskLogsCommand implements Callable<Integer>, PoreloFactory.Context
         }
         err.flush();
         return 70;
-    }
-
-    /**
-     * Writes a task's archive: its logs and what Porelo says about it. The CLI and the daemon both
-     * write it here.
-     *
-     * @param context The machine.
-     * @param container The task.
-     * @param target Where; must not exist yet.
-     * @param withAgentOutput Whether what the agent printed goes in.
-     * @return The file names in the archive.
-     * @throws IOException If it cannot be written, {@link java.nio.file.FileAlreadyExistsException}
-     *     for a target that is there.
-     */
-    public static List<String> archive(
-            final PoreloContext context,
-            final String container,
-            final java.nio.file.Path target,
-            final boolean withAgentOutput)
-            throws IOException {
-        final java.nio.file.Path state = context.paths().tasks().containerState(container);
-        return TaskLogArchive.write(
-                target,
-                org.fuin.porelo.runtime.ContainerName.unprefixed(container),
-                new TaskInventory(context)
-                        .logs(container).stream().map(each -> state.resolve(each.name())).toList(),
-                said(context, container),
-                withAgentOutput);
-    }
-
-    /**
-     * Returns what Porelo says about a task, rendered by the commands that say it, in this process.
-     *
-     * @param context The machine.
-     * @param container The task.
-     * @return File name to text, in order.
-     */
-    static java.util.Map<String, String> said(final PoreloContext context, final String container) {
-        final java.util.Map<String, String> said = new java.util.LinkedHashMap<>();
-        said.put("status.txt", rendered(context, TaskStatusCommand.class, container));
-        said.put("files.txt", rendered(context, TaskFilesCommand.class, container));
-        said.put("talk.txt", rendered(context, TalkLogCommand.class, container));
-        return said;
-    }
-
-    private static String rendered(
-            final PoreloContext context, final Class<?> command, final String container) {
-        final java.io.StringWriter text = new java.io.StringWriter();
-        final PrintWriter writer = new PrintWriter(text, true);
-        // The same code a person runs, so the archive cannot say something the command would not.
-        // Its refusal is kept as well: a stopped task has no answer from its container, and an
-        // empty file would hide why.
-        // By its class: picocli does not ask the factory for an instance it is handed.
-        final int code =
-                new picocli.CommandLine(command, new PoreloFactory(context))
-                        .setOut(writer)
-                        .setErr(writer)
-                        .execute(container);
-        writer.flush();
-        return text + (code == 0 ? "" : "(exit " + code + ")\n");
     }
 }

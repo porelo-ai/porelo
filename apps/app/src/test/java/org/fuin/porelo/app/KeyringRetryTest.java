@@ -21,7 +21,7 @@ class KeyringRetryTest {
                 new ArrayDeque<>(
                         List.of(KernelKeyring.Forgotten.UNKNOWN, KernelKeyring.Forgotten.CLEARED));
 
-        assertThat(VaultLockCommand.forgetRetried(answers::poll, LimitFactors.DEFAULT))
+        assertThat(VaultForgetting.forgetRetried(answers::poll, LimitFactors.DEFAULT))
                 .isEqualTo(KernelKeyring.Forgotten.CLEARED);
 
         final ArrayDeque<KernelKeyring.Forgotten> never =
@@ -31,7 +31,7 @@ class KeyringRetryTest {
                                 KernelKeyring.Forgotten.UNKNOWN,
                                 KernelKeyring.Forgotten.UNKNOWN,
                                 KernelKeyring.Forgotten.CLEARED));
-        assertThat(VaultLockCommand.forgetRetried(never::poll, LimitFactors.DEFAULT))
+        assertThat(VaultForgetting.forgetRetried(never::poll, LimitFactors.DEFAULT))
                 .as("three tries, then it is said")
                 .isEqualTo(KernelKeyring.Forgotten.UNKNOWN);
     }
@@ -45,11 +45,11 @@ class KeyringRetryTest {
                     return KernelKeyring.Forgotten.UNKNOWN;
                 };
 
-        VaultLockCommand.forgetRetried(never, LimitFactors.DEFAULT);
+        VaultForgetting.forgetRetried(never, LimitFactors.DEFAULT);
         assertThat(asked[0]).as("at the factor 1.0").isEqualTo(3);
 
         asked[0] = 0;
-        VaultLockCommand.forgetRetried(never, LimitFactors.parse("retries=2"));
+        VaultForgetting.forgetRetried(never, LimitFactors.parse("retries=2"));
         assertThat(asked[0]).as("at 2.0").isEqualTo(6);
     }
 

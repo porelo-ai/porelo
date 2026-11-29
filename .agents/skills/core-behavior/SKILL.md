@@ -195,7 +195,7 @@ description: How porelo's parts behave: containers, firewall, credentials, tasks
 
 - **A diagnostic names the next action**: `Probe` refuses any state but `OK` without one, and `UNKNOWN` is a state.
 - **A doctor probe asks the machine through the context** (`context.runner()`, `context.podman()`), never a process
-  builder of its own, so a machine state is faked in a unit test; `DoctorCommand.ready` is the one rule the exit code
+  builder of its own, so a machine state is faked in a unit test; `MachineReadiness.ready` is the one rule the exit code
   and the daemon's `ready` share.
 - **Absence and failure are never rendered alike**: a lookup that could not answer is its own outcome, never "nothing
   there" (`KernelKeyring.forget` answers `UNKNOWN` beside `CLEARED` and `NOTHING_CACHED`); a read path that asks

@@ -136,7 +136,7 @@ public class VaultPassphraseCommand implements Callable<Integer>, PoreloFactory.
             // next command into a failure that reads like a damaged vault.
             if (KernelKeyring.available()) {
                 final KernelKeyring.Forgotten forgotten =
-                        VaultLockCommand.forgetRetried(
+                        VaultForgetting.forgetRetried(
                                 () ->
                                         new KernelKeyring(context.paths().vault().vaultKeyringKey())
                                                 .forget(),

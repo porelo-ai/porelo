@@ -16,7 +16,6 @@ import org.fuin.porelo.app.TaskInventory;
 import org.fuin.porelo.app.TaskLaunch;
 import org.fuin.porelo.app.TaskPanic;
 import org.fuin.porelo.runtime.ContainerName;
-import org.fuin.porelo.wire.Directories;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.jspecify.annotations.Nullable;
@@ -78,44 +77,39 @@ final class TaskMethods {
     static void done(final PoreloContext context, final Map<String, Object> parameters)
             throws java.io.IOException {
         final String task = text(parameters, "task");
-        // A child is somebody else's work too: only the socket's own task can say it is done.
-        if (!task.equals(McpTaskSockets.caller())
-                || !(new org.fuin.porelo.app.TaskIdentities(context).lookup(task, null)
-                        instanceof org.fuin.porelo.app.TaskIdentities.Found)) {
-            throw new VarlinkException(
-                    INTERFACE + ".NotItsOwn", Map.of("task", task, "parent", ""));
-        }
+        String invalid = null;
         for (final String parameter : parameters.keySet()) {
             if (!java.util.Set.of("task", "outcome", "why").contains(parameter)) {
-                throw new VarlinkException(
-                        "org.varlink.service.InvalidParameter", Map.of("parameter", parameter));
+                invalid = parameter;
+                break;
             }
         }
         final Object outcomeValue = parameters.get("outcome");
-        final TaskDone.Outcome outcome;
-        if (outcomeValue == null) {
-            outcome = TaskDone.Outcome.DONE;
-        } else if (outcomeValue instanceof String text
-                && (text.equals("DONE") || text.equals("BLOCKED"))) {
-            outcome = TaskDone.Outcome.valueOf(text);
-        } else {
-            throw new VarlinkException(
-                    "org.varlink.service.InvalidParameter", Map.of("parameter", "outcome"));
+        TaskDone.Outcome outcome = TaskDone.Outcome.DONE;
+        if (outcomeValue instanceof String value
+                && (value.equals("DONE") || value.equals("BLOCKED"))) {
+            outcome = TaskDone.Outcome.valueOf(value);
+        } else if (outcomeValue != null && invalid == null) {
+            invalid = "outcome";
         }
         final Object whyValue = parameters.get("why");
-        if (whyValue != null && !(whyValue instanceof String)) {
-            throw new VarlinkException(
-                    "org.varlink.service.InvalidParameter", Map.of("parameter", "why"));
-        }
+        if (whyValue != null && !(whyValue instanceof String) && invalid == null) invalid = "why";
         try {
-            new TaskDone(context.paths())
-                    .record(task, outcome, whyValue == null ? "" : (String) whyValue);
-        } catch (IllegalArgumentException ex) {
+            new org.fuin.porelo.app.TaskFinishing(context)
+                    .finish(
+                            new org.fuin.porelo.app.TaskFinishing.Request(
+                                    task,
+                                    McpTaskSockets.caller(),
+                                    outcome,
+                                    whyValue instanceof String why ? why : "",
+                                    invalid));
+        } catch (org.fuin.porelo.app.TaskFinishing.NotItsOwn ex) {
             throw new VarlinkException(
-                    "org.varlink.service.InvalidParameter", Map.of("parameter", "why"));
+                    INTERFACE + ".NotItsOwn", Map.of("task", task, "parent", ""));
+        } catch (org.fuin.porelo.app.TaskFinishing.InvalidParameter ex) {
+            throw new VarlinkException(
+                    "org.varlink.service.InvalidParameter", Map.of("parameter", ex.parameter()));
         }
-        // Declared done is the task's end: the file it hands back is taken now, whatever follows.
-        new org.fuin.porelo.app.TaskResult(context.paths()).take(task);
     }
 
     /** Keeps a report the socket's own task hands back, within its project's bound. */
@@ -702,7 +696,7 @@ final class TaskMethods {
                     final boolean keyring = org.fuin.porelo.vault.KernelKeyring.available();
                     answer.put("keyring", keyring);
                     final org.fuin.porelo.vault.KernelKeyring.Forgotten forgotten =
-                            org.fuin.porelo.app.VaultLockCommand.forget(context);
+                            new org.fuin.porelo.app.VaultForgetting(context).forget();
                     if (forgotten == org.fuin.porelo.vault.KernelKeyring.Forgotten.UNKNOWN) {
                         throw new VarlinkException(
                                 INTERFACE + ".Failed",
@@ -872,25 +866,15 @@ final class TaskMethods {
                     if (!ContainerName.isTask(task)) {
                         throw new VarlinkException(INTERFACE + ".NoSuchTask", Map.of("task", task));
                     }
-                    // A daemon has no current directory: written where an interface can offer to
-                    // save it from.
-                    final java.nio.file.Path archives =
-                            context.paths().xdg().state().resolve("archives");
-                    final java.nio.file.Path target =
-                            archives.resolve(
-                                    org.fuin.porelo.app.TaskLogArchive.defaultName(
-                                            ContainerName.unprefixed(task),
-                                            java.time.Instant.now()));
-                    final List<String> files;
+                    final org.fuin.porelo.app.TaskLogArchiving.Result result;
                     try {
-                        Directories.create(
-                                archives,
-                                java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
-                                        java.nio.file.attribute.PosixFilePermissions.fromString(
-                                                "rwx------")));
-                        files =
-                                org.fuin.porelo.app.TaskLogsCommand.archive(
-                                        context, task, target, flag(parameters, "withAgentOutput"));
+                        result =
+                                new org.fuin.porelo.app.TaskLogArchiving(context)
+                                        .archive(
+                                                new org.fuin.porelo.app.TaskLogArchiving.Request(
+                                                        task,
+                                                        null,
+                                                        flag(parameters, "withAgentOutput")));
                     } catch (java.io.IOException ex) {
                         throw new VarlinkException(
                                 INTERFACE + ".Failed",
@@ -902,7 +886,7 @@ final class TaskMethods {
                                                         + " cannot be archived",
                                                 ex)));
                     }
-                    replies.last(Map.of("path", target.toString(), "files", files));
+                    replies.last(Map.of("path", result.path().toString(), "files", result.files()));
                 });
 
         server.method(

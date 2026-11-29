@@ -22,7 +22,7 @@ class DoctorReadinessTest {
 
     @Test
     void aMachineWithEverythingIsReady() {
-        assertThat(DoctorCommand.ready(List.of(probe(Probe.State.OK), probe(Probe.State.OK))))
+        assertThat(MachineReadiness.ready(List.of(probe(Probe.State.OK), probe(Probe.State.OK))))
                 .isTrue();
     }
 
@@ -31,7 +31,9 @@ class DoctorReadinessTest {
 
         // A task will fail, or run without something it needs and say nothing - hooks that never
         // load a firewall being the worst of them.
-        assertThat(DoctorCommand.ready(List.of(probe(Probe.State.OK), probe(Probe.State.MISSING))))
+        assertThat(
+                        MachineReadiness.ready(
+                                List.of(probe(Probe.State.OK), probe(Probe.State.MISSING))))
                 .isFalse();
     }
 
@@ -41,7 +43,7 @@ class DoctorReadinessTest {
         // The machine does run tasks and the report says how well. Treating either as unready would
         // refuse work on a machine that works, and people would stop reading the report.
         assertThat(
-                        DoctorCommand.ready(
+                        MachineReadiness.ready(
                                 List.of(probe(Probe.State.DEGRADED), probe(Probe.State.UNKNOWN))))
                 .isTrue();
     }
@@ -51,6 +53,6 @@ class DoctorReadinessTest {
 
         // Vacuously true, and deliberately: an empty list means nothing was asked, not that
         // something failed. Answering false here would report a fault nobody could act on.
-        assertThat(DoctorCommand.ready(List.of())).isTrue();
+        assertThat(MachineReadiness.ready(List.of())).isTrue();
     }
 }

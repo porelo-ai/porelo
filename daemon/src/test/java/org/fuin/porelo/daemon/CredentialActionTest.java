@@ -32,7 +32,9 @@ class CredentialActionTest {
                         CredentialDeclarations.storeCommandFor(credential),
                         "the value is missing");
 
-        assertThat(VaultMethods.declarationCommand(check, credential, "/example/credential"))
+        assertThat(
+                        org.fuin.porelo.app.CredentialDeclaring.storeCommand(
+                                check, credential, "/example/credential"))
                 .as("the supplied file must not become an interactive request for the value")
                 .isEqualTo(
                         CredentialDeclarations.storeCommandFor(credential, "/example/credential"));
@@ -55,7 +57,9 @@ class CredentialActionTest {
                         "",
                         "unlock from the client computer");
 
-        assertThat(VaultMethods.declarationCommand(check, credential, "/example/token"))
+        assertThat(
+                        org.fuin.porelo.app.CredentialDeclaring.storeCommand(
+                                check, credential, "/example/token"))
                 .as("an empty action must preserve a manual unlock instead of inventing vault put")
                 .isEmpty();
     }
