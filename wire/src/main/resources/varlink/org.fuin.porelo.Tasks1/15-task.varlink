@@ -735,7 +735,8 @@ method Start(
   # Not offered through a task's MCP start.
   stopOnExit: ?bool,
   # Ends the session when its agent ends, with no shell left, and stops and keeps the task.
-  # Implies stopOnExit. Omitted means false. Not offered through a task's MCP start.
+  # Implies stopOnExit. Omitted means false. Refused with exitCode 64 unless mode is AGENT; an
+  # omitted mode is SHELL, or UNATTENDED with a prompt. Not offered through a task's MCP start.
   endWithAgent: ?bool,
   # Lifetime of the gate token. Default: 8.
   tokenHours: ?int,

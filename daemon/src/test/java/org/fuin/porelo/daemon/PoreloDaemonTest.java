@@ -6026,6 +6026,41 @@ class PoreloDaemonTest {
     }
 
     @Test
+    void aStartEndingWithAnAgentOutsideAnAgentSessionIsRefusedBeforeAnythingIsMade(
+            @TempDir Path dir) throws Exception {
+        final PoreloContext context = hooked(dir);
+        projectFile(dir);
+        servingContext(
+                context,
+                dir,
+                socket -> {
+                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                        final Map<String, Object> started =
+                                client.call(
+                                        PoreloDaemon.INTERFACE + ".Start",
+                                        Map.of(
+                                                "project",
+                                                PROJECT,
+                                                "task",
+                                                "plain",
+                                                "mode",
+                                                "SHELL",
+                                                "endWithAgent",
+                                                true));
+                        assertThat(started)
+                                .as("a shell has no agent to end with: %s", started)
+                                .containsEntry("exitCode", 64L);
+                        assertThat(String.valueOf(started.get("output")))
+                                .as("the refusal names the option")
+                                .contains("--end-with-agent");
+                    }
+                });
+        assertThat(runner.lines())
+                .as("nothing is made")
+                .noneMatch(line -> line.contains(" create "));
+    }
+
+    @Test
     void aStartGivenAnUpstreamAsksAboutThatUpstreamsHost(@TempDir Path dir) throws Exception {
 
         // The gate fetches from the upstream a start is given, not from the project file's: the

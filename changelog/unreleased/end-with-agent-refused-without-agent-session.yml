@@ -1,0 +1,2 @@
+title: "`--end-with-agent` is refused with exit 64 for a task started with `--attach shell` or `--prompt`, which has no agent session to end, and an agent that a signal ended is reported as interrupted, naming the agent, instead of as a detach"
+type: changed

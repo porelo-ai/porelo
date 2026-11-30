@@ -161,7 +161,9 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             names = "--end-with-agent",
             description =
                     "Ends the session when the agent ends, with no shell left, and stops and"
-                            + " keeps the task. Implies --stop-on-exit; not with --rm. Default: off.")
+                            + " keeps the task. Implies --stop-on-exit; not with --rm. Only with"
+                            + " --attach agent; refused with --attach shell and --prompt."
+                            + " Default: off.")
     private boolean endWithAgent;
 
     @Option(
@@ -1676,6 +1678,8 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                             // branch - work that never reached the gate is still in there.
                             final java.util.concurrent.atomic.AtomicInteger outcome =
                                     new java.util.concurrent.atomic.AtomicInteger(INTERRUPTED);
+                            final java.util.concurrent.atomic.AtomicInteger seen =
+                                    new java.util.concurrent.atomic.AtomicInteger(INTERRUPTED);
                             int left;
                             // Leaving the window is not finishing the work, and both end the
                             // command this terminal is attached to. The session's own shell is what
@@ -1705,6 +1709,30 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                                                                 .sessionEnded(
                                                                         running.container())) {
                                                     out.println();
+                                                    // Only a signal is an interruption; a
+                                                    // session with no marker and a clean exit
+                                                    // was detached from.
+                                                    if (stopAtEnd
+                                                            && (outcome.get() == INTERRUPTED
+                                                                    || Thread.currentThread()
+                                                                            .isInterrupted())) {
+                                                        // An agent is named only where one ran
+                                                        // in the session, never for a shell.
+                                                        TaskAttachCommand.interrupted(
+                                                                out,
+                                                                startWith == null
+                                                                                || running
+                                                                                                .selected()
+                                                                                        == null
+                                                                        ? null
+                                                                        : running.selected()
+                                                                                .definition()
+                                                                                .name(),
+                                                                seen.get(),
+                                                                running.container());
+                                                        out.flush();
+                                                        return;
+                                                    }
                                                     out.println(
                                                             "detached  "
                                                                     + running.container()
@@ -1747,6 +1775,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                                                 terminal.getAsBoolean(),
                                                 out,
                                                 err);
+                                seen.set(left >= 128 ? left : INTERRUPTED);
                                 // A shell exits with its last command's status, which is not a
                                 // verdict on the task. Reported from a machine where a typo at the
                                 // prompt - 'bash: /exit: No such file or directory' - made leaving

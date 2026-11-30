@@ -98,6 +98,11 @@ attach again. Detaching, closing the terminal, or interrupting keeps the task ru
 does any other window of the session that is still open. Neither goes with `--rm`. Both are a convenience for the person, not a limit on the agent: a
 process in the task can keep it from stopping, and `porelo task stop` is the way to be sure.
 
+`--end-with-agent` only goes with an agent session: it is refused, with exit code 64, for a task
+started with `--attach shell` or with `--prompt`, which have no agent whose end could end the
+session. An agent that a signal ended (exit code 128 or more) is reported as interrupted, naming
+the agent, with the task still running; a detach is reported as detached.
+
 Other task options:
 
 - `porelo task refresh TASK` updates the gate’s source and tells the agent to fetch it.

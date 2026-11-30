@@ -355,11 +355,17 @@ public final class TaskLaunch {
 
         /**
          * Says why this request cannot end its session as it asks, or {@code null}: a task removed
-         * when its session ends cannot also be stopped and kept then.
+         * when its session ends cannot also be stopped and kept then, and only a task with an agent
+         * session has an agent whose end could end it.
          *
          * @return The refusal, a usage error; {@code null} when it keeps the task or chose neither.
          */
         public @Nullable String sessionEndRefusal() {
+            if (endWithAgent && mode() != org.fuin.porelo.wire.TaskMode.AGENT) {
+                return "--end-with-agent ends the session when the agent ends, and needs an agent"
+                        + " session (--attach agent, mode AGENT); a shell or a prompt run has none;"
+                        + " start it without --end-with-agent";
+            }
             if (keep || !stopOnExit) {
                 return null;
             }

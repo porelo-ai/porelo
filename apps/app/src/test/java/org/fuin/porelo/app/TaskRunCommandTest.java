@@ -12279,14 +12279,17 @@ class TaskRunCommandTest {
     @ParameterizedTest
     @ValueSource(strings = {"none", "--stop-on-exit", "--end-with-agent"})
     void sessionEndOptionsReachTheTaskProfile(String option, @TempDir Path dir) throws IOException {
-        final PoreloContext context = context(dir, true);
+        // Ending with the agent needs an agent session; the others are asked of a shell.
+        final boolean agentSession = "--end-with-agent".equals(option);
+        final PoreloContext context = previewContext(dir, true);
+        previewAgent(context, "preview");
         final List<String> arguments =
                 new ArrayList<>(
                         List.of(
                                 "task",
                                 "start",
                                 "--attach",
-                                "shell",
+                                agentSession ? "agent" : "shell",
                                 "--detach",
                                 "-p",
                                 projectFile(dir, MINIMAL)));
@@ -12305,7 +12308,10 @@ class TaskRunCommandTest {
     @ValueSource(strings = {"none", "--stop-on-exit", "--end-with-agent"})
     void aChosenSessionEndThatCannotBeRecordedRefusesTheStart(String option, @TempDir Path dir)
             throws IOException {
-        final PoreloContext context = context(dir, true);
+        // Ending with the agent needs an agent session; the others are asked of a shell.
+        final boolean agentSession = "--end-with-agent".equals(option);
+        final PoreloContext context = previewContext(dir, true);
+        previewAgent(context, "preview");
         // Once the start has made the task's state directory, a directory stands where its
         // profile goes, so writing the profile fails; made earlier, the name reads as taken.
         final Path state = context.paths().tasks().containerState(containerName());
@@ -12326,7 +12332,7 @@ class TaskRunCommandTest {
                                 "task",
                                 "start",
                                 "--attach",
-                                "shell",
+                                agentSession ? "agent" : "shell",
                                 "--detach",
                                 "-p",
                                 projectFile(dir, MINIMAL)));
@@ -12470,11 +12476,17 @@ class TaskRunCommandTest {
                 .contains("exit \"$porelo_agent_exit\"; ")
                 .contains("'/usr/local/bin/preview'");
         assertThat(out.toString()).contains("session ends when it exits", "session   ended");
-        assertThat(runner.lines()).anyMatch(line -> line.startsWith("podman stop "));
+        assertThat(runner.lines())
+                .as("the agent's normal end stops the task and keeps it")
+                .anyMatch(line -> line.startsWith("podman stop "))
+                .noneMatch(line -> line.startsWith("podman rm "));
+        assertThat(context.paths().tasks().containerState(containerName()))
+                .as("its state is kept")
+                .isDirectory();
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"--stop-on-exit", "--end-with-agent"})
+    @ValueSource(strings = {"--stop-on-exit"})
     void aNormalSessionEndStopsAndKeepsTheTaskWhenChosen(String option, @TempDir Path dir)
             throws IOException {
         final PoreloContext context = context(dir, true);
@@ -12504,7 +12516,9 @@ class TaskRunCommandTest {
     @ValueSource(strings = {"--stop-on-exit", "--end-with-agent"})
     void aSessionEndChoiceBesideRmIsRefusedBeforeAnythingStarts(String option, @TempDir Path dir)
             throws IOException {
-        final PoreloContext context = context(dir, true);
+        // An agent session, so that the agent's ending is possible and --rm is what is refused.
+        final PoreloContext context = previewContext(dir, true);
+        previewAgent(context, "preview");
 
         assertThat(
                         execute(
@@ -12513,10 +12527,11 @@ class TaskRunCommandTest {
                                 "start",
                                 option,
                                 "--rm",
-                                "--attach",
-                                "shell",
+                                "--agent",
+                                "preview",
                                 "-p",
                                 projectFile(dir, MINIMAL)))
+                .as("%s", err)
                 .isEqualTo(64);
 
         assertThat(err.toString()).contains("--rm removes the task", option);
@@ -12530,7 +12545,10 @@ class TaskRunCommandTest {
             throws IOException {
 
         // A second window: the first one's shell wrote the marker, but tmux still has the session.
-        final PoreloContext context = context(dir, true);
+        // Ending with the agent needs an agent session; the others are asked of a shell.
+        final boolean agentSession = "--end-with-agent".equals(option);
+        final PoreloContext context = previewContext(dir, true);
+        previewAgent(context, "preview");
         runner.answering("has-session", "");
 
         assertThat(
@@ -12540,7 +12558,7 @@ class TaskRunCommandTest {
                                 "start",
                                 option,
                                 "--attach",
-                                "shell",
+                                agentSession ? "agent" : "shell",
                                 "-p",
                                 projectFile(dir, MINIMAL)))
                 .as("%s", err)
@@ -12589,7 +12607,9 @@ class TaskRunCommandTest {
     })
     void anInterruptedSessionKeepsTheTaskWithEitherChoice(
             String option, String ending, @TempDir Path dir) throws IOException {
-        final PoreloContext context = context(dir, true);
+        final boolean agentSession = "--end-with-agent".equals(option);
+        final PoreloContext context = previewContext(dir, true);
+        previewAgent(context, "preview");
         if ("detach".equals(ending)) runner.failing("test -f", 1, "");
         execExit = "signal".equals(ending) ? 130 : 0;
         execDies = "exception".equals(ending);
@@ -12601,14 +12621,80 @@ class TaskRunCommandTest {
                         "start",
                         option,
                         "--attach",
-                        "shell",
+                        agentSession ? "agent" : "shell",
                         "-p",
                         projectFile(dir, MINIMAL));
 
         assertThat(code).isEqualTo(execDies ? 70 : execExit);
         assertThat(runner.lines()).noneMatch(line -> line.startsWith("podman stop "));
         assertThat(runner.lines()).noneMatch(line -> line.startsWith("podman rm "));
-        assertThat(out.toString()).contains("detached", "still running");
+        if ("detach".equals(ending)) {
+            assertThat(out.toString())
+                    .as("a detach signalled nobody, so it is a detach")
+                    .contains("detached", "still running")
+                    .doesNotContain("interrupted");
+        } else {
+            assertThat(out.toString())
+                    .as("a signal is an interruption, said as one, with the task still running")
+                    .contains("interrupted", "was interrupted", "still running")
+                    .doesNotContain("detached");
+        }
+        if (agentSession && !"detach".equals(ending)) {
+            assertThat(out.toString()).as("the agent is named").contains("preview was interrupted");
+        }
+    }
+
+    @Test
+    void endWithAgentWithAShellAttachIsRefused(@TempDir Path dir) throws IOException {
+        // No agent is installed, which is where the offered shell retry lands: --attach shell.
+        final PoreloContext context = context(dir, true);
+
+        final int code =
+                execute(
+                        context,
+                        "task",
+                        "start",
+                        "x",
+                        "--attach",
+                        "shell",
+                        "--end-with-agent",
+                        "-p",
+                        projectFile(dir, MINIMAL));
+
+        assertThat(code).as("%s", err).isEqualTo(64);
+        assertThat(err.toString())
+                .as("the refusal names the option and the agent it needs")
+                .contains("--end-with-agent", "agent");
+        assertThat(runner.lines())
+                .as("nothing is created for a start that was refused")
+                .noneMatch(line -> line.contains(" create "));
+        assertThat(execCalls).as("and nothing is attached").isEmpty();
+    }
+
+    @Test
+    void endWithAgentWithAPromptIsRefused(@TempDir Path dir) throws IOException {
+        final PoreloContext context = previewContext(dir, true);
+        previewAgent(context, "preview");
+
+        final int code =
+                execute(
+                        context,
+                        "task",
+                        "start",
+                        "x",
+                        "--prompt",
+                        "do it",
+                        "--end-with-agent",
+                        "-p",
+                        projectFile(dir, MINIMAL));
+
+        assertThat(code).as("%s", err).isEqualTo(64);
+        assertThat(err.toString())
+                .as("an unattended run has no session to end")
+                .contains("--end-with-agent", "agent");
+        assertThat(runner.lines())
+                .as("nothing is created for a start that was refused")
+                .noneMatch(line -> line.contains(" create "));
     }
 
     @Test

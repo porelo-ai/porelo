@@ -191,4 +191,64 @@ class TaskResultMethodsTest {
                                 assertThat(ex.getErrorName())
                                         .isEqualTo("org.varlink.service.InvalidParameter"));
     }
+
+    @Test
+    void aStartThatEndsWithAnAgentOutsideAnAgentSessionIsRefused() throws Exception {
+        // Neither a shell nor an unattended run has an agent session whose end could end it.
+        final PoreloContext context = context();
+        Files.writeString(
+                dir.resolve("project.yml"),
+                "project:\n  name: \"uc\"\n  security_class: \"guarded\"\nimage:\n"
+                        + "  from: \"ubuntu:24.04\"\n",
+                StandardCharsets.UTF_8);
+        Files.createDirectories(dir.resolve("data/porelo/projects"));
+        Files.writeString(
+                dir.resolve("data/porelo/projects/uc"), dir.resolve("project.yml") + "\n");
+
+        assertThat(
+                        PoreloDaemon.request(
+                                        Map.of(
+                                                "project",
+                                                "uc",
+                                                "task",
+                                                "x",
+                                                "mode",
+                                                "shell",
+                                                "endWithAgent",
+                                                true),
+                                        context)
+                                .sessionEndRefusal())
+                .as("a shell has no agent to end with")
+                .contains("--end-with-agent", "agent");
+        assertThat(
+                        PoreloDaemon.request(
+                                        Map.of(
+                                                "project",
+                                                "uc",
+                                                "task",
+                                                "x",
+                                                "prompt",
+                                                "go",
+                                                "endWithAgent",
+                                                true),
+                                        context)
+                                .sessionEndRefusal())
+                .as("an unattended run has no session to end")
+                .contains("--end-with-agent");
+        assertThat(
+                        PoreloDaemon.request(
+                                        Map.of(
+                                                "project",
+                                                "uc",
+                                                "task",
+                                                "x",
+                                                "mode",
+                                                "agent",
+                                                "endWithAgent",
+                                                true),
+                                        context)
+                                .sessionEndRefusal())
+                .as("an agent session may end with its agent")
+                .isNull();
+    }
 }

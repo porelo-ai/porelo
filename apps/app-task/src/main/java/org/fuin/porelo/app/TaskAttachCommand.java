@@ -303,6 +303,21 @@ public class TaskAttachCommand implements Callable<Integer>, PoreloFactory.Conte
             final PrintWriter out,
             final PrintWriter err) {
         final boolean chosen = stopsOnExit(context, container);
+        if (chosen && code >= 128) {
+            final org.fuin.porelo.wire.TaskProfile profile =
+                    org.fuin.porelo.wire.TaskProfile.readFrom(
+                            context.paths().tasks().containerState(container));
+            // An agent is named only for an agent session, never for a shell.
+            interrupted(
+                    out,
+                    profile == null || profile.mode() != org.fuin.porelo.wire.TaskMode.AGENT
+                            ? null
+                            : profile.agent(),
+                    code,
+                    container);
+            out.flush();
+            return code;
+        }
         if ((!chosen && !new TaskRepositories(context.paths(), container).exists())
                 || (chosen && (code >= 128 || Thread.currentThread().isInterrupted()))
                 || !context.tasks().sessionEnded(container)) {
@@ -335,6 +350,32 @@ public class TaskAttachCommand implements Callable<Integer>, PoreloFactory.Conte
         out.println("          remove it with 'porelo task remove " + container + "'");
         out.flush();
         return code;
+    }
+
+    /**
+     * Says that a signal ended the session and the task is still running, which is not a detach:
+     * nobody signalled the agent in a detach.
+     *
+     * @param out Where it is said.
+     * @param agent The agent's name, or {@code null} for a session with none.
+     * @param code The exit code, 128 or more.
+     * @param container The task.
+     */
+    static void interrupted(
+            final PrintWriter out,
+            final @org.jspecify.annotations.Nullable String agent,
+            final int code,
+            final String container) {
+        out.println(
+                "interrupted  "
+                        + (agent == null ? "the session" : agent)
+                        + " was interrupted (exit "
+                        + code
+                        + "); "
+                        + container
+                        + " is still running");
+        out.println("          come back with 'porelo task attach " + container + "'");
+        out.println("          stop it with 'porelo task stop " + container + "'");
     }
 
     /** Whether this task's start chose to stop it on a normal session end. */

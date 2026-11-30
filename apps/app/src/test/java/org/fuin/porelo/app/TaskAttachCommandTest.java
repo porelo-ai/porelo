@@ -170,6 +170,68 @@ class TaskAttachCommandTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {0, 130, 143})
+    void aSessionThatAgentSignalEndedIsSaidInterruptedAndOneThatWasLeftIsNot(
+            int code, @TempDir Path dir) throws java.io.IOException {
+        final String container = "porelo-uc-shell-1";
+        final PoreloContext context = context(dir);
+        final Path state =
+                java.nio.file.Files.createDirectories(
+                        context.paths().tasks().containerState(container));
+        java.nio.file.Files.writeString(
+                state.resolve(org.fuin.porelo.wire.TaskProfile.FILE),
+                "{\"version\":11,\"agent\":\"preview\",\"mode\":\"agent\","
+                        + "\"stopOnExit\":true,\"endWithAgent\":true}");
+        runner.answering(
+                "ps", LegacyTaskFixture.listed(container + "\tUp 4 minutes\n", "a1b2c3d4e5f6"));
+        execExit = code;
+        // Its only window closed: tmux has no session left.
+        runner.failing("has-session", 1, "");
+
+        assertThat(run(context, "task", "attach", container)).as("%s", err).isEqualTo(code);
+
+        if (code >= 128) {
+            assertThat(out.toString())
+                    .as("a signalled agent is interrupted, naming it and the running task")
+                    .contains(
+                            "interrupted  preview was interrupted (exit " + code + ")",
+                            container + " is still running")
+                    .doesNotContain("detached");
+        } else {
+            assertThat(out.toString())
+                    .as("an ordinary exit ends the session and says nothing of interruption")
+                    .doesNotContain("interrupted")
+                    .contains("session   ended");
+        }
+        assertThat(runner.lines())
+                .as("an interrupted session leaves the task running")
+                .noneMatch(line -> code >= 128 && line.startsWith("podman stop "));
+    }
+
+    @Test
+    void aShellSessionInterruptedNamesNoAgent(@TempDir Path dir) throws java.io.IOException {
+        // A shell task records an agent too; none ran in its session, so none was interrupted.
+        final String container = "porelo-uc-shell-1";
+        final PoreloContext context = context(dir);
+        final Path state =
+                java.nio.file.Files.createDirectories(
+                        context.paths().tasks().containerState(container));
+        java.nio.file.Files.writeString(
+                state.resolve(org.fuin.porelo.wire.TaskProfile.FILE),
+                "{\"version\":11,\"agent\":\"preview\",\"mode\":\"shell\",\"stopOnExit\":true}");
+        runner.answering(
+                "ps", LegacyTaskFixture.listed(container + "\tUp 4 minutes\n", "a1b2c3d4e5f6"));
+        execExit = 130;
+
+        assertThat(run(context, "task", "attach", container)).as("%s", err).isEqualTo(130);
+
+        assertThat(out.toString())
+                .as("the session is what was interrupted, not the recorded agent")
+                .contains("the session was interrupted (exit 130)")
+                .doesNotContain("preview was interrupted");
+    }
+
     @Test
     void attachReportsAStopThatTheRuntimeRefuses(@TempDir Path dir) throws java.io.IOException {
         final String container = "porelo-uc-shell-1";
