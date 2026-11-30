@@ -23,7 +23,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * The one translator from a profile document from outside to Porelo's review records: read by
  * {@link SarifReading}, checked by {@link ProfileCheck} for its channel, then each result made a
- * {@link ReviewComment} or a {@link ForgeReply}.
+ * {@link ReviewComment} or a {@link ForgeReply}, or typed evidence in a {@link ScannerPage}.
  *
  * <p>The producer comes from the channel, never from the document: an adapter's items are its
  * forge's accounts, named by the fields the profile requires of a forge page, each item at the time
@@ -108,6 +108,81 @@ public final class ProfileTranslator implements ProfileReading {
         // A thread one of whose results says open stays open, so no point is ever hidden.
         resolved.removeAll(open);
         return new ProfileRead(items, resolved, completeness, reject, named);
+    }
+
+    /**
+     * Reads one scanner page into a result type that has no comment or resolution fields. A scanner
+     * is no {@link ProfileChannel}, so its evidence cannot reach {@link #read} or a comment path.
+     *
+     * @param document The page as the bounded worker wrote it.
+     * @param target The host-selected import the page must name.
+     * @return The page's findings and its completeness.
+     * @throws ProfileRefused When the page breaks profile 3 or names another import.
+     */
+    public ScannerRead readScanner(final byte[] document, final ScannerTarget target)
+            throws ProfileRefused {
+        try {
+            final SarifSchema210 sarif =
+                    ProfileCheck.check(ProfileCheck.Channel.SCANNER, SarifReading.read(document));
+            return scanner(sarif.getRuns().get(0), target);
+        } catch (final SarifRefused ex) {
+            throw new ProfileRefused(rule(ex));
+        }
+    }
+
+    private static ScannerRead scanner(final Run run, final ScannerTarget target)
+            throws ProfileRefused {
+        final Map<String, Object> properties = bag(run.getProperties());
+        final var provenance =
+                run.getVersionControlProvenance().stream()
+                        .findFirst()
+                        .orElseThrow(() -> new ProfileRefused("channel: scanner target"));
+        if (!target.id().equals(properties.get("porelo/importId"))
+                || !target.scanner().id().equals(properties.get("porelo/scanner"))
+                || !target.repository().equals(String.valueOf(provenance.getRepositoryUri()))
+                || !target.head().equals(provenance.getRevisionId())) {
+            throw new ProfileRefused("channel: scanner target");
+        }
+        final List<ScannerFinding> findings = new ArrayList<>();
+        for (final Result result : run.getResults()) {
+            LineAnchor anchor = null;
+            if (!result.getLocations().isEmpty()) {
+                final PhysicalLocation place = result.getLocations().get(0).getPhysicalLocation();
+                anchor =
+                        new LineAnchor(
+                                ProfileCheck.pathOf(place.getArtifactLocation().getUri()),
+                                Side.NEW,
+                                place.getRegion().getStartLine(),
+                                place.getRegion().getEndLine());
+            }
+            findings.add(
+                    new ScannerFinding(
+                            target.scanner(),
+                            result.getRuleId(),
+                            result.getLevel().toString(),
+                            new Body(ProfileCheck.textAsGiven(result.getMessage().getText())),
+                            anchor,
+                            count(bag(result.getProperties()), "resultIndex"),
+                            Boolean.TRUE.equals(
+                                    bag(result.getProperties())
+                                            .get("porelo/importedSuppression"))));
+        }
+        return new ScannerRead(
+                new ScannerPage(
+                        findings,
+                        count(properties, "runIndex"),
+                        count(properties, "runCount"),
+                        count(properties, "pageIndex"),
+                        count(properties, "pageCount"),
+                        count(properties, "inputResults"),
+                        count(properties, "emittedResults"),
+                        count(properties, "withheldResults")),
+                completeness(properties.get("porelo/completeness")));
+    }
+
+    private static int count(final Map<String, Object> properties, final String name) {
+        final Object value = properties.get("porelo/" + name);
+        return value instanceof Number number ? number.intValue() : -1;
     }
 
     /**

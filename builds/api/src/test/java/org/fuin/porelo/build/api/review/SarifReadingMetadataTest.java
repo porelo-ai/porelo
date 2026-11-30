@@ -53,7 +53,10 @@ class SarifReadingMetadataTest {
     void theBundledProfileSchemasAreDeclaredToTheNativeImage() throws IOException {
         final String metadata = Files.readString(METADATA, StandardCharsets.UTF_8);
         for (final String schema :
-                List.of("review-profile-1.schema.json", "review-profile-2.schema.json")) {
+                List.of(
+                        "review-profile-1.schema.json",
+                        "review-profile-2.schema.json",
+                        "review-profile-3.schema.json")) {
             assertThat(metadata)
                     .as("the resource %s in %s", schema, METADATA)
                     .contains("\"org/fuin/porelo/build/api/review/" + schema + "\"");

@@ -505,6 +505,9 @@
     },
     {
       "glob": "org/fuin/porelo/build/api/review/review-profile-2.schema.json"
+    },
+    {
+      "glob": "org/fuin/porelo/build/api/review/review-profile-3.schema.json"
     }
   ]
 }

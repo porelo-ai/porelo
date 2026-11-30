@@ -1,0 +1,298 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://porelo-ai.github.io/schema/review-profile-3.json",
+  "title": "Porelo review profile 3: imported scanner evidence",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "$schema",
+    "properties",
+    "runs"
+  ],
+  "properties": {
+    "version": {
+      "const": "2.1.0"
+    },
+    "$schema": {
+      "const": "https://json.schemastore.org/sarif-2.1.0.json"
+    },
+    "properties": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "porelo/profileVersion",
+        "porelo/documentKind"
+      ],
+      "properties": {
+        "porelo/profileVersion": {
+          "const": "3"
+        },
+        "porelo/documentKind": {
+          "const": "scanner"
+        }
+      }
+    },
+    "runs": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tool",
+          "versionControlProvenance",
+          "columnKind",
+          "results",
+          "properties"
+        ],
+        "properties": {
+          "tool": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "driver"
+            ],
+            "properties": {
+              "driver": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "const": "Porelo"
+                  }
+                }
+              }
+            }
+          },
+          "versionControlProvenance": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "repositoryUri",
+                "revisionId"
+              ],
+              "properties": {
+                "repositoryUri": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2048
+                },
+                "revisionId": {
+                  "type": "string",
+                  "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})(?![\\s\\S])"
+                }
+              }
+            }
+          },
+          "columnKind": {
+            "const": "unicodeCodePoints"
+          },
+          "results": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "ruleId",
+                "kind",
+                "level",
+                "message",
+                "locations",
+                "properties"
+              ],
+              "properties": {
+                "ruleId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "kind": {
+                  "const": "fail"
+                },
+                "level": {
+                  "enum": [
+                    "error",
+                    "warning",
+                    "note"
+                  ]
+                },
+                "message": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "text"
+                  ],
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 16384
+                    }
+                  }
+                },
+                "locations": {
+                  "type": "array",
+                  "maxItems": 1,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "physicalLocation"
+                    ],
+                    "properties": {
+                      "physicalLocation": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "artifactLocation",
+                          "region"
+                        ],
+                        "properties": {
+                          "artifactLocation": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "uri"
+                            ],
+                            "properties": {
+                              "uri": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 2048
+                              }
+                            }
+                          },
+                          "region": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": [
+                              "startLine",
+                              "endLine"
+                            ],
+                            "properties": {
+                              "startLine": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 2147483647
+                              },
+                              "endLine": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 2147483647
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "properties": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "porelo/sourceKind",
+                    "porelo/resultIndex",
+                    "porelo/importedSuppression"
+                  ],
+                  "properties": {
+                    "porelo/sourceKind": {
+                      "const": "scanner"
+                    },
+                    "porelo/resultIndex": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9999
+                    },
+                    "porelo/importedSuppression": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "properties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "porelo/importId",
+              "porelo/scanner",
+              "porelo/completeness",
+              "porelo/runIndex",
+              "porelo/runCount",
+              "porelo/pageIndex",
+              "porelo/pageCount",
+              "porelo/inputResults",
+              "porelo/emittedResults",
+              "porelo/withheldResults"
+            ],
+            "properties": {
+              "porelo/importId": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}(?![\\s\\S])"
+              },
+              "porelo/scanner": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]{1,128}(?![\\s\\S])"
+              },
+              "porelo/completeness": {
+                "enum": [
+                  "complete",
+                  "partial",
+                  "failed",
+                  "unknown"
+                ]
+              },
+              "porelo/runIndex": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 15
+              },
+              "porelo/runCount": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 16
+              },
+              "porelo/pageIndex": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 115
+              },
+              "porelo/pageCount": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 116
+              },
+              "porelo/inputResults": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              "porelo/emittedResults": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              "porelo/withheldResults": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

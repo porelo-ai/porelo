@@ -20,12 +20,11 @@ import org.jspecify.annotations.Nullable;
  * was the daemon's. The same task started inside a transient scope kept running with the daemon
  * stopped.
  *
- * <p><strong>How.</strong> {@code systemd-run --user --scope} registers a scope and then executes
- * the command in place - same process, same standard streams, same environment - so a caller that
- * records a pid or redirects output sees no difference. Everything the command starts in turn stays
- * in that scope, and a scope ends by itself once nothing in it runs, so no scope outlives the task
- * it holds. The CLI goes through here as well: how a task was started must not decide how long it
- * lives.
+ * <p><strong>How.</strong> {@code systemd-run --user --scope} starts the command under a transient
+ * scope, preserving its standard streams and environment. The command's PID can differ from the
+ * launcher's; a kernel-limit probe must inspect the command itself. Everything the command starts
+ * in turn stays in that scope, which ends once nothing in it runs. The CLI goes through here as
+ * well: how a task was started must not decide how long it lives.
  *
  * <p>Without a user manager to ask - a container, a machine without systemd - the command runs as
  * it is, which is what it did before any of this.
@@ -39,6 +38,9 @@ public final class Scope {
     public static final String SLICE = "porelo.slice";
 
     private static final String SYSTEMD_RUN = "systemd-run";
+
+    /** The one launcher a required scope uses, never one found through {@code PATH}. */
+    static final String REQUIRED_SYSTEMD_RUN = "/usr/bin/systemd-run";
 
     /**
      * Set to {@value #OFF}, what a task starts runs as it is. The unit tests set it, so that what
@@ -86,6 +88,98 @@ public final class Scope {
     }
 
     /**
+     * Wraps a helper whose limits are mandatory. Unavailable or disabled scopes are a failure.
+     *
+     * @param description What the scope holds.
+     * @param command The helper's argument vector.
+     * @param limits Required unit properties.
+     * @return The wrapped command.
+     */
+    public static List<String> required(
+            String description, List<String> command, List<String> limits) {
+        return required(
+                description, command, limits, System::getenv, Files::exists, Files::isExecutable);
+    }
+
+    /**
+     * Wraps a command in a scope of its own, as {@link #required(String, List, List)} does, read
+     * from the environment given rather than the process's own.
+     *
+     * @param description What the scope is named for.
+     * @param command The command.
+     * @param limits The scope's properties.
+     * @param environment Where the switch, the runtime directory and the bus are read from.
+     * @return The wrapped command.
+     * @throws IllegalStateException When no scope can be made here.
+     */
+    public static List<String> required(
+            String description,
+            List<String> command,
+            List<String> limits,
+            Function<String, @Nullable String> environment) {
+        return required(
+                description, command, limits, environment, Files::exists, Files::isExecutable);
+    }
+
+    /**
+     * Wraps a command in a scope of its own under the unit name given, as {@link #required(String,
+     * List, List, Function)} does, so its caller can stop that scope by name once the command
+     * ended: a command killed before systemd moved it into its new scope leaves the scope empty and
+     * active.
+     *
+     * @param description What the scope is named for.
+     * @param unit The scope's unit name, ending in {@code .scope}.
+     * @param command The command.
+     * @param limits The scope's properties.
+     * @param environment Where the switch, the runtime directory and the bus are read from.
+     * @return The wrapped command.
+     * @throws IllegalStateException When no scope can be made here.
+     * @throws IllegalArgumentException For a unit name that is no scope's.
+     */
+    public static List<String> required(
+            String description,
+            String unit,
+            List<String> command,
+            List<String> limits,
+            Function<String, @Nullable String> environment) {
+        if (!unit.matches("[A-Za-z0-9_-]{1,200}\\.scope")) {
+            throw new IllegalArgumentException("no scope's unit name");
+        }
+        final List<String> wrapped =
+                new ArrayList<>(
+                        required(
+                                description,
+                                command,
+                                limits,
+                                environment,
+                                Files::exists,
+                                Files::isExecutable));
+        wrapped.add(1, "--unit=" + unit);
+        return List.copyOf(wrapped);
+    }
+
+    static List<String> required(
+            String description,
+            List<String> command,
+            List<String> limits,
+            Function<String, @Nullable String> environment,
+            Predicate<Path> present,
+            Predicate<Path> executable) {
+        if (command.isEmpty() || limits.isEmpty()) {
+            throw new IllegalArgumentException("a bounded helper needs a command and limits");
+        }
+        // The fixed launcher alone: a systemd-run found through the caller's PATH could be any
+        // program, and the limits are only as real as the launcher that sets them.
+        final Path launcher = Path.of(REQUIRED_SYSTEMD_RUN);
+        if (OFF.equals(environment.apply(SWITCH))
+                || !executable.test(launcher)
+                || !manager(environment, present)) {
+            throw new IllegalStateException("required process scope is unavailable");
+        }
+        return scoped(launcher.toString(), description, command, limits);
+    }
+
+    /**
      * Wraps a command, asking the given environment whether a user manager is there.
      *
      * @param description What the scope holds.
@@ -110,6 +204,11 @@ public final class Scope {
         if (systemdRun == null || !manager(environment, present)) {
             return command;
         }
+        return scoped(systemdRun, description, command, limits);
+    }
+
+    private static List<String> scoped(
+            String systemdRun, String description, List<String> command, List<String> limits) {
         final List<String> wrapped =
                 new ArrayList<>(
                         List.of(

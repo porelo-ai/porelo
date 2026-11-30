@@ -55,6 +55,11 @@ public record GatePaths(PoreloPaths paths) {
         return paths.xdg().state().resolve("review-holds");
     }
 
+    /** Returns the owner-only root for staged scanner imports and their terminal manifests. */
+    public Path scannerImports() {
+        return paths.xdg().state().resolve("scanner-imports");
+    }
+
     /**
      * Returns the directory a forge comment is checked in by the message filter before a run is
      * handed it, reached by the owner account alone.

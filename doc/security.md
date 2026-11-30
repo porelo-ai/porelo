@@ -617,3 +617,53 @@ status, and the agent's guide says the same ([Messages](messages.md#receiving)).
 
 The DNS gap above is the other open item on this page. What the credential proxy accepts is on
 [Credentials](credentials.md#what-the-proxy-withholds).
+
+## Scanner report imports
+
+Raw scanner SARIF is parsed only by the Porelo binary's hidden `_sarif-import-worker` process. The parent streams
+stdin and accepts bounded profile 3 documents on stdout. The importer runs on a caller-owned background thread,
+serializes its work with a lock, and cancels its child when closed. No daemon request path invokes it.
+
+The worker is started without a shell, from the chosen helper environment alone, in a required
+`/usr/bin/systemd-run --user --scope` (never one found through `PATH`) with a 256 MiB `MemoryMax` and
+zero `MemorySwapMax`, through `prlimit --cpu=5:5 --core=0:0`, so a worker the CPU limit ends writes no core
+file of the report it held. It verifies effective cgroup memory/swap limits and the kernel
+CPU limit before parsing. Missing enforcement fails closed; existing optional-scope callers retain their behavior.
+A separate parent deadline of 15 seconds covers sleeping processes and stalled pipes. The CPU budget covers the
+worker's threads; the worker starts no child commands. Cancellation and failure terminate and reap the process.
+
+During reading, the parser limits the entire input to 16 MiB, 16 runs, and 10,000 results across all runs. Ignored,
+suppressed, and pass results count too. The parent counts the same 16 MiB while it streams, and a refused or
+failed read of the report kills the worker before its input closes, so a cut report never reaches it as a whole
+one. It projects an allowlist without constructing a raw JSON tree. Strict
+UTF-8/JSON, duplicate-key detection, and scalar/nesting bounds apply even around ignored structures. Report
+commands and environments never run; contents, snippets, attachments, graphs, flows, fixes, and arbitrary
+properties are stripped. External references are never fetched; needed external evidence leaves the import partial.
+
+Only a root associated with the host's recorded pin may map absolute paths. The parent verifies its canonical
+working-tree root and head before launch and publication. Relative paths and local absolute/file URIs are mapped
+by path components, with strict decoding and no traversal, authority, or alternate scheme. The worker does not
+open report-selected paths or follow their links. An unmappable location retains an unanchored diagnostic and
+partial status; later content access still requires the existing pinned-tree checks.
+
+Each owner-only import directory stages pages and publishes them only through an atomic terminal manifest.
+Each page crosses the existing reader/checker/translator boundary; missing, duplicate, inconsistent, truncated,
+or excessive output fails the whole import. Output is bounded to 116 pages (the result-page bound plus one tail per run), each at most 1 MiB,
+plus one NDJSON separator per page. A failed or interrupted import cannot publish a valid prefix, remove earlier evidence, apply an
+imported suppression, resolve a thread, or approve work.
+
+The parent validates each page and drops its translated result. Publication rereads and validates staged bytes
+before hashing the same bytes and publishing the terminal manifest; a close before the manifest moves withholds
+it. When a storage step fails after the move, the import is recorded as failed. Finished import directories are
+limited to the newest three per scanner/repository pair and 16 globally, plus one active import. The newest
+complete or partial import of each pair is kept beyond both limits, so failed imports never remove it. Archived
+file retention is separate from authoritative findings and never applies a resolution or suppression. One
+journal owns the state root at a time, through a lock on a file there, and a second one fails to open it.
+
+The hidden dispatch follows `AppArmorEntry.enter`. The packaged binary attaches to `porelo`, whose repository
+policy in `apparmor/porelo` uses `flags=(unconfined)` and permits the procfs and cgroup reads used for limit
+verification. A local binary may enter that profile when self-entry is available; if entry is skipped or refused,
+it retains its inherited label. The actual loaded profile, local administrator additions (`local/porelo`), and
+runtime access cannot be determined from the repository alone. Limit verification fails closed if access is denied.
+The worker requires a resolved local executable path; a bare `porelo` from PATH is refused. Error-level tool
+notifications leave evidence partial; explicit `executionSuccessful: false` fails the import.

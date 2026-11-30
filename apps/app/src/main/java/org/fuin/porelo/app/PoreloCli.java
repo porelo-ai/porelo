@@ -176,6 +176,14 @@ public class PoreloCli implements Callable<Integer> {
             System.exit(70);
         }
         quietLogging();
+        // The hidden scanner import worker, after AppArmorEntry and before any context: it wears
+        // the profile 'porelo' (attached by path when packaged, entered by name otherwise), which
+        // is flagged unconfined and mediates no file, so /proc/self/limits and the cgroup's
+        // memory.max stay readable; the worker checks both before it reads a byte of the report.
+        if (args.length > 0 && ScannerImportWorker.MODE.equals(args[0])) {
+            System.exit(ScannerImportWorker.run(args, System.in, System.out, System.err));
+            return;
+        }
         HostForgeAddress.install();
         final Started started;
         try {

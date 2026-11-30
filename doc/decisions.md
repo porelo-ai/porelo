@@ -5,6 +5,7 @@ would change the answer.
 
 | Subject | What holds | Link |
 |---|---|---|
+| Scanner reports use a bounded process | mandatory kernel CPU and memory limits, streaming projection, and atomic profile publication; no clearance authority | [entry](#scanner-reports-use-a-bounded-process) |
 | **Tasks and containers** | | |
 | A task has a CPU quota and may still read the host's cores | accepted: `getconf` and `sysconf` see the host; the quota throttles, and pids and memory remain bounded | [entry](#a-task-has-a-cpu-quota-and-may-still-read-the-hosts-cores) |
 | A task is the container whose id Porelo recorded | never by name or label; a container with no record is acted on by nothing | [entry](#a-task-is-the-container-whose-id-porelo-recorded) |
@@ -1744,3 +1745,12 @@ the task's own key and its certificate, principal `task:<project>:<task>`, certi
 for the project, verified as the gate verifies a task's commit (not yet built). An agent outside a Porelo task, such as a person's own
 session, acts in the person's name through the person's own access; Porelo does not tell it apart, since the person
 chose to hand it that access.
+
+## Scanner reports use a bounded process
+
+A scanner report is untrusted input. Its importer runs as a hidden Porelo process with verified kernel CPU and
+memory limits, because a thread cannot enforce those budgets within the daemon JVM. Missing limit facilities
+fail the import. Only an allowlist projection crosses the existing profile reader, scanner channel check, and
+translator; an atomic terminal manifest publishes the whole result. Scanner evidence carries no comment,
+thread-resolution, suppression, or approval authority. A caller supplies a verified pin and runs intake on its
+own background thread; the daemon has no intake wiring.

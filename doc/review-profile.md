@@ -69,7 +69,8 @@ No other word names the daemon socket's producer.
 
 Profile 1 excludes file and general anchors, findings (`kind: "fail"`), Markdown, source levels, risk classes, and
 relocation. Any addition requires a new `porelo/profileVersion` agreed with the readers; none is admitted ahead of
-it. Forge accounts are in profile 2.
+it. Forge accounts are in profile 2. Scanner findings use [profile 3](#profile-3-imported-scanner-evidence)
+and carry no comment or thread authority.
 
 ## Profile 2: a forge's conversation and a submission
 
@@ -172,3 +173,53 @@ rule and a JSON Pointer, never the document's text.
 | `message.text` at most 8192 bytes of UTF-8 per result as given, before SARIF's escaping, as in profile 1 | `maxLength` 16384 on the written form, since each escape doubles one character; the bytes as given are the reader's |
 | a pull request run's `repositoryUri` is `https://<host>[:<port>]` and 2 to 8 path segments, the host a DNS name of at most 253 characters (labels of 1 to 63 letters, digits and `-`, none starting or ending with `-`, no trailing dot) and the port 1 to 65535 without a leading zero, and its `porelo/pullRequest` that URL and 1 to 3 more segments, the last all digits; each segment 1 to 100 of `A-Z`, `a-z`, `0-9`, `.`, `_`, `~` and `-`, neither `.` nor `..`, so no percent-encoding, no empty segment and no trailing slash | no |
 | a forge account's `porelo/createdAt` is `YYYY-MM-DDThh:mm:ssZ`, a day its month has, an hour of 00 to 23 and a minute and a second of 00 to 59 | the form by `pattern`; that the day and time exist is the reader's |
+
+## Profile 3: imported scanner evidence
+
+`review-profile-3.schema.json` is a closed, scanner-only profile in `porelo-build-api`. Its root has
+`porelo/profileVersion: "3"` and `porelo/documentKind: "scanner"`. It keeps the reader's existing bounds:
+one run per document, at most 100 results, 32 KiB per result, and 1 MiB per document. A raw scanner report may
+produce multiple documents. `SarifReading` reads them, `ProfileCheck` checks channel `SCANNER`, and
+`ProfileTranslator` alone translates them into a separate `ScannerRead` containing `ScannerPage` and `ScannerFinding` records. The adapter and task
+channels refuse profile 3; scanner input cannot send a forge page or task submission.
+
+The host supplies the scanner identity, import id, repository URI, canonical repository root, and pinned commit.
+The profile's tool is `Porelo`, its `columnKind` is `unicodeCodePoints`, and its single
+`versionControlProvenance` entry names that repository and commit. Report-provided provenance cannot replace them.
+
+| Run property | Meaning |
+|---|---|
+| `porelo/importId`, `porelo/scanner` | host-generated UUIDv4 and host-selected scanner identity |
+| `porelo/completeness` | explicit `complete`, `partial`, `failed`, or `unknown` |
+| `porelo/runIndex`, `porelo/runCount` | zero-based original run index and total raw runs, at most 16 |
+| `porelo/pageIndex`, `porelo/pageCount` | zero-based global document index and total documents, at most 116 |
+| `porelo/inputResults` | raw results in this run, including pass and suppressed results |
+| `porelo/emittedResults`, `porelo/withheldResults` | projected diagnostics and the subset represented conservatively |
+
+Each result has `kind: "fail"`, a bounded printable `ruleId`, `level` (`error`, `warning`, or `note`), escaped
+plain `message.text`, and `locations` with either one repository-relative line anchor or no anchor. Its properties
+are `porelo/sourceKind: "scanner"`, the original run's zero-based `porelo/resultIndex`, and
+`porelo/importedSuppression`. A suppression marker records presence only: the diagnostic remains active. Unsafe
+or missing text becomes a fixed withheld diagnostic; an unmappable location becomes an unanchored diagnostic.
+Both leave the import partial. Text, URI, and line bounds remain those of the existing profile check.
+
+An explicitly empty result array with successful invocation evidence can be complete. Missing results or
+unverifiable completion and error-level tool notifications are partial; explicit `executionSuccessful: false`
+and resource or format failures fail the import.
+An import is complete only after every page is checked, its counts and sequence agree, the child exits
+successfully, and an atomic terminal manifest publishes the whole set. Held or failed imports expose no prefix;
+recovery marks an interrupted held import failed. Pages are validated on receipt, their translated results are
+dropped, and publication rereads, revalidates, and hashes each staged page before exposing the terminal manifest.
+
+Completeness describes the import, not review approval. Empty reports, omitted findings, pass results,
+`baselineState: absent`, and imported suppressions clear nothing. Scanner records cannot resolve threads,
+approve work, or enter the comment journal. Invocation payload, environments, source contents, snippets,
+attachments, graphs, code flows, fixes, external references, and arbitrary property bags are not copied.
+
+Scanner identity is separate from the comment `Producer` type, a scanner is no `ProfileChannel`, and
+`ScannerRead` is separate from `ProfileRead`, so no comment path accepts scanner evidence by type.
+Import storage retains the newest three finished imports per scanner/repository pair and at most 16 finished
+imports globally, plus the active import; the newest complete or partial import of each pair is kept beyond
+both limits, so failed imports never remove it. The page cap is `ceil(10000 / 100) + 16 = 116`; a report exceeding
+that cap or a page's byte bound fails. Retention removes archived import artifacts, never marks a finding resolved,
+and gives no clearance authority; a later consumer must retain its authoritative finding state independently.

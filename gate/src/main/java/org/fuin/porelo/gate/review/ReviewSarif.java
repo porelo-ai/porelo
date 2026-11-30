@@ -16,7 +16,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Writes a push's threads as SARIF 2.1.0 in Porelo's review profile 1, and a pull request's
- * conversation and a released item in profile 2: the one place a review document is written.
+ * conversation and a released item in profile 2, and scanner evidence in profile 3: the one place a
+ * review document is written.
  *
  * <p>Every comment and every reply is a result of its own, in the threads' order and each thread's
  * items in theirs. A reply stands at its thread's place and names the thread it answers; it never
@@ -33,6 +34,152 @@ import org.jspecify.annotations.Nullable;
  * format or separator character or a lone surrogate, or one over its limit, is never written.
  */
 public final class ReviewSarif implements ReviewWriter, ProfileWriting {
+
+    /**
+     * Writes bounded scanner pages without retaining all their serialized bytes.
+     *
+     * @param target The verified host-selected identity.
+     * @param report The worker's allowlist projection.
+     * @param output Receives each compact document in sequence.
+     */
+    public void scannerPages(
+            ScannerTarget target,
+            ScannerReport report,
+            java.util.function.Consumer<byte[]> output) {
+        final List<ScanSlice> slices = new ArrayList<>();
+        for (int r = 0; r < report.runs().size(); r++) {
+            final List<ScannerReport.Diagnostic> diagnostics = report.runs().get(r).diagnostics();
+            int start = 0;
+            do {
+                int end = start;
+                long bytes = 0;
+                while (end < diagnostics.size() && end - start < MAX_RESULTS) {
+                    final int more =
+                            scannerResult(diagnostics.get(end))
+                                            .getBytes(StandardCharsets.UTF_8)
+                                            .length
+                                    + 1;
+                    if (end > start && bytes + more > MAX_PAGE_BYTES - 16_384) {
+                        break;
+                    }
+                    bytes += more;
+                    end++;
+                }
+                slices.add(new ScanSlice(r, start, end));
+                start = end;
+            } while (start < diagnostics.size());
+        }
+        if (slices.isEmpty()
+                || slices.size() > org.fuin.porelo.build.api.review.ScannerBounds.PAGES) {
+            throw new IllegalArgumentException("scanner page count");
+        }
+        for (int p = 0; p < slices.size(); p++) {
+            final ScanSlice slice = slices.get(p);
+            final ScannerReport.ScanRun run = report.runs().get(slice.run());
+            final List<Object> results = new ArrayList<>();
+            for (int i = slice.start(); i < slice.end(); i++) {
+                // The result itself, not its text parsed again, which would read every line number
+                // back as a fraction the reader's binding refuses.
+                final Map<String, Object> result = scannerResultObject(run.diagnostics().get(i));
+                bounded(Json.write(result));
+                results.add(result);
+            }
+            final Map<String, Object> properties = new LinkedHashMap<>();
+            properties.put("porelo/importId", target.id());
+            properties.put("porelo/scanner", target.scanner().id());
+            properties.put("porelo/completeness", run.completeness().word());
+            properties.put("porelo/runIndex", slice.run());
+            properties.put("porelo/runCount", report.runs().size());
+            properties.put("porelo/pageIndex", p);
+            properties.put("porelo/pageCount", slices.size());
+            properties.put("porelo/inputResults", run.inputResults());
+            properties.put("porelo/emittedResults", run.diagnostics().size());
+            properties.put(
+                    "porelo/withheldResults",
+                    run.diagnostics().stream().filter(ScannerReport.Diagnostic::withheld).count());
+            final Map<String, Object> scan =
+                    Map.of(
+                            "tool",
+                            Map.of("driver", Map.of("name", "Porelo")),
+                            "columnKind",
+                            "unicodeCodePoints",
+                            "versionControlProvenance",
+                            List.of(
+                                    Map.of(
+                                            "repositoryUri",
+                                            target.repository(),
+                                            "revisionId",
+                                            target.head())),
+                            "properties",
+                            properties,
+                            "results",
+                            results);
+            final byte[] document =
+                    Json.write(
+                                    Map.of(
+                                            "version",
+                                            "2.1.0",
+                                            "$schema",
+                                            "https://json.schemastore.org/sarif-2.1.0.json",
+                                            "properties",
+                                            Map.of(
+                                                    "porelo/profileVersion",
+                                                    "3",
+                                                    "porelo/documentKind",
+                                                    "scanner"),
+                                            "runs",
+                                            List.of(scan)))
+                            .getBytes(StandardCharsets.UTF_8);
+            if (document.length > MAX_PAGE_BYTES) {
+                throw new IllegalArgumentException("scanner page size");
+            }
+            output.accept(document);
+        }
+    }
+
+    private record ScanSlice(int run, int start, int end) {}
+
+    private static String scannerResult(ScannerReport.Diagnostic diagnostic) {
+        return bounded(Json.write(scannerResultObject(diagnostic)));
+    }
+
+    private static Map<String, Object> scannerResultObject(ScannerReport.Diagnostic diagnostic) {
+        final List<Object> locations = new ArrayList<>();
+        final String path = diagnostic.path();
+        if (path != null) {
+            locations.add(
+                    Map.of(
+                            "physicalLocation",
+                            Map.of(
+                                    "artifactLocation",
+                                    Map.of("uri", encode(path, true)),
+                                    "region",
+                                    Map.of(
+                                            "startLine",
+                                            diagnostic.start(),
+                                            "endLine",
+                                            diagnostic.end()))));
+        }
+        return Map.of(
+                "ruleId",
+                diagnostic.rule(),
+                "kind",
+                "fail",
+                "level",
+                diagnostic.level(),
+                "message",
+                Map.of("text", message(new Body(diagnostic.text()))),
+                "locations",
+                locations,
+                "properties",
+                Map.of(
+                        "porelo/sourceKind",
+                        "scanner",
+                        "porelo/resultIndex",
+                        diagnostic.index(),
+                        "porelo/importedSuppression",
+                        diagnostic.suppressed()));
+    }
 
     /** The most results a page carries. */
     static final int MAX_RESULTS = 100;

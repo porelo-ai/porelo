@@ -44,7 +44,8 @@ import org.fuin.porelo.build.api.review.SarifRefused.Rule;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The one reader of a review document from outside: a forge adapter's page, a task's submission.
+ * The one reader of a review document: a forge page, a task submission, or bounded scanner
+ * evidence.
  *
  * <p>A document is held to the review profile's bounds on its bytes and its token stream, then to
  * the bundled schema of the profile its {@code porelo/profileVersion} names, and only then bound to
@@ -59,7 +60,7 @@ import org.jspecify.annotations.Nullable;
  *       document alone, a result's {@code message.text} of at most 32768;
  *   <li>names no property twice in one object;
  *   <li>holds at most 100 results per run, each at most 32 KiB as written;
- *   <li>holds to profile 1's or profile 2's schema, whose objects are closed, without fetching
+ *   <li>holds to its bundled profile 1, 2, or 3 schema, whose objects are closed, without fetching
  *       anything;
  *   <li>bound to {@link SarifSchema210} without coercion, enum fallback or polymorphic typing.
  * </ul>
@@ -136,7 +137,9 @@ public final class SarifReading {
                     "1",
                     schema("review-profile-1.schema.json"),
                     "2",
-                    schema("review-profile-2.schema.json"));
+                    schema("review-profile-2.schema.json"),
+                    "3",
+                    schema("review-profile-3.schema.json"));
 
     // Every property name a profile allows; any other is the document's own text, never repeated.
     private static final Set<String> KNOWN_NAMES = knownNames();

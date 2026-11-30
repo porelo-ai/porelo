@@ -264,7 +264,7 @@ class SarifReadingTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"\"3\"", "2", "\"MARKER-5e1f\""})
+    @ValueSource(strings = {"\"4\"", "2", "\"MARKER-5e1f\""})
     void aDocumentNamingNoKnownProfileIsRefused(final String version) {
         final SarifRefused refused =
                 refused(

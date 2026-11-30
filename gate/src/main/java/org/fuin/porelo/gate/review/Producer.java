@@ -1,9 +1,6 @@
 package org.fuin.porelo.gate.review;
 
-/**
- * Who gave an item, named by the channel it came through and never by its content. A scanner is a
- * later case.
- */
+/** Who gave a comment item, named by its comment channel and never by its content. */
 public sealed interface Producer permits OwnerAccount, Task, ForgeAccount {
 
     /**

@@ -33,8 +33,8 @@ import org.jspecify.annotations.Nullable;
  * Holds a whole review document from outside to what the review profile says and its schema cannot:
  * run after {@link SarifReading#read}, before anything keeps or shows the document.
  *
- * <p>After a successful {@link #check}, the document is profile 2 of the kind its channel sends,
- * and besides:
+ * <p>After a successful {@link #check}, the document is profile 2 or scanner profile 3 for its
+ * channel, and besides:
  *
  * <ul>
  *   <li>each {@code message.text} is written as SARIF reads plain text (each backslash and square
@@ -129,7 +129,10 @@ public final class ProfileCheck {
         ADAPTER("page"),
 
         /** A reviewer task's mailbox: a profile 2 submission. */
-        TASK("submission");
+        TASK("submission"),
+
+        /** A bounded worker's scanner evidence, never a comment or a judgment. */
+        SCANNER("scanner");
 
         private final String kind;
 
@@ -200,7 +203,8 @@ public final class ProfileCheck {
     private void document(final Channel channel, final SarifSchema210 document)
             throws SarifRefused {
         final Map<String, Object> properties = bag(document.getProperties());
-        if (!"2".equals(properties.get("porelo/profileVersion"))) {
+        if (!(channel == Channel.SCANNER ? "3" : "2")
+                .equals(properties.get("porelo/profileVersion"))) {
             refuse(Rule.CHANNEL, "/properties/porelo~1profileVersion");
         }
         if (!channel.kind.equals(properties.get("porelo/documentKind"))) {
@@ -213,6 +217,10 @@ public final class ProfileCheck {
     }
 
     private void run(final Channel channel, final Run run, final String at) throws SarifRefused {
+        if (channel == Channel.SCANNER) {
+            scanner(run, at);
+            return;
+        }
         final Map<String, Object> properties = bag(run.getProperties());
         final Object pullRequest = properties.get("porelo/pullRequest");
         // A push is Porelo's own; an adapter speaks for a forge's pull request alone.
@@ -237,6 +245,54 @@ public final class ProfileCheck {
             }
             result(results.get(j), resultAt);
         }
+    }
+
+    /** Checks scanner evidence without granting the comment channels' authority. */
+    private void scanner(final Run run, final String at) throws SarifRefused {
+        final Map<String, Object> properties = bag(run.getProperties());
+        shownProperties(properties, at + "/properties");
+        characters(
+                run.getVersionControlProvenance().stream()
+                        .findFirst()
+                        .map(VersionControlDetails::getRepositoryUri)
+                        .map(Object::toString)
+                        .orElse(""),
+                false,
+                at + "/versionControlProvenance/0/repositoryUri");
+        final int input = count(properties, "inputResults");
+        final int emitted = count(properties, "emittedResults");
+        final int withheld = count(properties, "withheldResults");
+        if (count(properties, "runIndex") >= count(properties, "runCount")
+                || count(properties, "pageIndex") >= count(properties, "pageCount")
+                || emitted > input
+                || withheld > emitted
+                || run.getResults().size() > emitted
+                || withheld > 0 && "complete".equals(properties.get("porelo/completeness"))) {
+            refuse(Rule.CHANNEL, at + "/properties");
+        }
+        for (int i = 0; i < run.getResults().size(); i++) {
+            final Result result = run.getResults().get(i);
+            final String resultAt = at + "/results/" + i;
+            shownProperties(bag(result.getProperties()), resultAt + "/properties");
+            characters(result.getRuleId(), false, resultAt + "/ruleId");
+            message(result.getMessage().getText(), resultAt);
+            if (count(bag(result.getProperties()), "resultIndex") >= input) {
+                refuse(Rule.CHANNEL, resultAt + "/properties");
+            }
+            if (!result.getLocations().isEmpty()) {
+                final PhysicalLocation location =
+                        result.getLocations().get(0).getPhysicalLocation();
+                artifactUri(
+                        location.getArtifactLocation().getUri(),
+                        resultAt + "/locations/0/physicalLocation/artifactLocation/uri");
+                region(location.getRegion(), resultAt + "/locations/0/physicalLocation/region");
+            }
+        }
+    }
+
+    private static int count(final Map<String, Object> properties, final String name) {
+        final Object value = properties.get("porelo/" + name);
+        return value instanceof Number number ? number.intValue() : -1;
     }
 
     /** A judgment carries its reason alone, checked as every text a result gives. */

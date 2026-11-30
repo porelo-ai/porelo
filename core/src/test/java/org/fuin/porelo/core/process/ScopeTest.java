@@ -1,6 +1,7 @@
 package org.fuin.porelo.core.process;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Path;
 import java.util.List;
@@ -9,8 +10,88 @@ import org.junit.jupiter.api.Test;
 
 class ScopeTest {
 
+    @Test
+    void requiredLimitsRefuseEveryUnboundedFallback() {
+        assertThatThrownBy(
+                        () ->
+                                Scope.required(
+                                        "scanner",
+                                        List.of("porelo"),
+                                        List.of("MemoryMax=256M"),
+                                        SESSION::get,
+                                        path -> false,
+                                        path -> true))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(
+                        () ->
+                                Scope.required(
+                                        "scanner",
+                                        List.of("porelo"),
+                                        List.of("MemoryMax=256M"),
+                                        SESSION::get,
+                                        path -> true,
+                                        path -> false))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(
+                        () ->
+                                Scope.required(
+                                        "scanner",
+                                        List.of("porelo"),
+                                        List.of("MemoryMax=256M"),
+                                        Map.of(Scope.SWITCH, Scope.OFF)::get,
+                                        path -> true,
+                                        path -> true))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(
+                        Scope.required(
+                                "scanner",
+                                List.of("porelo"),
+                                List.of("MemoryMax=256M"),
+                                SESSION::get,
+                                path -> true,
+                                path -> true))
+                .contains("--scope", "--property=MemoryMax=256M");
+    }
+
     private static final Map<String, String> SESSION =
             Map.of("XDG_RUNTIME_DIR", "/run/user/1008", "PATH", "/home/alice/.local/bin:/usr/bin");
+
+    @Test
+    void aRequiredScopeUsesTheFixedLauncherNeverOneFromThePath() {
+        // The caller's PATH names a writable directory first, holding a systemd-run of its own.
+        final Path planted = Path.of("/home/alice/.local/bin/systemd-run");
+        assertThat(
+                        Scope.required(
+                                "scanner",
+                                List.of("porelo"),
+                                List.of("MemoryMax=256M"),
+                                SESSION::get,
+                                path -> true,
+                                path -> true))
+                .first()
+                .isEqualTo("/usr/bin/systemd-run");
+        assertThatThrownBy(
+                        () ->
+                                Scope.required(
+                                        "scanner",
+                                        List.of("porelo"),
+                                        List.of("MemoryMax=256M"),
+                                        SESSION::get,
+                                        path -> true,
+                                        planted::equals))
+                .isInstanceOf(IllegalStateException.class);
+        // A scope that is not required still finds its launcher through PATH, as it did.
+        assertThat(
+                        Scope.around(
+                                "x",
+                                List.of("porelo"),
+                                List.of(),
+                                SESSION::get,
+                                path -> true,
+                                path -> true))
+                .first()
+                .isEqualTo("/home/alice/.local/bin/systemd-run");
+    }
 
     @Test
     void runsATasksProcessesInAScopeOfTheirOwnWhenThereIsAUserManager() {

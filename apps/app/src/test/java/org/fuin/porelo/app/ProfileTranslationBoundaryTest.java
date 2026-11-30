@@ -34,6 +34,77 @@ import org.junit.jupiter.api.Test;
  */
 class ProfileTranslationBoundaryTest {
 
+    @Test
+    void hiddenScannerDispatchKeepsAppArmorEntryBeforeContextInitialization() throws Exception {
+        final var main =
+                new ClassFileImporter()
+                        .importClasses(PoreloCli.class)
+                        .get(PoreloCli.class)
+                        .getMethod("main", String[].class);
+        final int armor =
+                main.getMethodCallsFromSelf().stream()
+                        .filter(
+                                call ->
+                                        call.getTargetOwner().isEquivalentTo(AppArmorEntry.class)
+                                                && call.getName().equals("enter"))
+                        .mapToInt(call -> call.getLineNumber())
+                        .findFirst()
+                        .orElseThrow();
+        final int worker =
+                main.getMethodCallsFromSelf().stream()
+                        .filter(
+                                call ->
+                                        call.getTargetOwner()
+                                                        .isEquivalentTo(ScannerImportWorker.class)
+                                                && call.getName().equals("run"))
+                        .mapToInt(call -> call.getLineNumber())
+                        .findFirst()
+                        .orElseThrow();
+        final int context =
+                main.getMethodCallsFromSelf().stream()
+                        .filter(
+                                call ->
+                                        call.getTargetOwner().isEquivalentTo(PoreloContext.class)
+                                                && call.getName().equals("real"))
+                        .mapToInt(call -> call.getLineNumber())
+                        .findFirst()
+                        .orElseThrow();
+        assertThat(armor).isLessThan(worker);
+        assertThat(worker).isLessThan(context);
+        final String policy = Files.readString(Path.of("../../apparmor/porelo"));
+        assertThat(policy)
+                .contains(
+                        "profile porelo /usr/",
+                        "flags=(unconfined)",
+                        "include if exists <local/porelo>");
+    }
+
+    @Test
+    void scannerImportUsesTheSameTranslatorAndWriter() throws Exception {
+        final var target =
+                new org.fuin.porelo.gate.review.ScannerTarget(
+                        new org.fuin.porelo.gate.review.Scanner("boundary-test"),
+                        java.util.UUID.randomUUID().toString(),
+                        "urn:porelo:repository:project:repository",
+                        "a".repeat(40),
+                        Path.of("/verified/repository"));
+        final List<byte[]> pages = new java.util.ArrayList<>();
+        new org.fuin.porelo.gate.review.ReviewSarif()
+                .scannerPages(
+                        target,
+                        new org.fuin.porelo.gate.review.ScannerReport(
+                                List.of(
+                                        new org.fuin.porelo.gate.review.ScannerReport.ScanRun(
+                                                List.of(),
+                                                0,
+                                                org.fuin.porelo.gate.review.Completeness
+                                                        .COMPLETE))),
+                        pages::add);
+        assertThat(new ProfileTranslator().readScanner(pages.get(0), target).page()).isNotNull();
+        readers().check(porelo());
+        assertThat(writers()).containsExactly(WRITER);
+    }
+
     /** A profile document written: its version put as a map's key. */
     private static final Pattern WRITES = Pattern.compile("\"porelo/profileVersion\"\\s*,");
 
@@ -75,8 +146,8 @@ class ProfileTranslationBoundaryTest {
                 .contains(WRITER);
         assertThat(
                         WRITES.matcher(
-                                        "root.put(\"properties\", Map.of(\"porelo/profileVersion\" ,"
-                                                + " \"2\"));")
+                                        "root.put(\"properties\", Map.of(\"porelo/profileVersion\""
+                                                + " , \"2\"));")
                                 .find())
                 .as("a planted writer")
                 .isTrue();
