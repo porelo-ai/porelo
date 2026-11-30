@@ -284,10 +284,10 @@ public class TaskAttachCommand implements Callable<Integer>, PoreloFactory.Conte
      * Stops and keeps a task whose start chose to stop on exit, or that only reads repositories,
      * once its session ends. A detach or interrupt leaves it running.
      *
-     * <p>Only when the session's own shell said it ended: a container that cannot be asked has not
-     * said so, and is kept running, as a detach is. Kept for its Result: removed here, a
-     * discussion's idea went with it; left running, it held its project's trees with nobody
-     * watching.
+     * <p>Only when the session's own shell said it ended and no window of it lives: a container
+     * that cannot be asked has not said so, and a second window keeps the session, so both are kept
+     * running, as a detach is. Kept for its Result: removed here, a discussion's idea went with it;
+     * left running, it held its project's trees with nobody watching.
      *
      * @param context The machine.
      * @param container The task gone into.

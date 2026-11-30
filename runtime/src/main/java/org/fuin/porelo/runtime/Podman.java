@@ -1938,38 +1938,99 @@ public class Podman {
         }
     }
 
+    /** What Porelo's tmux server says about a task's session. */
+    public enum SessionState {
+        /** A window of the session lives. */
+        ALIVE,
+        /** tmux has no such session, or no server at all. */
+        GONE,
+        /** The question could not be put or was not answered. */
+        UNKNOWN
+    }
+
+    /** How long tmux is given to say whether a session lives. */
+    static final Duration SESSION_PROBE = Duration.ofSeconds(10);
+
     /**
-     * Says whether the session's own shell reported that it ended.
+     * Asks Porelo's tmux server whether the task's session lives.
+     *
+     * <p>Read from {@code tmux has-session}'s exit code:
+     *
+     * <ul>
+     *   <li>{@code 0}: {@link SessionState#ALIVE}.
+     *   <li>{@code 1}: {@link SessionState#GONE} - tmux's own "can't find session" and "no server
+     *       running" alike.
+     *   <li>any other code, among them podman exec's {@code 125}, {@code 126} and {@code 127}:
+     *       {@link SessionState#UNKNOWN}.
+     *   <li>a run that throws, a timeout of a wedged tmux among them: {@link SessionState#UNKNOWN}.
+     * </ul>
+     *
+     * @param container Container name.
+     * @return What the session's state is, as far as it could be told.
+     */
+    public SessionState sessionState(String container) {
+        final int code;
+        try {
+            // Bounded: a wedged tmux would otherwise hold the end of an attach for the runner's
+            // whole limit, and its answer would be UNKNOWN anyway.
+            code =
+                    runner.run(
+                                    podman(
+                                                    sessionCall(
+                                                            target(container),
+                                                            "has-session",
+                                                            "-t",
+                                                            Containerfile.SESSION))
+                                            .withTimeout(SESSION_PROBE))
+                            .exitCode();
+        } catch (RuntimeException ex) {
+            return SessionState.UNKNOWN;
+        }
+        return switch (code) {
+            case 0 -> SessionState.ALIVE;
+            case 1 -> SessionState.GONE;
+            default -> SessionState.UNKNOWN;
+        };
+    }
+
+    /**
+     * Says whether the session ended: its window's shell returned and no window of it lives.
      *
      * <p>This is how leaving a window is told from finishing the work. Nothing observable from
      * outside distinguishes them - both end the command that was attached - so the shell says so
      * itself, into {@link Containerfile#SESSION_ENDED} inside the container, and the host reads it.
-     * Asking tmux whether the session survived would answer the same question and fail in the wrong
-     * direction; {@link Containerfile#SESSION_ENDED} says which and why.
+     * The marker says only that one window's shell returned; tmux is then asked whether the session
+     * survived, and a live one vetoes the end, as a second window keeps it. {@link
+     * Containerfile#SESSION_ENDED} says why tmux alone does not decide.
      *
-     * <p><strong>Absence means "keep", not "remove".</strong> A killed session, a crashed container
-     * or a container that cannot be asked all leave no marker, and all of them keep the task.
+     * <p><strong>Only both mean "ended".</strong> A killed session, a crashed container or a
+     * container that cannot be asked leave no marker; a live session, or one tmux cannot answer
+     * for, vetoes it. All of them keep the task.
      *
      * @param container Container name.
-     * @return Whether this session's shell returned.
+     * @return Whether this session's shell returned and the session is gone.
      */
     public boolean sessionEnded(String container) {
+        final boolean marked;
         try {
-            return runner.run(
-                                    podman(
-                                            exec(
-                                                    AGENT_USER,
-                                                    target(container),
-                                                    "test",
-                                                    "-f",
-                                                    Containerfile.SESSION_ENDED)))
-                            .exitCode()
-                    == 0;
+            marked =
+                    runner.run(
+                                            podman(
+                                                    exec(
+                                                            AGENT_USER,
+                                                            target(container),
+                                                            "test",
+                                                            "-f",
+                                                            Containerfile.SESSION_ENDED)))
+                                    .exitCode()
+                            == 0;
         } catch (RuntimeException ex) {
             // A container that cannot be asked has not told us it finished, and "not finished"
             // keeps the task. Never discard work because a question could not be put.
             return false;
         }
+        // The marker first: it is cheap, and without it tmux need not be asked.
+        return marked && sessionState(container) == SessionState.GONE;
     }
 
     public List<String> attachArguments(

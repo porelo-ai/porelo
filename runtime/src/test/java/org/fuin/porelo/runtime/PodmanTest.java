@@ -843,10 +843,10 @@ class PodmanTest {
     @Test
     void theWindowsShellSaysWhenItEndedRatherThanBeingGuessedAt() {
 
-        // Why the shell says so rather than tmux being asked: not a race - measured on the Ubuntu
-        // VM on 2026-09-12, has-session answered "gone" on the first probe every time - but the
-        // direction of failure. A container that cannot be asked has no session either, and that
-        // answer would remove a task.
+        // Why the shell says so rather than tmux alone deciding: not a race - measured on the
+        // Ubuntu VM on 2026-09-12, has-session answered "gone" on the first probe every time - but
+        // the direction of failure. A container that cannot be asked has no session either, and
+        // that answer alone would remove a task; tmux only vetoes.
         final String script = podman.attachScript("/bin/bash", "agent-cli", "p/t");
 
         assertThat(script)
@@ -908,10 +908,82 @@ class PodmanTest {
     }
 
     @Test
-    void aMarkerMeansTheWorkIsOver() {
+    void aMarkerMeansTheWorkIsOverOnceTmuxHasNoSessionEither() {
         runner.answering("test -f", "");
+        runner.failing("has-session", 1, "can't find session: porelo");
 
-        assertThat(podman.sessionEnded("box")).isTrue();
+        assertThat(podman.sessionEnded("box"))
+                .as("the shell returned and no window of the session lives")
+                .isTrue();
+    }
+
+    @Test
+    void aSecondWindowThatLivesKeepsTheTask() {
+
+        // The first window's shell wrote the marker, but a second window keeps the session.
+        runner.answering("test -f", "");
+        runner.answering("has-session", "");
+
+        assertThat(podman.sessionEnded("box"))
+                .as("a window of the session still lives, so the session has not ended")
+                .isFalse();
+    }
+
+    @Test
+    void aSessionThatCannotBeExecutedIntoIsNotTakenForGone() {
+        runner.answering("test -f", "");
+        runner.failing("has-session", 125, "Error: cannot exec into container");
+
+        assertThat(podman.sessionEnded("box"))
+                .as("podman exec's own failure says nothing about the session")
+                .isFalse();
+    }
+
+    @Test
+    void aSessionThatCannotBeAskedIsNotTakenForGone() {
+        runner.answering("test -f", "");
+        runner.timingOut("has-session");
+
+        assertThat(podman.sessionEnded("box"))
+                .as("a wedged tmux, timed out by the runner, keeps the task")
+                .isFalse();
+    }
+
+    @Test
+    void tmuxIsGivenAShortTimeToAnswer() {
+        runner.failing("has-session", 1, "");
+
+        podman.sessionState("box");
+
+        assertThat(runner.only("has-session").timeout())
+                .as("a wedged tmux holds an attach's end only briefly")
+                .isEqualTo(Podman.SESSION_PROBE);
+    }
+
+    @Test
+    void withoutAMarkerTmuxIsNeverAsked() {
+        runner.failing("test -f", 1, "");
+
+        assertThat(podman.sessionEnded("box")).as("no marker, no end").isFalse();
+        assertThat(runner.lines())
+                .as("the marker alone decides when it is missing")
+                .noneMatch(line -> line.contains("has-session"));
+    }
+
+    @Test
+    void tellsALiveSessionFromAGoneOneAndFromOneThatCannotBeAsked() {
+        runner.answering("has-session", "");
+        assertThat(podman.sessionState("box")).as("exit 0").isEqualTo(Podman.SessionState.ALIVE);
+
+        runner.failing("has-session", 1, "no server running on /run/porelo-tmux/tmux");
+        assertThat(podman.sessionState("box")).as("exit 1").isEqualTo(Podman.SessionState.GONE);
+
+        for (final int code : new int[] {2, 125, 126, 127}) {
+            runner.failing("has-session", code, "");
+            assertThat(podman.sessionState("box"))
+                    .as("exit %d", code)
+                    .isEqualTo(Podman.SessionState.UNKNOWN);
+        }
     }
 
     @org.junit.jupiter.api.Test

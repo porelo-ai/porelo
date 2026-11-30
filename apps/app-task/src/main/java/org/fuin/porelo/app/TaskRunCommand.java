@@ -1682,11 +1682,10 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                             // tells them apart: it writes a marker when it returns, and the absence
                             // of one keeps the task.
                             //
-                            // Asking tmux whether the session survived was tried first. It does NOT
-                            // race - that was assumed and then measured on 2026-09-12, five probes,
-                            // "gone" every time - but it fails in the wrong direction: any
-                            // container that cannot be asked answers "no session", which reads as
-                            // "finished", which removes a task.
+                            // Asking tmux alone fails in the wrong direction: a container that
+                            // cannot be asked answers "no session", which would read as "finished".
+                            // So tmux only vetoes: with the marker there, a session it says lives -
+                            // a second window - or cannot answer for keeps the task.
                             //
                             // Absent a marker the task is KEPT. Tearing down under a running agent
                             // would stop the gate, the broker and the clearance watcher, which is

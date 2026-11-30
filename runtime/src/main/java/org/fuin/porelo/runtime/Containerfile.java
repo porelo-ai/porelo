@@ -101,13 +101,20 @@ public final class Containerfile {
      * <p><strong>How finishing is told from detaching.</strong> Both end the command the terminal
      * was attached to, so something has to be asked afterwards.
      *
-     * <p><strong>Why not ask tmux whether the session survived.</strong> Not because it races -
-     * that was claimed here first and then measured on 2026-09-12, and it does not: {@code
-     * has-session} answered "gone" on the first probe after the last window exited, five times out
-     * of five. The reason is the direction it fails in. A container that cannot be asked, one that
-     * has just died, one whose tmux is wedged - all of them make that question fail, and a failed
-     * question there reads as "no session", which reads as "finished", which removes a task. This
-     * one fails the other way: no answer means no marker means not finished, and the task is kept.
+     * <p><strong>Why tmux alone does not decide.</strong> Not because it races - that was claimed
+     * here first and then measured, and it does not: {@code has-session} answered "gone" on the
+     * first probe after the last window exited, five times out of five. The reason is the direction
+     * it fails in. A container that cannot be asked, one that has just died, one whose tmux is
+     * wedged - all of them make that question fail, and a failed question there would read as "no
+     * session", which reads as "finished", which removes a task. This one fails the other way: no
+     * answer means no marker means not finished, and the task is kept. A marker an earlier window
+     * left stays until a new window starts; the session's last window closing then ends it,
+     * whatever that window's shell returned.
+     *
+     * <p><strong>Why tmux is still asked.</strong> The marker says that one window's shell
+     * returned, not that the session did: a second window keeps it alive. So {@code has-session}
+     * only vetoes - a live session, or one it cannot answer for, keeps the task even with the
+     * marker there.
      *
      * <p>The shell removes it when the window starts and writes it when the window's shell returns,
      * so its presence is a statement about this session rather than an earlier one. Anything that

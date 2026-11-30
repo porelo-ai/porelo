@@ -94,8 +94,8 @@ Choose start options for the job:
 
 `--stop-on-exit` and `--end-with-agent` are off by default. `--end-with-agent` implies
 `--stop-on-exit` and leaves no shell after the agent. Both choices stay with the task when you
-attach again. Detaching, closing the terminal, or interrupting keeps the task running.
-Neither goes with `--rm`. Both are a convenience for the person, not a limit on the agent: a
+attach again. Detaching, closing the terminal, or interrupting keeps the task running, and so
+does any other window of the session that is still open. Neither goes with `--rm`. Both are a convenience for the person, not a limit on the agent: a
 process in the task can keep it from stopping, and `porelo task stop` is the way to be sure.
 
 Other task options:

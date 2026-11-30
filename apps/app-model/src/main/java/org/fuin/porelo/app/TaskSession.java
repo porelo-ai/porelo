@@ -279,9 +279,10 @@ public final class TaskSession {
      * session it was keeping, where the agent can - or {@code null} to join the session that is
      * there, or for a task whose agent is not the point.
      *
-     * <p>Only when there is no session: a live one already has its agent, and a second would be two
-     * conversations on one screen. Says which of the two it is, so an interface or a person never
-     * assumes a continuation that did not happen.
+     * <p>Only when tmux says there is no session: a live one already has its agent, and a second
+     * would be two conversations on one screen; one it cannot answer for is joined, not doubled.
+     * Says which of the two it is, so an interface or a person never assumes a continuation that
+     * did not happen.
      *
      * @param container The task's container, running.
      * @param out Where the choice is said.
@@ -297,18 +298,9 @@ public final class TaskSession {
                 || profile.mode() != org.fuin.porelo.wire.TaskMode.AGENT) {
             return null;
         }
-        try {
-            if (context.podman()
-                            .askSession(
-                                    container,
-                                    "has-session",
-                                    "-t",
-                                    org.fuin.porelo.runtime.Containerfile.SESSION)
-                            .exitCode()
-                    == 0) {
-                return null;
-            }
-        } catch (RuntimeException ex) {
+        // Only a session tmux says is gone: one it cannot answer for may still have its agent.
+        if (context.podman().sessionState(container)
+                != org.fuin.porelo.runtime.Podman.SessionState.GONE) {
             return null;
         }
         final AgentDefinition definition;

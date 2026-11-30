@@ -1400,6 +1400,8 @@ class TaskRunCommandTest {
         // success anyway - which happens to be the right answer here, and is pinned rather than
         // relied on.
         runner.answering("test -f", "");
+        // And no window of the session lives on, or tmux would veto the end the marker says.
+        runner.failing("has-session", 1, "can't find session: porelo");
         // An image built as an adapter must build it: the preview agent's binary root-owned, so
         // its start goes ahead; a test of the refusal answers otherwise.
         runner.answering(
@@ -12399,6 +12401,52 @@ class TaskRunCommandTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {0, 125})
+    void anAgentIsNotStartedAgainWhereTmuxDoesNotSayItsSessionIsGone(int answer, @TempDir Path dir)
+            throws IOException {
+        // Alive, or a session that cannot be asked about, may still hold its agent: a second one
+        // started beside it would share the screen.
+        final PoreloContext context = previewContext(dir);
+        previewAgent(context, "preview");
+        final String container = "porelo-uc-shell";
+        LegacyTaskFixture.record(context, container, "uc", "0123456789abcdef");
+        final Path state =
+                Files.createDirectories(context.paths().tasks().containerState(container));
+        new org.fuin.porelo.wire.TaskProfile(
+                        org.fuin.porelo.wire.TaskProfile.VERSION,
+                        "preview",
+                        org.fuin.porelo.wire.TaskMode.AGENT,
+                        null,
+                        null,
+                        "",
+                        "deny",
+                        null,
+                        null,
+                        null,
+                        null,
+                        0,
+                        null,
+                        org.fuin.porelo.wire.TaskProfile.FROM_AGENT,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        false,
+                        false)
+                .writeTo(state);
+        if (answer == 0) {
+            runner.answering("has-session", "");
+        } else {
+            runner.failing("has-session", answer, "");
+        }
+
+        assertThat(new TaskSession(context).attachedAgent(container, new PrintWriter(out)))
+                .as("has-session exit %d starts no agent", answer)
+                .isNull();
+    }
+
     @Test
     void aFirstAgentSessionUsesTheChosenEndWithAgentCommand(@TempDir Path dir) throws IOException {
         final PoreloContext context = previewContext(dir, true);
@@ -12474,6 +12522,41 @@ class TaskRunCommandTest {
         assertThat(err.toString()).contains("--rm removes the task", option);
         assertThat(execCalls).isEmpty();
         assertThat(runner.lines()).noneMatch(line -> line.startsWith("podman create "));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"--stop-on-exit", "--end-with-agent", "--rm"})
+    void aWindowOfTheSessionThatLivesOnKeepsTheTaskRunning(String option, @TempDir Path dir)
+            throws IOException {
+
+        // A second window: the first one's shell wrote the marker, but tmux still has the session.
+        final PoreloContext context = context(dir, true);
+        runner.answering("has-session", "");
+
+        assertThat(
+                        execute(
+                                context,
+                                "task",
+                                "start",
+                                option,
+                                "--attach",
+                                "shell",
+                                "-p",
+                                projectFile(dir, MINIMAL)))
+                .as("%s", err)
+                .isZero();
+
+        assertThat(runner.lines())
+                .as("nothing stops it")
+                .noneMatch(line -> line.startsWith("podman stop "));
+        assertThat(runner.lines())
+                .as("nothing removes it, %s or not", option)
+                .noneMatch(line -> line.contains("rm --force"))
+                .noneMatch(line -> line.startsWith("podman rm "));
+        assertThat(out.toString())
+                .as("it says the task runs on")
+                .contains("detached  " + containerName() + " is still running")
+                .doesNotContain("session   ended");
     }
 
     @Test
@@ -12602,8 +12685,8 @@ class TaskRunCommandTest {
     @Test
     void aMarkerFromTheWindowsShellIsTheWorkBeingOver(@TempDir Path dir) throws IOException {
 
-        // The other half: the window's shell returned and wrote the marker, which is the only
-        // unambiguous statement that the work is over.
+        // The other half: the window's shell returned and wrote the marker, and the fixture's tmux
+        // has no session left, which together say the work is over.
         final PoreloContext prepared = context(dir, true);
         runner.answering("test -f", "");
         runner.answering("{{.State.Pid}}", "4711\n");

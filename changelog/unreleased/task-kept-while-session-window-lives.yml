@@ -1,0 +1,2 @@
+title: "A task is no longer stopped or removed at a session's end while another window of that session is still open"
+type: fixed
