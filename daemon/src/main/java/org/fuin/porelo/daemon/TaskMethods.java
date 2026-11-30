@@ -74,6 +74,69 @@ final class TaskMethods {
         System.err.flush();
     }
 
+    /**
+     * Signs a planner request as a task: the task is its socket's, never a parameter, and its key
+     * and certificate are read from the vault at this call and dropped after it.
+     *
+     * @param context The machine.
+     * @param container The socket's task, by its container name.
+     * @param project The socket's project.
+     * @param parameters The call's {@code bytes}.
+     * @return The reply: the armored signature and the principal it names.
+     */
+    static Map<String, Object> signForPlanner(
+            final PoreloContext context,
+            final String container,
+            final String project,
+            final Map<String, Object> parameters) {
+        final byte[] bytes;
+        try {
+            bytes = java.util.Base64.getDecoder().decode(text(parameters, "bytes"));
+        } catch (IllegalArgumentException notBase64) {
+            throw new VarlinkException(
+                    "org.varlink.service.InvalidParameter", Map.of("parameter", "bytes"));
+        }
+        if (!(new org.fuin.porelo.app.TaskIdentities(context).lookup(container, project)
+                instanceof org.fuin.porelo.app.TaskIdentities.Found found)) {
+            throw new VarlinkException(
+                    INTERFACE + ".TaskUncertified",
+                    Map.of("reason", "the identity of " + container + " cannot be read"));
+        }
+        final org.fuin.porelo.app.TaskIdentity identity = found.identity();
+        final org.fuin.porelo.app.TaskSecrets secrets =
+                new org.fuin.porelo.app.TaskSecrets(context);
+        try {
+            final org.fuin.porelo.app.PlannerSigner.Signed signed =
+                    org.fuin.porelo.app.PlannerSigner.sign(
+                            project,
+                            identity.task(),
+                            bytes,
+                            () -> secrets.signing(identity),
+                            java.time.Instant.now());
+            return Map.of("signature", signed.signature(), "principal", signed.principal());
+        } catch (org.fuin.porelo.app.PlannerSigner.Refused refused) {
+            throw switch (refused.why()) {
+                case NOT_A_REQUEST ->
+                        new VarlinkException(
+                                "org.varlink.service.InvalidParameter",
+                                Map.of("parameter", "bytes"));
+                case UNCERTIFIED ->
+                        new VarlinkException(
+                                INTERFACE + ".TaskUncertified",
+                                Map.of("reason", Objects.requireNonNull(refused.getMessage())));
+                case ENDED ->
+                        new VarlinkException(
+                                INTERFACE + ".CertificateEnded",
+                                Map.of(
+                                        "principal",
+                                        org.fuin.porelo.app.PlannerSigner.principal(
+                                                project, identity.task()),
+                                        "ended",
+                                        refused.ended().map(String::valueOf).orElse("")));
+            };
+        }
+    }
+
     static void done(final PoreloContext context, final Map<String, Object> parameters)
             throws java.io.IOException {
         final String task = text(parameters, "task");

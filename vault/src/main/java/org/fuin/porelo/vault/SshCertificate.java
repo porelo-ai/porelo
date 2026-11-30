@@ -200,6 +200,17 @@ public record SshCertificate(
         return !at.isBefore(validAfter) && at.isBefore(validBefore);
     }
 
+    /**
+     * Tells whether the certificate names one principal and no other, as a task's certificate is
+     * issued: one naming anything more or else signs nothing as that task.
+     *
+     * @param principal The one principal, such as {@code task:<project>:<task>}.
+     * @return Whether it names exactly that one.
+     */
+    public boolean namesOnly(final String principal) {
+        return principals.equals(java.util.List.of(principal));
+    }
+
     private static String text(final byte[] bytes) {
         try {
             return StandardCharsets.UTF_8

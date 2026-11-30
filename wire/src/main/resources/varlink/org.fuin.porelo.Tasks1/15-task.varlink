@@ -621,6 +621,19 @@ method Done(task: string, outcome: ?(DONE, BLOCKED), why: ?string) -> ()
 # x-mcp: true
 method Report(task: string, kind: string, text: string) -> (seq: int)
 
+# Signs one request a task's porelo-mcp sends the project's planner, so the planner knows which task wrote.
+# Served only on a task's own socket, and only while its project file says mcp.planner: true; any other
+# socket answers MethodNotFound and its description lacks the method. The task is the socket's, never a
+# parameter. bytes is the standard base64 of the request form, at most 4096 bytes decoded, beginning with
+# the label porelo-planner-task-request-1 and a zero byte, else InvalidParameter names bytes; porelod checks
+# the label and the size, never the fields after it. signature is the armored SSHSIG, as ssh-keygen -Y sign
+# writes it, in the namespace porelo-planner, made with the task's key and naming its certificate, read from
+# the vault at each call; principal is task:<project>:<task>. TaskUncertified when the task has no key or
+# certificate, its certificate names another principal, or the vault is locked; CertificateEnded when the
+# certificate is no longer valid. Nothing is kept of the call.
+# x-mcp: false porelo-mcp's own call to sign for the planner, never an agent's tool
+method SignForPlanner(bytes: string) -> (signature: string, principal: string)
+
 # The reports after `after` (all when absent), oldest first, at most 1 MiB; `more` when some were
 # left out. Kept as long as the task's records (records.kept_days), a removed task's included. Porelo
 # keeps nothing about who read what: a reader keeps the last seq it took. last is the task's last
@@ -1839,6 +1852,11 @@ error NotItsOwn(task: string, parent: string)
 # prompt, agent, model, minutes, mode, maxTurns, parameters, dryRun and steps; whatever widens what the
 # started task may reach, hold or spend is the project file's or a person's.
 error ParameterNotAllowed(parameter: string)
+# SignForPlanner found no certified key of the task's own: none kept, the vault locked, or a certificate
+# naming another principal. 'reason' says which, never a key.
+error TaskUncertified(reason: string)
+# SignForPlanner's task holds a certificate that is no longer valid; 'ended' is its end, ISO-8601 UTC.
+error CertificateEnded(principal: string, ended: string)
 # A Start named another project than the caller's own, or none. 'own' is the caller's.
 error ProjectNotItsOwn(project: string, own: string)
 # A Start carried no prompt: a task starts another only to run one, unattended.

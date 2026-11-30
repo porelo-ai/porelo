@@ -1,7 +1,6 @@
 package org.fuin.porelo.app;
 
 import java.util.Base64;
-import java.util.List;
 import java.util.Optional;
 import java.util.function.Supplier;
 import org.fuin.porelo.gate.GateException;
@@ -41,7 +40,7 @@ final class TaskSigner {
                                                             + " locked, or the task has no key"));
             final SshCertificate certificate = SshCertificate.read(held.certificate());
             // As a task's certificate is issued: naming this task alone, or it signs nothing.
-            if (!certificate.principals().equals(List.of(principal))) {
+            if (!certificate.namesOnly(principal)) {
                 throw new GateException(
                         "this task's certificate names "
                                 + String.join(", ", certificate.principals())

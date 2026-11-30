@@ -17,9 +17,15 @@ import org.jspecify.annotations.Nullable;
  *     empty list allows any model.
  * @param tasks The most tasks one task may have running through it at once.
  * @param minutes The longest run a task started through it may be given, in minutes.
+ * @param planner Whether the endpoint carries the method that signs a task's calls to the planner,
+ *     false when the file does not say.
  */
 public record McpEndpoint(
-        List<String> methods, Map<String, List<String>> agents, int tasks, int minutes) {
+        List<String> methods,
+        Map<String, List<String>> agents,
+        int tasks,
+        int minutes,
+        boolean planner) {
 
     /** The most tasks one task may have running at once when the file does not say. */
     public static final int DEFAULT_TASKS = 6;
@@ -34,6 +40,7 @@ public record McpEndpoint(
      * @param agents The agents to their models.
      * @param tasks The most tasks at once.
      * @param minutes The longest run.
+     * @param planner Whether it signs for the planner.
      */
     public McpEndpoint {
         methods = List.copyOf(methods);

@@ -38,6 +38,19 @@ class McpEndpointTest {
     }
 
     @Test
+    void theSignatureForThePlannerIsTheFilesToAllowAndOffWithoutIt() {
+        final String section = "mcp:\n  methods: [\"List\"]\n  agents:\n    alpha:\n";
+
+        assertThat(read(section).orElseThrow().planner()).as("absent").isFalse();
+        assertThat(read(section + "  planner: false\n").orElseThrow().planner()).isFalse();
+        assertThat(read(section + "  planner: true\n").orElseThrow().planner()).isTrue();
+        assertThatThrownBy(() -> read(section + "  planner: maybe\n"))
+                .isInstanceOf(ProjectException.class)
+                .hasMessageContaining("mcp.planner");
+        assertThat(ProjectReader.schema().get("mcp")).contains("planner");
+    }
+
+    @Test
     void aSectionNamingNoAgentIsRefused() {
         // Which agents a started task may use is the file's to say: Porelo names no agent itself.
         assertThatThrownBy(() -> read("mcp:\n  methods: [\"Start\"]\n"))
@@ -123,7 +136,7 @@ class McpEndpointTest {
     @Test
     void theSchemaDescribesEveryKeyOfTheSection() {
         assertThat(ProjectReader.schema())
-                .containsEntry("mcp", List.of("agents", "methods", "minutes", "tasks"));
+                .containsEntry("mcp", List.of("agents", "methods", "minutes", "planner", "tasks"));
         assertThat(ProjectReader.openSections()).contains("mcp.agents");
         assertThat(ProjectReader.keys())
                 .filteredOn(key -> key.section().equals("mcp") && key.name().equals("tasks"))

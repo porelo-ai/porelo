@@ -125,6 +125,7 @@ final class FileYaml {
             }
             put(section, "tasks", mcp.tasks());
             put(section, "minutes", mcp.minutes());
+            put(section, "planner", mcp.planner());
             top.put("mcp", section);
         }
         final Map<String, Object> providers = new LinkedHashMap<>();

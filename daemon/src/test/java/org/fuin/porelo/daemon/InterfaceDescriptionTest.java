@@ -473,9 +473,13 @@ class InterfaceDescriptionTest {
                                                             PoreloDaemon.INTERFACE.length() + 1))
                                     .toList());
 
-            assertThat(names(METHOD, PoreloDaemon.description()))
+            // A method a task's own socket alone carries is neither registered nor described here.
+            assertThat(names(METHOD, PoreloDaemon.ownDescription()))
                     .as("methods in " + PoreloDaemon.INTERFACE + ".varlink versus those registered")
                     .isEqualTo(registered);
+            assertThat(registered).doesNotContainAnyElementsOf(PoreloDaemon.TASK_SOCKET_ONLY);
+            assertThat(names(METHOD, PoreloDaemon.description()))
+                    .containsAll(PoreloDaemon.TASK_SOCKET_ONLY);
         }
     }
 
@@ -673,8 +677,10 @@ class InterfaceDescriptionTest {
                         client.call(
                                 "org.varlink.service.GetInterfaceDescription",
                                 Map.of("interface", PoreloDaemon.INTERFACE));
+                // The person's own socket describes what it answers: not what a task's alone does.
                 assertThat(String.valueOf(reply.get("description")))
-                        .isEqualTo(PoreloDaemon.description());
+                        .isEqualTo(PoreloDaemon.ownDescription())
+                        .doesNotContain("method SignForPlanner(");
             }
         }
     }
@@ -1211,10 +1217,14 @@ class InterfaceDescriptionTest {
                             java.util.Objects.requireNonNull(in, part).readAllBytes(),
                             java.nio.charset.StandardCharsets.UTF_8);
         }
+        // A method a task's own socket alone carries is described in its area's part and
+        // registered on that socket, by the area's own code, never on the person's.
+        final Set<String> described = new TreeSet<>(names(METHOD, text));
+        described.removeAll(PoreloDaemon.TASK_SOCKET_ONLY);
         assertThat(registered)
                 .as(area + "Methods versus " + part)
                 .isNotEmpty()
-                .isEqualTo(names(METHOD, text));
+                .isEqualTo(described);
     }
 
     @Test

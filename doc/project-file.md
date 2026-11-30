@@ -304,6 +304,7 @@ extensions:
 #     agy:
 #   tasks: 6                       # optional: the most it has running at once
 #   minutes: 240                   # optional: the longest run it may give one
+#   planner: false                 # optional: offer the planner's tools, signed as the task
 ```
 
 ## A build tool's repositories

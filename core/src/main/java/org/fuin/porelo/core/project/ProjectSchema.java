@@ -593,6 +593,16 @@ final class ProjectSchema {
                             String.valueOf(McpEndpoint.DEFAULT_MINUTES),
                             false),
                     key(
+                            "mcp",
+                            "planner",
+                            "Whether a task's endpoint offers the planner's tools: the daemon signs"
+                                    + " the task's calls to the project's planner with its"
+                                    + " certificate, so the planner knows which task wrote. Only a"
+                                    + " certified task gets them.",
+                            "boolean",
+                            "false",
+                            false),
+                    key(
                             "",
                             "providers",
                             "The model a task runs on for each provider, by the name 'porelo"

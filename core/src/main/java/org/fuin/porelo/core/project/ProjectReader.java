@@ -127,7 +127,8 @@ public final class ProjectReader {
                 Objects.requireNonNull(mcp.methods(), "checked: mcp.methods"),
                 agents,
                 tasks == null ? McpEndpoint.DEFAULT_TASKS : tasks,
-                minutes == null ? McpEndpoint.DEFAULT_MINUTES : minutes);
+                minutes == null ? McpEndpoint.DEFAULT_MINUTES : minutes,
+                Boolean.TRUE.equals(mcp.planner()));
     }
 
     /**

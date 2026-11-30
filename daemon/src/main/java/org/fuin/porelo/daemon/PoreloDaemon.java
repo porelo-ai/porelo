@@ -260,7 +260,8 @@ public final class PoreloDaemon {
                             }
                         }
                     }
-                }.describedBy(description()).reporting(org.fuin.porelo.app.PoreloVersion.version());
+                }.describedBy(ownDescription())
+                        .reporting(org.fuin.porelo.app.PoreloVersion.version());
         // One for the daemon's life: what it derives about waiting for a person is read at a pace
         // that is cheap only when the same instance is asked again.
         final TaskInventory inventory = TaskInventory.deriving(context);
@@ -391,6 +392,23 @@ public final class PoreloDaemon {
         }
         lines.forEach(line -> log.println("porelod: " + line));
         log.flush();
+    }
+
+    /** The methods a task's own socket alone carries, and only where its project file allows. */
+    static final java.util.Set<String> TASK_SOCKET_ONLY = java.util.Set.of(McpTaskSockets.PLANNER);
+
+    /**
+     * Returns the interface description the person's own socket serves: every method but those a
+     * task's own socket alone carries, which are not registered there.
+     *
+     * @return The IDL without them.
+     */
+    static String ownDescription() {
+        String own = description();
+        for (final String method : TASK_SOCKET_ONLY) {
+            own = own.replaceAll("(?m)(?:^#.*\\R)*^method " + method + "\\(.*\\R", "");
+        }
+        return own;
     }
 
     /**

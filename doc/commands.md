@@ -100,7 +100,7 @@ Other task options:
 - `--no-input` controls questions during removal.
 - For `clearance`, MODE is `prompt`, `allow`, `deny` or `off`.
 
-The `watch-builds` and `check-certificate` commands in the table are helpers run by Porelo or the host.
+The `watch-builds`, `check-certificate` and `verify-signature` commands in the table are helpers run by Porelo, the host or the planner.
 
 | Command | What you get |
 |---|---|
@@ -125,6 +125,7 @@ The `watch-builds` and `check-certificate` commands in the table are helpers run
 | `porelo task certify TASK [--host LOGIN@HOST --project PROJECT]` | Renews the certificate for a task’s signing key. |
 | `porelo task certificate FINGERPRINT [--json]` | Shows which task a certificate belongs to. |
 | `porelo task check-certificate --task TASK --login LOGIN --keys FILE [--krl FILE] [--most-days DAYS] [--json]` | Host helper: checks a task certificate. |
+| `porelo task verify-signature --namespace NAMESPACE --project PROJECT` | Planner helper: verifies a task's signed request. |
 
 [Options and behavior](commands-details.md#task).
 

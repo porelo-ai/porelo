@@ -186,7 +186,7 @@ final class TaskCertification {
         if (!certificate.key().equals(publicKey)) {
             throw new Refused("the certificate is of another key than this task's");
         }
-        if (!certificate.principals().equals(List.of(principal))) {
+        if (!certificate.namesOnly(principal)) {
             throw new Refused("the certificate must name exactly " + principal);
         }
         checkValidity(certificate, now, validity);

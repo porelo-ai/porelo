@@ -310,6 +310,13 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
                 server.allow(endpoint);
                 server.reporting(org.fuin.porelo.app.PoreloVersion.version());
                 PoreloDaemon.register(server, context, inventory, control, signIns, sweep, reviews);
+                // Registered on a task's own socket alone, and answered only while its file allows.
+                server.method(
+                        "SignForPlanner",
+                        (parameters, replies) ->
+                                replies.last(
+                                        TaskMethods.signForPlanner(
+                                                context, task, project, parameters)));
                 thread = Thread.ofPlatform().daemon().name("porelod-mcp-" + task).start(server);
             } catch (RuntimeException ex) {
                 // Bound and not served: the socket goes, as a stale one would.
@@ -1554,6 +1561,17 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
                 Map.of("task", task, "parent", parent == null ? "" : parent));
     }
 
+    /** The method that signs a task's requests to its planner, carried by mcp.planner alone. */
+    static final String PLANNER = "SignForPlanner";
+
+    /**
+     * Tells whether a project file's section allows a method: one a task's socket alone carries by
+     * its own key, every other by mcp.methods.
+     */
+    static boolean fileAllows(final McpEndpoint allowed, final String method) {
+        return PLANNER.equals(method) ? allowed.planner() : allowed.methods().contains(method);
+    }
+
     /**
      * One task's socket: a server that keeps only the methods its file allows, each run as the
      * task, with a start held to the file, and a stop or any other call naming a task held to the
@@ -1598,6 +1616,9 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
                 if (carries(task, method)) {
                     kept.add(method);
                 }
+            }
+            if (now.planner()) {
+                kept.add(PLANNER);
             }
             describedBy(cut(PoreloDaemon.description(), kept));
         }
@@ -1714,7 +1735,7 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
                 final McpEndpoint allowed = endpoint;
                 // The file's section is the project's bound; the task's recorded rights, read at
                 // each call, decide within it.
-                if (!allowed.methods().contains(name) || !carries(task, name)) {
+                if (!fileAllows(allowed, name) || !carries(task, name)) {
                     throw notCarried(name);
                 }
                 ScopedValue.where(CALLER, task)

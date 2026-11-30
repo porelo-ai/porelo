@@ -227,7 +227,13 @@ public final class SshSignature {
         }
     }
 
-    private static String armor(final byte[] blob) {
+    /**
+     * Armors a binary SSHSIG as {@code ssh-keygen -Y sign} writes it.
+     *
+     * @param blob The binary SSHSIG.
+     * @return The armored signature.
+     */
+    public static String armor(final byte[] blob) {
         final String base64 = Base64.getEncoder().encodeToString(blob);
         final StringBuilder out = new StringBuilder(BEGIN).append('\n');
         for (int start = 0; start < base64.length(); start += 70) {

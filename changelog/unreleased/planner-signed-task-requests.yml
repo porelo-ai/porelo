@@ -1,0 +1,2 @@
+title: A project file's mcp.planner lets a task's porelo-mcp sign its requests to the planner through porelod's SignForPlanner, with the task's certificate in the namespace porelo-planner, and porelo task verify-signature lets the planner tell which task of which project wrote
+type: added

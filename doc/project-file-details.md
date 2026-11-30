@@ -245,6 +245,16 @@ at once; a start past it is refused with `ChildLimitReached`.
 `minutes` above it, or a default of 30 above it, is refused with `RunTooLong`, below 1 with `RunTooShort`, and an
 agent or model not allowed with `AgentNotAllowed`.
 
+### Planner tools
+
+`planner`, false unless the file says `true`, lets a task's endpoint offer the planner's tools. The task's own
+socket then carries `SignForPlanner`, which `porelod` answers with an SSH signature over the request porelo-mcp
+builds, made with the task's key in the namespace `porelo-planner` and naming the task's certificate; the
+planner checks it with `porelo task verify-signature` and so knows which task of which project wrote. The method is
+marked `x-mcp: false`: it is porelo-mcp's own call, never a tool the agent sees, and `methods` cannot name it.
+Without `planner: true` the socket answers `MethodNotFound`, and a task without a certificate is refused with
+`TaskUncertified`.
+
 ### Start parameters
 
 A start through the endpoint runs a prompt unattended, in the task's own project: one without a prompt is refused

@@ -323,7 +323,8 @@ final class FileBinder {
                 b.names(s.get("methods"), "mcp.methods"),
                 agents,
                 b.number(s.get("tasks"), "mcp.tasks"),
-                b.number(s.get("minutes"), "mcp.minutes"));
+                b.number(s.get("minutes"), "mcp.minutes"),
+                b.bool(s.get("planner"), "mcp.planner"));
     }
 
     private static @Nullable Parameter parameter(

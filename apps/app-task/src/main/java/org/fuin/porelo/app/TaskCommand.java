@@ -28,7 +28,8 @@ import picocli.CommandLine.Command;
             TaskWatchBuildsCommand.class,
             TaskCertificateCommand.class,
             TaskCertifyCommand.class,
-            TaskCheckCertificateCommand.class
+            TaskCheckCertificateCommand.class,
+            TaskVerifySignatureCommand.class
         })
 public class TaskCommand
         implements java.util.concurrent.Callable<Integer>, PoreloFactory.ContextAware {
