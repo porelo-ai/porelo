@@ -366,7 +366,27 @@ public final class TaskSession {
                                                 + " does not say how to continue one"
                                         : "a fresh one - none was recorded"));
         out.flush();
-        return org.fuin.porelo.runtime.ShellWords.quote(command);
+        return sessionCommand(command, profile.endWithAgent());
+    }
+
+    /**
+     * Builds the agent command for a session, ending it before its fallback shell when chosen.
+     *
+     * @param command The agent and its arguments.
+     * @param endWithAgent Whether the session ends with the agent.
+     * @return The command for the session's shell.
+     */
+    public static String sessionCommand(List<String> command, boolean endWithAgent) {
+        final String quoted = org.fuin.porelo.runtime.ShellWords.quote(command);
+        if (!endWithAgent) {
+            return quoted;
+        }
+        // The session builder normally leaves a shell after this command. Exit before that
+        // fallback, marking only a return of the agent, never a signal, as the session's own end.
+        return quoted
+                + "; porelo_agent_exit=$?; [ \"$porelo_agent_exit\" -ge 128 ] || : > "
+                + org.fuin.porelo.runtime.Containerfile.SESSION_ENDED
+                + "; exit \"$porelo_agent_exit\"";
     }
 
     /**

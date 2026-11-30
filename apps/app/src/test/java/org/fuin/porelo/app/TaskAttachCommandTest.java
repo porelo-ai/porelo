@@ -25,7 +25,7 @@ import picocli.CommandLine;
  */
 class TaskAttachCommandTest {
 
-    private final FakeCommandRunner runner = new FakeCommandRunner();
+    private final FakeCommandRunner runner = new StoppingCommandRunner();
 
     private final List<String> attached = new ArrayList<>();
 
@@ -37,8 +37,7 @@ class TaskAttachCommandTest {
 
     private int execExit;
 
-    /** Runs attach with a terminal and exit code supplied by the test. */
-    private int run(Path dir, String... arguments) throws java.io.IOException {
+    private PoreloContext context(Path dir) throws java.io.IOException {
         final XdgPaths xdg =
                 XdgPaths.of(
                         name ->
@@ -59,6 +58,15 @@ class TaskAttachCommandTest {
         LegacyTaskFixture.record(context, "porelo-uc-shell-1", "uc", "a1b2c3d4e5f6");
         LegacyTaskFixture.record(
                 context, "porelo-offlineproj-shell-1", "offlineproj", "a1b2c3d4e5f6");
+        return context;
+    }
+
+    /** Runs attach with a terminal and exit code supplied by the test. */
+    private int run(Path dir, String... arguments) throws java.io.IOException {
+        return run(context(dir), arguments);
+    }
+
+    private int run(PoreloContext context, String... arguments) {
         final CommandLine cmd = PoreloCli.commandLine(context);
         cmd.setOut(new PrintWriter(out));
         cmd.setErr(new PrintWriter(err));
@@ -71,6 +79,119 @@ class TaskAttachCommandTest {
                         .terminal =
                 () -> terminal;
         return cmd.execute(arguments);
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "false,false,true,0,false",
+        "true,false,true,0,true",
+        "false,true,true,0,true",
+        "true,false,false,0,false",
+        "false,true,false,0,false",
+        "true,false,true,130,false",
+        "false,true,true,130,false"
+    })
+    void attachHonorsTheStoredSessionEndChoice(
+            boolean stopOnExit,
+            boolean endWithAgent,
+            boolean ended,
+            int code,
+            boolean stops,
+            @TempDir Path dir)
+            throws java.io.IOException {
+        final String container = "porelo-uc-shell-1";
+        final PoreloContext context = context(dir);
+        final Path state =
+                java.nio.file.Files.createDirectories(
+                        context.paths().tasks().containerState(container));
+        new org.fuin.porelo.wire.TaskProfile(
+                        org.fuin.porelo.wire.TaskProfile.VERSION,
+                        null,
+                        org.fuin.porelo.wire.TaskMode.SHELL,
+                        null,
+                        null,
+                        "",
+                        "deny",
+                        null,
+                        null,
+                        null,
+                        null,
+                        0,
+                        null,
+                        org.fuin.porelo.wire.TaskProfile.FROM_AGENT,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        stopOnExit,
+                        endWithAgent)
+                .writeTo(state);
+        runner.answering(
+                "ps", LegacyTaskFixture.listed(container + "\tUp 4 minutes\n", "a1b2c3d4e5f6"));
+        if (!ended) runner.failing("test -f", 1, "");
+        execExit = code;
+
+        assertThat(run(context, "task", "attach", container)).as("%s", err).isEqualTo(code);
+
+        assertThat(runner.lines().stream().anyMatch(line -> line.startsWith("podman stop ")))
+                .isEqualTo(stops);
+        assertThat(runner.lines()).noneMatch(line -> line.startsWith("podman rm "));
+        if (stops) {
+            assertThat(out.toString()).contains("session   ended", "stopped   " + container);
+            assertThat(context.podman().stateOf("a1b2c3d4e5f6"))
+                    .isEqualTo(org.fuin.porelo.runtime.Podman.ContainerState.TERMINAL);
+            assertThat(state).isDirectory();
+        } else {
+            assertThat(out.toString()).doesNotContain("stopped   ");
+        }
+    }
+
+    @Test
+    void attachReportsAStopThatTheRuntimeRefuses(@TempDir Path dir) throws java.io.IOException {
+        final String container = "porelo-uc-shell-1";
+        final PoreloContext context = context(dir);
+        final Path state =
+                java.nio.file.Files.createDirectories(
+                        context.paths().tasks().containerState(container));
+        java.nio.file.Files.writeString(
+                state.resolve(org.fuin.porelo.wire.TaskProfile.FILE),
+                "{\"version\":11,\"mode\":\"shell\",\"stopOnExit\":true}");
+        runner.answering(
+                "ps", LegacyTaskFixture.listed(container + "\tUp 4 minutes\n", "a1b2c3d4e5f6"));
+        runner.failing("podman stop", 125, "runtime refused");
+
+        assertThat(run(context, "task", "attach", container)).isEqualTo(70);
+
+        assertThat(err.toString())
+                .contains("was not stopped", "still running: container " + container);
+        assertThat(out.toString()).doesNotContain("stopped   " + container);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aSessionMadeAnewForAChosenTaskSaysWhenItsShellReturns(
+            boolean stopOnExit, @TempDir Path dir) throws java.io.IOException {
+        final String container = "porelo-uc-shell-1";
+        final PoreloContext context = context(dir);
+        final Path state =
+                java.nio.file.Files.createDirectories(
+                        context.paths().tasks().containerState(container));
+        java.nio.file.Files.writeString(
+                state.resolve(org.fuin.porelo.wire.TaskProfile.FILE),
+                "{\"version\":11,\"mode\":\"shell\",\"stopOnExit\":" + stopOnExit + "}");
+        runner.answering(
+                "ps", LegacyTaskFixture.listed(container + "\tUp 4 minutes\n", "a1b2c3d4e5f6"));
+        runner.failing("test -f", 1, "");
+
+        assertThat(run(context, "task", "attach", container)).isZero();
+
+        // The last argument is the window's script when one is given, so a session made anew
+        // writes the marker only a returned shell writes.
+        final boolean marks =
+                attached.getLast()
+                        .endsWith(": > " + org.fuin.porelo.runtime.Containerfile.SESSION_ENDED);
+        assertThat(marks).isEqualTo(stopOnExit);
     }
 
     /** The attach command restores the terminal after either podman exit status. */

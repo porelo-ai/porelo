@@ -729,6 +729,13 @@ method Start(
   # Missing other credentials (forge, builds, other grants) never cause this wait.
   # Omitted or false refuses immediately. Not offered through a task's MCP start.
   waitForSignIn: ?bool,
+  # Stops and keeps the task when its session's shell exits normally. Omitted means false.
+  # A detach or interrupt keeps it running. Refused with exitCode 64 beside rm.
+  # Not offered through a task's MCP start.
+  stopOnExit: ?bool,
+  # Ends the session when its agent ends, with no shell left, and stops and keeps the task.
+  # Implies stopOnExit. Omitted means false. Not offered through a task's MCP start.
+  endWithAgent: ?bool,
   # Lifetime of the gate token. Default: 8.
   tokenHours: ?int,
   # Upstream to gate against. Default: the project's own.

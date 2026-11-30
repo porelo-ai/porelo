@@ -1571,7 +1571,8 @@ final class TaskMethods {
                             && asked.allRepositoriesRefusal() == null
                             && asked.readOnlyRefusal() == null
                             && asked.resultRefusal() == null
-                            && asked.givenRefusal() == null) {
+                            && asked.givenRefusal() == null
+                            && asked.sessionEndRefusal() == null) {
                         // Refused as itself before anything is launched, the credentials too: a
                         // destination nobody declared is a typed answer an interface can show, not
                         // a

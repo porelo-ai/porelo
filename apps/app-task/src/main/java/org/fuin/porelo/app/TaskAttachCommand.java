@@ -260,8 +260,10 @@ public class TaskAttachCommand implements Callable<Integer>, PoreloFactory.Conte
             err.flush();
             return 64;
         }
+        // A task whose start chose to stop on exit gets a session whose shell says when it returns,
+        // as its first one did; a bare one never says so and would leave the task running.
         final int left =
-                agent != null || label != null
+                agent != null || label != null || stopsOnExit(context, container)
                         ? TerminalAttach.run(
                                 context,
                                 context.tasks().attachCommand(container, "/bin/bash", agent, label),
@@ -275,13 +277,12 @@ public class TaskAttachCommand implements Callable<Integer>, PoreloFactory.Conte
                                 terminal,
                                 out,
                                 err);
-        return leftAReader(context, container, left, out, err);
+        return leftSession(context, container, left, out, err);
     }
 
     /**
-     * Stops a task that reads its whole project once the person left its session, and keeps it, as
-     * the start that made it does; a task of any other kind, or a session only detached from, is
-     * left as it is.
+     * Stops and keeps a task whose start chose to stop on exit, or that only reads repositories,
+     * once its session ends. A detach or interrupt leaves it running.
      *
      * <p>Only when the session's own shell said it ended: a container that cannot be asked has not
      * said so, and is kept running, as a detach is. Kept for its Result: removed here, a
@@ -295,13 +296,15 @@ public class TaskAttachCommand implements Callable<Integer>, PoreloFactory.Conte
      * @param err Where what survived it is said.
      * @return The session's code, or 70 when a session that ended well left the task running.
      */
-    static int leftAReader(
+    static int leftSession(
             final PoreloContext context,
             final String container,
             final int code,
             final PrintWriter out,
             final PrintWriter err) {
-        if (!new TaskRepositories(context.paths(), container).exists()
+        final boolean chosen = stopsOnExit(context, container);
+        if ((!chosen && !new TaskRepositories(context.paths(), container).exists())
+                || (chosen && (code >= 128 || Thread.currentThread().isInterrupted()))
                 || !context.tasks().sessionEnded(container)) {
             return code;
         }
@@ -322,9 +325,23 @@ public class TaskAttachCommand implements Callable<Integer>, PoreloFactory.Conte
             err.flush();
             return code == 0 ? 70 : code;
         }
-        out.println("kept      " + container + " - it only read, and is stopped");
+        out.println(
+                chosen
+                        ? "session   ended"
+                        : "kept      " + container + " - it only read, and is stopped");
+        if (chosen) {
+            out.println("stopped   " + container + " - its workspace is kept");
+        }
         out.println("          remove it with 'porelo task remove " + container + "'");
         out.flush();
         return code;
+    }
+
+    /** Whether this task's start chose to stop it on a normal session end. */
+    static boolean stopsOnExit(final PoreloContext context, final String container) {
+        final org.fuin.porelo.wire.TaskProfile profile =
+                org.fuin.porelo.wire.TaskProfile.readFrom(
+                        context.paths().tasks().containerState(container));
+        return profile != null && profile.stopOnExit();
     }
 }

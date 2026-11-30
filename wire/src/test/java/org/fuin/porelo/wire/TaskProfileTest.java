@@ -11,6 +11,53 @@ import org.junit.jupiter.api.io.TempDir;
 /** Tests for {@link TaskProfile}: what a task recorded of its model, read back as it was meant. */
 class TaskProfileTest {
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"false, false", "true, false", "false, true"})
+    void sessionEndChoicesAreReadBackAndKeptThroughEdits(
+            boolean stopOnExit, boolean endWithAgent, @TempDir Path dir) throws IOException {
+        new TaskProfile(
+                        TaskProfile.VERSION,
+                        "agent-a",
+                        TaskMode.AGENT,
+                        null,
+                        null,
+                        "",
+                        "deny",
+                        null,
+                        null,
+                        null,
+                        null,
+                        0,
+                        null,
+                        TaskProfile.FROM_AGENT,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        stopOnExit,
+                        endWithAgent)
+                .writeTo(dir);
+
+        final TaskProfile read = TaskProfile.readFrom(dir);
+        assertThat(read).isNotNull();
+        assertThat(read.stopOnExit()).isEqualTo(stopOnExit || endWithAgent);
+        assertThat(read.endWithAgent()).isEqualTo(endWithAgent);
+        read.withLabel("caption").withClearance("allow").writeTo(dir);
+        assertThat(TaskProfile.readFrom(dir))
+                .isEqualTo(read.withLabel("caption").withClearance("allow"));
+    }
+
+    @Test
+    void aProfileWithoutSessionEndChoicesKeepsBothOff(@TempDir Path dir) throws IOException {
+        Files.writeString(dir.resolve(TaskProfile.FILE), "{\"version\":11,\"mode\":\"agent\"}");
+
+        final TaskProfile read = TaskProfile.readFrom(dir);
+        assertThat(read).isNotNull();
+        assertThat(read.stopOnExit()).isFalse();
+        assertThat(read.endWithAgent()).isFalse();
+    }
+
     @Test
     void changingACaptionOrClearanceKeepsTheRecordedSettingsHash(@TempDir Path dir)
             throws IOException {

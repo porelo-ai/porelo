@@ -1143,7 +1143,9 @@ public final class PoreloDaemon {
                 // Refused by the launch with exitCode 64 past its bounds, as the name above.
                 givenFiles(parameters),
                 // Refused by the launch with exitCode 64 when the agent does not list it.
-                effort(parameters));
+                effort(parameters),
+                flag(parameters, "stopOnExit"),
+                flag(parameters, "endWithAgent"));
     }
 
     /**

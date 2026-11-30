@@ -74,6 +74,8 @@ Choose start options for the job:
 | Record the work | `--work ISSUE:PHASE` |
 | Use a short container name | `--short NAME` |
 | Open a shell | `--attach shell` |
+| Stop and keep the task when its shell exits | `--stop-on-exit` |
+| End the session and stop the task when its agent ends | `--end-with-agent` |
 | Run with a prompt | `-P`/`--prompt` |
 | Return when the task is ready | `--detach` |
 | Remove the container when you leave | `--rm` |
@@ -89,6 +91,12 @@ Choose start options for the job:
 | Restart tasks interrupted by reboot | `--restarted` |
 | Preview a start or control its questions | `--dry-run`, `--no-input`, `--yes` |
 | Choose gate or upstream behavior | `--no-gate`, `--upstream` |
+
+`--stop-on-exit` and `--end-with-agent` are off by default. `--end-with-agent` implies
+`--stop-on-exit` and leaves no shell after the agent. Both choices stay with the task when you
+attach again. Detaching, closing the terminal, or interrupting keeps the task running.
+Neither goes with `--rm`. Both are a convenience for the person, not a limit on the agent: a
+process in the task can keep it from stopping, and `porelo task stop` is the way to be sure.
 
 Other task options:
 

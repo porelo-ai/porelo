@@ -31,6 +31,52 @@ class TaskSessionTest {
 
     private final FakeCommandRunner runner = new FakeCommandRunner();
 
+    @Test
+    void endingWithTheAgentWritesTheMarkerAndExitsBeforeTheFallbackShell() {
+        assertThat(TaskSession.sessionCommand(List.of("asker-cli", "two words"), true))
+                .isEqualTo(
+                        "'asker-cli' 'two words'; porelo_agent_exit=$?; "
+                                + "[ \"$porelo_agent_exit\" -ge 128 ] || : > "
+                                + org.fuin.porelo.runtime.Containerfile.SESSION_ENDED
+                                + "; exit \"$porelo_agent_exit\"");
+    }
+
+    @Test
+    void anOrdinaryAgentCommandReturnsToTheFallbackShell() {
+        assertThat(TaskSession.sessionCommand(List.of("asker-cli", "two words"), false))
+                .isEqualTo("'asker-cli' 'two words'");
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {0, 7, 129, 130, 143})
+    void endingWithTheAgentSkipsTheShellAndOnlyMarksANormalReturn(int code) throws Exception {
+        final Path marker = dir.resolve("ended");
+        final Path fallback = dir.resolve("fallback");
+        final String command =
+                TaskSession.sessionCommand(List.of("/bin/sh", "-c", "exit " + code), true)
+                        .replace(
+                                org.fuin.porelo.runtime.Containerfile.SESSION_ENDED,
+                                org.fuin.porelo.runtime.ShellWords.quote(
+                                        List.of(marker.toString())));
+        final Process process =
+                new ProcessBuilder(
+                                "/bin/bash",
+                                "-c",
+                                command
+                                        + "; : > "
+                                        + org.fuin.porelo.runtime.ShellWords.quote(
+                                                List.of(fallback.toString())))
+                        .start();
+        try {
+            assertThat(process.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            assertThat(process.exitValue()).isEqualTo(code);
+            assertThat(Files.exists(marker)).isEqualTo(code < 128);
+            assertThat(fallback).as("the shell after the agent never runs").doesNotExist();
+        } finally {
+            process.destroyForcibly();
+        }
+    }
+
     private PoreloContext context() {
         final XdgPaths xdg =
                 XdgPaths.of(

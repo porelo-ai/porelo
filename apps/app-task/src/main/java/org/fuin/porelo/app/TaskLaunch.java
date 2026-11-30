@@ -74,6 +74,8 @@ public final class TaskLaunch {
      * @param effort Value of {@code --effort}: one of the reasoning efforts the agent's definition
      *     lists, or {@code null} to pass none and leave it to the agent; fixed when the task is
      *     made.
+     * @param stopOnExit Whether a normal session end stops and keeps the task.
+     * @param endWithAgent Whether the agent ending ends the session too; implies stopOnExit.
      */
     public record Request(
             String task,
@@ -106,11 +108,83 @@ public final class TaskLaunch {
             @Nullable String result,
             boolean readOnly,
             java.util.Map<String, String> given,
-            @Nullable String effort) {
+            @Nullable String effort,
+            boolean stopOnExit,
+            boolean endWithAgent) {
 
         /** Keeps the files in the order they were given, and unchangeable. */
         public Request {
+            stopOnExit = stopOnExit || endWithAgent;
             given = java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(given));
+        }
+
+        /** Constructor for a start with both session end choices off. */
+        public Request(
+                String task,
+                Path projectFile,
+                @Nullable String agentName,
+                @Nullable String providerName,
+                @Nullable String credentialType,
+                int tokenHours,
+                @Nullable String upstream,
+                boolean noGate,
+                boolean dryRun,
+                String clearance,
+                boolean keep,
+                org.fuin.porelo.wire.TaskMode mode,
+                @Nullable String prompt,
+                @Nullable String model,
+                @Nullable Integer maxTurns,
+                int minutes,
+                @Nullable String repository,
+                java.util.Map<String, String> credentials,
+                java.util.Map<String, org.fuin.porelo.core.project.Parameters.Given> parameters,
+                @Nullable String branch,
+                @Nullable Integer subagents,
+                @Nullable TaskBase base,
+                @Nullable String parent,
+                @Nullable String named,
+                @Nullable String shortName,
+                boolean allRepositories,
+                @Nullable TaskWorkList work,
+                @Nullable String result,
+                boolean readOnly,
+                java.util.Map<String, String> given,
+                @Nullable String effort) {
+            this(
+                    task,
+                    projectFile,
+                    agentName,
+                    providerName,
+                    credentialType,
+                    tokenHours,
+                    upstream,
+                    noGate,
+                    dryRun,
+                    clearance,
+                    keep,
+                    mode,
+                    prompt,
+                    model,
+                    maxTurns,
+                    minutes,
+                    repository,
+                    credentials,
+                    parameters,
+                    branch,
+                    subagents,
+                    base,
+                    parent,
+                    named,
+                    shortName,
+                    allRepositories,
+                    work,
+                    result,
+                    readOnly,
+                    given,
+                    effort,
+                    false,
+                    false);
         }
 
         /** Constructor for a start that names no reasoning effort. */
@@ -277,6 +351,21 @@ public final class TaskLaunch {
         public @Nullable String givenRefusal() {
             final String refused = TaskGiven.refusal(given);
             return refused == null ? null : "--given: " + refused;
+        }
+
+        /**
+         * Says why this request cannot end its session as it asks, or {@code null}: a task removed
+         * when its session ends cannot also be stopped and kept then.
+         *
+         * @return The refusal, a usage error; {@code null} when it keeps the task or chose neither.
+         */
+        public @Nullable String sessionEndRefusal() {
+            if (keep || !stopOnExit) {
+                return null;
+            }
+            return "--rm removes the task when its session ends, and "
+                    + (endWithAgent ? "--end-with-agent" : "--stop-on-exit")
+                    + " stops and keeps it then; give one of them";
         }
 
         /** Constructor for a start whose work nobody named and that names no file to hand back. */
@@ -1068,7 +1157,9 @@ public final class TaskLaunch {
                     result,
                     readOnly,
                     given,
-                    effort);
+                    effort,
+                    stopOnExit,
+                    endWithAgent);
         }
     }
 
@@ -2022,7 +2113,8 @@ public final class TaskLaunch {
                 || request.allRepositoriesRefusal() != null
                 || request.readOnlyRefusal() != null
                 || request.resultRefusal() != null
-                || request.givenRefusal() != null) {
+                || request.givenRefusal() != null
+                || request.sessionEndRefusal() != null) {
             // A dry run must touch nothing, and asking the runtime what exists is touching it. The
             // launch says what it would do; the listing's startAction says which case applies.
             // A start refused for what it asks is refused by the launch, before it touches
@@ -2180,6 +2272,21 @@ public final class TaskLaunch {
                                         : " was started with --result " + keptResult)
                                 + ", which stays as it was; start it again without --result, or"
                                 + " remove it and start a new task");
+                err.flush();
+                return new Existing(container, project.name(), 64);
+            }
+        }
+        if (request.stopOnExit() || request.endWithAgent()) {
+            final org.fuin.porelo.wire.TaskProfile profile = keptProfile(container);
+            if (profile == null
+                    || (request.stopOnExit() && !profile.stopOnExit())
+                    || (request.endWithAgent() && !profile.endWithAgent())) {
+                err.println(
+                        "porelo: "
+                                + container
+                                + " keeps the session end choices it was started with; start it"
+                                + " again without --stop-on-exit and --end-with-agent, or give a"
+                                + " new task name");
                 err.flush();
                 return new Existing(container, project.name(), 64);
             }
@@ -2617,7 +2724,9 @@ public final class TaskLaunch {
                             request.result(),
                             request.readOnly(),
                             request.given(),
-                            request.effort());
+                            request.effort(),
+                            request.stopOnExit(),
+                            request.endWithAgent());
         }
         return null;
     }
@@ -3493,6 +3602,12 @@ public final class TaskLaunch {
         final String givenRefused = request.givenRefusal();
         if (givenRefused != null) {
             err.println("porelo: " + givenRefused);
+            err.flush();
+            return 64;
+        }
+        final String sessionEndRefused = request.sessionEndRefusal();
+        if (sessionEndRefused != null) {
+            err.println("porelo: " + sessionEndRefused);
             err.flush();
             return 64;
         }
@@ -5598,7 +5713,9 @@ public final class TaskLaunch {
                             request.named(),
                             ownSettingsHash.isEmpty() ? null : ownSettingsHash,
                             callerKey,
-                            request.effort())
+                            request.effort(),
+                            request.stopOnExit(),
+                            request.endWithAgent())
                     .writeTo(context.paths().tasks().containerState(container));
         } catch (java.io.IOException ex) {
             err.println("porelo: could not record what this task is: " + ex.getMessage());

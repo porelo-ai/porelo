@@ -417,7 +417,9 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
         // told of them.
         return kept.toString()
                 .replaceAll(
-                        "(?m)(?:^  #.*\\R)*^  (?:waitForSignIn|allRepositories|readOnly): \\?bool,\\R",
+                        "(?m)(?:^  #.*\\R)*^ "
+                                + " (?:waitForSignIn|allRepositories|readOnly|stopOnExit|endWithAgent):"
+                                + " \\?bool,\\R",
                         "")
                 .replaceAll("(?m)(?:^  #.*\\R)*^  given: \\?\\[string\\]string,\\R", "");
     }

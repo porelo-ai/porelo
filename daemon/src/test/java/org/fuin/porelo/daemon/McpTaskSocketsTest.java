@@ -770,6 +770,37 @@ class McpTaskSocketsTest {
                 .isInstanceOf(org.fuin.porelo.wire.varlink.VarlinkException.class);
     }
 
+    @Test
+    void aStartTakesTheSessionEndChoicesAndDefaultsThemOff() throws IOException {
+        final PoreloContext context = context(HEAD + SECTION);
+        final Map<String, Object> asked = new java.util.LinkedHashMap<>();
+        asked.put("project", "uc");
+        asked.put("repository", "uc");
+
+        assertThat(PoreloDaemon.request(asked, context).stopOnExit()).isFalse();
+        assertThat(PoreloDaemon.request(asked, context).endWithAgent()).isFalse();
+        asked.put("stopOnExit", true);
+        assertThat(PoreloDaemon.request(asked, context).stopOnExit()).isTrue();
+        assertThat(PoreloDaemon.request(asked, context).endWithAgent()).isFalse();
+        asked.put("stopOnExit", false);
+        asked.put("endWithAgent", true);
+        final var request = PoreloDaemon.request(asked, context);
+        assertThat(request.stopOnExit()).isTrue();
+        assertThat(request.endWithAgent()).isTrue();
+        assertThat(request.withTask("another").stopOnExit()).isTrue();
+        assertThat(request.withTask("another").endWithAgent()).isTrue();
+    }
+
+    @Test
+    void aTasksStartCannotOfferSessionEndChoices() {
+        final String description = PoreloDaemon.description();
+        assertThat(description).contains("  stopOnExit: ?bool,", "  endWithAgent: ?bool,");
+        assertThat(McpTaskSockets.cut(description, Set.of("Start")))
+                .contains("method Start(")
+                .doesNotContain("stopOnExit", "endWithAgent");
+        assertThat(McpTaskSockets.START_PARAMETERS).doesNotContain("stopOnExit", "endWithAgent");
+    }
+
     private static Set<String> names(final String kind, final String idl) {
         final Set<String> names = new TreeSet<>();
         final Matcher matcher =
@@ -1330,6 +1361,8 @@ class McpTaskSocketsTest {
         refusedOnes.put("rm", true);
         refusedOnes.put("now", true);
         refusedOnes.put("waitForSignIn", true);
+        refusedOnes.put("stopOnExit", true);
+        refusedOnes.put("endWithAgent", true);
         refusedOnes.put("certify", true);
         refusedOnes.put("parent", "porelo-uc-other");
 

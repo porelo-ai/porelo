@@ -1,0 +1,2 @@
+title: "`porelo task start --stop-on-exit` stops and keeps an attended task when its shell exits, and `--end-with-agent` also ends the session with the agent; Tasks1 Start takes both as `stopOnExit` and `endWithAgent`"
+type: added

@@ -4195,6 +4195,26 @@ class TaskRunCommandTest {
         assertThat(err.toString()).contains("stays as it was");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"--stop-on-exit", "--end-with-agent"})
+    void aStoppedTaskBroughtBackKeepsItsSessionEndChoices(final String option, @TempDir Path dir)
+            throws IOException {
+
+        // Its session end was chosen when it was made; a choice given now would look applied.
+        final PoreloContext context = context(dir, true);
+        existing(
+                "porelo-uc-shell\tExited (0) 4 minutes ago\t1700000000\t1700000100\tuc\tguarded\tuc\t\n");
+
+        final int code =
+                execute(context, "task", "start", "shell", "-p", projectFile(dir, MINIMAL), option);
+
+        assertThat(code).as(err.toString()).isEqualTo(64);
+        assertThat(err.toString()).contains("keeps the session end choices it was started with");
+        assertThat(runner.lines())
+                .as("nothing is resumed for a choice it would not take")
+                .noneMatch(line -> line.contains("podman start"));
+    }
+
     @Test
     void aStoppedTaskBroughtBackKeepsItsSubagentsAndRefusesANewNumber(@TempDir Path dir)
             throws IOException {
@@ -12242,6 +12262,208 @@ class TaskRunCommandTest {
 
         // No agent runs, so there is no full-screen interface to clean up after.
         assertThat(String.join(" ", execCalls.getLast())).doesNotContain("stty sane");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"none", "--stop-on-exit", "--end-with-agent"})
+    void sessionEndOptionsReachTheTaskProfile(String option, @TempDir Path dir) throws IOException {
+        final PoreloContext context = context(dir, true);
+        final List<String> arguments =
+                new ArrayList<>(
+                        List.of(
+                                "task",
+                                "start",
+                                "--attach",
+                                "shell",
+                                "--detach",
+                                "-p",
+                                projectFile(dir, MINIMAL)));
+        if (!"none".equals(option)) arguments.add(option);
+
+        assertThat(execute(context, arguments.toArray(String[]::new))).as("%s", err).isZero();
+        final var profile =
+                org.fuin.porelo.wire.TaskProfile.readFrom(
+                        context.paths().tasks().containerState(containerName()));
+        assertThat(profile).isNotNull();
+        assertThat(profile.stopOnExit()).isEqualTo(!"none".equals(option));
+        assertThat(profile.endWithAgent()).isEqualTo("--end-with-agent".equals(option));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void anAgentRestartedOnAttachKeepsItsRecordedSessionEndChoice(
+            boolean endWithAgent, @TempDir Path dir) throws IOException {
+        final PoreloContext context = previewContext(dir);
+        previewAgent(context, "preview");
+        final String container = "porelo-uc-shell";
+        LegacyTaskFixture.record(context, container, "uc", "0123456789abcdef");
+        final Path state =
+                Files.createDirectories(context.paths().tasks().containerState(container));
+        new org.fuin.porelo.wire.TaskProfile(
+                        org.fuin.porelo.wire.TaskProfile.VERSION,
+                        "preview",
+                        org.fuin.porelo.wire.TaskMode.AGENT,
+                        null,
+                        null,
+                        "",
+                        "deny",
+                        null,
+                        null,
+                        null,
+                        null,
+                        0,
+                        null,
+                        org.fuin.porelo.wire.TaskProfile.FROM_AGENT,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        false,
+                        endWithAgent)
+                .writeTo(state);
+        runner.failing("has-session", 1, "");
+
+        final String command =
+                new TaskSession(context).attachedAgent(container, new PrintWriter(out));
+
+        assertThat(command).isNotNull().contains("'/usr/local/bin/preview'");
+        if (endWithAgent) {
+            assertThat(command)
+                    .endsWith("exit \"$porelo_agent_exit\"")
+                    .contains(org.fuin.porelo.runtime.Containerfile.SESSION_ENDED);
+        } else {
+            assertThat(command).doesNotContain("exit \"$porelo_agent_exit\"");
+        }
+    }
+
+    @Test
+    void aFirstAgentSessionUsesTheChosenEndWithAgentCommand(@TempDir Path dir) throws IOException {
+        final PoreloContext context = previewContext(dir, true);
+        previewAgent(context, "preview");
+
+        assertThat(
+                        execute(
+                                context,
+                                "task",
+                                "start",
+                                "--agent",
+                                "preview",
+                                "--end-with-agent",
+                                "-p",
+                                projectFile(dir, MINIMAL)))
+                .as("%s", err)
+                .isZero();
+
+        assertThat(execCalls).hasSize(1);
+        assertThat(execCalls.getFirst().getLast())
+                .contains("exit \"$porelo_agent_exit\"; ")
+                .contains("'/usr/local/bin/preview'");
+        assertThat(out.toString()).contains("session ends when it exits", "session   ended");
+        assertThat(runner.lines()).anyMatch(line -> line.startsWith("podman stop "));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"--stop-on-exit", "--end-with-agent"})
+    void aNormalSessionEndStopsAndKeepsTheTaskWhenChosen(String option, @TempDir Path dir)
+            throws IOException {
+        final PoreloContext context = context(dir, true);
+
+        assertThat(
+                        execute(
+                                context,
+                                "task",
+                                "start",
+                                option,
+                                "--attach",
+                                "shell",
+                                "-p",
+                                projectFile(dir, MINIMAL)))
+                .as("%s", err)
+                .isZero();
+
+        assertThat(runner.lines()).anyMatch(line -> line.startsWith("podman stop "));
+        assertThat(context.podman().stateOf(context.recordedId(containerName())))
+                .isEqualTo(org.fuin.porelo.runtime.Podman.ContainerState.TERMINAL);
+        assertThat(runner.lines()).noneMatch(line -> line.startsWith("podman rm "));
+        assertThat(out.toString()).contains("session   ended", "stopped   " + containerName());
+        assertThat(context.paths().tasks().containerState(containerName())).isDirectory();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"--stop-on-exit", "--end-with-agent"})
+    void aSessionEndChoiceBesideRmIsRefusedBeforeAnythingStarts(String option, @TempDir Path dir)
+            throws IOException {
+        final PoreloContext context = context(dir, true);
+
+        assertThat(
+                        execute(
+                                context,
+                                "task",
+                                "start",
+                                option,
+                                "--rm",
+                                "--attach",
+                                "shell",
+                                "-p",
+                                projectFile(dir, MINIMAL)))
+                .isEqualTo(64);
+
+        assertThat(err.toString()).contains("--rm removes the task", option);
+        assertThat(execCalls).isEmpty();
+        assertThat(runner.lines()).noneMatch(line -> line.startsWith("podman create "));
+    }
+
+    @Test
+    void aNormalSessionEndWithoutEitherChoiceKeepsTheTaskRunning(@TempDir Path dir)
+            throws IOException {
+        final PoreloContext context = context(dir, true);
+
+        assertThat(
+                        execute(
+                                context,
+                                "task",
+                                "start",
+                                "--attach",
+                                "shell",
+                                "-p",
+                                projectFile(dir, MINIMAL)))
+                .as("%s", err)
+                .isZero();
+
+        assertThat(runner.lines()).noneMatch(line -> line.startsWith("podman stop "));
+        assertThat(context.podman().stateOf(context.recordedId(containerName())))
+                .isEqualTo(org.fuin.porelo.runtime.Podman.ContainerState.UNCONFIRMED);
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "--stop-on-exit,detach", "--end-with-agent,detach",
+        "--stop-on-exit,signal", "--end-with-agent,signal",
+        "--stop-on-exit,exception", "--end-with-agent,exception"
+    })
+    void anInterruptedSessionKeepsTheTaskWithEitherChoice(
+            String option, String ending, @TempDir Path dir) throws IOException {
+        final PoreloContext context = context(dir, true);
+        if ("detach".equals(ending)) runner.failing("test -f", 1, "");
+        execExit = "signal".equals(ending) ? 130 : 0;
+        execDies = "exception".equals(ending);
+
+        final int code =
+                execute(
+                        context,
+                        "task",
+                        "start",
+                        option,
+                        "--attach",
+                        "shell",
+                        "-p",
+                        projectFile(dir, MINIMAL));
+
+        assertThat(code).isEqualTo(execDies ? 70 : execExit);
+        assertThat(runner.lines()).noneMatch(line -> line.startsWith("podman stop "));
+        assertThat(runner.lines()).noneMatch(line -> line.startsWith("podman rm "));
+        assertThat(out.toString()).contains("detached", "still running");
     }
 
     @Test
