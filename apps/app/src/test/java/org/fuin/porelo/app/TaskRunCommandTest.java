@@ -517,6 +517,16 @@ class TaskRunCommandTest {
 
     private final StringWriter err = new StringWriter();
 
+    /** What a test does to the machine before each command the start runs; nothing by default. */
+    private java.util.function.Consumer<org.fuin.porelo.core.process.Command> beforeEachCommand =
+            command -> {};
+
+    private org.fuin.porelo.core.process.CommandResult beforeEach(
+            final org.fuin.porelo.core.process.Command command) {
+        beforeEachCommand.accept(command);
+        return runner.run(command);
+    }
+
     /**
      * podman gives back the id of what it created, which Porelo records as what makes it its task.
      */
@@ -1450,7 +1460,7 @@ class TaskRunCommandTest {
                                                         "/dev/null",
                                                         "GIT_CONFIG_NOSYSTEM",
                                                         "1")))
-                                : runner.run(command),
+                                : beforeEach(command),
                 paths,
                 arguments -> {
                     execCalls.add(arguments);
@@ -12287,6 +12297,58 @@ class TaskRunCommandTest {
         assertThat(profile).isNotNull();
         assertThat(profile.stopOnExit()).isEqualTo(!"none".equals(option));
         assertThat(profile.endWithAgent()).isEqualTo("--end-with-agent".equals(option));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"none", "--stop-on-exit", "--end-with-agent"})
+    void aChosenSessionEndThatCannotBeRecordedRefusesTheStart(String option, @TempDir Path dir)
+            throws IOException {
+        final PoreloContext context = context(dir, true);
+        // Once the start has made the task's state directory, a directory stands where its
+        // profile goes, so writing the profile fails; made earlier, the name reads as taken.
+        final Path state = context.paths().tasks().containerState(containerName());
+        beforeEachCommand =
+                command -> {
+                    try {
+                        if (Files.isDirectory(state)) {
+                            Files.createDirectories(
+                                    state.resolve(org.fuin.porelo.wire.TaskProfile.FILE));
+                        }
+                    } catch (IOException ex) {
+                        throw new java.io.UncheckedIOException(ex);
+                    }
+                };
+        final List<String> arguments =
+                new ArrayList<>(
+                        List.of(
+                                "task",
+                                "start",
+                                "--attach",
+                                "shell",
+                                "--detach",
+                                "-p",
+                                projectFile(dir, MINIMAL)));
+        if (!"none".equals(option)) arguments.add(option);
+
+        final int code = execute(context, arguments.toArray(String[]::new));
+
+        assertThat(err.toString())
+                .as("the failure to record is said either way")
+                .contains("could not record what this task is");
+        if ("none".equals(option)) {
+            assertThat(code).as("without a choice the start goes on: %s", err).isZero();
+            return;
+        }
+        assertThat(code).as("a choice that cannot be kept is no start: %s", err).isEqualTo(70);
+        assertThat(err.toString())
+                .as("the refusal names the choice")
+                .contains(option + " could not be kept");
+        assertThat(runner.lines())
+                .as("no container is made or started")
+                .noneMatch(line -> line.contains(" create ") || line.contains("podman start"));
+        assertThat(context.paths().tasks().containerState(containerName()))
+                .as("the start's state is cleaned up")
+                .doesNotExist();
     }
 
     @ParameterizedTest

@@ -5065,6 +5065,11 @@ public final class TaskLaunch {
             err.println("porelo: " + ex.getMessage());
             err.flush();
             return cleanUp(runner, container, ex.code(), handedOver && request.keep(), out, err);
+        } catch (ProfileNotKept ex) {
+            steps.refusal(String.valueOf(ex.getMessage()));
+            err.println("porelo: " + ex.getMessage());
+            err.flush();
+            return cleanUp(runner, container, 70, handedOver && request.keep(), out, err);
         } catch (CommandException ex) {
             steps.dependencyFailed(ex.standardError());
             err.println("porelo: " + ex.getMessage());
@@ -5678,8 +5683,10 @@ public final class TaskLaunch {
     /**
      * Writes down what this task is, for anything that asks about it later.
      *
-     * <p>Never fails the run. A task that cannot describe itself is worse than one that can, and
-     * far better than one that did not start.
+     * <p>Fails the run only when a session end was chosen: that choice is read back from here
+     * alone, so a task that started without it would end otherwise than it was asked to. Otherwise
+     * never: a task that cannot describe itself is worse than one that can, and far better than one
+     * that did not start.
      *
      * <p>A task another task started records its parent.
      *
@@ -5687,6 +5694,7 @@ public final class TaskLaunch {
      * @param selected The agent, or {@code null} when the task has none.
      * @param branch Ref the work goes to, or {@code null}.
      * @param err Where a failure to record is reported.
+     * @throws ProfileNotKept When a session end was chosen and cannot be recorded.
      */
     private void writeProfile(
             String container,
@@ -5718,8 +5726,25 @@ public final class TaskLaunch {
                             request.endWithAgent())
                     .writeTo(context.paths().tasks().containerState(container));
         } catch (java.io.IOException ex) {
+            if (request.stopOnExit()) {
+                throw new ProfileNotKept(
+                        "could not record what this task is ("
+                                + ex.getMessage()
+                                + "), so "
+                                + (request.endWithAgent() ? "--end-with-agent" : "--stop-on-exit")
+                                + " could not be kept; nothing was started");
+            }
             err.println("porelo: could not record what this task is: " + ex.getMessage());
             err.flush();
+        }
+    }
+
+    /** A start whose chosen session end cannot be recorded, and so is no start. */
+    static final class ProfileNotKept extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        ProfileNotKept(final String message) {
+            super(message);
         }
     }
 

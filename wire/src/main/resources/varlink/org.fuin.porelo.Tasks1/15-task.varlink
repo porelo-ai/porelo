@@ -730,7 +730,8 @@ method Start(
   # Omitted or false refuses immediately. Not offered through a task's MCP start.
   waitForSignIn: ?bool,
   # Stops and keeps the task when its session's shell exits normally. Omitted means false.
-  # A detach or interrupt keeps it running. Refused with exitCode 64 beside rm.
+  # A detach or interrupt keeps it running. Refused with exitCode 64 beside rm. A start that
+  # cannot record either choice ends with exitCode 70 and nothing started.
   # Not offered through a task's MCP start.
   stopOnExit: ?bool,
   # Ends the session when its agent ends, with no shell left, and stops and keeps the task.
