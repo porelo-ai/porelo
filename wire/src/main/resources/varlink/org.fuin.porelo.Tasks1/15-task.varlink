@@ -801,8 +801,9 @@ method Start(
   # Files the task is given to read, file name to UTF-8 text, such as an issue as its planner holds it
   # now. Each name as 'result' takes one: a file name, no directory, at most 255 bytes of UTF-8, no
   # control character, never "." or "..". At most 16 files, each at most 1 MiB of UTF-8, and all of
-  # them together, written as JSON, under the 4 MiB one varlink message may carry. Otherwise refused
-  # with exitCode 64 before anything is made ("--given: <why>"), in dryRun too. The host keeps them
+  # them together, written as JSON, under the 4 MiB one varlink message may carry less 64 KiB, which
+  # is left for the rest of the Start: a caller keeps the prompt, parameters and credentials within
+  # it. Otherwise refused with exitCode 64 before anything is made ("--given: <why>"), in dryRun too. The host keeps them
   # where only its account reads them and mounts them read only at /run/porelo/given/, and the
   # task's guide names them as the current text, newer than any copy under /workspace/. Porelo never
   # reads what they hold. A task brought back keeps the files it was made with, and a start that
@@ -1245,7 +1246,8 @@ type StartOutcome (
   # allRepositories was asked beside an option that names one repository or its gate: repository,
   # branch or noGate. 'detail' names them, in the words Start refuses with (exitCode 64).
   ALL_REPOSITORIES_REFUSED,
-  # readOnly was asked beside an option it cannot go with: allRepositories, branch or noGate.
+  # readOnly was asked beside an option it cannot go with: allRepositories, branch, from, noGate or
+  # upstream.
   # 'detail' names them, in the words Start refuses with (exitCode 64).
   READ_ONLY_REFUSED,
   # given holds a name that is no file's, more than 16 files, one over 1 MiB, or more than one
@@ -1344,8 +1346,8 @@ method CanStart(
   # it cannot read, and refuses when it can read none.
   allRepositories: ?bool,
   # Whether the run would read its one repository, as Start takes it. Beside allRepositories, noGate
-  # or branch it is READ_ONLY_REFUSED; otherwise the repository is named as for any start (else
-  # NO_REPOSITORY_CHOSEN), and the rest is answered as for a run on it without a gate.
+  # or branch, from or upstream it is READ_ONLY_REFUSED; otherwise the repository is named as for any
+  # start (else NO_REPOSITORY_CHOSEN), and the rest is answered as for a run on it without a gate.
   readOnly: ?bool,
   # The files Start would be given, as it takes them; checked by the same rule, GIVEN_REFUSED
   # otherwise. Their text is not kept.
@@ -1375,6 +1377,10 @@ method CanStart(
   # The task's branch at the forge, named outright, as Start takes it. Omitted, the one project.yml's
   # branch scheme makes. One its pattern refuses is BRANCH_REFUSED.
   branch: ?string,
+  # The explicit starting branch, as Start takes it; only checked, nothing started.
+  from: ?string,
+  # The upstream override, as Start takes it; only checked, nothing started.
+  upstream: ?string,
   # The issues and the phases the task would work on, as Start takes them. Work Start would refuse with exitCode 64 is
   # WORK_REFUSED; a value Start answers InvalidParameter for is InvalidParameter here too.
   work: ?[](issue: string, phase: string),

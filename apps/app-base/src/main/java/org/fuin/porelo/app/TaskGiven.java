@@ -40,6 +40,12 @@ public record TaskGiven(PoreloPaths paths) {
     /** The most bytes of one file. */
     public static final int MOST = TaskResult.MOST;
 
+    /**
+     * Bytes reserved for the rest of a Start message and its framing. Given files are validated
+     * separately from the other start parameters, including by CanStart and local launches.
+     */
+    public static final int MESSAGE_MARGIN = 64 * 1024;
+
     /** The directory inside the record that is mounted; the record around it is the account's. */
     private static final String FILES = "files";
 
@@ -48,7 +54,7 @@ public record TaskGiven(PoreloPaths paths) {
      *
      * <p>Each name as a result file's is held to; at most {@link #MOST_FILES} files, each at most
      * {@link #MOST} bytes of UTF-8; and all of them, written as JSON, under the most one varlink
-     * message carries, which is how a client hands them to the daemon.
+     * message carries, leaving {@link #MESSAGE_MARGIN} bytes for the rest of the start.
      *
      * @param files File name to text, or {@code null} for none.
      * @return The refusal, a sentence.
@@ -72,10 +78,11 @@ public record TaskGiven(PoreloPaths paths) {
             }
         }
         final int encoded = Json.write(files).getBytes(StandardCharsets.UTF_8).length;
-        if (encoded >= VarlinkConnection.MAX_MESSAGE) {
+        if (encoded >= VarlinkConnection.MAX_MESSAGE - MESSAGE_MARGIN) {
             return "the given files together are "
                     + encoded
-                    + " bytes as JSON, more than the 4 MiB one message carries";
+                    + " bytes as JSON, leaving too little of the 4 MiB one message carries for the"
+                    + " rest of the start";
         }
         return null;
     }

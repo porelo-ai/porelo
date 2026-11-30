@@ -148,7 +148,9 @@ class StartCheckTest {
                 allRepositories,
                 null,
                 true,
-                given);
+                given,
+                null,
+                null);
     }
 
     @Test
@@ -221,6 +223,51 @@ class StartCheckTest {
     }
 
     @Test
+    void readOnlyRefusesAnExplicitStartingBranch(@TempDir Path dir) {
+        final StartCheck.Result refused = readOnlyBeside(dir, "main", null);
+        assertThat(refused.outcome()).isEqualTo(StartCheck.Outcome.READ_ONLY_REFUSED);
+        assertThat(refused.detail())
+                .isEqualTo(TaskLaunch.readOnlyBeside(java.util.List.of("--from")));
+        assertThat(dir.resolve("data")).doesNotExist();
+    }
+
+    @Test
+    void readOnlyRefusesAnUpstreamOverride(@TempDir Path dir) {
+        final StartCheck.Result refused =
+                readOnlyBeside(dir, null, "https://forge.example/acme/shop.git");
+        assertThat(refused.outcome()).isEqualTo(StartCheck.Outcome.READ_ONLY_REFUSED);
+        assertThat(refused.detail())
+                .isEqualTo(TaskLaunch.readOnlyBeside(java.util.List.of("--upstream")));
+        assertThat(dir.resolve("data")).doesNotExist();
+    }
+
+    private StartCheck.Result readOnlyBeside(
+            Path dir,
+            @org.jspecify.annotations.Nullable String from,
+            @org.jspecify.annotations.Nullable String upstream) {
+        return StartCheck.check(
+                context(dir),
+                dir.resolve("absent.yml"),
+                "analysis",
+                null,
+                null,
+                null,
+                "backend",
+                true,
+                Map.of(),
+                Map.of(),
+                null,
+                null,
+                false,
+                null,
+                true,
+                Map.of(),
+                null,
+                from,
+                upstream);
+    }
+
+    @Test
     void givenFilesStartRefusesAreRefusedAsItRefusesThem(@TempDir Path dir) throws Exception {
         Files.createDirectories(dir.resolve("project"));
         final Path project = dir.resolve("project/project.yml");
@@ -246,6 +293,28 @@ class StartCheckTest {
                         "--given: "
                                 + TaskGiven.refusal(
                                         java.util.Map.of("issues/the-issue.md", "text")));
+    }
+
+    @Test
+    void givenFilesThatLeaveNoRoomForStartAreRefusedByCanStart(@TempDir Path dir) {
+        final Map<String, String> files = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < 4; i++) {
+            files.put("f" + i + ".md", "x".repeat(TaskGiven.MOST - 16));
+        }
+
+        final StartCheck.Result refused =
+                readOnly(
+                        context(dir),
+                        dir.resolve("absent.yml"),
+                        "backend",
+                        false,
+                        null,
+                        false,
+                        files);
+
+        assertThat(refused.outcome()).isEqualTo(StartCheck.Outcome.GIVEN_REFUSED);
+        assertThat(refused.detail()).isEqualTo("--given: " + TaskGiven.refusal(files));
+        assertThat(dir.resolve("data")).doesNotExist();
     }
 
     @Test

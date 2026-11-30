@@ -1,0 +1,2 @@
+title: "Tasks1 CanStart takes `from` and `upstream` and refuses a read-only start beside them as Start does, and given files leave 64 KiB of the 4 MiB message for the rest of the Start"
+type: fixed

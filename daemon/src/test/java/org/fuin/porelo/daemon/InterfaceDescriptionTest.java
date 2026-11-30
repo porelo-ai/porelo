@@ -119,6 +119,17 @@ class InterfaceDescriptionTest {
     }
 
     @Test
+    void bothStartMethodsTakeAnExplicitBaseAndUpstream() {
+        for (final String method : List.of("Start", "CanStart")) {
+            final Matcher declaration =
+                    Pattern.compile("(?ms)^method " + method + "\\(\\n(.*?)^\\)")
+                            .matcher(PoreloDaemon.description());
+            assertThat(declaration.find()).as("%s is declared", method).isTrue();
+            assertThat(declaration.group(1)).contains("from: ?string,", "upstream: ?string,");
+        }
+    }
+
+    @Test
     void bothStartMethodsAcceptAnOptionalShortSpelling() {
         // A client must be able to preflight exactly the request it starts.
         for (String method : List.of("Start", "CanStart")) {

@@ -717,6 +717,24 @@ class McpTaskSocketsTest {
     }
 
     @Test
+    void aTaskMcpStartCannotCreateAReadOnlyTaskOrGiveItAGate() throws Exception {
+        final Path socket = opened(HEAD + SECTION);
+        final Map<String, Object> parameters = start("alpha", null, 30);
+        parameters.put("readOnly", true);
+
+        refused(
+                socket,
+                "Start",
+                parameters,
+                "ParameterNotAllowed",
+                Map.of("parameter", "readOnly"));
+
+        assertNothingStarted();
+        assertThat(runner.lines()).noneMatch(line -> line.contains(" create "));
+        assertThat(dir.resolve("data/porelo/mirrors")).doesNotExist();
+    }
+
+    @Test
     void aStartReadsOneRepositoryAndTakesTheFilesItIsGiven() throws IOException {
         final PoreloContext context = context(HEAD + SECTION);
         final Map<String, Object> asked = new java.util.LinkedHashMap<>();

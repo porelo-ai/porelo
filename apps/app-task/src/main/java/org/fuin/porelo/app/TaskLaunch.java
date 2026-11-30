@@ -261,23 +261,12 @@ public final class TaskLaunch {
             if (!readOnly) {
                 return null;
             }
-            final java.util.List<String> named = new java.util.ArrayList<>();
-            if (allRepositories) {
-                named.add("--all-repositories");
-            }
-            if (branch != null) {
-                named.add("--branch");
-            }
-            if (base != null && "FROM".equals(base.source())) {
-                named.add("--from");
-            }
-            if (noGate) {
-                named.add("--no-gate");
-            }
-            if (upstream != null) {
-                named.add("--upstream");
-            }
-            return named.isEmpty() ? null : readOnlyBeside(named);
+            return TaskLaunch.readOnlyRefusal(
+                    allRepositories,
+                    branch,
+                    base != null && "FROM".equals(base.source()) ? base.branch() : null,
+                    noGate,
+                    upstream);
         }
 
         /**
@@ -1169,6 +1158,32 @@ public final class TaskLaunch {
 
     /** What a task that reads every repository of its project is named when nobody names it. */
     public static final String ALL_REPOSITORIES_TASK = "all";
+
+    /** The incompatible read-only options, checked alike by a launch and its preflight. */
+    static @Nullable String readOnlyRefusal(
+            final boolean allRepositories,
+            final @Nullable String branch,
+            final @Nullable String from,
+            final boolean noGate,
+            final @Nullable String upstream) {
+        final java.util.List<String> named = new java.util.ArrayList<>();
+        if (allRepositories) {
+            named.add("--all-repositories");
+        }
+        if (branch != null) {
+            named.add("--branch");
+        }
+        if (from != null) {
+            named.add("--from");
+        }
+        if (noGate) {
+            named.add("--no-gate");
+        }
+        if (upstream != null) {
+            named.add("--upstream");
+        }
+        return named.isEmpty() ? null : readOnlyBeside(named);
+    }
 
     /**
      * Returns the refusal of {@code --read-only} beside options it cannot go with, in the words

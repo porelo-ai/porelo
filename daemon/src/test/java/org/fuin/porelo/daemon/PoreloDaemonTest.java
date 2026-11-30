@@ -5841,6 +5841,191 @@ class PoreloDaemonTest {
     }
 
     @Test
+    void aDaemonReadOnlyStartMountsItsRepositoryWithoutAGate(@TempDir Path dir) throws Exception {
+        final PoreloContext hooked = hooked(dir);
+        final PoreloContext context =
+                new PoreloContext(
+                        // The mirror is real: reading main and asking it for its default branch
+                        // and project file go to git, everything else to the recording runner.
+                        command ->
+                                (command.program().equals("sh")
+                                                        && command.arguments()
+                                                                .contains("porelo-read-main"))
+                                                || (command.program().equals("git")
+                                                        && command.arguments()
+                                                                .contains(
+                                                                        dir.resolve(
+                                                                                        "data/porelo/mirrors/uc.git")
+                                                                                .toString()))
+                                        ? git.run(command)
+                                        : routed(hooked.paths()).run(command),
+                        hooked.paths(),
+                        arguments -> 0);
+        projectFile(dir);
+        final Path upstream = Files.createDirectories(dir.resolve("upstream"));
+        final Map<String, String> environment =
+                Map.of("GIT_CONFIG_GLOBAL", "/dev/null", "GIT_CONFIG_NOSYSTEM", "1");
+        for (final List<String> arguments :
+                List.of(
+                        List.of("git", "init", "-q", "-b", "main", upstream.toString()),
+                        List.of(
+                                "git",
+                                "-C",
+                                upstream.toString(),
+                                "-c",
+                                "user.name=T",
+                                "-c",
+                                "user.email=t@example.com",
+                                "commit",
+                                "-q",
+                                "--allow-empty",
+                                "-m",
+                                "initial"))) {
+            git.runOrFail(
+                    org.fuin.porelo.core.process.Command.of(arguments)
+                            .withEnvironment(environment));
+        }
+        final Path mirror = dir.resolve("data/porelo/mirrors/uc.git");
+        Files.createDirectories(mirror.getParent());
+        git.runOrFail(
+                org.fuin.porelo.core.process.Command.of(
+                                "git",
+                                "clone",
+                                "-q",
+                                "--bare",
+                                upstream.toString(),
+                                mirror.toString())
+                        .withEnvironment(environment));
+        runner.answering("podman version", "5.8.1");
+        runner.answering(" create ", "0123456789abcdef");
+        runner.answering("{{.State.Pid}}", "4711\n");
+        runner.answering("container inspect", "c0ffee\n");
+
+        servingContext(
+                context,
+                dir,
+                socket -> {
+                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                        final Map<String, Object> answer =
+                                client.call(
+                                        PoreloDaemon.INTERFACE + ".Start",
+                                        Map.of(
+                                                "project",
+                                                PROJECT,
+                                                "task",
+                                                "analysis",
+                                                "repository",
+                                                "uc",
+                                                "readOnly",
+                                                true,
+                                                "mode",
+                                                "SHELL"));
+                        // Its container is made; this class stands in no clearance watcher, so
+                        // the start ends there (70). That the start as a whole succeeds is
+                        // TaskRunCommandTest's, with its stand-ins; here only what the daemon's
+                        // Start made, and that it made no gate.
+                        assertThat(answer)
+                                .as("the read-only start reached its container: %s", answer)
+                                .containsEntry("action", "CREATE");
+                    }
+                });
+
+        final String container = "porelo-uc_analysis";
+        final Path reading = context.paths().tasks().readOnly(container);
+        assertThat(runner.lines())
+                .anyMatch(
+                        line ->
+                                line.contains(" create ")
+                                        && line.contains(reading + ":/workspace:ro,Z"));
+        assertThat(runner.lines())
+                .as("its container is made with no gate in its environment or mounts")
+                .filteredOn(line -> line.contains(" create "))
+                .isNotEmpty()
+                .allSatisfy(
+                        line ->
+                                assertThat(line)
+                                        .doesNotContain(
+                                                "PORELO_TASK_REF",
+                                                "PORELO_REMOTE_URL",
+                                                "git-gate"));
+        final Path state = context.paths().tasks().containerState(container);
+        assertThat(state.resolve("gate.pid")).doesNotExist();
+    }
+
+    @Test
+    void canStartRefusesReadOnlyBesideFromAndUpstreamAsStartDoes(@TempDir Path dir)
+            throws Exception {
+        final PoreloContext context = hooked(dir);
+        projectFile(dir);
+        servingContext(
+                context,
+                dir,
+                socket -> {
+                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                        for (final String option : List.of("from", "upstream")) {
+                            final Map<String, Object> parameters = new java.util.LinkedHashMap<>();
+                            parameters.put("project", PROJECT);
+                            parameters.put("task", "analysis");
+                            parameters.put("repository", "uc");
+                            parameters.put("readOnly", true);
+                            parameters.put(
+                                    option,
+                                    option.equals("from")
+                                            ? "main"
+                                            : "https://forge.example/acme/shop.git");
+                            final String detail =
+                                    org.fuin.porelo.app.TaskLaunch.readOnlyBeside(
+                                            List.of("--" + option));
+
+                            assertThat(
+                                            client.call(
+                                                    PoreloDaemon.INTERFACE + ".CanStart",
+                                                    parameters))
+                                    .as("CanStart checks %s before anything is made", option)
+                                    .containsEntry("ready", false)
+                                    .containsEntry("outcome", "READ_ONLY_REFUSED")
+                                    .containsEntry("detail", detail);
+                            final Map<String, Object> started =
+                                    client.call(PoreloDaemon.INTERFACE + ".Start", parameters);
+                            assertThat(started).containsEntry("exitCode", 64L);
+                            assertThat(String.valueOf(started.get("output"))).contains(detail);
+                        }
+                    }
+                });
+        assertThat(runner.lines()).noneMatch(line -> line.contains(" create "));
+        assertThat(context.paths().tasks().containerState("porelo-uc_analysis")).doesNotExist();
+    }
+
+    @Test
+    void canStartReadsAnUpstreamAsStartDoes(@TempDir Path dir) throws Exception {
+        final PoreloContext context = hooked(dir);
+        projectFile(dir);
+        servingContext(
+                context,
+                dir,
+                socket -> {
+                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                        final Map<String, Object> parameters = new java.util.LinkedHashMap<>();
+                        parameters.put("project", PROJECT);
+                        parameters.put("task", "analysis");
+                        parameters.put("repository", "uc");
+                        parameters.put("readOnly", true);
+                        parameters.put("upstream", "-oProxyCommand=x");
+                        for (final String method : List.of("CanStart", "Start")) {
+                            assertThatThrownBy(
+                                            () ->
+                                                    client.call(
+                                                            PoreloDaemon.INTERFACE + "." + method,
+                                                            parameters))
+                                    .as("%s reads an upstream beginning with a dash", method)
+                                    .hasMessageContaining("InvalidParameter");
+                        }
+                    }
+                });
+        assertThat(runner.lines()).noneMatch(line -> line.contains(" create "));
+    }
+
+    @Test
     void aStartGivenAnUpstreamAsksAboutThatUpstreamsHost(@TempDir Path dir) throws Exception {
 
         // The gate fetches from the upstream a start is given, not from the project file's: the

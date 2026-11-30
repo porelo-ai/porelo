@@ -4,13 +4,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.AbstractMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.wire.varlink.VarlinkConnection;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -123,6 +128,103 @@ class TaskGivenTest {
             files.put("f" + i + ".md", "x".repeat(TaskGiven.MOST - 16));
         }
         assertThat(TaskGiven.refusal(files)).contains("4 MiB");
+    }
+
+    @Test
+    void theBoundIsTheMessageLessItsMarginByTheByte() {
+        final int limit = VarlinkConnection.MAX_MESSAGE - TaskGiven.MESSAGE_MARGIN;
+        final Map<String, String> files = filesEncodedAt(limit - 1);
+        assertThat(Json.write(files).getBytes(StandardCharsets.UTF_8)).hasSize(limit - 1);
+        assertThat(TaskGiven.refusal(files)).as("just under the given-files bound").isNull();
+
+        final Map<String, String> over = filesEncodedAt(limit + 1);
+        assertThat(Json.write(over).getBytes(StandardCharsets.UTF_8)).hasSize(limit + 1);
+        assertThat(TaskGiven.refusal(over))
+                .as("still under 4 MiB, but no room for the rest of Start")
+                .contains("4 MiB", "rest of the start");
+        assertThat(TaskGiven.refusal(filesEncodedAt(limit)))
+                .as("the bound itself is refused")
+                .isNotNull();
+    }
+
+    @Test
+    void aMapUnderFourMebibytesThatOverflowsStartIsRefusedBeforeWriting() {
+        final Map<String, String> files = filesEncodedAt(VarlinkConnection.MAX_MESSAGE - 1);
+        final int startBytes =
+                Json.write(
+                                Map.of(
+                                        "method",
+                                        "org.fuin.porelo.Tasks1.Start",
+                                        "parameters",
+                                        Map.of("task", "analysis", "given", files)))
+                        .getBytes(StandardCharsets.UTF_8)
+                        .length;
+        assertThat(startBytes).isGreaterThan(VarlinkConnection.MAX_MESSAGE);
+
+        assertThatThrownBy(() -> new TaskGiven(paths()).prepare(TASK, files))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("4 MiB");
+        assertThat(paths().tasks().given(TASK)).doesNotExist();
+    }
+
+    /** ASCII content makes each added character exactly one encoded byte. */
+    private static Map<String, String> filesEncodedAt(final int bytes) {
+        final Map<String, String> files = new LinkedHashMap<>();
+        for (int i = 0; i < 4; i++) {
+            files.put("f" + i + ".md", "");
+        }
+        int remaining = bytes - Json.write(files).getBytes(StandardCharsets.UTF_8).length;
+        for (final String name : files.keySet()) {
+            final int size = Math.min(remaining, TaskGiven.MOST);
+            files.put(name, "x".repeat(size));
+            remaining -= size;
+        }
+        assertThat(remaining).isZero();
+        return files;
+    }
+
+    @Test
+    void aLinkPlacedAtTheGivenFileBeforeWritingDoesNotChangeItsTarget() throws IOException {
+        final TaskGiven given = new TaskGiven(paths());
+        final Path outside = Files.writeString(dir.resolve("outside.md"), "kept");
+        final Map<String, String> files = replacedBeforeWriting(given, outside, true);
+
+        assertThatThrownBy(() -> given.prepare(TASK, files)).isInstanceOf(IOException.class);
+        assertThat(Files.readString(outside)).isEqualTo("kept");
+        assertThat(Files.isSymbolicLink(given.files(TASK).resolve("issue.md"))).isTrue();
+    }
+
+    @Test
+    void aFileSwappedInBeforeWritingIsNotOverwritten() throws IOException {
+        final TaskGiven given = new TaskGiven(paths());
+        final Path replacement = Files.writeString(dir.resolve("replacement.md"), "kept");
+        final Map<String, String> files = replacedBeforeWriting(given, replacement, false);
+
+        assertThatThrownBy(() -> given.prepare(TASK, files)).isInstanceOf(IOException.class);
+        assertThat(Files.readString(given.files(TASK).resolve("issue.md"))).isEqualTo("kept");
+    }
+
+    /** Places the competing path after validation, once the destination directory exists. */
+    private static Map<String, String> replacedBeforeWriting(
+            final TaskGiven given, final Path replacement, final boolean link) {
+        return new AbstractMap<>() {
+            @Override
+            public Set<Map.Entry<String, String>> entrySet() {
+                final Path destination = given.files(TASK).resolve("issue.md");
+                if (Files.isDirectory(destination.getParent())) {
+                    try {
+                        if (link) {
+                            Files.createSymbolicLink(destination, replacement);
+                        } else {
+                            Files.move(replacement, destination);
+                        }
+                    } catch (IOException ex) {
+                        throw new UncheckedIOException(ex);
+                    }
+                }
+                return Map.of("issue.md", "new text").entrySet();
+            }
+        };
     }
 
     @Test

@@ -76,6 +76,74 @@ public final class StartCheck {
             boolean readOnly,
             Map<String, String> given,
             @Nullable String effort) {
+        return check(
+                context,
+                projectFile,
+                taskName,
+                agentName,
+                providerName,
+                credentialType,
+                repository,
+                needsRepository,
+                credentials,
+                parameters,
+                branch,
+                shortName,
+                allRepositories,
+                work,
+                readOnly,
+                given,
+                effort,
+                null,
+                null);
+    }
+
+    /**
+     * Checks the start choices, including an explicit starting branch and upstream. These options
+     * are only checked; no workspace or task is started.
+     *
+     * @param context Where the machine's state comes from.
+     * @param projectFile The project file, or {@code null}.
+     * @param taskName The task's name, or {@code null}.
+     * @param agentName Agent to run, or {@code null} for the only one installed.
+     * @param providerName Provider to route through, or {@code null}.
+     * @param credentialType Overrides the stored credential kind, or {@code null}.
+     * @param repository Which repository the task is for, or {@code null}.
+     * @param needsRepository Whether this run would have a gate at all.
+     * @param credentials The credentials the run adds.
+     * @param parameters The values the start hands in, each with where it came from.
+     * @param branch The branch named outright, or {@code null} for the one the scheme makes.
+     * @param shortName The optional container spelling, or {@code null}.
+     * @param allRepositories Whether the task would read every repository of the project.
+     * @param work The issues and phases the task would work on, or {@code null} when none is given.
+     * @param readOnly Whether the task would read its one repository.
+     * @param given The files the task would be given, by name.
+     * @param effort The effort Start would be given, or {@code null} for none; one the agent does
+     *     not list is {@link Outcome#EFFORT_REFUSED}.
+     * @param from The explicit starting branch, or {@code null}.
+     * @param upstream The upstream override, or {@code null}.
+     * @return What was found.
+     */
+    public static Result check(
+            PoreloContext context,
+            @Nullable Path projectFile,
+            @Nullable String taskName,
+            @Nullable String agentName,
+            @Nullable String providerName,
+            @Nullable String credentialType,
+            @Nullable String repository,
+            boolean needsRepository,
+            Map<String, String> credentials,
+            Map<String, org.fuin.porelo.core.project.Parameters.Given> parameters,
+            @Nullable String branch,
+            @Nullable String shortName,
+            boolean allRepositories,
+            @Nullable TaskWorkList work,
+            boolean readOnly,
+            Map<String, String> given,
+            @Nullable String effort,
+            @Nullable String from,
+            @Nullable String upstream) {
         final java.util.function.Supplier<Result> checked =
                 () ->
                         check(
@@ -94,7 +162,9 @@ public final class StartCheck {
                                 allRepositories,
                                 work,
                                 readOnly,
-                                given);
+                                given,
+                                from,
+                                upstream);
         return effort == null
                 ? checked.get()
                 : ScopedValue.where(EFFORT, effort).call(checked::get);
@@ -883,6 +953,8 @@ public final class StartCheck {
      * @param work The issues and phases the task would work on, or {@code null} when none is given.
      * @param readOnly Whether the task would read its one repository.
      * @param given The files the task would be given, by name.
+     * @param from The explicit starting branch, or {@code null}; only checked.
+     * @param upstream The upstream override, or {@code null}; only checked.
      * @return What was found.
      */
     public static Result check(
@@ -901,7 +973,9 @@ public final class StartCheck {
             boolean allRepositories,
             @Nullable TaskWorkList work,
             boolean readOnly,
-            Map<String, String> given) {
+            Map<String, String> given,
+            @Nullable String from,
+            @Nullable String upstream) {
         final String givenRefused = TaskGiven.refusal(given);
         if (givenRefused != null) {
             return refused(Outcome.GIVEN_REFUSED, "--given: " + givenRefused);
@@ -924,7 +998,9 @@ public final class StartCheck {
                     parameters,
                     branch,
                     shortName,
-                    allRepositories);
+                    allRepositories,
+                    from,
+                    upstream);
         }
         return check(
                 context,
@@ -1042,20 +1118,14 @@ public final class StartCheck {
             Map<String, org.fuin.porelo.core.project.Parameters.Given> parameters,
             @Nullable String branch,
             @Nullable String shortName,
-            boolean allRepositories) {
-        // From the options alone, as Start refuses them, before anything is read.
-        final java.util.List<String> named = new java.util.ArrayList<>();
-        if (allRepositories) {
-            named.add("--all-repositories");
-        }
-        if (branch != null) {
-            named.add("--branch");
-        }
-        if (!needsRepository) {
-            named.add("--no-gate");
-        }
-        if (!named.isEmpty()) {
-            return refused(Outcome.READ_ONLY_REFUSED, TaskLaunch.readOnlyBeside(named));
+            boolean allRepositories,
+            @Nullable String from,
+            @Nullable String upstream) {
+        final String refused =
+                TaskLaunch.readOnlyRefusal(
+                        allRepositories, branch, from, !needsRepository, upstream);
+        if (refused != null) {
+            return refused(Outcome.READ_ONLY_REFUSED, refused);
         }
         // Its repository is named as for any start: asked as one with a gate, an unnamed one is
         // NO_REPOSITORY_CHOSEN naming the choices. Named, the rest is answered as for a start on

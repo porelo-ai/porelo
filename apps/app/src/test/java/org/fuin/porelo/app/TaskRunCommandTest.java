@@ -11368,6 +11368,10 @@ class TaskRunCommandTest {
                 .as("no gate and no push target")
                 .doesNotContain("PORELO_TASK_REF")
                 .doesNotContain("refs/porelo/incoming");
+        final Path state = context.paths().tasks().containerState(container);
+        assertThat(state.resolve(TaskHelpers.FILE)).exists();
+        assertThat(TaskLaunch.recordedGate(TaskHelpers.readFrom(state)).gated()).isFalse();
+        assertThat(state.resolve("gate.pid")).doesNotExist();
         assertThat(out.toString()).doesNotContain("branch         ");
     }
 
@@ -11459,6 +11463,27 @@ class TaskRunCommandTest {
                 .content()
                 .contains("`/run/porelo/given/the-issue.md`")
                 .contains("Your whole work is `analysis.json`");
+    }
+
+    @Test
+    void givenFilesThatLeaveNoRoomForStartAreRefusedWithUsageCode(@TempDir Path dir)
+            throws IOException {
+        final PoreloContext context = context(dir, true);
+        final java.util.List<String> arguments = new java.util.ArrayList<>();
+        arguments.addAll(java.util.List.of("task", "start", "analysis", "--read-only"));
+        for (int i = 0; i < 4; i++) {
+            final String name = "f" + i + ".md";
+            final Path file = Files.writeString(dir.resolve(name), "x".repeat(TaskGiven.MOST - 16));
+            arguments.addAll(java.util.List.of("--given", name + "=" + file));
+        }
+        arguments.addAll(java.util.List.of("--attach", "shell", "-p", projectFile(dir, MINIMAL)));
+
+        final int code = execute(context, arguments.toArray(String[]::new));
+
+        assertThat(code).as("refused before launch: %s", err).isEqualTo(64);
+        assertThat(err.toString()).contains("--given", "4 MiB", "rest of the start");
+        assertThat(runner.lines()).noneMatch(line -> line.contains(" create "));
+        assertThat(context.paths().tasks().given("porelo-uc_analysis")).doesNotExist();
     }
 
     @ParameterizedTest

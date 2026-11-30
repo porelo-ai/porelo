@@ -417,7 +417,16 @@ final class TaskMethods {
                 PoreloDaemon.work(parameters),
                 flag(parameters, "readOnly"),
                 PoreloDaemon.givenFiles(parameters),
-                PoreloDaemon.effort(parameters));
+                PoreloDaemon.effort(parameters),
+                empty(parameters, "from"),
+                // As Start reads it: a leading dash is InvalidParameter here too.
+                upstream(parameters));
+    }
+
+    /** The upstream a CanStart names, read as Start reads it, or {@code null} for none. */
+    private static @Nullable String upstream(final Map<String, Object> parameters) {
+        final String upstream = PoreloDaemon.address(parameters, "upstream");
+        return upstream.isEmpty() ? null : upstream;
     }
 
     /**
