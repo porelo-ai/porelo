@@ -2430,6 +2430,20 @@ locked, lies on the other side and is not counted.
 
 It runs external programs, so it takes a moment and is not something to poll.
 
+
+## limits
+
+`porelo limits --line` prints the account's limits line on standard output, one line and nothing else: all four
+factors in the order services, machines, polling, retries, each with at least one digit after its dot, exactly as
+Tasks1's `Limits` answers it as `line`. It reads the account's `config.yml` as `porelod` does, and needs neither the
+daemon nor an open vault; with no file, or no `limits:` in it, it prints all four at 1.0. A program not started by
+`porelod`, such as a service started at boot, passes the line to its own `--limits`. Under a leading
+`--limits <line>`, the line given is what it prints.
+
+Exit 0 with the line; 78 when `config.yml` reads but holds no valid settings (a syntax error, an unknown key, a bad
+value), and 74 when it is there but cannot be read, each with its reason on standard error and nothing on standard output, so the caller fails closed and never
+takes the defaults for a broken setting; 64 for wrong use, `porelo limits` without `--line` among it.
+
 ## tighten
 
 ```

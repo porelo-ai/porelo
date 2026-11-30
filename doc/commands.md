@@ -589,6 +589,14 @@ Use `--json` for a program, or `--color=always|never` to choose terminal colors.
 
 [Options and behavior](commands-details.md#doctor).
 
+## limits
+
+You want a program that `porelod` does not start to follow this account's [time limits](limits.md).
+Run `porelo limits --line`. It prints the limits line, the same one `porelod` hands on, for the program's
+`--limits`.
+
+[Options and behavior](commands-details.md#limits).
+
 ## tighten
 
 You want to fix file permissions reported by `porelo doctor` under `private files`.

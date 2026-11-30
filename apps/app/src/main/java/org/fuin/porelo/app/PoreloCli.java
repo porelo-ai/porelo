@@ -37,6 +37,7 @@ import picocli.CommandLine.Spec;
             TalkCommand.class,
             SetupCommand.class,
             DoctorCommand.class,
+            LimitsCommand.class,
             EventsCommand.class,
             PruneCommand.class,
             TightenCommand.class,

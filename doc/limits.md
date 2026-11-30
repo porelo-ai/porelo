@@ -74,6 +74,9 @@ services=1.0,machines=1.0,polling=1.0,retries=1.0
   other account setting. `porelo-host` passes its own factors this way when running `porelo` under a dynamic
   user (which reads no account settings), and passes no `--limits` when running `porelo` as a person (which
   follows that person's settings).
+- **Programs `porelod` does not start**: read the account's line with `porelo limits --line`, which prints what
+  `porelod` hands on and exits non-zero, printing nothing, when `config.yml` does not read
+  ([details](commands-details.md#limits)).
 - **Tasks (`PORELO_LIMITS`)**: a task receives the line in `PORELO_LIMITS`, named by `--env` on container
   creation with its value in podman's environment, fixed when the task starts.
 - **Task sidecar and hooks**: a task's sidecar carries the line in its `limits` field for the task's hooks.

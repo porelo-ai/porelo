@@ -23,8 +23,9 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>The passphrase is held by the kernel rather than by any file, so it survives between {@code
  * porelo} invocations - an operator unlocks once per login instead of once per command - and
- * disappears when the account's last session ends. Nothing is written to disk, and nothing survives
- * a reboot.
+ * disappears when the account's last session ends; with lingering on (as for a service started at
+ * boot) the user's keyring outlives every session, so it disappears only when it is dropped, its
+ * bound passes, or the machine restarts. Nothing is written to disk.
  *
  * <p><strong>It is the USER keyring, which is why a daemon finds it.</strong> Measured on
  * 2026-09-19: a passphrase cached by one ssh session is readable by a later ssh session and by a
@@ -168,8 +169,10 @@ public class KernelKeyring {
      *
      * <p><strong>The kernel discards it, not Porelo.</strong> Nothing has to remember to, no timer
      * runs, and a process that dies leaves nothing behind that outlives its welcome. Without a
-     * bound the passphrase lives until it is dropped or until the user's last session ends, which
-     * is one behaviour and no choice - the bound is the choice.
+     * bound the passphrase lives until it is dropped ({@code porelo vault lock}) or until the
+     * user's last session ends; with lingering on, the user's keyring outlives every session, so it
+     * lives until it is dropped or the machine restarts. That is one behaviour and no choice - the
+     * bound is the choice.
      *
      * @param passphrase What to store.
      * @param timeout How long the kernel should keep it, or {@code null} for no bound.

@@ -1,0 +1,2 @@
+title: "`porelo limits --line` prints the account's limits line as `porelod` hands it on, for a program `porelod` does not start, and exits 78 or 74 without a line when `config.yml` does not read"
+type: added
