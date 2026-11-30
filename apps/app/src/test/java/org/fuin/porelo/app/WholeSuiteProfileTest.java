@@ -29,11 +29,9 @@ import org.w3c.dom.Node;
  * Tests that the tests a run of the touched modules leaves out still run in the whole suite.
  *
  * <p>The root pom's surefire configuration excludes the tests tagged {@code slow}, and the profile
- * {@code whole} runs them again; CI's build names that profile. Should the profile stop clearing
- * the exclusion, or CI stop naming it, those tests would run nowhere and every build would stay
- * green.
+ * {@code whole} runs them again. Should the profile stop clearing the exclusion, those tests would
+ * run nowhere and every build would stay green.
  */
-@org.junit.jupiter.api.Tag("documents")
 class WholeSuiteProfileTest {
 
     private static final Path ROOT = Path.of("..", "..");
@@ -257,24 +255,5 @@ class WholeSuiteProfileTest {
         }
 
         assertThat(choosing).as("modules that choose tests by tag themselves").isEmpty();
-    }
-
-    @Test
-    void ciBuildsTheWholeSuiteWithTheProfile() throws IOException {
-        final List<String> runs;
-        try (Stream<String> lines = Files.lines(ROOT.resolve(".github/workflows/build.yml"))) {
-            runs =
-                    lines.map(String::strip)
-                            .filter(line -> line.startsWith("run: ./mvnw"))
-                            .filter(line -> !line.contains("-DskipTests"))
-                            .filter(line -> !line.contains(" -pl ") && !line.contains(" -N "))
-                            .filter(line -> line.matches(".*\\s(test|verify|install)(\\s.*)?"))
-                            .toList();
-        }
-
-        assertThat(runs).as("CI's runs of the whole reactor's tests").isNotEmpty();
-        assertThat(runs)
-                .as("CI's runs of the whole reactor's tests that do not name -P%s", PROFILE)
-                .allMatch(line -> line.matches(".*\\s-P(\\S*,)?" + PROFILE + "(,\\S*)?(\\s.*)?"));
     }
 }

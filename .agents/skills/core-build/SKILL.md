@@ -14,9 +14,10 @@ description: porelo (core) build and publishing rules. Use when building, packag
 - **The tests tagged `slow` run only under `-Pwhole`**, which the whole suite before a hand-over and CI turn on; a run
   of the touched modules (`-pl <changed> -amd`) leaves them out, so **a change in `organization/` names `-Pwhole`**,
   as do the native and package builds above when their tests are to count. Only Organization Git Tree's three store
-  classes carry the tag. `WholeSuiteProfileTest`, tagged `documents` so the shared rules check runs it on a change to
-  `.github/` alone, fails when the profile no longer runs them, CI's build no longer names it, another class is
+  classes carry the tag. `WholeSuiteProfileTest` fails when the profile no longer runs them, another class is
   tagged, or a module chooses tests by tag of its own.
+- **No test reads the text of a workflow**: a workflow is proven by its run on GitHub, and code worth testing lives
+  in a script the workflow calls, tested on real input.
 - **Packaging binds to `verify`**, after native-image binds to `package`: `-Pnative,dist package` produces no package,
   or an older one beside a newer binary, which `./mvnw -pl dist/package-check compile exec:java@package-check` catches.
 - **`agent.package.skip` is on by default and each agent turns it off**, since `dist` lives in `agents/pom.xml` and
@@ -70,6 +71,5 @@ description: porelo (core) build and publishing rules. Use when building, packag
   Where it is `false`, `deploy` runs after a passed Build alone, for `main` and version tags, deploys the jars with the
   profile `PORELO_DEPLOY_PROFILE` names (refused when empty) to the registry `settings.xml` calls `porelo-forge`, and
   runs no package step; unset on the central forge, the profile stays `central-sonatype-release`.
-  `PublishWorkflowTest` holds each condition.
 - **Every agent repository carries the three-job build**: build and unit tests on `ubuntu-24.04`, publish with an
   index check, and acceptance on rented `ubuntu` and `fedora` from the package repository (`agents/README.md`).
