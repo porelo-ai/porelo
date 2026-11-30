@@ -342,7 +342,8 @@ class RunIntakeTest {
                         List.of(),
                         true,
                         TaskParts.Account.AUTHOR,
-                        Set.of(Right.PUSH, Right.REPLY, Right.OPEN_THREADS)));
+                        Set.of(Right.PUSH, Right.REPLY, Right.OPEN_THREADS),
+                        false));
         reading.items = List.of(submitted(COMMENT));
 
         intake.take(TASK, DOCUMENT, false);

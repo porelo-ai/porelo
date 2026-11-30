@@ -177,6 +177,83 @@ public final class AnothersPushSteps {
                 .isZero();
     }
 
+    /**
+     * Starts a task without an agent at another task's waiting push, pinned to the commit that task
+     * pushed, detached and answering in JSON; it becomes the scenario's task.
+     *
+     * @param task The trying task's name.
+     * @param project The project it is started in.
+     * @param push The waiting push's name, the pushing task's.
+     * @throws IOException If the machine cannot be reached.
+     */
+    @When(
+            "the task {string} is started in {string} without an agent at the waiting push of"
+                    + " {string} pinned to its pushed commit")
+    public void startedWithoutAnAgent(String task, String project, String push) throws IOException {
+        startWithoutAgent(task, project, push, headOf(push));
+    }
+
+    /**
+     * Starts a task without an agent at another task's waiting push, pinned to a commit the push
+     * does not stand on.
+     *
+     * @param task The trying task's name.
+     * @param project The project it is started in.
+     * @param push The waiting push's name, the pushing task's.
+     * @throws IOException If the machine cannot be reached.
+     */
+    @When(
+            "the task {string} is started in {string} without an agent at the waiting push of"
+                    + " {string} pinned to another commit")
+    public void startedWithoutAnAgentElsewhere(String task, String project, String push)
+            throws IOException {
+        startWithoutAgent(task, project, push, "0".repeat(40));
+    }
+
+    private void startWithoutAgent(String task, String project, String push, String commit)
+            throws IOException {
+        final Ssh.Output output =
+                world.run(
+                        "timeout "
+                                + RUN_SECONDS
+                                + " porelo task start "
+                                + quote(name(task))
+                                + " --project "
+                                + quote(name(project))
+                                + " --repository "
+                                + quote(name(project))
+                                + " --no-agent --place "
+                                + quote("push:" + name(push) + "@" + commit)
+                                + " --detach --json --clearance deny");
+        world.output(output);
+        final Matcher container = CONTAINER.matcher(output.all());
+        if (container.find()) {
+            tasks.started(task, container.group(1));
+            world.task(new World.Task(container.group(1), null, output.all()));
+            reviewedPush = push;
+        }
+    }
+
+    /**
+     * Asserts that the start's one JSON answer names its task, the frozen commit the push of the
+     * task given stood on, its mode and that it runs without an agent.
+     *
+     * @param push The pushing task's name.
+     */
+    @Then("its JSON answer names the commit {string} pushed, mode SHELL and no agent")
+    public void itsJsonAnswer(String push) {
+        final String out = world.output().out().strip();
+        assertThat(out)
+                .as("standard output holds the one answer alone:%n%s", world.redact(out))
+                .startsWith("{")
+                .endsWith("}")
+                .doesNotContain("\n")
+                .contains("\"task\":\"" + world.task().container() + "\"")
+                .contains("\"commit\":\"" + headOf(push) + "\"")
+                .contains("\"mode\":\"SHELL\"")
+                .contains("\"noAgent\":true");
+    }
+
     private void start(String task, String project, String push, List<String> rights, boolean once)
             throws IOException {
         final Ssh.Output output = world.run(startCommand(task, project, push, rights, once));

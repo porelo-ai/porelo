@@ -38,7 +38,14 @@ class AnotherTasksPushCheckTest {
     /** What a start that reads another task's work names: its rights, nothing else. */
     private static final TaskParts.Asked READS =
             new TaskParts.Asked(
-                    Set.of(Right.REPLY, Right.OPEN_THREADS), null, null, null, false, false, false);
+                    Set.of(Right.REPLY, Right.OPEN_THREADS),
+                    null,
+                    null,
+                    null,
+                    false,
+                    false,
+                    false,
+                    false);
 
     /** The parts such a start records there. */
     private static final TaskParts READING = READS.atAnothersWork();
@@ -133,6 +140,53 @@ class AnotherTasksPushCheckTest {
     }
 
     @Test
+    void aPushPinnedToTheCommitItsHeadStillIsIsTaken() {
+        final RunPlace taken = pinned(head);
+
+        assertThat(taken)
+                .as("the place of a start that names the commit the push waits at")
+                .isEqualTo(new RunPlace(READING, null, WAITING));
+    }
+
+    @Test
+    void aPushPinnedToAnotherCommitThanItsHeadIsRefusedAsMovedSinceReview() {
+        final String reviewed = "0".repeat(40);
+        final RunPlaceCheck.Refused refused =
+                catchThrowableOfType(RunPlaceCheck.Refused.class, () -> pinned(reviewed));
+
+        assertThat(refused).as("a start at a push that moved since its commit").isNotNull();
+        assertThat(refused.refusal().name()).as("the refusal").isEqualTo("PlaceUnreadable");
+        assertThat(refused.refusal().fields().get("reason"))
+                .as("why work other than the commit named is not started")
+                .isEqualTo("MovedSinceReview");
+    }
+
+    @Test
+    void aCommitIsNamedWholeOrNotAtAll() {
+        assertThat(RunPlaceCheck.Place.GatePush.fullCommit("a".repeat(40))).isTrue();
+        assertThat(RunPlaceCheck.Place.GatePush.fullCommit("a".repeat(64))).isTrue();
+        assertThat(RunPlaceCheck.Place.GatePush.fullCommit("a".repeat(12)))
+                .as("an abbreviation another commit could share")
+                .isFalse();
+        assertThat(RunPlaceCheck.Place.GatePush.fullCommit("A".repeat(40))).isFalse();
+        assertThat(RunPlaceCheck.Place.GatePush.fullCommit("HEAD")).isFalse();
+    }
+
+    private @Nullable RunPlace pinned(final String commit) {
+        return check().taken(
+                        projectFile,
+                        READER,
+                        null,
+                        READS,
+                        false,
+                        null,
+                        new RunPlaceCheck.Place.GatePush(null, WAITING, commit),
+                        () -> null,
+                        () -> null)
+                .place();
+    }
+
+    @Test
     void anotherProjectsPushIsRefusedAsNotInProject() {
         final RunPlaceCheck.Refusal refused = refused("shop", WAITING, READS);
 
@@ -186,6 +240,7 @@ class AnotherTasksPushCheckTest {
                                                 null,
                                                 false,
                                                 false,
+                                                false,
                                                 false))
                                 .fields())
                 .as("a judgment over its own work")
@@ -208,7 +263,7 @@ class AnotherTasksPushCheckTest {
                 refused(
                         null,
                         WAITING,
-                        new TaskParts.Asked(null, null, null, null, true, false, false));
+                        new TaskParts.Asked(null, null, null, null, true, false, false, false));
 
         assertThat(refused.name()).as("the refusal").isEqualTo("NotTheTasksPush");
         assertThat(refused.fields().get("head")).as("the head that waits").isEqualTo(head);

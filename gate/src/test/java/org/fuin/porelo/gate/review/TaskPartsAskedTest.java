@@ -13,6 +13,50 @@ import org.junit.jupiter.api.Test;
 class TaskPartsAskedTest {
 
     @Test
+    void noAgentWithoutRightsDefaultsToServicesOnlyAtAnothersWork() {
+        final TaskParts.Asked asked =
+                new TaskParts.Asked(Set.of(), null, null, null, false, false, false, true);
+        assertThat(asked.atAnothersWork().projectServices()).as("services by default").isTrue();
+        assertThat(asked.atAnothersWork().noAgent()).as("no agent in the resulting parts").isTrue();
+        for (final Right right : Right.values()) {
+            assertThat(
+                            new TaskParts.Asked(
+                                            Set.of(right),
+                                            null,
+                                            null,
+                                            null,
+                                            false,
+                                            false,
+                                            false,
+                                            true)
+                                    .atAnothersWork()
+                                    .projectServices())
+                    .as("no default services beside %s", right)
+                    .isFalse();
+        }
+        assertThat(
+                        new TaskParts.Asked(Set.of(), null, null, null, false, false, false, false)
+                                .atAnothersWork()
+                                .projectServices())
+                .as("no default services beside an agent")
+                .isFalse();
+        assertThat(
+                        new TaskParts.Asked(Set.of(), null, null, false, false, false, false, true)
+                                .atAnothersWork()
+                                .projectServices())
+                .as("an explicit services refusal stays")
+                .isFalse();
+    }
+
+    @Test
+    void askingToRemoveAnAgentChangesRecordedParts() {
+        final TaskParts.Asked asked =
+                new TaskParts.Asked(null, null, null, null, false, false, false, true);
+        assertThat(asked.namesAny()).as("the switch names a part").isTrue();
+        assertThat(asked.changes(TaskParts.ownWork())).as("cannot change a recorded task").isTrue();
+    }
+
+    @Test
     void aStartNamingNothingAtItsOwnWorkGetsTheDefaultSet() {
         final TaskParts parts = TaskParts.Asked.nothing().atOwnWork();
 
@@ -74,9 +118,10 @@ class TaskPartsAskedTest {
     @Test
     void aStartWithoutAGateHoldsNoRightByDefaultAndPushThereBreaksARule() {
         final TaskParts none =
-                new TaskParts.Asked(null, null, null, null, true, false, false).withoutGate();
+                new TaskParts.Asked(null, null, null, null, true, false, false, false)
+                        .withoutGate();
         final TaskParts pushing =
-                new TaskParts.Asked(Set.of(Right.PUSH), null, null, null, false, true, false)
+                new TaskParts.Asked(Set.of(Right.PUSH), null, null, null, false, true, false, false)
                         .withoutGate();
 
         assertThat(none.document())
@@ -137,6 +182,8 @@ class TaskPartsAskedTest {
                 .as("written out, nothing held")
                 .isEqualTo(
                         Map.of(
+                                "noAgent",
+                                Boolean.FALSE,
                                 "workspace",
                                 "none",
                                 "readLanded",
@@ -153,6 +200,7 @@ class TaskPartsAskedTest {
             final @Nullable Set<Right> rights,
             final @Nullable String writeAs,
             final @Nullable Boolean projectServices) {
-        return new TaskParts.Asked(rights, null, writeAs, projectServices, false, false, false);
+        return new TaskParts.Asked(
+                rights, null, writeAs, projectServices, false, false, false, false);
     }
 }

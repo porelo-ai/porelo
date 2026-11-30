@@ -1344,6 +1344,14 @@ public final class TaskControl {
             restored = true;
         }
 
+        if (NoAgent.recorded(context, container)) {
+            McpWiring.stop(context, container);
+            recorded =
+                    new TaskHelpers(
+                            recorded.helpers().stream()
+                                    .filter(helper -> !McpWiring.HELPER.equals(helper.name()))
+                                    .toList());
+        }
         new TaskDone(context.paths()).clear(container);
         new TaskResult(context.paths()).clear(container);
         final List<String> problems = new java.util.ArrayList<>();

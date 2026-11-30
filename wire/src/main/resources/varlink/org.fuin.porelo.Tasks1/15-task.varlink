@@ -231,6 +231,9 @@ type Task (
   # for a task started before this field existed, where nothing recorded one and inventing an
   # answer would be worse than admitting there is none.
   mode: string,
+  # Whether the task was started without an agent (Start.noAgent): its agent is "" and its mode SHELL, and no
+  # agent can be started in it.
+  noAgent: bool,
   # What an unattended task was asked to do, or the first turn an attended task was started with.
   # Kept after it has finished, because "what was this asked to do" is a question people have
   # about a task that is over. "" for a shell, and for an attended task started without one.
@@ -463,7 +466,11 @@ type GatePush (
   # The project's repository; absent for the task's own.
   repository: ?string,
   # The push's name, which is its task's name (PendingPush.name).
-  name: string
+  name: string,
+  # The full commit (40 or 64 lower-case hex digits) the push's head must still be, for another task's waiting
+  # push only: a start that tries reviewed work names the commit reviewed, and is refused as PlaceUnreadable
+  # MovedSinceReview when the head has moved since. Absent: whatever its head is.
+  commit: ?string
 )
 
 # The build of one commit the task pushed, as Porelo handed it into the task: build-<first 12 of commit>.txt in
@@ -837,6 +844,14 @@ method Start(
   # need not repeat itself, and one that gives neither gets the honest answer for a container
   # nobody is attached to.
   mode: ?Mode,
+  # Starts the task with no agent and no right: no agent is selected, no agent files, provider credential,
+  # provider proxy or phantom token are made, and the task has no MCP endpoint, whatever the project file says.
+  # At another task's waiting push it gets the project's services (egress, repository broker, host services)
+  # and no credential. Recorded on the task (Task.noAgent); no agent can ever be started in it, which is refused
+  # as NoAgent. With it, agent, provider, credentialType, prompt, model, effort, subagents, maxTurns, result,
+  # tokenHours, credentials, waiting for a sign-in, ending the session with its agent, a non-empty rights and a mode other than SHELL are refused
+  # with exitCode 64 before anything is made; rights is then none. Omitted means false. Not offered through a task's MCP start.
+  noAgent: ?bool,
   # What an unattended task is asked to do. Recorded on the task and kept after it finishes.
   #
   # Giving one makes this call RUN the agent, not merely start the container: the call lasts as
@@ -1897,6 +1912,8 @@ error NotTheTasksPush(head: string)
 # rejectOverOwnWork, pushWithoutOwnWork, or exceedsParent (a start through a task's endpoint asking more
 # than the starting task holds); 'detail' names the part that breaks it.
 error StartRuleBroken(rule: string, detail: string)
+# A start or run asked an agent of a task started without one (Start.noAgent); nothing was started.
+error NoAgent(task: string)
 # No method answers a missing right: no caller of this interface can lack one. A task meets it as the rule
 # "RightMissing: <right> (<act>)", <right> a value of Right, in the refusal of what it handed to its mailbox and
 # in its gate's log for a push; a method of its own endpoint that its rights lack answers

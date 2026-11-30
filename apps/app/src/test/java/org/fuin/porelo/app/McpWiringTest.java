@@ -71,7 +71,13 @@ class McpWiringTest {
         stand(RUNS);
         final PoreloContext context = context();
 
-        assertThat(McpWiring.open(context, TASK, PROJECT)).isEmpty();
+        assertThat(
+                        McpWiring.open(
+                                context,
+                                TASK,
+                                PROJECT,
+                                org.fuin.porelo.gate.review.TaskParts.ownWork()))
+                .isEmpty();
 
         assertThat(opened).containsExactly(TASK + "@" + PROJECT);
         assertThat(context.paths().xdg().runtime().resolve("mcp")).doesNotExist();
@@ -103,7 +109,13 @@ class McpWiringTest {
                     alpha:
                 """);
 
-        assertThatThrownBy(() -> McpWiring.open(context, TASK, PROJECT))
+        assertThatThrownBy(
+                        () ->
+                                McpWiring.open(
+                                        context,
+                                        TASK,
+                                        PROJECT,
+                                        org.fuin.porelo.gate.review.TaskParts.ownWork()))
                 .isInstanceOf(McpWiring.Refused.class)
                 .hasMessageContaining("porelod");
     }
@@ -127,7 +139,13 @@ class McpWiringTest {
                   from: ubuntu:24.04
                 """);
 
-        assertThat(McpWiring.open(context, TASK, PROJECT)).isEmpty();
+        assertThat(
+                        McpWiring.open(
+                                context,
+                                TASK,
+                                PROJECT,
+                                org.fuin.porelo.gate.review.TaskParts.ownWork()))
+                .isEmpty();
     }
 
     @Test
@@ -142,7 +160,8 @@ class McpWiringTest {
                         List.of(),
                         true,
                         org.fuin.porelo.gate.review.TaskParts.Account.AUTHOR,
-                        java.util.Set.of(org.fuin.porelo.gate.review.Right.REPORT)));
+                        java.util.Set.of(org.fuin.porelo.gate.review.Right.REPORT),
+                        false));
         final Path file = context.paths().projects().defaultProjectFile(PROJECT);
         Files.createDirectories(file.getParent());
         final String head =
@@ -197,7 +216,13 @@ class McpWiringTest {
                         .withAccount(
                                 AccountConfig.read(
                                         new java.io.StringReader("limits:\n  services: 2\n"), "t"));
-        final McpWiring.Endpoint endpoint = McpWiring.open(context, TASK, PROJECT).orElseThrow();
+        final McpWiring.Endpoint endpoint =
+                McpWiring.open(
+                                context,
+                                TASK,
+                                PROJECT,
+                                org.fuin.porelo.gate.review.TaskParts.ownWork())
+                        .orElseThrow();
 
         McpWiring.start(context, endpoint);
 
@@ -229,13 +254,26 @@ class McpWiringTest {
     void theTokenIsOneLineOfSixtyFourHexCharactersOnStandardInput() throws Exception {
         stand(RUNS);
         final PoreloContext context = context();
-        final McpWiring.Endpoint endpoint = McpWiring.open(context, TASK, PROJECT).orElseThrow();
+        final McpWiring.Endpoint endpoint =
+                McpWiring.open(
+                                context,
+                                TASK,
+                                PROJECT,
+                                org.fuin.porelo.gate.review.TaskParts.ownWork())
+                        .orElseThrow();
 
         McpWiring.start(context, endpoint);
 
         assertThat(endpoint.token()).matches("[0-9a-f]{64}");
         assertThat(Files.readString(dir.resolve("token"))).isEqualTo(endpoint.token() + "\n");
-        assertThat(McpWiring.open(context, "porelo-p-other", PROJECT).orElseThrow().token())
+        assertThat(
+                        McpWiring.open(
+                                        context,
+                                        "porelo-p-other",
+                                        PROJECT,
+                                        org.fuin.porelo.gate.review.TaskParts.ownWork())
+                                .orElseThrow()
+                                .token())
                 .as("a token of its own for every start")
                 .isNotEqualTo(endpoint.token());
     }
@@ -245,7 +283,13 @@ class McpWiringTest {
         // Ready only after a second: a start that did not wait returns before the line is there.
         stand("sleep 1; " + RUNS);
         final PoreloContext context = context();
-        final McpWiring.Endpoint endpoint = McpWiring.open(context, TASK, PROJECT).orElseThrow();
+        final McpWiring.Endpoint endpoint =
+                McpWiring.open(
+                                context,
+                                TASK,
+                                PROJECT,
+                                org.fuin.porelo.gate.review.TaskParts.ownWork())
+                        .orElseThrow();
 
         McpWiring.start(context, endpoint);
 
@@ -264,7 +308,13 @@ class McpWiringTest {
                                 AccountConfig.read(
                                         new java.io.StringReader("limits:\n  machines: 0.1\n"),
                                         "t"));
-        final McpWiring.Endpoint endpoint = McpWiring.open(context, TASK, PROJECT).orElseThrow();
+        final McpWiring.Endpoint endpoint =
+                McpWiring.open(
+                                context,
+                                TASK,
+                                PROJECT,
+                                org.fuin.porelo.gate.review.TaskParts.ownWork())
+                        .orElseThrow();
 
         org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(
                 java.time.Duration.ofSeconds(10),
@@ -281,7 +331,13 @@ class McpWiringTest {
     void anExitTwoBeforeReadyIsRefusedAsRefusedAtStart() throws Exception {
         stand("exit 2");
         final PoreloContext context = context();
-        final McpWiring.Endpoint endpoint = McpWiring.open(context, TASK, PROJECT).orElseThrow();
+        final McpWiring.Endpoint endpoint =
+                McpWiring.open(
+                                context,
+                                TASK,
+                                PROJECT,
+                                org.fuin.porelo.gate.review.TaskParts.ownWork())
+                        .orElseThrow();
 
         assertThatThrownBy(() -> McpWiring.start(context, endpoint))
                 .isInstanceOfSatisfying(
@@ -298,7 +354,13 @@ class McpWiringTest {
     void anExitThreeBeforeReadyIsRefusedAsItsDaemonSocketUnreachable() throws Exception {
         stand("exit 3");
         final PoreloContext context = context();
-        final McpWiring.Endpoint endpoint = McpWiring.open(context, TASK, PROJECT).orElseThrow();
+        final McpWiring.Endpoint endpoint =
+                McpWiring.open(
+                                context,
+                                TASK,
+                                PROJECT,
+                                org.fuin.porelo.gate.review.TaskParts.ownWork())
+                        .orElseThrow();
 
         assertThatThrownBy(() -> McpWiring.start(context, endpoint))
                 .isInstanceOfSatisfying(
@@ -316,7 +378,13 @@ class McpWiringTest {
     void anyOtherEndBeforeReadyIsAFailedStart() throws Exception {
         stand("exit 1");
         final PoreloContext context = context();
-        final McpWiring.Endpoint endpoint = McpWiring.open(context, TASK, PROJECT).orElseThrow();
+        final McpWiring.Endpoint endpoint =
+                McpWiring.open(
+                                context,
+                                TASK,
+                                PROJECT,
+                                org.fuin.porelo.gate.review.TaskParts.ownWork())
+                        .orElseThrow();
 
         assertThatThrownBy(() -> McpWiring.start(context, endpoint))
                 .isInstanceOfSatisfying(
@@ -342,7 +410,13 @@ class McpWiringTest {
     void anExitOneAfterReadyShowsAsFailedWithItsCode() throws Exception {
         stand("echo ready; sleep 1; exit 1");
         final PoreloContext context = context();
-        final McpWiring.Endpoint endpoint = McpWiring.open(context, TASK, PROJECT).orElseThrow();
+        final McpWiring.Endpoint endpoint =
+                McpWiring.open(
+                                context,
+                                TASK,
+                                PROJECT,
+                                org.fuin.porelo.gate.review.TaskParts.ownWork())
+                        .orElseThrow();
 
         McpWiring.start(context, endpoint);
 
@@ -353,7 +427,13 @@ class McpWiringTest {
     void anExitZeroShowsAsStopped() throws Exception {
         stand("echo ready; sleep 1; exit 0");
         final PoreloContext context = context();
-        final McpWiring.Endpoint endpoint = McpWiring.open(context, TASK, PROJECT).orElseThrow();
+        final McpWiring.Endpoint endpoint =
+                McpWiring.open(
+                                context,
+                                TASK,
+                                PROJECT,
+                                org.fuin.porelo.gate.review.TaskParts.ownWork())
+                        .orElseThrow();
 
         McpWiring.start(context, endpoint);
 
@@ -365,7 +445,13 @@ class McpWiringTest {
         System.setProperty(McpWiring.BINARY_PROPERTY, dir.resolve("absent/porelo-mcp").toString());
         final PoreloContext context = context();
 
-        assertThatThrownBy(() -> McpWiring.open(context, TASK, PROJECT))
+        assertThatThrownBy(
+                        () ->
+                                McpWiring.open(
+                                        context,
+                                        TASK,
+                                        PROJECT,
+                                        org.fuin.porelo.gate.review.TaskParts.ownWork()))
                 .isInstanceOfSatisfying(
                         McpWiring.Refused.class,
                         refused -> {
@@ -381,7 +467,13 @@ class McpWiringTest {
         // The stand-in binds nothing, so it makes the file the real one would bind.
         stand("touch \"$5\"; " + RUNS);
         final PoreloContext context = context();
-        final McpWiring.Endpoint endpoint = McpWiring.open(context, TASK, PROJECT).orElseThrow();
+        final McpWiring.Endpoint endpoint =
+                McpWiring.open(
+                                context,
+                                TASK,
+                                PROJECT,
+                                org.fuin.porelo.gate.review.TaskParts.ownWork())
+                        .orElseThrow();
         McpWiring.start(context, endpoint);
         final Path state = context.paths().tasks().containerState(TASK);
         final ProcessHandle process =
@@ -404,7 +496,14 @@ class McpWiringTest {
         // 'podman create' or 'podman start' failed after porelo-mcp said ready.
         stand(RUNS);
         final PoreloContext context = context();
-        McpWiring.start(context, McpWiring.open(context, TASK, PROJECT).orElseThrow());
+        McpWiring.start(
+                context,
+                McpWiring.open(
+                                context,
+                                TASK,
+                                PROJECT,
+                                org.fuin.porelo.gate.review.TaskParts.ownWork())
+                        .orElseThrow());
         final ProcessHandle process =
                 org.fuin.porelo.wire.HelperPid.verified(
                                 context.paths()
@@ -485,7 +584,14 @@ class McpWiringTest {
     void theStatusLineSaysWhyItIsAbsentWhenItsProcessIsGone() throws Exception {
         stand(RUNS);
         final PoreloContext context = context();
-        McpWiring.start(context, McpWiring.open(context, TASK, PROJECT).orElseThrow());
+        McpWiring.start(
+                context,
+                McpWiring.open(
+                                context,
+                                TASK,
+                                PROJECT,
+                                org.fuin.porelo.gate.review.TaskParts.ownWork())
+                        .orElseThrow());
         final Path pidFile =
                 context.paths().tasks().containerState(TASK).resolve(McpWiring.HELPER + ".pid");
         final ProcessHandle process =

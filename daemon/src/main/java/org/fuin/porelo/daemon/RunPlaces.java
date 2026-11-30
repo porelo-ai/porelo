@@ -189,14 +189,19 @@ final class RunPlaces {
         if (services != null && !(services instanceof Boolean)) {
             throw invalid("projectServices");
         }
+        final boolean noAgent = Boolean.TRUE.equals(parameters.get("noAgent"));
+        final @Nullable Set<Right> rights = rights(parameters.get("rights"));
         return new TaskParts.Asked(
-                rights(parameters.get("rights")),
+                // Named, and none: a start without an agent holds no right, which Start refuses
+                // beside it before this.
+                noAgent && rights == null ? EnumSet.noneOf(Right.class) : rights,
                 readLanded(parameters.get("readLanded")),
                 writeAs instanceof String word ? word : null,
                 services instanceof Boolean named ? named : null,
                 Boolean.TRUE.equals(parameters.get("noGate")),
                 Boolean.TRUE.equals(parameters.get("readOnly")),
-                Boolean.TRUE.equals(parameters.get("allRepositories")));
+                Boolean.TRUE.equals(parameters.get("allRepositories")),
+                noAgent);
     }
 
     private static @Nullable Set<Right> rights(final @Nullable Object given) {
@@ -316,9 +321,12 @@ final class RunPlaces {
         }
         if (push instanceof Map<?, ?> fields
                 && fields.get("name") instanceof String name
-                && (fields.get("repository") == null
-                        || fields.get("repository") instanceof String)) {
-            return new RunPlaceCheck.Place.GatePush((String) fields.get("repository"), name);
+                && (fields.get("repository") == null || fields.get("repository") instanceof String)
+                && (fields.get("commit") == null
+                        || fields.get("commit") instanceof String commit
+                                && RunPlaceCheck.Place.GatePush.fullCommit(commit))) {
+            return new RunPlaceCheck.Place.GatePush(
+                    (String) fields.get("repository"), name, (String) fields.get("commit"));
         }
         throw invalid("place");
     }

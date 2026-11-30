@@ -85,7 +85,8 @@ class TaskReportMethodsTest {
                                         org.fuin.porelo.gate.review.Right.PUSH,
                                         org.fuin.porelo.gate.review.Right.REPLY,
                                         org.fuin.porelo.gate.review.Right.DONE,
-                                        org.fuin.porelo.gate.review.Right.REPORT)),
+                                        org.fuin.porelo.gate.review.Right.REPORT),
+                                false),
                         null,
                         task.substring("porelo-uc-".length()))
                 .writeTo(Files.createDirectories(context.paths().tasks().containerState(task)));

@@ -76,7 +76,8 @@ class RunIntakeReaderTest {
                     List.of(),
                     false,
                     TaskParts.Account.REVIEW,
-                    Set.of(Right.OPEN_THREADS, Right.REPLY));
+                    Set.of(Right.OPEN_THREADS, Right.REPLY),
+                    false);
 
     @TempDir Path dir;
 

@@ -154,10 +154,18 @@ final class McpWiring {
      * @param context Where the paths come from.
      * @param container The task.
      * @param project Its project.
-     * @return What to start it with, or empty when the project allows the task none.
+     * @param parts The parts this start records.
+     * @return What to start it with, or empty without an agent or when the project allows none.
      * @throws Refused When it is allowed one and this machine cannot give it.
      */
-    static Optional<Endpoint> open(PoreloContext context, String container, String project) {
+    static Optional<Endpoint> open(
+            PoreloContext context,
+            String container,
+            String project,
+            org.fuin.porelo.gate.review.TaskParts parts) {
+        if (parts.noAgent()) {
+            return Optional.empty();
+        }
         if (McpDaemonSockets.current() == McpDaemonSockets.NONE && allowsOne(context, project)) {
             // Only porelod opens a task's daemon socket. Going on without it would look like a
             // project that allows none.
@@ -195,6 +203,11 @@ final class McpWiring {
      */
     static TaskGuideText.@Nullable Endpoint told(
             PoreloContext context, String container, String project) {
+        final org.fuin.porelo.gate.review.TaskParts parts =
+                EndpointRights.recorded(context, container);
+        if (parts != null && parts.noAgent()) {
+            return null;
+        }
         try {
             final Path file = ProjectSource.require(context, project);
             final Optional<org.fuin.porelo.core.project.McpEndpoint> endpoint =
@@ -206,8 +219,7 @@ final class McpWiring {
             // carry.
             return new TaskGuideText.Endpoint(
                     container,
-                    EndpointRights.carried(
-                            EndpointRights.recorded(context, container), endpoint.get().methods()),
+                    EndpointRights.carried(parts, endpoint.get().methods()),
                     org.fuin.porelo.core.project.ProjectReader.read(file).limits().reports());
         } catch (RuntimeException ex) {
             // The start reads the file itself and says what is wrong with it.
@@ -511,6 +523,10 @@ final class McpWiring {
             String container,
             @Nullable String project,
             Supplier<Optional<String>> key) {
+        if (NoAgent.recorded(context, container)) {
+            stop(context, container);
+            return null;
+        }
         final Path state = context.paths().tasks().containerState(container);
         final Path socket = socket(context, container);
         if (project == null) {
@@ -586,6 +602,11 @@ final class McpWiring {
             String container,
             @Nullable String project,
             McpDaemonSockets.Opener opener) {
+        if (NoAgent.recorded(context, container)) {
+            opener.close(container);
+            stop(context, container);
+            return null;
+        }
         final Path state = context.paths().tasks().containerState(container);
         final Map<?, ?> record = record(state);
         if (record == null

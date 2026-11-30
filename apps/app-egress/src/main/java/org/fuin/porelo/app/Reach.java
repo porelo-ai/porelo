@@ -420,6 +420,15 @@ public final class Reach {
                         Kind.CONTROL),
                 new Row(
                         Part.HOLD,
+                        "A task trying waiting work",
+                        "Started with `--no-agent` at another task's waiting push: the push's head"
+                                + " read only, the project's egress, repository broker and host"
+                                + " services, and no agent, provider credential, phantom token, MCP"
+                                + " endpoint, credential or right; no agent can be started in it"
+                                + " later ([details](commands-details.md#trying-waiting-work-without-an-agent))",
+                        Kind.CONTROL),
+                new Row(
+                        Part.HOLD,
                         "Files a task is given",
                         "Only for a task started with `--given`: at most "
                                 + TaskGiven.MOST_FILES

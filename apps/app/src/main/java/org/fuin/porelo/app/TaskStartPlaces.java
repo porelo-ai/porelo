@@ -62,11 +62,25 @@ final class TaskStartPlaces implements StartPlaces {
             return new RunPlaceCheck.Place.OwnPullRequest();
         }
         if (typed.startsWith(PUSH)) {
-            return new RunPlaceCheck.Place.GatePush(null, typed.substring(PUSH.length()));
+            final String named = typed.substring(PUSH.length());
+            final int at = named.lastIndexOf('@');
+            if (at < 0) {
+                return new RunPlaceCheck.Place.GatePush(null, named);
+            }
+            final String commit = named.substring(at + 1);
+            if (!RunPlaceCheck.Place.GatePush.fullCommit(commit)) {
+                throw new Refused(
+                        64,
+                        "--place push:<name>@<commit> names the commit whole: 40 or 64 lower-case"
+                                + " hex digits");
+            }
+            return new RunPlaceCheck.Place.GatePush(null, named.substring(0, at), commit);
         }
         if (typed.contains("://")) {
             return new RunPlaceCheck.Place.PullRequest(typed);
         }
-        throw new Refused(64, "--place takes a pull request's https address, own or push:<name>");
+        throw new Refused(
+                64,
+                "--place takes a pull request's https address, own, push:<name> or push:<name>@<commit>");
     }
 }

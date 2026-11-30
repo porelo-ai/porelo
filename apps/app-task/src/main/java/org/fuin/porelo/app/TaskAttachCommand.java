@@ -250,7 +250,10 @@ public class TaskAttachCommand implements Callable<Integer>, PoreloFactory.Conte
         // otherwise the session that is there, or a shell.
         final String agent;
         try {
-            agent = new TaskSession(context).attachedAgent(container, out);
+            agent =
+                    NoAgent.recorded(context, container)
+                            ? null
+                            : new TaskSession(context).attachedAgent(container, out);
         } catch (AgentBinary.Refusal refusal) {
             err.println("porelo: " + refusal.refused().said());
             err.flush();

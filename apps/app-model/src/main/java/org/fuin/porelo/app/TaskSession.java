@@ -288,8 +288,10 @@ public final class TaskSession {
      * @param out Where the choice is said.
      * @return A shell command, or {@code null}.
      * @throws AgentBinary.Refusal When the agent's binary is refused, which starts nothing.
+     * @throws NoAgent When the recorded parts exclude agents.
      */
     public @Nullable String attachedAgent(String container, java.io.PrintWriter out) {
+        NoAgent.requireAgent(context, container);
         final org.fuin.porelo.wire.TaskProfile profile =
                 org.fuin.porelo.wire.TaskProfile.readFrom(
                         context.paths().tasks().containerState(container));

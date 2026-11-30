@@ -730,6 +730,35 @@ class TaskLifecycleCommandsTest {
     }
 
     @Test
+    void answersAProgramWhetherATaskWasStartedWithoutAnAgent(@TempDir Path dir) throws IOException {
+
+        // A window that tries waiting work reads it there: no agent can ever run in such a task.
+        final PoreloContext context = context(dir);
+        tasks(
+                "porelo-uc-shell-1\tUp 4 minutes\t1700000000\t0\tuc\tguarded\n"
+                        + "porelo-uc-shell-2\tUp 4 minutes\t1700000000\t0\tuc\tguarded\n");
+        new RunPlace(
+                        new org.fuin.porelo.gate.review.TaskParts(
+                                org.fuin.porelo.gate.review.TaskParts.Workspace.FOREIGN,
+                                java.util.List.of(),
+                                true,
+                                org.fuin.porelo.gate.review.TaskParts.Account.AUTHOR,
+                                java.util.Set.of(),
+                                true),
+                        null,
+                        "feature")
+                .writeTo(stateOf("porelo-uc-shell-1"));
+        stateOf("porelo-uc-shell-2");
+        workspaceReports(dir, "0 0");
+
+        assertThat(execute(context, "task", "status", "porelo-uc-shell-1", "--json")).isZero();
+        assertThat(out.toString()).contains("\"noAgent\":true");
+        out.getBuffer().setLength(0);
+        assertThat(execute(context, "task", "status", "porelo-uc-shell-2", "--json")).isZero();
+        assertThat(out.toString()).contains("\"noAgent\":false");
+    }
+
+    @Test
     void answersAProgramThatATaskIsAbsentRatherThanFailing(@TempDir Path dir) {
 
         // What a first run of a playbook meets: no task yet. An answer, so the play starts it.
@@ -1174,7 +1203,12 @@ class TaskLifecycleCommandsTest {
             tasks("porelo-uc-shell-1\tUp 4 minutes\n");
             final Path state = stateOf("porelo-uc-shell-1");
             final McpWiring.Endpoint endpoint =
-                    McpWiring.open(context, "porelo-uc-shell-1", "uc").orElseThrow();
+                    McpWiring.open(
+                                    context,
+                                    "porelo-uc-shell-1",
+                                    "uc",
+                                    org.fuin.porelo.gate.review.TaskParts.ownWork())
+                            .orElseThrow();
             McpWiring.start(context, endpoint);
             // What porelo-mcp binds, which the stand-in does not.
             Files.writeString(endpoint.socket(), "");

@@ -498,6 +498,8 @@ public class TaskStatusCommand implements Callable<Integer>, PoreloFactory.Conte
             // As List says them: no certificate is false, never left out to be read as certified.
             report.put("certified", task.certified());
             report.put("verified", task.verified());
+            // As the start recorded it: a task started without an agent can never run one.
+            report.put("noAgent", NoAgent.recorded(context, task.name()));
             // As List says it; left out for a task that hands nothing back, or nothing yet.
             final TaskResult.Taken result = task.result();
             if (result != null) report.put("result", result.asMap());

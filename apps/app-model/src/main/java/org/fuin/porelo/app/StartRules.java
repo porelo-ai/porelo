@@ -9,9 +9,9 @@ import org.jspecify.annotations.Nullable;
  * anything is made: a start that breaks one is refused as the contract's {@code StartRuleBroken}.
  *
  * <p>A task that reads another task's work reads what nobody has reviewed, so nothing that leads
- * out of the machine goes with it: no project services, no push, no added credential, and a
- * clearance that never lets a blocked connection through. A task never holds a judgment together
- * with push, or over its own work, and pushes only from its own work.
+ * out of the machine goes with it: project services only without an agent or any right, no push, no
+ * added credential, and a clearance that never lets a blocked connection through. A task never
+ * holds a judgment together with push, or over its own work, and pushes only from its own work.
  */
 public final class StartRules {
 

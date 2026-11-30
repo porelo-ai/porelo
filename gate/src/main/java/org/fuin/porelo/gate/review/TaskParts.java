@@ -19,16 +19,18 @@ import org.jspecify.annotations.Nullable;
  * @param workspace What the task sees and where it works.
  * @param readLanded The tasks whose landed work it also reads.
  * @param projectServices Whether it gets the project's credentials, package repositories, host
- *     services and egress, as one switch.
+ *     services and egress, with credentials excluded without an agent.
  * @param account The account its items are written as at a pull request.
  * @param rights What it may do at its place and through its endpoint, and its judgments.
+ * @param noAgent Whether the task can never start an agent or receive an MCP endpoint.
  */
 public record TaskParts(
         Workspace workspace,
         List<String> readLanded,
         boolean projectServices,
         Account account,
-        Set<Right> rights) {
+        Set<Right> rights,
+        boolean noAgent) {
 
     /** What a task sees and where it works. */
     public enum Workspace {
@@ -83,7 +85,12 @@ public record TaskParts(
      */
     public static TaskParts ownWork() {
         return new TaskParts(
-                Workspace.OWN, List.of(), true, Account.AUTHOR, Set.of(Right.PUSH, Right.REPLY));
+                Workspace.OWN,
+                List.of(),
+                true,
+                Account.AUTHOR,
+                Set.of(Right.PUSH, Right.REPLY),
+                false);
     }
 
     /**
@@ -95,7 +102,7 @@ public record TaskParts(
      */
     public static TaskParts anothersWork(final Collection<Right> rights) {
         return new TaskParts(
-                Workspace.FOREIGN, List.of(), false, Account.REVIEW, Set.copyOf(rights));
+                Workspace.FOREIGN, List.of(), false, Account.REVIEW, Set.copyOf(rights), false);
     }
 
     /**
@@ -111,7 +118,7 @@ public record TaskParts(
                 allRepositories
                         ? Workspace.ALL_REPOSITORIES
                         : readOnly ? Workspace.READ_ONLY : Workspace.NONE;
-        return new TaskParts(kind, List.of(), true, Account.AUTHOR, Set.of());
+        return new TaskParts(kind, List.of(), true, Account.AUTHOR, Set.of(), false);
     }
 
     /**
@@ -121,7 +128,7 @@ public record TaskParts(
      * @return The parts.
      */
     public static TaskParts unrecorded() {
-        return new TaskParts(Workspace.NONE, List.of(), false, Account.AUTHOR, Set.of());
+        return new TaskParts(Workspace.NONE, List.of(), false, Account.AUTHOR, Set.of(), false);
     }
 
     /**
@@ -131,7 +138,7 @@ public record TaskParts(
      * @return A copy.
      */
     public TaskParts readingLanded(final List<String> tasks) {
-        return new TaskParts(workspace, tasks, projectServices, account, rights);
+        return new TaskParts(workspace, tasks, projectServices, account, rights, noAgent);
     }
 
     /**
@@ -147,6 +154,7 @@ public record TaskParts(
      * @param noGate Whether it asks for no workspace.
      * @param readOnly Whether it asks to read its one repository.
      * @param allRepositories Whether it asks to read every repository of its project.
+     * @param noAgent Whether the task starts without an agent and can never run one.
      */
     public record Asked(
             @Nullable Set<Right> rights,
@@ -155,7 +163,8 @@ public record TaskParts(
             @Nullable Boolean projectServices,
             boolean noGate,
             boolean readOnly,
-            boolean allRepositories) {
+            boolean allRepositories,
+            boolean noAgent) {
 
         /**
          * Copies the lists and refuses an account no start names.
@@ -185,7 +194,7 @@ public record TaskParts(
          * @return It.
          */
         public static Asked nothing() {
-            return new Asked(null, null, null, null, false, false, false);
+            return new Asked(null, null, null, null, false, false, false, false);
         }
 
         /**
@@ -207,7 +216,8 @@ public record TaskParts(
             return rights != null
                     || readLanded != null
                     || writeAs != null
-                    || projectServices != null;
+                    || projectServices != null
+                    || noAgent;
         }
 
         /**
@@ -222,9 +232,9 @@ public record TaskParts(
 
         /**
          * Returns the parts of a start at another task's work, for a start that names its rights:
-         * services are off unless the start asks them on, which one of Porelo's own rules then
-         * refuses, and its items are written as the account it names, the one that opened the pull
-         * request when it names none: the account is the choice of an identity, never a right.
+         * services default on only without an agent or any right. Its items are written as the
+         * account it names, the one that opened the pull request when it names none: the account is
+         * the choice of an identity, never a right.
          *
          * @return The parts.
          * @throws IllegalStateException When the start names no rights: that start is refused
@@ -234,7 +244,7 @@ public record TaskParts(
             if (rights == null) {
                 throw new IllegalStateException("a start at another task's work names its rights");
             }
-            return parts(Workspace.FOREIGN, Set.of(), false, Account.AUTHOR);
+            return parts(Workspace.FOREIGN, Set.of(), noAgent && rights.isEmpty(), Account.AUTHOR);
         }
 
         /**
@@ -277,7 +287,8 @@ public record TaskParts(
                     || readLanded != null && !readLanded.equals(recorded.readLanded)
                     || writeAs != null && account(writeAs) != recorded.account
                     || projectServices != null
-                            && projectServices.booleanValue() != recorded.projectServices;
+                            && projectServices.booleanValue() != recorded.projectServices
+                    || noAgent && !recorded.noAgent;
         }
 
         private TaskParts parts(
@@ -290,7 +301,8 @@ public record TaskParts(
                     readLanded == null ? List.of() : readLanded,
                     projectServices == null ? servicesByDefault : projectServices.booleanValue(),
                     writeAs == null ? accountByDefault : account(writeAs),
-                    rights == null ? byDefault : rights);
+                    rights == null ? byDefault : rights,
+                    noAgent);
         }
     }
 
@@ -315,7 +327,7 @@ public record TaskParts(
 
     /**
      * Whether the task's workspace is another task's work, frozen at its head and read only: work
-     * nobody has reviewed, so nothing that leads out goes with it.
+     * nobody has reviewed. Project services go with it only without an agent or any right.
      *
      * @return True for another task's work.
      */
@@ -352,7 +364,7 @@ public record TaskParts(
         if (holds(Right.REJECT) && holds(Right.PUSH)) {
             return Optional.of(new Broken("rejectWithPush", Right.PUSH.word()));
         }
-        if (readsAnothersWork() && projectServices) {
+        if (readsAnothersWork() && projectServices && !(noAgent && rights.isEmpty())) {
             return Optional.of(new Broken("foreignWorkLeadsOut", "projectServices"));
         }
         if (readsAnothersWork() && holds(Right.PUSH)) {
@@ -394,6 +406,7 @@ public record TaskParts(
         document.put("workspace", workspace.word);
         document.put("readLanded", readLanded);
         document.put("projectServices", Boolean.valueOf(projectServices));
+        document.put("noAgent", Boolean.valueOf(noAgent));
         document.put("writeAs", account.word);
         document.put("rights", rights.stream().map(Right::word).toList());
         return document;
@@ -403,7 +416,7 @@ public record TaskParts(
      * Reads the parts a task's record keeps.
      *
      * @param kept What the record holds under its parts.
-     * @return The parts.
+     * @return The parts; an older record without {@code noAgent} reads it as false.
      * @throws IllegalArgumentException When it is no parts' document: a member is missing, of
      *     another shape, or a word no start records. Never read as any default.
      */
@@ -415,6 +428,9 @@ public record TaskParts(
                 || !(document.get("writeAs") instanceof String writeAs)
                 || !(document.get("rights") instanceof List<?> held)) {
             throw new IllegalArgumentException("no record of a task's parts");
+        }
+        if (document.containsKey("noAgent") && !(document.get("noAgent") instanceof Boolean)) {
+            throw new IllegalArgumentException("no boolean for noAgent in a task's parts");
         }
         final List<String> tasks = new ArrayList<>();
         for (final Object each : landed) {
@@ -430,7 +446,12 @@ public record TaskParts(
                             .orElseThrow(() -> new IllegalArgumentException("no right: " + each)));
         }
         return new TaskParts(
-                workspace(kind), tasks, services.booleanValue(), account(writeAs), rights);
+                workspace(kind),
+                tasks,
+                services.booleanValue(),
+                account(writeAs),
+                rights,
+                Boolean.TRUE.equals(document.get("noAgent")));
     }
 
     private static Workspace workspace(final String word) {

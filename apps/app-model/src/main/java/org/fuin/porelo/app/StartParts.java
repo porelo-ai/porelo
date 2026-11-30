@@ -13,8 +13,23 @@ import org.jspecify.annotations.Nullable;
  *     workspace.
  * @param place The place the start named, with the parts, or {@code null} where it named none: a
  *     task with a gate then works at its own gate push, one without has no place.
+ * @param commit The commit the start named another task's waiting push at, whole, or {@code null}:
+ *     the run's pinned head is held to it once the run began, so what is tried is what was read.
  */
-public record StartParts(TaskParts.Asked asked, TaskParts parts, @Nullable RunPlace place) {
+public record StartParts(
+        TaskParts.Asked asked, TaskParts parts, @Nullable RunPlace place, @Nullable String commit) {
+
+    /**
+     * Parts and a place that name no commit.
+     *
+     * @param asked What the start named of the parts.
+     * @param parts The parts a new task records.
+     * @param place The place the start named, or {@code null}.
+     */
+    public StartParts(
+            final TaskParts.Asked asked, final TaskParts parts, final @Nullable RunPlace place) {
+        this(asked, parts, place, null);
+    }
 
     /** Refuses a missing part. */
     public StartParts {

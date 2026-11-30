@@ -171,7 +171,8 @@ class RecordedTaskRightsTest {
                         List.of(),
                         true,
                         TaskParts.Account.AUTHOR,
-                        Set.of(Right.PUSH, Right.REPLY, Right.OPEN_THREADS)));
+                        Set.of(Right.PUSH, Right.REPLY, Right.OPEN_THREADS),
+                        false));
 
         final RecordedTaskRights rights = role();
 
@@ -212,7 +213,8 @@ class RecordedTaskRightsTest {
                         List.of(),
                         true,
                         TaskParts.Account.AUTHOR,
-                        Set.of(Right.REPLY, Right.REJECT)));
+                        Set.of(Right.REPLY, Right.REJECT),
+                        false));
         assertThat(role().mayReject(TASK, waiting)).as("own work holding reject").isFalse();
     }
 

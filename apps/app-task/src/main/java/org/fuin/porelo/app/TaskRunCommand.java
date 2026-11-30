@@ -396,6 +396,21 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
     private java.util.@Nullable List<String> rights;
 
     @Option(
+            names = "--no-agent",
+            description =
+                    "Starts the task with no agent and no right: no agent files, provider, phantom"
+                            + " token or MCP endpoint, a shell attached. At another task's waiting push"
+                            + " it gets the project's services; an agent can never be started in it.")
+    private boolean noAgent;
+
+    @Option(
+            names = "--json",
+            description =
+                    "Once the task stands, prints one JSON object: task, commit, mode and noAgent."
+                            + " Only with --detach.")
+    private boolean json;
+
+    @Option(
             names = "--write-as",
             paramLabel = "author|review",
             description =
@@ -406,11 +421,12 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
 
     @Option(
             names = "--place",
-            paramLabel = "<url>|own|push:<name>",
+            paramLabel = "<url>|own|push:<name>[@<commit>]",
             description =
                     "Where the task's run works: a pull request by its https address, own for the"
                             + " pull request from the task's own branch, or push:<name> for the task's"
-                            + " own gate push, the default.")
+                            + " own gate push, the default. push:<name>@<commit> names another task's"
+                            + " waiting push only while its head is that commit.")
     private @Nullable String place;
 
     /** Checks the parts and place; a start is refused until the binary plugs its check in. */
@@ -500,12 +516,35 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
      * @return The mode.
      */
     private org.fuin.porelo.wire.TaskMode mode() {
+        if (noAgent) {
+            return org.fuin.porelo.wire.TaskMode.SHELL;
+        }
         if (prompt != null) {
             return org.fuin.porelo.wire.TaskMode.UNATTENDED;
         }
         return "shell".equals(attach)
                 ? org.fuin.porelo.wire.TaskMode.SHELL
                 : org.fuin.porelo.wire.TaskMode.AGENT;
+    }
+
+    /**
+     * What a detached start answers a program under {@code --json}: the task, the commit its
+     * workspace was frozen at when it reads another task's work ("" otherwise), its mode and
+     * whether it runs without an agent.
+     *
+     * @param container The task's container.
+     * @return The answer's fields, in their order.
+     */
+    private java.util.Map<String, Object> started(final String container) {
+        final RunPlace place = RunPlace.readFrom(context.paths().tasks().containerState(container));
+        final RunPlace.Pin pin = place == null ? null : place.pinned();
+        final java.util.Map<String, Object> answer = new java.util.LinkedHashMap<>();
+        // The container name task list shows, which attach, stop and remove take as given.
+        answer.put("task", container);
+        answer.put("commit", pin == null ? "" : pin.head());
+        answer.put("mode", mode().name());
+        answer.put("noAgent", noAgent);
+        return answer;
     }
 
     /**
@@ -726,6 +765,11 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
     private int startOnceOrRefused() {
         try {
             return startOnce();
+        } catch (NoAgent refused) {
+            final PrintWriter err = spec.commandLine().getErr();
+            err.println("porelo: " + refused.getMessage());
+            err.flush();
+            return 64;
         } catch (TaskLaunch.RunStarts.Refused refused) {
             final PrintWriter err = spec.commandLine().getErr();
             err.println("porelo: " + refused.getMessage());
@@ -1009,8 +1053,16 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
 
     private Integer startOnce() {
 
-        final PrintWriter out = spec.commandLine().getOut();
+        final PrintWriter answer = spec.commandLine().getOut();
         final PrintWriter err = spec.commandLine().getErr();
+        // Under --json, standard output holds the one answer alone; what a start says goes to
+        // standard error, where a person still reads it.
+        final PrintWriter out = json ? err : answer;
+        if (json && !detach) {
+            err.println("porelo: --json answers a detached start only; add --detach");
+            err.flush();
+            return 64;
+        }
         final java.util.Optional<String> badShort =
                 org.fuin.porelo.core.project.ShortName.refusal(shortName);
         if (badShort.isPresent()) {
@@ -1035,6 +1087,36 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             err.println("porelo: --minutes " + badMinutes);
             err.flush();
             return 64;
+        }
+
+        if (noAgent) {
+            // Before anything is asked or read: each of these brings an agent, its provider or a
+            // right, and the start's project services hold only without all of them.
+            final java.util.List<String> named = new java.util.ArrayList<>();
+            if (agentName != null) named.add("--agent");
+            if (providerName != null) named.add("--provider");
+            if (credentialType != null) named.add("--credential-type");
+            if (prompt != null) named.add("--prompt");
+            if (model != null) named.add("--model");
+            if (effort != null) named.add("--effort");
+            if (subagents != null) named.add("--subagents");
+            if (maxTurns != null) named.add("--max-turns");
+            if (result != null) named.add("--result");
+            if (spec.commandLine().getParseResult().hasMatchedOption("--token-hours")) {
+                named.add("--token-hours");
+            }
+            if (endWithAgent) named.add("--end-with-agent");
+            if (rights != null) named.add("--right");
+            if (!credentials.isEmpty()) named.add("--credential");
+            if (spec.commandLine().getParseResult().hasMatchedOption("--attach")
+                    && !"shell".equals(attach)) {
+                named.add("--attach " + attach);
+            }
+            if (!named.isEmpty()) {
+                err.println("porelo: " + TaskLaunch.noAgentBeside(named));
+                err.flush();
+                return 64;
+            }
         }
 
         if (readOnly) {
@@ -1484,6 +1566,14 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
         // --detach asked not to go in: its start is answered as a script's, and a run that ended
         // is run again as for one.
         final boolean goingIn = terminal.getAsBoolean() && !noInput && !detach;
+        if (spec.commandLine().getParseResult().hasMatchedOption("--attach")
+                && "agent".equals(attach)) {
+            final TaskIdentities.Result found =
+                    new TaskIdentities(context).lookup(task, read.name());
+            if (found instanceof TaskIdentities.Found known) {
+                NoAgent.requireAgent(context, known.identity().container());
+            }
+        }
         final TaskLaunch.Existing existing = launch.startExisting(out, err, goingIn);
         if (existing != null) {
             if ("RUNNING".equals(existing.action()) && existing.code() == 0) {
@@ -1528,7 +1618,10 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             // An agent task whose session is gone starts its agent again, continuing where it can.
             final String agent;
             try {
-                agent = new TaskSession(context).attachedAgent(existing.container(), out);
+                agent =
+                        NoAgent.recorded(context, existing.container())
+                                ? null
+                                : new TaskSession(context).attachedAgent(existing.container(), out);
             } catch (AgentBinary.Refusal refusal) {
                 err.println("porelo: " + refusal.refused().said());
                 err.flush();
@@ -1595,6 +1688,13 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                                 // Everything below replaces this process, which makes the normal
                                 // path impossible to drive from a script or a test. This is the
                                 // seam for both.
+                                if (json) {
+                                    answer.println(
+                                            org.fuin.porelo.wire.Json.write(
+                                                    started(running.container())));
+                                    answer.flush();
+                                    return 0;
+                                }
                                 out.println("attached  no");
                                 out.flush();
                                 return 0;
@@ -1607,6 +1707,9 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                             // already made safe.
                             final String startWith;
                             try {
+                                if ("agent".equals(attach) && running.selected() != null) {
+                                    NoAgent.requireAgent(context, running.container());
+                                }
                                 startWith =
                                         "agent".equals(attach) && running.selected() != null
                                                 ? TaskSession.sessionCommand(
@@ -1632,6 +1735,10 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                                                                                                         .effort()))),
                                                         endWithAgent)
                                                 : null;
+                            } catch (NoAgent refusal) {
+                                err.println("porelo: " + refusal.getMessage());
+                                err.flush();
+                                return 64;
                             } catch (AgentBinary.Refusal refusal) {
                                 err.println("porelo: " + refusal.refused().said());
                                 err.println(
@@ -2177,8 +2284,13 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             throw new IllegalArgumentException(
                     "--write-as takes author or review, not " + TerminalText.line(writeAs));
         }
+        if (noAgent) {
+            // Named, and none: a start without an agent holds no right, which --right is refused
+            // beside before this.
+            named = java.util.EnumSet.noneOf(org.fuin.porelo.gate.review.Right.class);
+        }
         return new org.fuin.porelo.gate.review.TaskParts.Asked(
-                named, readLanded, writeAs, null, noGate, readOnly, allRepositories);
+                named, readLanded, writeAs, null, noGate, readOnly, allRepositories, noAgent);
     }
 
     /**
@@ -2213,6 +2325,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                     "--read-landed",
                     "--right",
                     "--write-as",
+                    "--no-agent",
                     "--caller-key",
                     "--upstream",
                     "--no-gate",

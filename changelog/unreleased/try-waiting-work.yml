@@ -1,0 +1,2 @@
+title: "`porelo task start --no-agent` at another task's waiting push, pinned with `push:NAME@COMMIT`, starts a task with the project's services and no agent, right, credential or MCP endpoint to build and test that work before approving it, and `--detach --json` answers its container and frozen commit"
+type: added

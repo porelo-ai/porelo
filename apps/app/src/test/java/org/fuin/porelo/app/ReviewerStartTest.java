@@ -35,7 +35,8 @@ class ReviewerStartTest {
 
     /** A task without a gate whose start switched the project's services off. */
     private static final TaskParts UNSERVICED =
-            new TaskParts.Asked(null, null, null, Boolean.FALSE, true, false, false).withoutGate();
+            new TaskParts.Asked(null, null, null, Boolean.FALSE, true, false, false, false)
+                    .withoutGate();
 
     private static final Map<String, String> PROJECT_ORIGINS =
             Map.of("forge.example", "project file");
@@ -127,7 +128,8 @@ class ReviewerStartTest {
                                         List.of(),
                                         true,
                                         org.fuin.porelo.gate.review.TaskParts.Account.AUTHOR,
-                                        java.util.Set.of(org.fuin.porelo.gate.review.Right.REPLY))))
+                                        java.util.Set.of(org.fuin.porelo.gate.review.Right.REPLY),
+                                        false)))
                 .as("a task at its own work whose rights hold no push")
                 .isFalse();
         assertThat(

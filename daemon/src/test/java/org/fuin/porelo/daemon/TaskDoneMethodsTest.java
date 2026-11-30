@@ -64,7 +64,8 @@ class TaskDoneMethodsTest {
                                     java.util.Set.of(
                                             org.fuin.porelo.gate.review.Right.PUSH,
                                             org.fuin.porelo.gate.review.Right.REPLY,
-                                            org.fuin.porelo.gate.review.Right.DONE)),
+                                            org.fuin.porelo.gate.review.Right.DONE),
+                                    false),
                             null,
                             "work")
                     .writeTo(Files.createDirectories(context.paths().tasks().containerState(TASK)));

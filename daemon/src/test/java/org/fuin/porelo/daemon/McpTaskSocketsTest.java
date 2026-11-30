@@ -130,7 +130,8 @@ class McpTaskSocketsTest {
                                         Right.START,
                                         Right.STOP,
                                         Right.DONE,
-                                        Right.REPORT)),
+                                        Right.REPORT),
+                                false),
                         null,
                         "lead")
                 .writeTo(context.paths().tasks().containerState(LEAD));

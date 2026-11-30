@@ -1422,404 +1422,477 @@ final class TaskMethods {
 
         server.method(
                 "Start",
-                (parameters, replies) -> {
-                    final StartReplies progress =
-                            new StartReplies(replies, flag(parameters, "steps"));
-                    final java.io.StringWriter collected = new java.io.StringWriter();
-                    final PrintWriter sink =
-                            replies.streaming()
-                                    // Streamed as it happens: building an image takes minutes, and
-                                    // an interface showing nothing for that long is
-                                    // indistinguishable from one that hung.
-                                    ? new PrintWriter(progress.stream(), true)
-                                    : new PrintWriter(collected, true);
-                    // Wrong use, as at the command line, before anything is asked or made: a value
-                    // read as a lower number, or dropped, would bound the agent to something nobody
-                    // asked for, and a host or a task looked up for it reached the network and the
-                    // runtime for a start that was going to be refused.
-                    final String badShort =
-                            org.fuin.porelo.core.project.ShortName.refusal(
-                                            PoreloDaemon.shortName(parameters))
-                                    .map(reason -> "short: " + reason)
-                                    .orElse(null);
-                    String wrongUse = badShort;
-                    if (wrongUse == null) wrongUse = PoreloDaemon.subagentsRefused(parameters);
-                    if (wrongUse == null) wrongUse = PoreloDaemon.minutesRefused(parameters);
-                    if (wrongUse != null) {
-                        sink.println("porelo: " + wrongUse);
-                        sink.println("porelo: nothing was created");
-                        sink.flush();
-                        System.out.println(startLine(text(parameters, "task"), "", 64));
-                        final Map<String, Object> reply = new LinkedHashMap<>();
-                        reply.put("container", "");
-                        reply.put("exitCode", 64);
-                        // Refused as a start that would have created, as every refusal before one.
-                        reply.put("action", "CREATE");
-                        reply.put(
-                                "output",
-                                replies.streaming()
-                                        ? List.of()
-                                        : List.of(collected.toString().split("\n", -1)));
-                        progress.finish(reply);
-                        replies.last(reply);
-                        return;
-                    }
-                    // Every start of an organization's project reads it anew, before anything else
-                    // asks for its file.
-                    final org.fuin.porelo.app.TaskStarting starting =
-                            org.fuin.porelo.app.TaskStarting.of(context);
-                    try {
-                        starting.take(text(parameters, "project"));
-                    } catch (final org.fuin.porelo.app.ProjectTaking.Refused ex) {
-                        sink.println("porelo: " + ex.reason() + ": " + ex.getMessage());
-                        sink.println("porelo: nothing was created");
-                        sink.flush();
-                        System.out.println(startLine(text(parameters, "task"), "", ex.code()));
-                        final Map<String, Object> reply = new LinkedHashMap<>();
-                        reply.put("container", "");
-                        reply.put("exitCode", ex.code());
-                        reply.put("action", "CREATE");
-                        reply.put(
-                                "output",
-                                replies.streaming()
-                                        ? List.of()
-                                        : List.of(collected.toString().split("\n", -1)));
-                        progress.finish(reply);
-                        replies.last(reply);
-                        return;
-                    }
-                    // Into the domain, not out to a subprocess. Until TaskLaunch existed this
-                    // spawned 'porelo task run' and read one line of its output for the container
-                    // name, because running the command was the only way to start a task. Now the
-                    // CLI and this call the same object, so neither can grow a behavior the other
-                    // lacks - and there is because the name comes back as a value.
-                    final java.util.concurrent.atomic.AtomicReference<String> started =
-                            new java.util.concurrent.atomic.AtomicReference<>("");
-                    final String callerKey = callerKey(parameters);
-                    // Chosen once: the name the task runs under and the note about it are one
-                    // value.
-                    final org.fuin.porelo.app.TaskNames.Chosen unnamed =
-                            unnamed(parameters, context);
-                    final TaskLaunch.Request asked = request(parameters, context, unnamed);
-                    // Checked before anything is made, whether the task runs or not.
-                    final org.fuin.porelo.app.StartParts runPlace =
-                            RunPlaces.taken(
-                                    context,
-                                    parameters,
-                                    asked.projectFile(),
-                                    asked.task(),
-                                    asked.repository(),
-                                    org.fuin.porelo.app.RunPlaceCheck.Forges.of(context),
-                                    reviews.checked());
-                    final TaskLaunch launch =
-                            new TaskLaunch(
+                refusingAnAgent(
+                        (parameters, replies) -> {
+                            final StartReplies progress =
+                                    new StartReplies(replies, flag(parameters, "steps"));
+                            final java.io.StringWriter collected = new java.io.StringWriter();
+                            final PrintWriter sink =
+                                    replies.streaming()
+                                            // Streamed as it happens: building an image takes
+                                            // minutes, and
+                                            // an interface showing nothing for that long is
+                                            // indistinguishable from one that hung.
+                                            ? new PrintWriter(progress.stream(), true)
+                                            : new PrintWriter(collected, true);
+                            // Wrong use, as at the command line, before anything is asked or made:
+                            // a value
+                            // read as a lower number, or dropped, would bound the agent to
+                            // something nobody
+                            // asked for, and a host or a task looked up for it reached the network
+                            // and the
+                            // runtime for a start that was going to be refused.
+                            final String badShort =
+                                    org.fuin.porelo.core.project.ShortName.refusal(
+                                                    PoreloDaemon.shortName(parameters))
+                                            .map(reason -> "short: " + reason)
+                                            .orElse(null);
+                            String wrongUse = badShort;
+                            if (wrongUse == null)
+                                wrongUse = PoreloDaemon.noAgentRefused(parameters);
+                            if (wrongUse == null)
+                                wrongUse = PoreloDaemon.subagentsRefused(parameters);
+                            if (wrongUse == null)
+                                wrongUse = PoreloDaemon.minutesRefused(parameters);
+                            if (wrongUse != null) {
+                                sink.println("porelo: " + wrongUse);
+                                sink.println("porelo: nothing was created");
+                                sink.flush();
+                                System.out.println(startLine(text(parameters, "task"), "", 64));
+                                final Map<String, Object> reply = new LinkedHashMap<>();
+                                reply.put("container", "");
+                                reply.put("exitCode", 64);
+                                // Refused as a start that would have created, as every refusal
+                                // before one.
+                                reply.put("action", "CREATE");
+                                reply.put(
+                                        "output",
+                                        replies.streaming()
+                                                ? List.of()
+                                                : List.of(collected.toString().split("\n", -1)));
+                                progress.finish(reply);
+                                replies.last(reply);
+                                return;
+                            }
+                            // Every start of an organization's project reads it anew, before
+                            // anything else
+                            // asks for its file.
+                            final org.fuin.porelo.app.TaskStarting starting =
+                                    org.fuin.porelo.app.TaskStarting.of(context);
+                            try {
+                                starting.take(text(parameters, "project"));
+                            } catch (final org.fuin.porelo.app.ProjectTaking.Refused ex) {
+                                sink.println("porelo: " + ex.reason() + ": " + ex.getMessage());
+                                sink.println("porelo: nothing was created");
+                                sink.flush();
+                                System.out.println(
+                                        startLine(text(parameters, "task"), "", ex.code()));
+                                final Map<String, Object> reply = new LinkedHashMap<>();
+                                reply.put("container", "");
+                                reply.put("exitCode", ex.code());
+                                reply.put("action", "CREATE");
+                                reply.put(
+                                        "output",
+                                        replies.streaming()
+                                                ? List.of()
+                                                : List.of(collected.toString().split("\n", -1)));
+                                progress.finish(reply);
+                                replies.last(reply);
+                                return;
+                            }
+                            // Into the domain, not out to a subprocess. Until TaskLaunch existed
+                            // this
+                            // spawned 'porelo task run' and read one line of its output for the
+                            // container
+                            // name, because running the command was the only way to start a task.
+                            // Now the
+                            // CLI and this call the same object, so neither can grow a behavior the
+                            // other
+                            // lacks - and there is because the name comes back as a value.
+                            final java.util.concurrent.atomic.AtomicReference<String> started =
+                                    new java.util.concurrent.atomic.AtomicReference<>("");
+                            final String callerKey = callerKey(parameters);
+                            // Chosen once: the name the task runs under and the note about it are
+                            // one
+                            // value.
+                            final org.fuin.porelo.app.TaskNames.Chosen unnamed =
+                                    unnamed(parameters, context);
+                            final TaskLaunch.Request asked = request(parameters, context, unnamed);
+                            // Checked before anything is made, whether the task runs or not.
+                            final org.fuin.porelo.app.StartParts runPlace =
+                                    RunPlaces.taken(
                                             context,
-                                            asked,
-                                            new org.fuin.porelo.app.StartSteps(progress, sink))
-                                    .waitingForSignIn(signIns, flag(parameters, "waitForSignIn"))
-                                    .keyedBy(callerKey)
-                                    .at(runPlace)
-                                    .startingRuns(reviews::begin)
-                                    .nameHeld(
-                                            unnamed != null
-                                                    ? unnamed.note()
-                                                    : parameters.get(PoreloDaemon.NAME_NOTE)
-                                                                    instanceof
-                                                                    PoreloDaemon.Own(String said)
-                                                            ? said
-                                                            : null);
-                    if (replies.streaming()) {
-                        // The run's own lines as it writes them, apart from Porelo's.
-                        launch.followRun(line -> progress.stream().send(Map.of("runLine", line)));
-                    }
-                    if (flag(parameters, "certify") && replies.streaming()) {
-                        launch.certifyingBy(
-                                certificates,
-                                new org.fuin.porelo.app.CertificateWaits.Asker() {
-                                    @Override
-                                    public void ask(final Map<String, Object> request) {
-                                        progress.stream().send(request);
-                                    }
+                                            parameters,
+                                            asked.projectFile(),
+                                            asked.task(),
+                                            asked.repository(),
+                                            org.fuin.porelo.app.RunPlaceCheck.Forges.of(context),
+                                            reviews.checked());
+                            final TaskLaunch launch =
+                                    new TaskLaunch(
+                                                    context,
+                                                    asked,
+                                                    new org.fuin.porelo.app.StartSteps(
+                                                            progress, sink))
+                                            .waitingForSignIn(
+                                                    signIns, flag(parameters, "waitForSignIn"))
+                                            .keyedBy(callerKey)
+                                            .at(runPlace)
+                                            .startingRuns(reviews::begin)
+                                            .nameHeld(
+                                                    unnamed != null
+                                                            ? unnamed.note()
+                                                            : parameters.get(PoreloDaemon.NAME_NOTE)
+                                                                            instanceof
+                                                                            PoreloDaemon.Own(
+                                                                                    String said)
+                                                                    ? said
+                                                                    : null);
+                            if (replies.streaming()) {
+                                // The run's own lines as it writes them, apart from Porelo's.
+                                launch.followRun(
+                                        line -> progress.stream().send(Map.of("runLine", line)));
+                            }
+                            if (flag(parameters, "certify") && replies.streaming()) {
+                                launch.certifyingBy(
+                                        certificates,
+                                        new org.fuin.porelo.app.CertificateWaits.Asker() {
+                                            @Override
+                                            public void ask(final Map<String, Object> request) {
+                                                progress.stream().send(request);
+                                            }
 
-                                    @Override
-                                    public boolean open() {
-                                        return replies.open();
-                                    }
-                                });
-                    }
-                    // A task that already exists is brought back, not created again - the same call
-                    // the CLI makes first, so a stopped task answers the same over the socket as at
-                    // a terminal.
-                    final TaskLaunch.Existing existing = launch.startExisting(sink, sink);
-                    // A task brought back with other parts, or whose parts break a rule with this
-                    // start, is the contract's error rather than a line among others.
-                    final TaskLaunch.PartsRefused partsRefused = launch.partsRefused();
-                    if (existing != null && partsRefused != null) {
-                        final org.fuin.porelo.gate.review.TaskParts.Broken rule =
-                                partsRefused.rule();
-                        if (rule == null) {
-                            throw new VarlinkException(INTERFACE + ".RightsChanged", Map.of());
-                        }
-                        throw new VarlinkException(
-                                INTERFACE + ".StartRuleBroken",
-                                Map.of("rule", rule.rule(), "detail", rule.detail()));
-                    }
-                    // Options that cannot go together are refused by the launch, first, as at the
-                    // command line: no host is looked up and no credential checked for a start
-                    // that was never going to be made.
-                    if (existing == null
-                            && asked.allRepositoriesRefusal() == null
-                            && asked.readOnlyRefusal() == null
-                            && asked.resultRefusal() == null
-                            && asked.givenRefusal() == null
-                            && asked.sessionEndRefusal() == null) {
-                        // Refused as itself before anything is launched, the credentials too: a
-                        // destination nobody declared is a typed answer an interface can show, not
-                        // a
-                        // launch line among others. A host never met is a typed refusal, before
-                        // anything is made. The host the start will fetch from: the upstream it was
-                        // given, as the launch asks it.
-                        // Not for a task that reads every repository: each one's gate names a host
-                        // it never met, and only that repository is left out.
-                        final org.fuin.porelo.app.TaskStarting.Refusal refusal =
-                                starting.refusal(
-                                        projectFile(parameters, context),
-                                        empty(parameters, "repository"),
-                                        address(parameters, "upstream"),
-                                        credentials(parameters),
-                                        asked.allRepositories());
-                        if (refusal
-                                instanceof
-                                org.fuin.porelo.app.TaskStarting.UnknownHost(String unmet)) {
-                            throw new VarlinkException(
-                                    INTERFACE + ".UnknownHostKey",
-                                    Map.of(
-                                            "host",
-                                            unmet,
-                                            "hostKeys",
-                                            org.fuin.porelo.app.HostKeys.offeredBy(context, unmet)
-                                                    .stream()
-                                                    .map(
-                                                            org.fuin.porelo.app.HostKeys.Offered
-                                                                    ::asMap)
-                                                    .toList(),
-                                            "detail",
-                                            "this machine has never met "
-                                                    + unmet
-                                                    + "; confirm its key with TrustHostKey"
-                                                    + " against what its owner publishes, and start again"));
-                        }
-                        if (refusal
-                                instanceof
-                                org.fuin.porelo.app.TaskStarting.Undeclared(String undeclared)) {
-                            throw new VarlinkException(
-                                    INTERFACE + ".NoSuchDestination", Map.of("name", undeclared));
-                        }
-                        if (!launch.credentialsReady(sink, sink)) {
+                                            @Override
+                                            public boolean open() {
+                                                return replies.open();
+                                            }
+                                        });
+                            }
+                            // A task that already exists is brought back, not created again - the
+                            // same call
+                            // the CLI makes first, so a stopped task answers the same over the
+                            // socket as at
+                            // a terminal.
+                            final TaskLaunch.Existing existing = launch.startExisting(sink, sink);
+                            if (existing != null && empty(parameters, "prompt") != null) {
+                                org.fuin.porelo.app.NoAgent.requireAgent(
+                                        context, existing.container());
+                            }
+                            // A task brought back with other parts, or whose parts break a rule
+                            // with this
+                            // start, is the contract's error rather than a line among others.
+                            final TaskLaunch.PartsRefused partsRefused = launch.partsRefused();
+                            if (existing != null && partsRefused != null) {
+                                final org.fuin.porelo.gate.review.TaskParts.Broken rule =
+                                        partsRefused.rule();
+                                if (rule == null) {
+                                    throw new VarlinkException(
+                                            INTERFACE + ".RightsChanged", Map.of());
+                                }
+                                throw new VarlinkException(
+                                        INTERFACE + ".StartRuleBroken",
+                                        Map.of("rule", rule.rule(), "detail", rule.detail()));
+                            }
+                            // Options that cannot go together are refused by the launch, first, as
+                            // at the
+                            // command line: no host is looked up and no credential checked for a
+                            // start
+                            // that was never going to be made.
+                            if (existing == null
+                                    && asked.allRepositoriesRefusal() == null
+                                    && asked.readOnlyRefusal() == null
+                                    && asked.resultRefusal() == null
+                                    && asked.givenRefusal() == null
+                                    && asked.sessionEndRefusal() == null) {
+                                // Refused as itself before anything is launched, the credentials
+                                // too: a
+                                // destination nobody declared is a typed answer an interface can
+                                // show, not
+                                // a
+                                // launch line among others. A host never met is a typed refusal,
+                                // before
+                                // anything is made. The host the start will fetch from: the
+                                // upstream it was
+                                // given, as the launch asks it.
+                                // Not for a task that reads every repository: each one's gate names
+                                // a host
+                                // it never met, and only that repository is left out.
+                                final org.fuin.porelo.app.TaskStarting.Refusal refusal =
+                                        starting.refusal(
+                                                projectFile(parameters, context),
+                                                empty(parameters, "repository"),
+                                                address(parameters, "upstream"),
+                                                credentials(parameters),
+                                                asked.allRepositories());
+                                if (refusal
+                                        instanceof
+                                        org.fuin.porelo.app.TaskStarting.UnknownHost(
+                                                String unmet)) {
+                                    throw new VarlinkException(
+                                            INTERFACE + ".UnknownHostKey",
+                                            Map.of(
+                                                    "host",
+                                                    unmet,
+                                                    "hostKeys",
+                                                    org.fuin.porelo.app.HostKeys.offeredBy(
+                                                                    context, unmet)
+                                                            .stream()
+                                                            .map(
+                                                                    org.fuin.porelo.app.HostKeys
+                                                                                    .Offered
+                                                                            ::asMap)
+                                                            .toList(),
+                                                    "detail",
+                                                    "this machine has never met "
+                                                            + unmet
+                                                            + "; confirm its key with TrustHostKey"
+                                                            + " against what its owner publishes, and start again"));
+                                }
+                                if (refusal
+                                        instanceof
+                                        org.fuin.porelo.app.TaskStarting.Undeclared(
+                                                String undeclared)) {
+                                    throw new VarlinkException(
+                                            INTERFACE + ".NoSuchDestination",
+                                            Map.of("name", undeclared));
+                                }
+                                if (!launch.credentialsReady(sink, sink)) {
+                                    containerNameRefused(launch.containerNameTaken());
+                                    credentialRefused(launch.credentialRefusal());
+                                    final Map<String, Object> reply = new LinkedHashMap<>();
+                                    reply.put("container", "");
+                                    reply.put("exitCode", launch.credentialCheckCode());
+                                    reply.put("action", "CREATE");
+                                    reply.put(
+                                            "output",
+                                            replies.streaming()
+                                                    ? List.of()
+                                                    : collected.toString().lines().toList());
+                                    progress.finish(reply);
+                                    replies.last(reply);
+                                    return;
+                                }
+                            }
+                            credentialRefused(launch.credentialRefusal());
+                            final int code;
+                            // What Start did, or the refusal it answered with - on the final reply,
+                            // as the
+                            // contract says.
+                            final String action = existing == null ? "CREATE" : existing.action();
+                            if (existing != null) {
+                                started.set(existing.container());
+                                // Brought back with a prompt, it runs - continuing its session
+                                // where the
+                                // agent can - as a new task with a prompt does. A start that
+                                // ignored it
+                                // would report a run nobody performed.
+                                // An opening text is a new attended task's: one that exists has had
+                                // its
+                                // first turn, or is of another mode, and would silently drop it.
+                                if (existing.code() == 0 && launch.opening() != null) {
+                                    sink.println(
+                                            "porelo: "
+                                                    + existing.container()
+                                                    + " exists, and only a new attended task takes a"
+                                                    + " prompt as its first turn: attach to it, or start"
+                                                    + " a new task");
+                                    sink.flush();
+                                }
+                                code =
+                                        existing.code() != 0
+                                                ? existing.code()
+                                                : launch.opening() != null
+                                                        ? 64
+                                                        : empty(parameters, "prompt") == null
+                                                                ? (!"RUNNING"
+                                                                                        .equals(
+                                                                                                existing
+                                                                                                        .action())
+                                                                                && launch
+                                                                                        .continuesFromInbox(
+                                                                                                existing
+                                                                                                        .container())
+                                                                        ? launch.runAgentFromInbox(
+                                                                                existing
+                                                                                        .container(),
+                                                                                null,
+                                                                                sink,
+                                                                                sink)
+                                                                        : 0)
+                                                                : launch.runAgentInExisting(
+                                                                        existing.container(),
+                                                                        null,
+                                                                        sink,
+                                                                        sink);
+                            } else {
+                                code =
+                                        launch.launch(
+                                                sink,
+                                                sink,
+                                                running -> {
+                                                    started.set(running.container());
+                                                    // Attended, its prompt is its session's first
+                                                    // turn:
+                                                    // kept for that session, and nothing runs now.
+                                                    if (launch.opening() != null) {
+                                                        opened(
+                                                                context,
+                                                                running.container(),
+                                                                launch);
+                                                        return 0;
+                                                    }
+                                                    // With a prompt this is an unattended run and
+                                                    // has to
+                                                    // actually run: a task started over the socket
+                                                    // is as
+                                                    // unattended as one started at a terminal, and
+                                                    // a client
+                                                    // that got "started" for a run nobody performed
+                                                    // would
+                                                    // wait for output that was never going to come.
+                                                    // Without
+                                                    // one, there is no terminal on the far end of a
+                                                    // socket,
+                                                    // so the task is up and that is all.
+                                                    if (empty(parameters, "prompt") == null) {
+                                                        return 0;
+                                                    }
+                                                    final int ran =
+                                                            launch.runAgent(
+                                                                    running.runner(),
+                                                                    running.selected(),
+                                                                    running.container(),
+                                                                    running.environment(),
+                                                                    sink,
+                                                                    sink);
+                                                    // A task that reads its project is stopped and
+                                                    // kept
+                                                    // at its run's end, or removed with rm, as at a
+                                                    // terminal.
+                                                    final int ended =
+                                                            launch.promptEnded(
+                                                                    running.container(),
+                                                                    ran,
+                                                                    sink,
+                                                                    sink);
+                                                    return ran == TaskLaunch.NO_AGENT ? ran : ended;
+                                                });
+                            }
+                            sink.flush();
                             containerNameRefused(launch.containerNameTaken());
                             credentialRefused(launch.credentialRefusal());
+                            final org.fuin.porelo.gate.GitGate.Waiting earlier =
+                                    launch.earlierWork();
+                            if (existing == null && code != 0 && earlier != null) {
+                                // Typed, so an interface offers the waiting work or another name in
+                                // the
+                                // same dialog; nothing was made.
+                                System.out.println(startLine(text(parameters, "task"), "", code));
+                                throw new VarlinkException(
+                                        INTERFACE + ".EarlierWorkWaits",
+                                        Map.of(
+                                                "task",
+                                                text(parameters, "task"),
+                                                "commit",
+                                                earlier.commit(),
+                                                "subject",
+                                                earlier.subject()));
+                            }
+                            final org.fuin.porelo.app.TaskLaunch.BranchTaken taken =
+                                    launch.branchTaken();
+                            if (existing == null && code != 0 && taken != null) {
+                                // Typed, so an interface asks for another branch in the same
+                                // dialog;
+                                // nothing was made.
+                                System.out.println(startLine(text(parameters, "task"), "", code));
+                                throw new VarlinkException(
+                                        INTERFACE + ".BranchTaken",
+                                        Map.of(
+                                                "task",
+                                                taken.task(),
+                                                "branch",
+                                                taken.branch(),
+                                                "detail",
+                                                taken.detail()));
+                            }
+                            final org.fuin.porelo.app.UpstreamProbe.Answer unreadable =
+                                    launch.unreadableUpstream();
+                            if (existing == null && code != 0 && unreadable != null) {
+                                // Typed, as CanStart answers it, so an interface shows the cause
+                                // and its
+                                // fix; nothing was made.
+                                System.out.println(startLine(text(parameters, "task"), "", code));
+                                throw new VarlinkException(
+                                        INTERFACE + ".UpstreamUnreadable",
+                                        Map.of(
+                                                "cause",
+                                                unreadable.cause().name(),
+                                                "detail",
+                                                unreadable.detail(),
+                                                "fix",
+                                                unreadable.fix()));
+                            }
+                            // The one trace a start leaves on the machine: what was output went to
+                            // the
+                            // caller only.
+                            final String container =
+                                    java.util.Objects.requireNonNullElse(started.get(), "");
+                            System.out.println(
+                                    startLine(
+                                            text(parameters, "task"),
+                                            container,
+                                            code,
+                                            launch.hostRefusal()));
                             final Map<String, Object> reply = new LinkedHashMap<>();
-                            reply.put("container", "");
-                            reply.put("exitCode", launch.credentialCheckCode());
-                            reply.put("action", "CREATE");
+                            reply.put("container", container);
+                            reply.put("exitCode", code);
+                            if (launch.nameNote() != null) {
+                                reply.put("nameNote", launch.nameNote());
+                            }
+                            if (launch.startingBranch() != null) {
+                                reply.put("baseBranch", launch.startingBranch().branch());
+                                reply.put("baseSource", launch.startingBranch().source());
+                            }
                             reply.put(
                                     "output",
                                     replies.streaming()
                                             ? List.of()
-                                            : collected.toString().lines().toList());
+                                            : List.of(collected.toString().split("\n", -1)));
+                            if (action != null) {
+                                // A run again is answered only when the agent's run began: a start
+                                // refused
+                                // before it (its opening text, no agent installed, its binary
+                                // refused) left
+                                // the task as it was.
+                                final boolean ranAgain = existing == null || launch.runBegun();
+                                reply.put(
+                                        "action",
+                                        !ranAgain
+                                                        && org.fuin.porelo.app.TaskLaunch.RERUN
+                                                                .equals(action)
+                                                ? "RUNNING"
+                                                : action);
+                            }
+                            final org.fuin.porelo.app.RunResult result = launch.runResult();
+                            if (result != null) {
+                                reply.put("result", result.text());
+                                reply.put("resultKind", result.kind().name());
+                                reply.put("resultCut", result.cut());
+                            }
+                            if (replies.streaming() && launch.runLinesDropped() > 0) {
+                                // Of the run, so it goes where the run's lines go and nowhere else.
+                                progress.stream()
+                                        .send(
+                                                Map.of(
+                                                        "runLine",
+                                                        "porelo: "
+                                                                + launch.runLinesDropped()
+                                                                + " of the run's lines were not sent,"
+                                                                + " read too slowly; Logs has them all"));
+                            }
                             progress.finish(reply);
                             replies.last(reply);
-                            return;
-                        }
-                    }
-                    credentialRefused(launch.credentialRefusal());
-                    final int code;
-                    // What Start did, or the refusal it answered with - on the final reply, as the
-                    // contract says.
-                    final String action = existing == null ? "CREATE" : existing.action();
-                    if (existing != null) {
-                        started.set(existing.container());
-                        // Brought back with a prompt, it runs - continuing its session where the
-                        // agent can - as a new task with a prompt does. A start that ignored it
-                        // would report a run nobody performed.
-                        // An opening text is a new attended task's: one that exists has had its
-                        // first turn, or is of another mode, and would silently drop it.
-                        if (existing.code() == 0 && launch.opening() != null) {
-                            sink.println(
-                                    "porelo: "
-                                            + existing.container()
-                                            + " exists, and only a new attended task takes a"
-                                            + " prompt as its first turn: attach to it, or start"
-                                            + " a new task");
-                            sink.flush();
-                        }
-                        code =
-                                existing.code() != 0
-                                        ? existing.code()
-                                        : launch.opening() != null
-                                                ? 64
-                                                : empty(parameters, "prompt") == null
-                                                        ? (!"RUNNING".equals(existing.action())
-                                                                        && launch
-                                                                                .continuesFromInbox(
-                                                                                        existing
-                                                                                                .container())
-                                                                ? launch.runAgentFromInbox(
-                                                                        existing.container(),
-                                                                        null,
-                                                                        sink,
-                                                                        sink)
-                                                                : 0)
-                                                        : launch.runAgentInExisting(
-                                                                existing.container(),
-                                                                null,
-                                                                sink,
-                                                                sink);
-                    } else {
-                        code =
-                                launch.launch(
-                                        sink,
-                                        sink,
-                                        running -> {
-                                            started.set(running.container());
-                                            // Attended, its prompt is its session's first turn:
-                                            // kept for that session, and nothing runs now.
-                                            if (launch.opening() != null) {
-                                                opened(context, running.container(), launch);
-                                                return 0;
-                                            }
-                                            // With a prompt this is an unattended run and has to
-                                            // actually run: a task started over the socket is as
-                                            // unattended as one started at a terminal, and a client
-                                            // that got "started" for a run nobody performed would
-                                            // wait for output that was never going to come. Without
-                                            // one, there is no terminal on the far end of a socket,
-                                            // so the task is up and that is all.
-                                            if (empty(parameters, "prompt") == null) {
-                                                return 0;
-                                            }
-                                            final int ran =
-                                                    launch.runAgent(
-                                                            running.runner(),
-                                                            running.selected(),
-                                                            running.container(),
-                                                            running.environment(),
-                                                            sink,
-                                                            sink);
-                                            // A task that reads its project is stopped and kept
-                                            // at its run's end, or removed with rm, as at a
-                                            // terminal.
-                                            final int ended =
-                                                    launch.promptEnded(
-                                                            running.container(), ran, sink, sink);
-                                            return ran == TaskLaunch.NO_AGENT ? ran : ended;
-                                        });
-                    }
-                    sink.flush();
-                    containerNameRefused(launch.containerNameTaken());
-                    credentialRefused(launch.credentialRefusal());
-                    final org.fuin.porelo.gate.GitGate.Waiting earlier = launch.earlierWork();
-                    if (existing == null && code != 0 && earlier != null) {
-                        // Typed, so an interface offers the waiting work or another name in the
-                        // same dialog; nothing was made.
-                        System.out.println(startLine(text(parameters, "task"), "", code));
-                        throw new VarlinkException(
-                                INTERFACE + ".EarlierWorkWaits",
-                                Map.of(
-                                        "task",
-                                        text(parameters, "task"),
-                                        "commit",
-                                        earlier.commit(),
-                                        "subject",
-                                        earlier.subject()));
-                    }
-                    final org.fuin.porelo.app.TaskLaunch.BranchTaken taken = launch.branchTaken();
-                    if (existing == null && code != 0 && taken != null) {
-                        // Typed, so an interface asks for another branch in the same dialog;
-                        // nothing was made.
-                        System.out.println(startLine(text(parameters, "task"), "", code));
-                        throw new VarlinkException(
-                                INTERFACE + ".BranchTaken",
-                                Map.of(
-                                        "task",
-                                        taken.task(),
-                                        "branch",
-                                        taken.branch(),
-                                        "detail",
-                                        taken.detail()));
-                    }
-                    final org.fuin.porelo.app.UpstreamProbe.Answer unreadable =
-                            launch.unreadableUpstream();
-                    if (existing == null && code != 0 && unreadable != null) {
-                        // Typed, as CanStart answers it, so an interface shows the cause and its
-                        // fix; nothing was made.
-                        System.out.println(startLine(text(parameters, "task"), "", code));
-                        throw new VarlinkException(
-                                INTERFACE + ".UpstreamUnreadable",
-                                Map.of(
-                                        "cause",
-                                        unreadable.cause().name(),
-                                        "detail",
-                                        unreadable.detail(),
-                                        "fix",
-                                        unreadable.fix()));
-                    }
-                    // The one trace a start leaves on the machine: what was output went to the
-                    // caller only.
-                    final String container =
-                            java.util.Objects.requireNonNullElse(started.get(), "");
-                    System.out.println(
-                            startLine(
-                                    text(parameters, "task"),
-                                    container,
-                                    code,
-                                    launch.hostRefusal()));
-                    final Map<String, Object> reply = new LinkedHashMap<>();
-                    reply.put("container", container);
-                    reply.put("exitCode", code);
-                    if (launch.nameNote() != null) {
-                        reply.put("nameNote", launch.nameNote());
-                    }
-                    if (launch.startingBranch() != null) {
-                        reply.put("baseBranch", launch.startingBranch().branch());
-                        reply.put("baseSource", launch.startingBranch().source());
-                    }
-                    reply.put(
-                            "output",
-                            replies.streaming()
-                                    ? List.of()
-                                    : List.of(collected.toString().split("\n", -1)));
-                    if (action != null) {
-                        // A run again is answered only when the agent's run began: a start refused
-                        // before it (its opening text, no agent installed, its binary refused) left
-                        // the task as it was.
-                        final boolean ranAgain = existing == null || launch.runBegun();
-                        reply.put(
-                                "action",
-                                !ranAgain && org.fuin.porelo.app.TaskLaunch.RERUN.equals(action)
-                                        ? "RUNNING"
-                                        : action);
-                    }
-                    final org.fuin.porelo.app.RunResult result = launch.runResult();
-                    if (result != null) {
-                        reply.put("result", result.text());
-                        reply.put("resultKind", result.kind().name());
-                        reply.put("resultCut", result.cut());
-                    }
-                    if (replies.streaming() && launch.runLinesDropped() > 0) {
-                        // Of the run, so it goes where the run's lines go and nowhere else.
-                        progress.stream()
-                                .send(
-                                        Map.of(
-                                                "runLine",
-                                                "porelo: "
-                                                        + launch.runLinesDropped()
-                                                        + " of the run's lines were not sent,"
-                                                        + " read too slowly; Logs has them all"));
-                    }
-                    progress.finish(reply);
-                    replies.last(reply);
-                });
+                        }));
     }
 
     /**
@@ -2243,5 +2316,22 @@ final class TaskMethods {
         all.put("commit", "");
         all.put("missing", java.util.List.of());
         return all;
+    }
+
+    /**
+     * Answers a start that would bring an agent into a task started without one as the contract's
+     * {@code NoAgent}, naming the task, wherever in the start it is refused.
+     *
+     * @param method The method.
+     * @return It, its refusal of an agent mapped.
+     */
+    static VarlinkServer.Method refusingAnAgent(final VarlinkServer.Method method) {
+        return (parameters, replies) -> {
+            try {
+                method.call(parameters, replies);
+            } catch (org.fuin.porelo.app.NoAgent refused) {
+                throw new VarlinkException(INTERFACE + ".NoAgent", Map.of("task", refused.task()));
+            }
+        };
     }
 }

@@ -51,7 +51,7 @@ Each start rule is checked before anything is made and refused as `StartRuleBrok
 | Rule | Named by |
 |---|---|
 | Own project only: a task's place is a push or pull request of a repository of its own project, and it starts tasks of its own project. | `PlaceUnreadable` (`NotInProject`, or `NoSuchPush` for a name nothing of its project waits under) and `ProjectNotItsOwn`, not `StartRuleBroken` |
-| A task reading another task's work gets nothing that leads out: no project services, no `push`, no added credentials, no clearance of `allow` or `off`. | `foreignWorkLeadsOut` |
+| A task reading another task's work gets nothing that leads out: no project services, no `push`, no added credentials, no clearance of `allow` or `off`. The one exception is a start with no agent and no right ([trying waiting work](commands-details.md#trying-waiting-work-without-an-agent)), which gets the project's services, still with no credential. | `foreignWorkLeadsOut` |
 | Another task's work has no default rights: a start there names them. | `foreignWorkNamesNoRights` |
 | A judgment only at another task's work: never over its own, nor in a workspace with no waiting push to discard (`readOnly`, `allRepositories`, `none`). | `rejectOverOwnWork` |
 | No judgment beside `push`. | `rejectWithPush` |

@@ -5373,6 +5373,7 @@ class TaskRunCommandTest {
                                 null,
                                 false,
                                 false,
+                                false,
                                 false)
                         .atAnothersWork();
         final PoreloContext context = countingContext(dir);
@@ -5540,7 +5541,8 @@ class TaskRunCommandTest {
                         List.of(),
                         true,
                         TaskParts.Account.AUTHOR,
-                        java.util.Set.of(org.fuin.porelo.gate.review.Right.REPLY));
+                        java.util.Set.of(org.fuin.porelo.gate.review.Right.REPLY),
+                        false);
 
         assertThat(gateStartedFor(dir, withoutPush))
                 .as("the gate's recorded command line")
@@ -6832,6 +6834,33 @@ class TaskRunCommandTest {
         assertThat(err.toString())
                 .contains("could not prepare the agent's files")
                 .doesNotContain("is started attended");
+        assertThat(execCalls).as("the shell it went into").hasSize(1);
+    }
+
+    @Test
+    void aStartWithoutAnAgentSelectsNoneAndPreparesNoAgentFiles(@TempDir Path dir)
+            throws IOException {
+
+        // The machine's one agent fails its setup, so a start that prepared its files would say so.
+        final PoreloContext context = countingContext(dir);
+        Files.writeString(
+                context.paths().xdg().data().resolve("agents/preview.yaml.setup-fails"), "");
+
+        final int started =
+                execute(
+                        context,
+                        "task",
+                        "start",
+                        "-p",
+                        projectFile(dir, MINIMAL),
+                        "--no-gate",
+                        "--no-agent");
+
+        assertThat(started).as("started: %s", err).isZero();
+        assertThat(err.toString())
+                .as("no agent's files are prepared")
+                .doesNotContain("could not prepare the agent's files");
+        assertThat(out.toString() + err).as("no agent is chosen").doesNotContain("agent preview");
         assertThat(execCalls).as("the shell it went into").hasSize(1);
     }
 
@@ -11332,6 +11361,103 @@ class TaskRunCommandTest {
         assertThat(runner.lines())
                 .as("refused before anything is made")
                 .noneMatch(line -> line.contains(" create "));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "--agent=stub",
+                "--provider=stub",
+                "--credential-type=token",
+                "--prompt=do it",
+                "--model=small",
+                "--effort=low",
+                "--subagents=1",
+                "--max-turns=3",
+                "--result=out.txt",
+                "--token-hours=2",
+                "--end-with-agent",
+                "--right=push",
+                "--credential=entry=https://forge.example",
+                "--attach=agent"
+            })
+    void aStartWithoutAnAgentRefusesWhatOnlyAnAgentOrARightUses(String option, @TempDir Path dir)
+            throws IOException {
+
+        final int code =
+                execute(
+                        context(dir, true),
+                        "task",
+                        "start",
+                        "--no-agent",
+                        option,
+                        "-p",
+                        projectFile(dir, MINIMAL));
+
+        assertThat(code).as("a usage error: %s", err).isEqualTo(64);
+        assertThat(err.toString())
+                .contains("--no-agent starts no agent and holds no right, so it takes no")
+                .contains(option.split("=")[0]);
+        assertThat(runner.lines())
+                .as("refused before anything is made")
+                .noneMatch(line -> line.contains(" create "));
+    }
+
+    @Test
+    void aJsonAnswerIsOnlyForADetachedStart(@TempDir Path dir) throws IOException {
+        final int code =
+                execute(
+                        context(dir, true),
+                        "task",
+                        "start",
+                        "--no-agent",
+                        "--json",
+                        "-p",
+                        projectFile(dir, MINIMAL));
+
+        assertThat(code).as("a usage error: %s", err).isEqualTo(64);
+        assertThat(err.toString()).contains("--json answers a detached start only");
+    }
+
+    @Test
+    void aDetachedJsonAnswerNamesTheContainerThatAttachAndStopTake(@TempDir Path dir)
+            throws IOException {
+        final int code =
+                execute(
+                        countingContext(dir),
+                        "task",
+                        "start",
+                        "-p",
+                        projectFile(dir, MINIMAL),
+                        "--no-gate",
+                        "--no-agent",
+                        "--detach",
+                        "--json");
+
+        assertThat(code).as("started: %s", err).isZero();
+        assertThat(out.toString().strip())
+                .as("standard output holds the one answer alone")
+                .startsWith("{\"task\":\"porelo-")
+                .doesNotContain("\n")
+                .contains("\"mode\":\"SHELL\"", "\"noAgent\":true");
+    }
+
+    @Test
+    void aPushPinnedToAnAbbreviatedCommitIsRefused(@TempDir Path dir) throws IOException {
+        final int code =
+                execute(
+                        context(dir, true),
+                        "task",
+                        "start",
+                        "--no-agent",
+                        "--place",
+                        "push:other@abc1234",
+                        "-p",
+                        projectFile(dir, MINIMAL));
+
+        assertThat(code).as("a usage error: %s", err).isEqualTo(64);
+        assertThat(err.toString()).contains("names the commit whole");
+        assertThat(runner.lines()).noneMatch(line -> line.contains(" create "));
     }
 
     /** A project with a second repository, whose main a read-only task on it is given. */

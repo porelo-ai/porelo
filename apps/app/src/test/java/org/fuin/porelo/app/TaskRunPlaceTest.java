@@ -122,7 +122,8 @@ class TaskRunPlaceTest {
         profile(state);
         RunPlace.recordParts(
                 state,
-                new TaskParts.Asked(null, null, null, null, false, true, false).withoutGate());
+                new TaskParts.Asked(null, null, null, null, false, true, false, false)
+                        .withoutGate());
         runner.answering("ps", row(true));
 
         assertThat(rows().getFirst())

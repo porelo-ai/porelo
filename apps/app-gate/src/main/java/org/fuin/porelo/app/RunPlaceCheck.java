@@ -90,12 +90,36 @@ public final class RunPlaceCheck {
          *
          * @param repository Its repository by key or full name, or {@code null} for the task's own.
          * @param name The push's name.
+         * @param commit The full commit the push's head must still be, or {@code null} for whatever
+         *     it is: a start that tries reviewed work names the commit that was reviewed.
          */
-        record GatePush(@Nullable String repository, String name) implements Place {
+        record GatePush(@Nullable String repository, String name, @Nullable String commit)
+                implements Place {
 
             /** Constructor. */
             public GatePush {
                 Objects.requireNonNull(name, "name");
+            }
+
+            /**
+             * Tells whether a commit is named whole, as a pin compares it: 40 or 64 lower-case hex
+             * digits, never an abbreviation another commit could share.
+             *
+             * @param commit The commit as given.
+             * @return Whether it is a full object name.
+             */
+            public static boolean fullCommit(final String commit) {
+                return commit.matches("[0-9a-f]{40}|[0-9a-f]{64}");
+            }
+
+            /**
+             * A push named without a commit.
+             *
+             * @param repository Its repository, or {@code null} for the task's own.
+             * @param name The push's name.
+             */
+            public GatePush(final @Nullable String repository, final String name) {
+                this(repository, name, null);
             }
         }
 
@@ -341,7 +365,9 @@ public final class RunPlaceCheck {
             starts.checked(task, at, ref);
             return new StartParts(asked, parts, at);
         }
-        if (gated && place instanceof Place.GatePush(String given, String name) && pushName(name)) {
+        if (gated
+                && place instanceof Place.GatePush(String given, String name, String pin)
+                && pushName(name)) {
             final @Nullable StartParts anothers =
                     atAnothersPush(
                             projectFile,
@@ -350,10 +376,18 @@ public final class RunPlaceCheck {
                             asked,
                             given,
                             name,
+                            pin,
                             recorded,
                             parts -> keeps(parts, addedCredentials, clearance));
             if (anothers != null) {
                 return anothers;
+            }
+            if (pin != null) {
+                throw new Refused(
+                        Refusal.invalid(
+                                "place",
+                                "a commit is named only for another task's waiting push, not for"
+                                        + " the task's own"));
             }
         }
         final TaskParts parts = gated ? asked.atOwnWork() : asked.withoutGate();
@@ -367,7 +401,8 @@ public final class RunPlaceCheck {
                     parts,
                     ownPullRequest(projectFile, task, repository, gated, parts, branch));
         }
-        if (place instanceof Place.GatePush(String ignored, String name) && !pushName(name)) {
+        if (place instanceof Place.GatePush(String ignored, String name, String unused)
+                && !pushName(name)) {
             throw new Refused(Refusal.invalid("place", "'" + name + "' is no gate push's name"));
         }
         final Project project;
@@ -557,7 +592,7 @@ public final class RunPlaceCheck {
 
     private @Nullable Refusal refusal(
             final Project project, final RunPlace own, final Place place, final boolean gated) {
-        if (place instanceof Place.GatePush(String given, String name)) {
+        if (place instanceof Place.GatePush(String given, String name, String pin)) {
             final String named = named(project, own.repository(), given);
             // A task without a gate has no push of its own: every push it names is another's.
             if (!gated || !ownPush(own, named, name)) {
@@ -582,6 +617,7 @@ public final class RunPlaceCheck {
             final TaskParts.Asked asked,
             final @Nullable String given,
             final String name,
+            final @Nullable String pin,
             final Supplier<@Nullable TaskParts> recorded,
             final java.util.function.Consumer<TaskParts> rules) {
         final Project project;
@@ -608,7 +644,7 @@ public final class RunPlaceCheck {
         final TaskParts parts = anothersWork(asked, recorded);
         // Porelo's own rules before the gate is asked what waits there.
         rules.accept(parts);
-        return new StartParts(asked, parts, anothersPush(project, parts, pushed, name));
+        return new StartParts(asked, parts, anothersPush(project, parts, pushed, name, pin), pin);
     }
 
     /** The repository a gate push names, by its key or its full name: null for the project's. */
@@ -637,7 +673,8 @@ public final class RunPlaceCheck {
             final Project project,
             final TaskParts parts,
             final @Nullable String repository,
-            final String name) {
+            final String name,
+            final @Nullable String pin) {
         if (!ofTheProject(project, repository)) {
             // The name given is not repeated: it is none of the project's.
             throw new Refused(
@@ -647,8 +684,8 @@ public final class RunPlaceCheck {
                                     + project.name()
                                     + "'s; a task reads a waiting push of its own project only"));
         }
-        if (RunPlace.waitingHead(context, project.name(), repository, name).isEmpty()
-                || !recordedPusher(project, name)) {
+        final String head = RunPlace.waitingHead(context, project.name(), repository, name);
+        if (head.isEmpty() || !recordedPusher(project, name)) {
             throw new Refused(
                     unreadable(
                             PlaceUnreadable.Reason.NO_SUCH_PUSH,
@@ -657,6 +694,16 @@ public final class RunPlaceCheck {
                                     + " under '"
                                     + name
                                     + "'"));
+        }
+        // The reviewed commit, compared whole: what is tried is what was read, or nothing starts.
+        if (pin != null && !pin.equals(head)) {
+            throw new Refused(
+                    unreadable(
+                            PlaceUnreadable.Reason.MOVED_SINCE_REVIEW,
+                            "the push '"
+                                    + name
+                                    + "' has moved since the commit named; its head is now "
+                                    + head));
         }
         return new RunPlace(parts, repository, name);
     }

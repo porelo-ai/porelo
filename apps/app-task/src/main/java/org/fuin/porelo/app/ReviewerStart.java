@@ -54,10 +54,10 @@ final class ReviewerStart {
      * @param parts The parts the task records.
      * @param declared Every one the project names, resolved.
      * @param <V> What each resolves to.
-     * @return None for a task without the project's services, else all of them.
+     * @return None without an agent or the project's services, else all of them.
      */
     static <V> Map<String, V> credentials(final TaskParts parts, final Map<String, V> declared) {
-        return serviced(parts) ? declared : Map.of();
+        return serviced(parts) && !parts.noAgent() ? declared : Map.of();
     }
 
     /**

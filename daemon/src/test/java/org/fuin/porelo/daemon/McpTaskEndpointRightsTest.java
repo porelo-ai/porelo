@@ -119,7 +119,12 @@ class McpTaskEndpointRightsTest {
     /** Its own work with the rights named, and the project's services, as its own pushes. */
     private static TaskParts ownWorkWith(final Right... rights) {
         return new TaskParts(
-                TaskParts.Workspace.OWN, List.of(), true, TaskParts.Account.AUTHOR, Set.of(rights));
+                TaskParts.Workspace.OWN,
+                List.of(),
+                true,
+                TaskParts.Account.AUTHOR,
+                Set.of(rights),
+                false);
     }
 
     private static Map<String, Object> start() {
@@ -344,7 +349,8 @@ class McpTaskEndpointRightsTest {
                 List.of(),
                 false,
                 TaskParts.Account.AUTHOR,
-                Set.of(Right.START, Right.PUSH, Right.REPLY));
+                Set.of(Right.START, Right.PUSH, Right.REPLY),
+                false);
     }
 
     @Test

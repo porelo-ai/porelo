@@ -1307,6 +1307,60 @@ public final class PoreloDaemon {
     }
 
     /**
+     * Returns why a Start without an agent is wrong use, in the words the command line says it
+     * with, or {@code null} when it is none: such a start names nothing only an agent or a right
+     * uses, and its mode is SHELL or none.
+     *
+     * @param parameters The call's parameters.
+     * @return The refusal, or {@code null}.
+     */
+    static @Nullable String noAgentRefused(Map<String, Object> parameters) {
+        final Object given = parameters.get("noAgent");
+        if (given != null && !(given instanceof Boolean)) {
+            return "noAgent takes true or false";
+        }
+        if (!Boolean.TRUE.equals(given)) {
+            return null;
+        }
+        final java.util.List<String> named = new java.util.ArrayList<>();
+        for (final String each :
+                java.util.List.of(
+                        "agent",
+                        "provider",
+                        "credentialType",
+                        "prompt",
+                        "model",
+                        "effort",
+                        "subagents",
+                        "credentials",
+                        "waitForSignIn",
+                        "maxTurns",
+                        "result",
+                        "tokenHours")) {
+            final Object value = parameters.get(each);
+            if (value != null
+                    && !Boolean.FALSE.equals(value)
+                    && !(value instanceof Map<?, ?> map && map.isEmpty())) {
+                named.add(each);
+            }
+        }
+        if (Boolean.TRUE.equals(parameters.get("endWithAgent"))) {
+            named.add("endWithAgent");
+        }
+        if (parameters.get("rights") instanceof java.util.List<?> rights && !rights.isEmpty()) {
+            named.add("rights");
+        }
+        final Object mode = parameters.get("mode");
+        if (mode != null && !"SHELL".equals(mode)) {
+            named.add("mode " + mode);
+        }
+        return named.isEmpty()
+                ? null
+                : "noAgent starts no agent and holds no right, so it takes no "
+                        + String.join(", ", named);
+    }
+
+    /**
      * Says why a start's number of subagents is refused, as the command line refuses it.
      *
      * @param parameters The call's parameters.

@@ -48,7 +48,7 @@ class RunPlacesTest {
 
     /** The parts a start at another task's pull request records, naming reply alone. */
     private static final TaskParts READS_REPLY =
-            new TaskParts.Asked(Set.of(Right.REPLY), null, null, null, false, false, false)
+            new TaskParts.Asked(Set.of(Right.REPLY), null, null, null, false, false, false, false)
                     .atAnothersWork();
 
     private static final Map<String, Object> OWN = Map.of("ownPullRequest", true);

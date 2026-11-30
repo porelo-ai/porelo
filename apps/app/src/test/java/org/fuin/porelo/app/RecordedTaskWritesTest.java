@@ -46,7 +46,8 @@ class RecordedTaskWritesTest {
                     List.of(),
                     true,
                     TaskParts.Account.AUTHOR,
-                    Set.of(Right.PUSH, Right.REPLY, Right.OPEN_THREADS));
+                    Set.of(Right.PUSH, Right.REPLY, Right.OPEN_THREADS),
+                    false);
 
     private static final TaskParts READER =
             new TaskParts(
@@ -54,7 +55,8 @@ class RecordedTaskWritesTest {
                     List.of(),
                     false,
                     TaskParts.Account.REVIEW,
-                    Set.of(Right.REPLY, Right.OPEN_THREADS));
+                    Set.of(Right.REPLY, Right.OPEN_THREADS),
+                    false);
 
     private final Map<String, TaskParts> parts = new HashMap<>();
     private final Map<String, RunPlace> places = new HashMap<>();
@@ -200,7 +202,8 @@ class RecordedTaskWritesTest {
                         List.of(),
                         true,
                         TaskParts.Account.AUTHOR,
-                        Set.of(Right.PUSH, Right.REPLY)),
+                        Set.of(Right.PUSH, Right.REPLY),
+                        false),
                 "shop-2");
 
         assertThat(writes.may(CONTAINER, OWN, COMMENT)).as("no openThreads").isFalse();
@@ -216,7 +219,8 @@ class RecordedTaskWritesTest {
                         List.of(),
                         true,
                         TaskParts.Account.AUTHOR,
-                        Set.of(Right.PUSH));
+                        Set.of(Right.PUSH),
+                        false);
         recorded(OWN_WORK, "shop-2");
         places.put(
                 CONTAINER,

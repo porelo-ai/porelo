@@ -12,6 +12,79 @@ import org.junit.jupiter.api.Test;
 class TaskPartsTest {
 
     @Test
+    void aForeignStartWithoutAnAgentOrRightsKeepsProjectServices() {
+        final TaskParts parts =
+                new TaskParts(
+                        TaskParts.Workspace.FOREIGN,
+                        List.of(),
+                        true,
+                        TaskParts.Account.AUTHOR,
+                        Set.of(),
+                        true);
+        assertThat(parts.broken()).as("services without an agent or rights").isEmpty();
+        for (final Right right : Right.values()) {
+            final TaskParts holding =
+                    new TaskParts(
+                            TaskParts.Workspace.FOREIGN,
+                            List.of(),
+                            true,
+                            TaskParts.Account.AUTHOR,
+                            Set.of(right),
+                            true);
+            assertThat(holding.broken())
+                    .as("services beside %s", right)
+                    .contains(new TaskParts.Broken("foreignWorkLeadsOut", "projectServices"));
+        }
+        assertThat(
+                        new TaskParts(
+                                        TaskParts.Workspace.FOREIGN,
+                                        List.of(),
+                                        true,
+                                        TaskParts.Account.AUTHOR,
+                                        Set.of(),
+                                        false)
+                                .broken())
+                .as("services beside an agent")
+                .contains(new TaskParts.Broken("foreignWorkLeadsOut", "projectServices"));
+        assertThat(
+                        new TaskParts(
+                                        TaskParts.Workspace.FOREIGN,
+                                        List.of(),
+                                        false,
+                                        TaskParts.Account.AUTHOR,
+                                        Set.of(Right.PUSH),
+                                        true)
+                                .broken())
+                .as("push remains refused without services")
+                .contains(new TaskParts.Broken("foreignWorkLeadsOut", "push"));
+    }
+
+    @Test
+    void thePartsRecordKeepsNoAgentAndLandedWorkCopiesKeepIt() {
+        final TaskParts parts =
+                new TaskParts(
+                        TaskParts.Workspace.FOREIGN,
+                        List.of(),
+                        true,
+                        TaskParts.Account.AUTHOR,
+                        Set.of(),
+                        true);
+        assertThat(parts.document()).as("the switch is recorded").containsEntry("noAgent", true);
+        assertThat(TaskParts.of(parts.document()).noAgent()).as("read back").isTrue();
+        assertThat(parts.readingLanded(List.of("other")).noAgent()).as("copied parts").isTrue();
+    }
+
+    @Test
+    void anOldPartsRecordReadsNoAgentAsFalseAndAMalformedSwitchIsRefused() {
+        final Map<String, Object> old = new LinkedHashMap<>(TaskParts.ownWork().document());
+        old.remove("noAgent");
+        assertThat(TaskParts.of(old).noAgent()).as("an old task may have an agent").isFalse();
+        assertThatThrownBy(() -> TaskParts.of(with(old, "noAgent", "true")))
+                .as("a malformed switch never grants the service exception")
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void aStartNamingNoPartGetsOwnWorkServicesPushReplyAndNoJudgment() {
         final TaskParts parts = TaskParts.ownWork();
 
@@ -132,6 +205,9 @@ class TaskPartsTest {
         for (final String member : Set.copyOf(whole.keySet())) {
             final Map<String, Object> lacking = new LinkedHashMap<>(whole);
             lacking.remove(member);
+            if (member.equals("noAgent")) {
+                continue;
+            }
             assertThatThrownBy(() -> TaskParts.of(lacking))
                     .as("a record without " + member)
                     .isInstanceOf(IllegalArgumentException.class);

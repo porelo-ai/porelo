@@ -342,7 +342,33 @@ A reapproval keeps what you put beside the copy, such as `projects/NAME/<reposit
 made. Any `--right` replaces the default rights, `push` and `reply`; `--write-as` is taken only at a pull request,
 `author` when absent. `URL` is a pull request's https address, `own` the pull request from the task's own branch,
 `push:NAME` a gate push, the task's own by default and another task's waiting one, which names its rights, by its
-name.
+name. `push:NAME@COMMIT` takes another task's waiting push only while its head is that full commit (40 or 64
+lower-case hex digits), and is refused as `PlaceUnreadable: MovedSinceReview` (exit 69, nothing made) once it has
+moved: what is started is what was reviewed.
+
+#### Trying waiting work without an agent
+
+`porelo task start PROJECT --place push:NAME@COMMIT --no-agent` starts a task at another task's waiting push to build
+and test that work in the project's own container setup before approving it. Its workspace is the push's head,
+frozen and read only; it has the project's image and limits, and, as the task that built the work had them, the
+project's egress, repository broker and host services, but no credential. It has no agent, no agent files, no
+provider credential, provider proxy or phantom token, no MCP endpoint and no right, so the gate takes no push from it
+and nothing it holds reaches the account's vault or daemon. A shell is attached; run the build or the tests there
+and read their output and exit as they come: Porelo draws no verdict from them. The start is held to the commit
+named: when the push moved before its run pinned it, the task is removed again and the start ends with exit 69,
+`MovedSinceReview`. `porelo task attach TASK` brings the
+shell back, and `porelo task stop TASK` or `porelo task remove TASK` ends it.
+
+`--no-agent` is refused, exit 64 and nothing made, beside `--agent`, `--provider`, `--credential-type`, `--prompt`,
+`--model`, `--effort`, `--subagents`, `--max-turns`, `--result`, `--token-hours`, `--end-with-agent`, `--credential`,
+`--right` and an `--attach` other than `shell`; `--work` and `--given` stay, for the person who tries it. No agent can
+ever be started in such a task: an attach, a prompt or an inbox run that would start one is refused as
+`porelo: NoAgent: task NAME was started without an agent; attach a shell`, exit 64.
+
+With `--detach --json`, standard output holds one JSON object once the task stands, `{"task": CONTAINER, "commit": the
+frozen head, "mode": "SHELL", "noAgent": true}` (CONTAINER as `porelo task list` shows it, which `porelo task
+attach`, `stop` and `remove` take as given), and what the start says goes to standard error; `--json` is refused
+without `--detach`.
 
 A refusal is printed by its name: exit code 64 for what was typed (a right, account or
 place of another shape, a pull request for a task without a gate, `--write-as` at no pull request), and for a

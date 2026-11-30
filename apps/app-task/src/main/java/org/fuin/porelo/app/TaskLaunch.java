@@ -1295,6 +1295,19 @@ public final class TaskLaunch {
     }
 
     /**
+     * Returns the refusal of a start without an agent beside what only an agent or a right uses, in
+     * the words every interface says it with: such a start brings no agent and holds no right, and
+     * its project services hold only while both stay so.
+     *
+     * @param named The options given beside it.
+     * @return The sentence.
+     */
+    public static String noAgentBeside(final java.util.List<String> named) {
+        return "--no-agent starts no agent and holds no right, so it takes no "
+                + String.join(", ", named);
+    }
+
+    /**
      * Returns the refusal of {@code --all-repositories} beside options that name one repository or
      * its gate, in the words every interface says it with.
      *
@@ -2148,6 +2161,11 @@ public final class TaskLaunch {
                     .isEmpty())
                 new TaskReservations(context).checkClaim(project.name(), request.task(), container);
             return null;
+        }
+        if (request.prompt() != null
+                || opening() != null
+                || !goingIn && continuesFromInbox(container)) {
+            NoAgent.requireAgent(context, container);
         }
         if (request.shortName() != null) {
             final java.util.Optional<String> immutable =
@@ -3731,7 +3749,7 @@ public final class TaskLaunch {
                         + repository.name()
                         + (repository.name().equals(project.name()) ? " (the project's own)" : ""));
         final AgentChoice.Wanted wanted = AgentChoice.wanted(request.agentName(), repository);
-        if (wanted.source() == AgentChoice.Source.REPOSITORY) {
+        if (wanted.source() == AgentChoice.Source.REPOSITORY && !startParts.parts().noAgent()) {
             out.println("agent          " + wanted.name() + " (named for the repository)");
         }
         out.println("security class " + project.securityClass().name().toLowerCase());
@@ -3873,7 +3891,19 @@ public final class TaskLaunch {
         if (request.dryRun()) {
             try (InstalledAgents agents = context.agents()) {
                 final AgentChoice.Choice choice =
-                        AgentChoice.considerAgent(context, agents, request.agentName(), repository);
+                        startParts.parts().noAgent()
+                                // None is asked for, so none is looked for.
+                                ? new AgentChoice.Choice(
+                                        null,
+                                        null,
+                                        "",
+                                        AgentChoice.Source.OPTION,
+                                        java.util.List.of())
+                                : AgentChoice.considerAgent(
+                                        context, agents, request.agentName(), repository);
+                if (startParts.parts().noAgent()) {
+                    out.println("agent          none, started with --no-agent");
+                }
                 // The provider it was found signed in to is the one its model is settled for.
                 decision = choice;
                 sayFoundWarnings(choice, err);
@@ -4607,7 +4637,8 @@ public final class TaskLaunch {
             // when it does, the gateway is told the route before the broker starts, with its key
             // kept where the broker reads it.
             final McpWiring.Endpoint mcp =
-                    McpWiring.open(context, container, project.name()).orElse(null);
+                    McpWiring.open(context, container, project.name(), startParts.parts())
+                            .orElse(null);
             CredentialWiring.McpRoute mcpRoute = null;
             if (mcp != null) {
                 mcpRoute =
@@ -4938,7 +4969,7 @@ public final class TaskLaunch {
                 // Taken only once its key is kept, which is what has a removal end it: taken
                 // earlier, a start that failed on the way left it live until its certificate ran
                 // out.
-                if (workspace != null && host.present()) {
+                if (workspace != null && host.present() && !startParts.parts().noAgent()) {
                     if (!unsigned.isEmpty()) {
                         throw new TaskCertification.Refused(
                                 "this host makes a task's forge token only when the task's key is"
@@ -4965,7 +4996,10 @@ public final class TaskLaunch {
                 } catch (java.io.IOException ex) {
                     out.println("trace     the certificate is not kept: " + ex.getMessage());
                 }
-            } else if (workspace != null && host.present() && startsUncertified(err)) {
+            } else if (workspace != null
+                    && host.present()
+                    && !startParts.parts().noAgent()
+                    && startsUncertified(err)) {
                 // The host's test mode, said and agreed to above: an empty input asks for it, and
                 // the host refuses it unless its root's switch holds.
                 final String forgeToken = host.startUncertified(request.task());
@@ -5018,6 +5052,16 @@ public final class TaskLaunch {
                 if (unmoved != null) {
                     cleanUp(runner, container, 69, false, out, err);
                     throw new RunStartRefused(new RunStarts.Refused(unmoved, null));
+                }
+                // The push may have moved between the start's check and its run's pin: the head
+                // pinned is the one compared, so a commit nobody named is never what is tried.
+                final String moved =
+                        movedSinceNamed(
+                                context.paths().tasks().containerState(container),
+                                startParts.commit());
+                if (moved != null) {
+                    cleanUp(runner, container, 69, false, out, err);
+                    throw new RunStartRefused(new RunStarts.Refused(moved, null));
                 }
             }
 
@@ -5178,6 +5222,35 @@ public final class TaskLaunch {
      * @return Why the workspace could not be moved, naming it, or {@code null} when it stands at
      *     the head or the place is no reviewer's.
      */
+    /**
+     * Says why a run pinned at another head than the commit its start named does not go on, as the
+     * gate's refusal of a push that moved since its review.
+     *
+     * @param state The task's state directory, where its run recorded the head it pinned.
+     * @param commit The commit the start named, or {@code null} when it named none.
+     * @return The refusal, or {@code null} when none was named or the pinned head is it.
+     */
+    static @Nullable String movedSinceNamed(final Path state, final @Nullable String commit) {
+        if (commit == null) {
+            return null;
+        }
+        final @Nullable RunPlace recorded = RunPlace.readFrom(state);
+        final RunPlace.@Nullable Pin pin = recorded == null ? null : recorded.pinned();
+        final String head = pin == null ? "" : pin.head();
+        if (commit.equals(head)) {
+            return null;
+        }
+        return org.fuin.porelo.wire.Json.write(
+                java.util.Map.of(
+                        "refused",
+                        "PlaceUnreadable",
+                        "reason",
+                        "MovedSinceReview",
+                        "detail",
+                        "the push has moved since the commit named; its run was pinned at "
+                                + (head.isEmpty() ? "no head" : head)));
+    }
+
     private @Nullable String atPinnedHead(
             final TaskRunner runner,
             final String container,
@@ -5252,6 +5325,7 @@ public final class TaskLaunch {
             java.util.Map<String, String> environment,
             PrintWriter out,
             PrintWriter err) {
+        NoAgent.requireAgent(context, container);
         if (runPrompt() == null) {
             return runAgentSteps(runner, selected, container, environment, out, err);
         }
@@ -5650,6 +5724,7 @@ public final class TaskLaunch {
             @Nullable String prompt,
             PrintWriter out,
             PrintWriter err) {
+        NoAgent.requireAgent(context, container);
         inboxPrompt = prompt;
         final org.fuin.porelo.wire.TaskProfile profile =
                 org.fuin.porelo.wire.TaskProfile.readFrom(
@@ -6012,6 +6087,11 @@ public final class TaskLaunch {
 
     @Nullable
     private InstalledAgent select(InstalledAgents agents) {
+        // A start without an agent selects none, so nothing after builds, places, buys or brokers
+        // one: every later step already takes no agent as a task with none.
+        if (startParts.parts().noAgent()) {
+            return null;
+        }
         if (chosenAgent[0] != null) {
             return agents.require(chosenAgent[0]);
         }
