@@ -51,7 +51,7 @@ class CommentIntakeTaskTest {
             throws Exception {
         // The thread shows the task as its channel names it; its rights are recorded by container.
         final List<Kept> kept =
-                intake.takeAsTask(CONTAINER, new Task("shop-2"), SHOP, List.of(COMMENT));
+                intake.takeAsTask(CONTAINER, new Task("shop-2"), SHOP, List.of(COMMENT), false);
 
         assertThat(kept)
                 .as("kept as the task")
@@ -70,7 +70,11 @@ class CommentIntakeTaskTest {
         assertThatThrownBy(
                         () ->
                                 intake.takeAsTask(
-                                        CONTAINER, new Task(CONTAINER), SHOP, List.of(COMMENT)))
+                                        CONTAINER,
+                                        new Task(CONTAINER),
+                                        SHOP,
+                                        List.of(COMMENT),
+                                        false))
                 .isInstanceOfSatisfying(
                         ReviewRefused.class,
                         ex ->
@@ -92,7 +96,8 @@ class CommentIntakeTaskTest {
                                         CONTAINER,
                                         new Task("shop-2"),
                                         SHOP,
-                                        List.of(new ReviewReply(thread, new Body("Fixed.")))))
+                                        List.of(new ReviewReply(thread, new Body("Fixed."))),
+                                        false))
                 .isInstanceOf(ReviewRefused.class);
         assertThat(writes.asked)
                 .as("asked for the reply")
@@ -113,7 +118,8 @@ class CommentIntakeTaskTest {
                                         SHOP,
                                         List.of(
                                                 COMMENT,
-                                                new ReviewReply(elsewhere, new Body("Fixed.")))))
+                                                new ReviewReply(elsewhere, new Body("Fixed."))),
+                                        false))
                 .isInstanceOfSatisfying(
                         ReviewRefused.class,
                         ex ->
@@ -142,7 +148,8 @@ class CommentIntakeTaskTest {
                         CONTAINER,
                         new Task(CONTAINER),
                         SHOP,
-                        List.of(new ForgeReply(thread, new Body("Fixed."))));
+                        List.of(new ForgeReply(thread, new Body("Fixed."))),
+                        false);
 
         assertThat(kept)
                 .as("kept as a reply in that thread")
@@ -162,7 +169,8 @@ class CommentIntakeTaskTest {
                                         CONTAINER,
                                         new Task(CONTAINER),
                                         SHOP,
-                                        List.of(new ForgeReply("1001", new Body("Fixed.")))))
+                                        List.of(new ForgeReply("1001", new Body("Fixed."))),
+                                        false))
                 .isInstanceOf(ReviewRefused.class);
         assertThat(store.kept).as("nothing kept").isEmpty();
     }
@@ -175,7 +183,11 @@ class CommentIntakeTaskTest {
         assertThatThrownBy(
                         () ->
                                 intake.takeAsTask(
-                                        CONTAINER, new Task("shop-2"), SHOP, List.of(COMMENT)))
+                                        CONTAINER,
+                                        new Task("shop-2"),
+                                        SHOP,
+                                        List.of(COMMENT),
+                                        false))
                 .isInstanceOfSatisfying(
                         TaskRightMissing.class,
                         ex -> {
@@ -200,7 +212,8 @@ class CommentIntakeTaskTest {
                                         CONTAINER,
                                         new Task("shop-2"),
                                         SHOP,
-                                        List.of(new ForgeReply(thread, new Body("Fixed.")))))
+                                        List.of(new ForgeReply(thread, new Body("Fixed."))),
+                                        false))
                 .isInstanceOfSatisfying(
                         TaskRightMissing.class,
                         ex ->
@@ -217,7 +230,11 @@ class CommentIntakeTaskTest {
         assertThatThrownBy(
                         () ->
                                 intake.takeAsTask(
-                                        CONTAINER, new Task("shop-2"), OTHER, List.of(COMMENT)))
+                                        CONTAINER,
+                                        new Task("shop-2"),
+                                        OTHER,
+                                        List.of(COMMENT),
+                                        false))
                 .isInstanceOfSatisfying(
                         ReviewRefused.class,
                         ex -> {

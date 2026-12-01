@@ -262,7 +262,7 @@ public final class ReviewComments implements ReviewStore, ReviewCounts {
                                     return now;
                                 }
                                 append(container, journal, stateEntry(push, thread, state, by));
-                                return new ReviewThread(thread, state, now.items(), by.producer());
+                                return new ReviewThread(thread, state, now.items(), by);
                             });
                 });
     }
@@ -571,7 +571,7 @@ public final class ReviewComments implements ReviewStore, ReviewCounts {
 
     private static String itemEntry(final Push push, final @Nullable String id, final Kept kept) {
         final Map<String, @Nullable Object> entry = head("item", push);
-        entry.put("producer", producer(kept.origin().producer()));
+        entry.put("producer", producer(kept.origin()));
         entry.put("id", id);
         entry.put("guid", kept.guid());
         entry.put("thread", kept.thread());
@@ -587,7 +587,7 @@ public final class ReviewComments implements ReviewStore, ReviewCounts {
             final Push push, final String thread, final ThreadState state, final Origin by) {
         final Map<String, @Nullable Object> entry = head("state", push);
         entry.put("thread", thread);
-        entry.put("producer", producer(by.producer()));
+        entry.put("producer", producer(by));
         entry.put(
                 "state",
                 switch (state) {
@@ -607,6 +607,14 @@ public final class ReviewComments implements ReviewStore, ReviewCounts {
         entry.put("head", push.head());
         entry.put("base", push.base());
         return entry;
+    }
+
+    private static Map<String, Object> producer(final Origin origin) {
+        final Map<String, Object> written = new LinkedHashMap<>(producer(origin.producer()));
+        if (origin.unsigned()) {
+            written.put("unsigned", true);
+        }
+        return written;
     }
 
     private static Map<String, Object> producer(final Producer producer) {
@@ -676,8 +684,7 @@ public final class ReviewComments implements ReviewStore, ReviewCounts {
         final String thread = text(entry, "thread");
         return switch (text(entry, "entry")) {
             case "item" -> {
-                final Origin origin =
-                        Origin.of(producer(object(entry.get("producer"), "producer")));
+                final Origin origin = origin(object(entry.get("producer"), "producer"));
                 final ReviewItem item = item(object(entry.get("item"), "item"), thread);
                 yield new ItemEntry(
                         push,
@@ -695,9 +702,21 @@ public final class ReviewComments implements ReviewStore, ReviewCounts {
                                 case "resolved" -> ThreadState.RESOLVED;
                                 default -> throw new IllegalArgumentException("an unknown state");
                             },
-                            producer(object(entry.get("producer"), "producer")));
+                            origin(object(entry.get("producer"), "producer")));
             default -> throw new IllegalArgumentException("an unknown entry");
         };
+    }
+
+    private static Origin origin(final Map<?, ?> producer) {
+        final Producer who = producer(producer);
+        final Object unsigned = producer.get("unsigned");
+        if (unsigned == null) {
+            return Origin.of(who);
+        }
+        if (!Boolean.TRUE.equals(unsigned)) {
+            throw new IllegalArgumentException("an unsigned mark is true or absent");
+        }
+        return Origin.unsigned(who);
     }
 
     private static Producer producer(final Map<?, ?> producer) {
@@ -817,7 +836,7 @@ public final class ReviewComments implements ReviewStore, ReviewCounts {
     private record ItemEntry(Push push, Scope scope, @Nullable String id, Kept kept)
             implements Entry {}
 
-    private record StateEntry(Push push, Scope scope, String thread, ThreadState state, Producer by)
+    private record StateEntry(Push push, Scope scope, String thread, ThreadState state, Origin by)
             implements Entry {}
 
     /** A container's journal as read: its bytes, to append to, and its entries. */

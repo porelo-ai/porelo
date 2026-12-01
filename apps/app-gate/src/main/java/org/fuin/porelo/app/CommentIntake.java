@@ -108,6 +108,8 @@ public final class CommentIntake {
      * @param producer The task as its channel stamps it.
      * @param push The push they are for.
      * @param items What it gave, in order.
+     * @param unsigned Whether no certified key signed the message the items came in: each item and
+     *     a resolve is then stamped unsigned.
      * @return The comments and replies as kept, in order; a resolve marks its thread resolved,
      *     stamped with the task, and is kept as no item.
      * @throws ReviewRefused By the check's rule, {@code NoSuchThread} for an item the task may not
@@ -117,9 +119,11 @@ public final class CommentIntake {
             final String container,
             final Task producer,
             final Push push,
-            final List<ReviewItem> items)
+            final List<ReviewItem> items,
+            final boolean unsigned)
             throws ReviewRefused {
         Objects.requireNonNull(container, "container");
+        final Origin origin = unsigned ? Origin.unsigned(producer) : Origin.of(producer);
         final List<ReviewItem> own = new ArrayList<>();
         for (final ReviewItem each : items) {
             own.add(
@@ -138,9 +142,9 @@ public final class CommentIntake {
         for (final ReviewItem item : own) {
             if (item instanceof ThreadResolve resolve) {
                 // Only resolved, stamped with the task; a task never opens a thread again.
-                store.state(push, resolve.thread(), ThreadState.RESOLVED, Origin.of(producer));
+                store.state(push, resolve.thread(), ThreadState.RESOLVED, origin);
             } else {
-                kept.add(store.keep(push, item, Origin.of(producer), null));
+                kept.add(store.keep(push, item, origin, null));
             }
         }
         return List.copyOf(kept);

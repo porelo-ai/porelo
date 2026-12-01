@@ -212,7 +212,7 @@ class RunIntakeReaderTest {
                 .satisfies(
                         thread ->
                                 assertThat(thread.items().get(0).origin())
-                                        .isEqualTo(Origin.of(new Task(READER))));
+                                        .isEqualTo(Origin.unsigned(new Task(READER))));
         assertThat(lent).as("no credential lent").isEmpty();
     }
 
@@ -237,7 +237,7 @@ class RunIntakeReaderTest {
                 .satisfies(
                         thread ->
                                 assertThat(thread.items().get(0).origin())
-                                        .isEqualTo(Origin.of(new Task(READER))));
+                                        .isEqualTo(Origin.unsigned(new Task(READER))));
         assertThat(holds.find(READER, one.id()))
                 .as("its answer marked")
                 .get()

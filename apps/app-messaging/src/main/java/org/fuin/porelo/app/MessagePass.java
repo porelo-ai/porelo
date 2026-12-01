@@ -72,8 +72,22 @@ public final class MessagePass {
 
     /** Refuses every submission as the review refuses one of a task without a current run. */
     static final ReviewerComments UNTOLD =
-            (task, document, unsigned) -> {
-                throw new org.fuin.porelo.gate.review.ProfileRefused("run: none for the task");
+            new ReviewerComments() {
+                @Override
+                public void take(final String task, final byte[] document, final boolean unsigned)
+                        throws org.fuin.porelo.gate.review.ProfileRefused {
+                    throw new org.fuin.porelo.gate.review.ProfileRefused("run: none for the task");
+                }
+
+                @Override
+                public void reply(
+                        final String task,
+                        final String thread,
+                        final String text,
+                        final boolean unsigned)
+                        throws org.fuin.porelo.gate.review.ProfileRefused {
+                    throw new org.fuin.porelo.gate.review.ProfileRefused("run: none for the task");
+                }
             };
 
     private MessageDispatch.Tasks tasks = container -> null;

@@ -331,6 +331,29 @@ class MessageIntakeTest {
     }
 
     @Test
+    void anUncertifiedTasksReplyToTheReviewGoesOnUnsignedAndIsNeitherHeldNorAnswered(
+            @TempDir final Path dir) throws IOException {
+        // The guide's reply: to review, kind comment, one thread, one text part. It waits in the
+        // gate's holds for the owner account; held here, no command of the gate would show it,
+        // and its task would be told it was not sent.
+        final Mailbox mailbox = mailbox(dir);
+        final String reply =
+                "{\"messageId\":\"m-21\",\"role\":\"ROLE_AGENT\",\"parts\":[{\"text\":\"Done.\"}],"
+                        + "\"metadata\":{\"to\":\"review\",\"kind\":\"comment\",\"thread\":\"t-1\"}}";
+        Files.writeString(mailbox.outboxNew().resolve("m-21.json"), reply);
+        final MessageIntake intake = uncertified();
+
+        final List<String> taken = intake.take(mailbox);
+
+        assertThat(taken).as("passed on to the filter").containsExactly("m-21.json");
+        assertThat(mailbox.incoming().resolve("m-21.json")).as("as written").hasContent(reply);
+        assertThat(mailbox.hold()).as("nothing held in the mailbox").isEmptyDirectory();
+        assertThat(intake.heldUnsigned()).as("nothing held unsigned").isEmpty();
+        assertThat(intake.takenUnsigned()).as("taken unsigned").containsExactly("m-21.json");
+        assertThat(answers(mailbox)).as("the task is not told it was held").isEmpty();
+    }
+
+    @Test
     void anUncertifiedTasksMessageOfAnyOtherKindIsStillHeldAndAnswered(@TempDir final Path dir)
             throws IOException {
         // Only a submission goes on to a decision of the owner account; anything else unsigned
@@ -342,7 +365,7 @@ class MessageIntakeTest {
         Files.writeString(
                 mailbox.outboxNew().resolve("b.json"),
                 "{\"messageId\":\"b\",\"role\":\"ROLE_AGENT\",\"parts\":[{\"text\":\"ok\"}],"
-                        + "\"metadata\":{\"to\":\"review\",\"kind\":\"comment\",\"thread\":\"t-1\"}}");
+                        + "\"metadata\":{\"to\":\"review\",\"kind\":\"comment\"}}");
         Files.writeString(
                 mailbox.outboxNew().resolve("c.json"),
                 SUBMISSION.replace("\"to\":\"review\"", "\"to\":[\"review\",\"alice\"]"));

@@ -242,9 +242,12 @@ Towards a pull request the project's class decides: in a `guarded` project every
 once, as the task's branch does; an `offline` project has no forge, and an item for a pull request
 there is refused.
 
-Nothing in the task decides it. A submission no certified key signed goes at a
-gate push as a signed one does, since nothing leaves the machine; towards a pull request it is
-held, marked `unsigned`, in every class, since only the hold shows you that. An item that went at once
+Nothing in the task decides it. A submission or a reply no certified key signed goes at a
+gate push as a signed one does, since nothing leaves the machine, but its items and resolves are kept in the
+push's local threads marked `unsigned`, and `porelo gate comments` ends each such item's or resolve's line with
+`unsigned`. A reader of the threads gets `porelo/unsigned: true` on each such item's result; the review profile
+has no field for who resolved a thread, so its SARIF does not show an unsigned resolve. Towards a pull request
+it is held, marked `unsigned`, in every class, since only the hold shows you that. An item that went at once
 is not in `gate held`; the event log has it, as an `unheld` line with its task and place. Towards a
 pull request it is never held undecided either: the hold journal keeps it in one entry, released
 by the rule, and says for every released item whether the rule or you released it. Its project's

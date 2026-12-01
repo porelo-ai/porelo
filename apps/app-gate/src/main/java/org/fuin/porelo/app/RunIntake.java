@@ -3,8 +3,12 @@ package org.fuin.porelo.app;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
+import org.fuin.porelo.build.api.review.ProfileCheck;
+import org.fuin.porelo.gate.review.Body;
 import org.fuin.porelo.gate.review.CommentCheck;
+import org.fuin.porelo.gate.review.Completeness;
 import org.fuin.porelo.gate.review.CurrentRuns;
 import org.fuin.porelo.gate.review.Direction;
 import org.fuin.porelo.gate.review.ForgeReply;
@@ -77,6 +81,12 @@ public final class RunIntake implements ReviewerComments {
     /** A forge's thread id as the review contract bounds it. */
     private static final Pattern FORGE_THREAD = Pattern.compile("[0-9]{1,64}");
 
+    /** The rule a reply breaks whose text or thread no document has judged. */
+    static final String BAD_REPLY = "reply: its text or its thread is not one the review takes";
+
+    /** A thread id as a reply names it: one a forge or a gate push gives, bounded as the schema. */
+    private static final Pattern FORGE_THREAD_OR_PUSH = Pattern.compile("[A-Za-z0-9-]{1,64}");
+
     private final ProfileReading reading;
 
     private final CommentCheck check;
@@ -142,8 +152,47 @@ public final class RunIntake implements ReviewerComments {
     @Override
     public void take(final String task, final byte[] document, final boolean unsigned)
             throws ProfileRefused {
-        Objects.requireNonNull(task, "task");
         Objects.requireNonNull(document, "document");
+        submit(task, unsigned, own -> reading.read(document, new ProfileChannel.FromTask(own)));
+    }
+
+    @Override
+    public void reply(
+            final String task, final String thread, final String text, final boolean unsigned)
+            throws ProfileRefused {
+        Objects.requireNonNull(thread, "thread");
+        Objects.requireNonNull(text, "text");
+        // No document carries it, so nothing has judged its text or its thread yet.
+        if (text.isBlank()
+                || ProfileCheck.textRule(text) != null
+                || !FORGE_THREAD_OR_PUSH.matcher(thread).matches()) {
+            throw new ProfileRefused(BAD_REPLY);
+        }
+        submit(
+                task,
+                unsigned,
+                own ->
+                        new ProfileRead(
+                                List.of(
+                                        new ProfileItem(
+                                                null,
+                                                null,
+                                                own,
+                                                new ForgeReply(thread, new Body(text)),
+                                                null)),
+                                Set.of(),
+                                Completeness.COMPLETE));
+    }
+
+    /** Reads what a task sent as the task's own, once its run and place are found. */
+    @FunctionalInterface
+    private interface Source {
+        ProfileRead read(Task own) throws ProfileRefused;
+    }
+
+    private void submit(final String task, final boolean unsigned, final Source source)
+            throws ProfileRefused {
+        Objects.requireNonNull(task, "task");
         final Optional<Run> found = currentRuns.of(task);
         if (found.isEmpty()) {
             throw new ProfileRefused(NO_RUN);
@@ -155,7 +204,7 @@ public final class RunIntake implements ReviewerComments {
             throw new ProfileRefused(PLACE_UNREACHABLE);
         }
         final Task own = new Task(task);
-        final ProfileRead read = reading.read(document, new ProfileChannel.FromTask(own));
+        final ProfileRead read = source.read(own);
         final List<ProfileItem> items = read.items();
         if (items.isEmpty() && read.reject() == null) {
             throw new ProfileRefused(NO_ITEM);
@@ -203,7 +252,8 @@ public final class RunIntake implements ReviewerComments {
         final HoldingRule.Way way = rule.way(run, place.get(), unsigned);
         if (way != HoldingRule.Way.HOLD) {
             if (!items.isEmpty()) {
-                unheld.write(way, run, task, items.stream().map(ProfileItem::item).toList());
+                unheld.write(
+                        way, run, task, items.stream().map(ProfileItem::item).toList(), unsigned);
             }
         } else {
             // Never with a reject: its judging refused every place but a waiting push, where

@@ -225,12 +225,16 @@ public final class WaitingPushPlace implements ReviewPlace {
      * @param task The reading task's container name.
      * @param pinned The push its run is pinned to.
      * @param item The item.
+     * @param unsigned Whether no certified key signed the message the item came in.
      * @return The item as kept.
      * @throws ReviewRefused As the intake refuses it; nothing is kept then.
      */
-    public Kept take(final String task, final Push pinned, final ReviewItem item)
+    public Kept take(
+            final String task, final Push pinned, final ReviewItem item, final boolean unsigned)
             throws ReviewRefused {
-        return parts.intake().takeAsTask(task, new Task(task), pinned, List.of(item)).get(0);
+        return parts.intake()
+                .takeAsTask(task, new Task(task), pinned, List.of(item), unsigned)
+                .get(0);
     }
 
     /**
@@ -264,7 +268,8 @@ public final class WaitingPushPlace implements ReviewPlace {
             if (held.item() instanceof org.fuin.porelo.gate.review.ThreadResolve resolve) {
                 return resolved(held, now, pinned, resolve);
             }
-            return new WriteOutcome.Delivered(take(held.task(), pinned, held.item()).thread());
+            return new WriteOutcome.Delivered(
+                    take(held.task(), pinned, held.item(), held.unsigned()).thread());
         } catch (ReviewRefused ex) {
             return new WriteOutcome.Refused(ex.refusal().error().wireName());
         }
@@ -295,7 +300,13 @@ public final class WaitingPushPlace implements ReviewPlace {
         if (!held.commit().equals(now.head())) {
             return new WriteOutcome.Refused(ForgeWrite.MOVED_SINCE_REVIEW);
         }
-        parts.intake().takeAsTask(held.task(), new Task(held.task()), pinned, List.of(resolve));
+        parts.intake()
+                .takeAsTask(
+                        held.task(),
+                        new Task(held.task()),
+                        pinned,
+                        List.of(resolve),
+                        held.unsigned());
         return new WriteOutcome.Delivered(resolve.thread());
     }
 

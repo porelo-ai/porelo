@@ -31,6 +31,7 @@ import org.fuin.porelo.gate.review.ForgeReview;
 import org.fuin.porelo.gate.review.HoldJournal;
 import org.fuin.porelo.gate.review.Kept;
 import org.fuin.porelo.gate.review.LineAnchor;
+import org.fuin.porelo.gate.review.Origin;
 import org.fuin.porelo.gate.review.Pinned;
 import org.fuin.porelo.gate.review.PlaceUnreadable;
 import org.fuin.porelo.gate.review.Producer;
@@ -512,7 +513,13 @@ public final class ReviewOpen {
                 line = null;
             }
         }
-        return new Point(thread.id(), path, line, last.origin().producer().words(), at.toString());
+        return new Point(thread.id(), path, line, lastBy(last.origin()), at.toString());
+    }
+
+    /** Who wrote an item, in the producer's words, marked when no certified key signed it. */
+    static String lastBy(final Origin origin) {
+        final String words = origin.producer().words();
+        return origin.unsigned() ? words + ", " + TrustMark.UNSIGNED : words;
     }
 
     /** Whether a producer is on the author's side: the push's own task. */
@@ -591,7 +598,8 @@ public final class ReviewOpen {
      * @param thread The thread's id.
      * @param path The file it is on, or null for one on the whole push.
      * @param line Its first line on that file, or null with path.
-     * @param lastBy Who wrote its last item, in the producer's words.
+     * @param lastBy Who wrote its last item, in the producer's words, followed by {@code ",
+     *     unsigned"} when no certified key signed the message it came in.
      * @param lastAt When, UTC, RFC 3339, whole seconds.
      */
     public record Point(

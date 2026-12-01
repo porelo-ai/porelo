@@ -109,7 +109,7 @@ class UnheldWritesTest {
         final Run run = new Run(PULL_REQUEST, new Pinned(PINNED, FACTS), 1);
         journal.startRun(TASK, PULL_REQUEST);
 
-        writes.write(HoldingRule.Way.FORGE, run, TASK, List.of(COMMENT, REPLY));
+        writes.write(HoldingRule.Way.FORGE, run, TASK, List.of(COMMENT, REPLY), false);
 
         assertThat(holds.calls)
                 .as("each item journaled released by the rule, never held undecided and decided")
@@ -140,7 +140,10 @@ class UnheldWritesTest {
         journal.startRun(TASK, PULL_REQUEST);
         journal.startRun(TASK, PULL_REQUEST);
 
-        assertThatThrownBy(() -> writes.write(HoldingRule.Way.FORGE, run, TASK, List.of(COMMENT)))
+        assertThatThrownBy(
+                        () ->
+                                writes.write(
+                                        HoldingRule.Way.FORGE, run, TASK, List.of(COMMENT), false))
                 .as("an item of a run already followed")
                 .isInstanceOfSatisfying(
                         ProfileRefused.class,
@@ -157,7 +160,7 @@ class UnheldWritesTest {
     void aCommentAtAGatePushTouchesNoHold() throws Exception {
         final Run run = new Run(GATE_PUSH, new Pinned(PINNED, null), 1);
 
-        writes.write(HoldingRule.Way.THREADS, run, TASK, List.of(COMMENT));
+        writes.write(HoldingRule.Way.THREADS, run, TASK, List.of(COMMENT), false);
 
         assertThat(holds.calls).as("no hold journal call").isEmpty();
         assertThat(dir.resolve("holds")).as("no journal written").doesNotExist();

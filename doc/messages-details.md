@@ -173,13 +173,13 @@ is locked, what arrives for it waits; a task whose project file cannot be read a
 A task's project
 is the one its container is labelled with, else, once the container is gone, the one its start recorded, else
 its name when it fits one project alone; so a removed task keeps its own project's conversation and certifiers. A task with no certified key sends nothing signed: its messages are held and it is told, all but a run's
-submission to the review, which goes on unsigned through the filter.
+submission to the review and its reply to a review thread, which go on unsigned through the filter.
 
 At a push waiting at the gate its items
-go into the push's threads at once and its reject is judged as a signed one's, since nothing leaves the machine
+go into the push's threads at once, marked `unsigned`, and its reject is judged as a signed one's, since nothing leaves the machine
 and the host stamps the mailbox each item came through; toward a pull request each item goes into the gate's
-holds marked `unsigned` for the owner account's decision and never at once; while only the vault is locked
-they wait.
+holds marked `unsigned` for the owner account's decision and never at once, and stays marked so once released;
+while only the vault is locked they wait.
 
 Anyone can check
 a signature with OpenSSH, given the task's public key as the certificate names it:

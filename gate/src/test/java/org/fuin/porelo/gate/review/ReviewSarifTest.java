@@ -124,6 +124,75 @@ class ReviewSarifTest {
     }
 
     @Test
+    void anUnsignedTaskItemSaysSoAndASignedOneHasNoSuchKey() throws ReviewRefused {
+        final Kept root = comment(Side.NEW, 3, 5, "why?", null);
+        final Kept signed =
+                new Kept(
+                        UUID.randomUUID().toString(),
+                        root.thread(),
+                        Origin.of(new Task("shop-2")),
+                        new ReviewReply(root.thread(), new Body("fixed")));
+        final Kept unsigned =
+                new Kept(
+                        UUID.randomUUID().toString(),
+                        root.thread(),
+                        Origin.unsigned(new Task("shop-3")),
+                        new ReviewReply(root.thread(), new Body("also fixed")));
+        final String sarif =
+                writer.page(
+                                PUSH,
+                                List.of(
+                                        new ReviewThread(
+                                                root.thread(),
+                                                ThreadState.OPEN,
+                                                List.of(root, signed, unsigned))),
+                                null)
+                        .sarif();
+
+        assertThat(violations(sarif)).as("the page holds to the schema").isEmpty();
+        final List<Map<String, Object>> results = results(parse(sarif));
+        assertThat(map(results.get(0).get("properties"))).doesNotContainKey("porelo/unsigned");
+        assertThat(map(results.get(1).get("properties"))).doesNotContainKey("porelo/unsigned");
+        assertThat(map(results.get(2).get("properties")))
+                .containsEntry("porelo/sourceKind", "task")
+                .containsEntry("porelo/taskId", "shop-3")
+                .containsEntry("porelo/unsigned", true);
+    }
+
+    @Test
+    void theSchemaAcceptsUnsignedOnATaskResultAsTrueAloneAndRefusesItElsewhere()
+            throws ReviewRefused {
+        final Kept root = comment(Side.NEW, 3, 5, "why?", null);
+        final Kept unsigned =
+                new Kept(
+                        UUID.randomUUID().toString(),
+                        root.thread(),
+                        Origin.unsigned(new Task("shop-3")),
+                        new ReviewReply(root.thread(), new Body("fixed")));
+        final String sarif =
+                writer.page(
+                                PUSH,
+                                List.of(
+                                        new ReviewThread(
+                                                root.thread(),
+                                                ThreadState.OPEN,
+                                                List.of(root, unsigned))),
+                                null)
+                        .sarif();
+        assertThat(violations(sarif)).as("true on a task's result").isEmpty();
+
+        final Map<String, Object> onOwner = parse(sarif);
+        map(results(onOwner).get(0).get("properties")).put("porelo/unsigned", true);
+        assertThat(violations(Json.write(onOwner)))
+                .as("an owner account's result is never unsigned")
+                .isNotEmpty();
+
+        final Map<String, Object> asFalse = parse(sarif);
+        map(results(asFalse).get(1).get("properties")).put("porelo/unsigned", false);
+        assertThat(violations(Json.write(asFalse))).as("false is never written").isNotEmpty();
+    }
+
+    @Test
     void braceIsDoubledInTheMessageAloneAndAPathIsWrittenAsAUriReference() throws ReviewRefused {
         final Kept kept =
                 new Kept(

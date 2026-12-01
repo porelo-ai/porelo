@@ -7,13 +7,16 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.gate.review.Body;
+import org.fuin.porelo.gate.review.Kept;
 import org.fuin.porelo.gate.review.LineAnchor;
 import org.fuin.porelo.gate.review.Origin;
 import org.fuin.porelo.gate.review.OwnerAccount;
 import org.fuin.porelo.gate.review.ReviewComment;
 import org.fuin.porelo.gate.review.ReviewReply;
+import org.fuin.porelo.gate.review.ReviewThread;
 import org.fuin.porelo.gate.review.ReviewWriter;
 import org.fuin.porelo.gate.review.Side;
 import org.fuin.porelo.gate.review.Suggestion;
@@ -165,6 +168,69 @@ class GateCommentCommandsTest {
                                 + "    \\x1b[1Aerased\n"
                                 + "  task shop-2  replies\n"
                                 + "    Fixed.\n");
+    }
+
+    @Test
+    void anUnsignedItemAndAnUnsignedResolveEndTheirLinesMarkedAndSignedOnesStayUnmarked() {
+        // The owner account reads here who wrote and who resolved; an unsigned task's words look
+        // like a signed one's unless the line says so. A path that reads "unsigned" stays a path.
+        final Kept opening =
+                new Kept(
+                        "g-1",
+                        "t-1",
+                        Origin.unsigned(new Task("shop-3")),
+                        new ReviewComment(
+                                new LineAnchor("unsigned", Side.NEW, 3, 5),
+                                new Body("Why?"),
+                                null));
+        final Kept signed =
+                new Kept(
+                        "g-2",
+                        "t-1",
+                        Origin.of(new Task("shop-2")),
+                        new ReviewReply("t-1", new Body("Fixed.")));
+        final Kept unsigned =
+                new Kept(
+                        "g-3",
+                        "t-1",
+                        Origin.unsigned(new Task("shop-3")),
+                        new ReviewReply("t-1", new Body("Thanks.")));
+        final Kept other =
+                new Kept(
+                        "g-4",
+                        "t-2",
+                        Origin.of(new OwnerAccount()),
+                        new ReviewComment(
+                                new LineAnchor("src/Shop.java", Side.OLD, 1, 1),
+                                new Body("Old."),
+                                null));
+
+        final String shown =
+                GateCommentsCommand.shown(
+                        List.of(
+                                new ReviewThread(
+                                        "t-1",
+                                        ThreadState.RESOLVED,
+                                        List.of(opening, signed, unsigned),
+                                        Origin.unsigned(new Task("shop-3"))),
+                                new ReviewThread(
+                                        "t-2",
+                                        ThreadState.RESOLVED,
+                                        List.of(other),
+                                        Origin.of(new Task("shop-2")))));
+
+        assertThat(shown)
+                .isEqualTo(
+                        "thread t-1  resolved by task shop-3  unsigned\n"
+                                + "  task shop-3  unsigned  new 3-5  unsigned\n"
+                                + "    Why?\n"
+                                + "  task shop-2  replies\n"
+                                + "    Fixed.\n"
+                                + "  task shop-3  replies  unsigned\n"
+                                + "    Thanks.\n"
+                                + "thread t-2  resolved by task shop-2\n"
+                                + "  owner account  src/Shop.java  old 1-1\n"
+                                + "    Old.\n");
     }
 
     @Test

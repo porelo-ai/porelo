@@ -51,8 +51,20 @@ class ReviewReplyDispatchTest {
 
     /** No message here is a submission; one taken as such fails the test. */
     private static final ReviewerComments NO_SUBMISSIONS =
-            (task, document, unsigned) -> {
-                throw new AssertionError("no submission here");
+            new ReviewerComments() {
+                @Override
+                public void take(final String task, final byte[] document, final boolean unsigned) {
+                    throw new AssertionError("no submission here");
+                }
+
+                @Override
+                public void reply(
+                        final String task,
+                        final String thread,
+                        final String text,
+                        final boolean unsigned) {
+                    throw new AssertionError("no reply to the holds here");
+                }
             };
 
     private final Mail mail =

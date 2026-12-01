@@ -20,11 +20,13 @@ import org.fuin.porelo.gate.review.Completeness;
 import org.fuin.porelo.gate.review.Conversation;
 import org.fuin.porelo.gate.review.CurrentRuns;
 import org.fuin.porelo.gate.review.Decision;
+import org.fuin.porelo.gate.review.Direction;
 import org.fuin.porelo.gate.review.ForgeCredential;
 import org.fuin.porelo.gate.review.ForgeReply;
 import org.fuin.porelo.gate.review.Held;
 import org.fuin.porelo.gate.review.HeldState;
 import org.fuin.porelo.gate.review.HoldJournal;
+import org.fuin.porelo.gate.review.Kept;
 import org.fuin.porelo.gate.review.LineAnchor;
 import org.fuin.porelo.gate.review.Origin;
 import org.fuin.porelo.gate.review.Pinned;
@@ -223,6 +225,21 @@ class RunIntakeHoldingTest {
     }
 
     @Test
+    void anUnsignedSubmissionAtAGatePushIsKeptMarkedUnsigned() throws Exception {
+        runAt(GATE_PUSH, null);
+        reading.items = List.of(submitted(COMMENT));
+
+        intake.take(TASK, DOCUMENT, true);
+
+        assertThat(holds.undecided(null)).as("nothing held at a waiting push").isEmpty();
+        assertThat(threads.kept)
+                .as("the comment kept as the task, marked unsigned")
+                .singleElement()
+                .extracting(Kept::origin)
+                .isEqualTo(Origin.unsigned(new Task(TASK)));
+    }
+
+    @Test
     void aGatePushTakesAReplyInAThreadOfTheRunsPushAtOnce() throws Exception {
         // A task holding reply answers in any thread of the push that is its place.
         runAt(GATE_PUSH, null);
@@ -246,6 +263,76 @@ class RunIntakeHoldingTest {
         assertThat(writes.asked)
                 .as("the task's rights and place asked by its container, for the run's push")
                 .containsExactly(TASK + " " + PINNED.name());
+    }
+
+    @Test
+    void aReplyGivenAsWordsAtAGatePushIsKeptMarkedUnsignedInTheThreadWithoutADocument()
+            throws Exception {
+        // The reply a task's mailbox carries is no document: it is judged as a submission's reply
+        // is, and kept as the task's, marked unsigned.
+        runAt(GATE_PUSH, null);
+        final String thread =
+                threads.opened(PINNED, Origin.of(new Task("porelo-uc_shop-3")), COMMENT);
+
+        intake.reply(TASK, thread, "Fixed.", true);
+
+        assertThat(holds.undecided(null)).as("nothing held at a waiting push").isEmpty();
+        assertThat(threads.kept)
+                .as("the reply kept after the comment it answers")
+                .hasSize(2)
+                .last()
+                .satisfies(
+                        kept -> {
+                            assertThat(kept.item())
+                                    .as("the reply")
+                                    .isEqualTo(new ReviewReply(thread, new Body("Fixed.")));
+                            assertThat(kept.origin())
+                                    .as("as the task, marked unsigned")
+                                    .isEqualTo(Origin.unsigned(new Task(TASK)));
+                        });
+    }
+
+    @Test
+    void anUnsignedReplyGivenAsWordsAtAGuardedPullRequestIsHeldMarkedUnsigned() throws Exception {
+        classes.put("uc", SecurityClass.GUARDED);
+        runAt(PULL_REQUEST, FACTS);
+
+        intake.reply(TASK, "1234", "Fixed.", true);
+
+        final Held held =
+                assertThat(holds.undecided(null))
+                        .as("the reply held for the owner account")
+                        .singleElement()
+                        .actual();
+        assertThat(held.item())
+                .as("an outgoing reply to the thread")
+                .isEqualTo(new ForgeReply("1234", new Body("Fixed.")));
+        assertThat(held.unsigned()).as("marked unsigned").isTrue();
+        assertThat(held.direction()).as("outgoing").isEqualTo(Direction.OUTGOING);
+    }
+
+    @Test
+    void aReplyGivenAsWordsIsJudgedByTheTasksRightAndItsOwnTextBounds() {
+        classes.put("uc", SecurityClass.GUARDED);
+        runAt(PULL_REQUEST, FACTS);
+
+        assertThatThrownBy(() -> intake.reply(TASK, "1234", "  ", true))
+                .as("a blank text")
+                .isInstanceOfSatisfying(
+                        ProfileRefused.class,
+                        ex -> assertThat(ex.rule()).isEqualTo(RunIntake.BAD_REPLY));
+        assertThatThrownBy(() -> intake.reply(TASK, "1234", "a\u001b[2Jb", true))
+                .as("a control character")
+                .isInstanceOf(ProfileRefused.class);
+        assertThatThrownBy(() -> intake.reply(TASK, "a".repeat(65), "Fixed.", true))
+                .as("a thread over 64 characters")
+                .isInstanceOf(ProfileRefused.class);
+        assertThatThrownBy(() -> intake.reply("porelo-uc_none-1", "1234", "Fixed.", true))
+                .as("a task with no run")
+                .isInstanceOfSatisfying(
+                        ProfileRefused.class,
+                        ex -> assertThat(ex.rule()).isEqualTo(RunIntake.NO_RUN));
+        assertThat(holds.undecided(null)).as("nothing held").isEmpty();
     }
 
     @Test
@@ -285,10 +372,10 @@ class RunIntakeHoldingTest {
 
         assertThat(holds.undecided(null)).as("nothing held").isEmpty();
         assertThat(threads.kept)
-                .as("the comment in the push's threads, as the task")
+                .as("the comment in the push's threads, as the task, marked unsigned")
                 .singleElement()
                 .extracting(org.fuin.porelo.gate.review.Kept::origin)
-                .isEqualTo(Origin.of(new Task(TASK)));
+                .isEqualTo(Origin.unsigned(new Task(TASK)));
         assertThat(events)
                 .as("the event log's entry, in the signed case's form")
                 .containsExactly("unheld uc " + TASK + " comment at " + GATE_PUSH + ", run 1");

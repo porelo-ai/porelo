@@ -1,0 +1,2 @@
+title: "A reply to a review thread from a task with no certified key goes to the review marked unsigned instead of waiting in the mailbox's hold, where no gate command showed it while its task was told it was not sent: on a push of the task's own it is kept at once, as a signed reply is, with or without a current run, and toward a pull request it is held for the owner account; a message of such a task to anyone else is still held"
+type: fixed

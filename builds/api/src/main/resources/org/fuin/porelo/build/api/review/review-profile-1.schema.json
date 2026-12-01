@@ -187,13 +187,18 @@
             "porelo/replyTo": { "type": "string", "minLength": 1, "maxLength": 64 },
             "porelo/threadState": { "enum": ["open", "resolved"] },
             "porelo/sourceKind": { "enum": ["owner-account", "task"] },
-            "porelo/taskId": { "type": "string", "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(?![\\s\\S])" }
+            "porelo/taskId": { "type": "string", "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(?![\\s\\S])" },
+            "porelo/unsigned": { "const": true }
           },
           "allOf": [
             {
               "if": { "properties": { "porelo/sourceKind": { "const": "task" } } },
               "then": { "required": ["porelo/taskId"] },
               "else": { "not": { "required": ["porelo/taskId"] } }
+            },
+            {
+              "if": { "required": ["porelo/unsigned"] },
+              "then": { "properties": { "porelo/sourceKind": { "const": "task" } } }
             }
           ]
         }

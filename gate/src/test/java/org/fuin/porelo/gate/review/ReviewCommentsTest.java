@@ -51,6 +51,8 @@ class ReviewCommentsTest {
 
     private static final Origin TASK = Origin.of(new Task("shop-2"));
 
+    private static final Origin UNSIGNED = Origin.unsigned(new Task("shop-2"));
+
     @TempDir Path dir;
 
     @Test
@@ -164,6 +166,78 @@ class ReviewCommentsTest {
 
         assertThat(again.threads(push)).hasSize(1);
         assertThat(Files.readAllLines(journal(root, CONTAINER))).hasSize(1);
+    }
+
+    @Test
+    void anUnsignedTaskItemReadsBackUnsignedAndAJournalLineWithoutTheKeyReadsSigned()
+            throws Exception {
+        final Path root = dir.resolve("review");
+        final Push push = push(CONTAINER, FIRST_HEAD);
+        final Kept unsigned = new ReviewComments(root).keep(push, comment("loose"), UNSIGNED, null);
+        final Kept signed = new ReviewComments(root).keep(push, comment("sound"), TASK, null);
+
+        final List<String> lines = Files.readAllLines(journal(root, CONTAINER));
+        assertThat(lines.get(0)).as("the mark is written").contains("\"unsigned\":true");
+        assertThat(lines.get(1)).as("a signed line gains no key").doesNotContain("unsigned");
+        assertThat(new ReviewComments(root).threads(push))
+                .as("each read back with its own mark")
+                .extracting(thread -> thread.items().getFirst().origin().unsigned())
+                .containsExactly(true, false);
+        assertThat(unsigned.origin()).isEqualTo(UNSIGNED);
+        assertThat(signed.origin()).isEqualTo(TASK);
+
+        // A journal written before the mark existed.
+        Files.writeString(
+                journal(root, CONTAINER),
+                Files.readString(journal(root, CONTAINER)).replace(",\"unsigned\":true", ""));
+        assertThat(new ReviewComments(root).threads(push))
+                .as("a line without the key reads as signed")
+                .extracting(thread -> thread.items().getFirst().origin().unsigned())
+                .containsExactly(false, false);
+    }
+
+    @Test
+    void theSameRetryIdWithTheOtherMarkIsRefused() throws Exception {
+        final Path root = dir.resolve("review");
+        final Push push = push(CONTAINER, FIRST_HEAD);
+        final ReviewComments store = new ReviewComments(root);
+        final Kept first = store.keep(push, comment("once"), UNSIGNED, "r-1");
+
+        assertThat(store.keep(push, comment("once"), UNSIGNED, "r-1")).isEqualTo(first);
+        assertThatThrownBy(() -> store.keep(push, comment("once"), TASK, "r-1"))
+                .as("signed after unsigned")
+                .satisfies(e -> assertRefused(e, ReviewError.ID_REUSED));
+        assertThat(Files.readAllLines(journal(root, CONTAINER))).hasSize(1);
+    }
+
+    @Test
+    void anUnsignedTaskResolvesAThreadAndItsStateEntryCarriesTheMark() throws Exception {
+        final Path root = dir.resolve("review");
+        final Push push = push(CONTAINER, FIRST_HEAD);
+        final ReviewComments store = new ReviewComments(root);
+        final Kept first = store.keep(push, comment("first"), OWNER, null);
+
+        store.state(push, first.thread(), ThreadState.RESOLVED, UNSIGNED);
+
+        final List<String> lines = Files.readAllLines(journal(root, CONTAINER));
+        assertThat(lines.get(1))
+                .as("the state entry")
+                .contains("\"entry\":\"state\"")
+                .contains("\"unsigned\":true");
+        assertThat(new ReviewComments(root).threads(push).getFirst().stateBy())
+                .as("read back by the task, marked unsigned")
+                .isEqualTo(UNSIGNED);
+        assertThat(store.state(push, first.thread(), ThreadState.RESOLVED, UNSIGNED).stateBy())
+                .as("as the store answers a state set already")
+                .isEqualTo(UNSIGNED);
+    }
+
+    @Test
+    void anUnsignedMarkIsRefusedOnAnOwnerOrForgeAccountsOrigin() {
+        assertThatThrownBy(() -> Origin.unsigned(new OwnerAccount()))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> Origin.unsigned(new ForgeAccount("forge.example", "1", "o")))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
@@ -444,10 +518,7 @@ class ReviewCommentsTest {
         assertThat(resolved)
                 .isEqualTo(
                         new ReviewThread(
-                                first.thread(),
-                                ThreadState.RESOLVED,
-                                List.of(first),
-                                OWNER.producer()));
+                                first.thread(), ThreadState.RESOLVED, List.of(first), OWNER));
 
         // A reply joins a resolved thread without opening it again.
         final Kept reply =
@@ -455,10 +526,7 @@ class ReviewCommentsTest {
         assertThat(new ReviewComments(root).threads(push))
                 .containsExactly(
                         new ReviewThread(
-                                first.thread(),
-                                ThreadState.RESOLVED,
-                                List.of(first, reply),
-                                OWNER.producer()),
+                                first.thread(), ThreadState.RESOLVED, List.of(first, reply), OWNER),
                         new ReviewThread(second.thread(), ThreadState.OPEN, List.of(second)));
         assertThat(new ReviewComments(root).of(push).openThreads()).isEqualTo(1);
 
@@ -501,7 +569,7 @@ class ReviewCommentsTest {
                 .satisfies(
                         thread -> {
                             assertThat(thread.state()).as("state").isEqualTo(ThreadState.RESOLVED);
-                            assertThat(thread.stateBy()).as("by").isEqualTo(TASK.producer());
+                            assertThat(thread.stateBy()).as("by").isEqualTo(TASK);
                         });
         assertThatThrownBy(() -> store.state(push, first.thread(), ThreadState.OPEN, TASK))
                 .as("a task that would open it again")

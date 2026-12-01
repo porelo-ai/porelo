@@ -93,6 +93,8 @@ public final class UnheldWrites {
      * @param run The task's run.
      * @param task The task's container.
      * @param items The items, in order, each checked against the run's pinned push.
+     * @param unsigned Whether no certified key signed the message the items came in; the threads
+     *     keep each item marked so.
      * @throws ProfileRefused When the threads refuse an item, by its contract error, and nothing is
      *     written; when the run was started again before every item was released, and only those
      *     released before it go; or by {@link #NOT_RECORDED} when the event log cannot take an
@@ -103,16 +105,18 @@ public final class UnheldWrites {
             final HoldingRule.Way way,
             final Run run,
             final String task,
-            final List<ReviewItem> items)
+            final List<ReviewItem> items,
+            final boolean unsigned)
             throws ProfileRefused {
         switch (way) {
-            case THREADS -> threads(run, task, items);
+            case THREADS -> threads(run, task, items, unsigned);
             case FORGE -> forge(run, task, items);
             case HOLD -> throw new IllegalArgumentException("a held item is not written at once");
         }
     }
 
-    private void threads(final Run run, final String task, final List<ReviewItem> items)
+    private void threads(
+            final Run run, final String task, final List<ReviewItem> items, final boolean unsigned)
             throws ProfileRefused {
         if (run.pinned().facts() != null) {
             throw new IllegalArgumentException("a pull request has no threads of a push");
@@ -123,7 +127,7 @@ public final class UnheldWrites {
             recorded(run, task, item);
         }
         try {
-            comments.takeAsTask(task, new Task(task), run.push(), items);
+            comments.takeAsTask(task, new Task(task), run.push(), items, unsigned);
         } catch (TaskRightMissing ex) {
             throw new ProfileRefused(ex.rule());
         } catch (ReviewRefused ex) {

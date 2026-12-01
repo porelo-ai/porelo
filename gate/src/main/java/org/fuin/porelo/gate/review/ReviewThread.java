@@ -11,10 +11,11 @@ import org.jspecify.annotations.Nullable;
  * @param state Open or resolved.
  * @param items Its kept items, the opening comment first.
  * @param stateBy Who set its state last, as the host stamped it: the owner account or a task that
- *     resolved it; null when nobody did.
+ *     resolved it, a task marked unsigned when no certified key signed the message its resolve came
+ *     in; null when nobody did.
  */
 public record ReviewThread(
-        String id, ThreadState state, List<Kept> items, @Nullable Producer stateBy) {
+        String id, ThreadState state, List<Kept> items, @Nullable Origin stateBy) {
 
     /**
      * A thread whose state nobody set: open since its comment.

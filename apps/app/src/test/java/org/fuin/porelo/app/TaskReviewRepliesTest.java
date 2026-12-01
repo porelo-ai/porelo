@@ -206,4 +206,70 @@ class TaskReviewRepliesTest {
                 .hasValueSatisfying(words -> assertThat(words).doesNotContain("Hi."));
         assertThat(store.kept).hasSize(1);
     }
+
+    @Test
+    void anUnsignedReplyOnTheTasksOwnWaitingPushIsKeptMarkedUnsignedWithoutARun() {
+        // Nothing here knows a run: the push is found by the task's own records, as a signed
+        // reply's is.
+        assertThat(replies(SHOP).takeUnsigned(OWNER, thread, "Fixed."))
+                .as("taken at its own push")
+                .contains("");
+
+        assertThat(store.threads(SHOP).getFirst().items())
+                .last()
+                .satisfies(
+                        kept -> {
+                            assertThat(kept.origin())
+                                    .as("as the task, marked unsigned")
+                                    .isEqualTo(Origin.unsigned(new Task("shop-2")));
+                            assertThat(kept.item())
+                                    .isEqualTo(new ReviewReply(thread, new Body("Fixed.")));
+                        });
+    }
+
+    @Test
+    void anUnsignedReplyOnAnEarlierPushOfTheTasksOwnIsKeptMarkedUnsigned() {
+        // The push stopped waiting; its threads stay in the journal of the container that pushed.
+        assertThat(replies().takeUnsigned(OWNER, thread, "Fixed."))
+                .as("taken at the earlier push")
+                .contains("");
+
+        assertThat(store.threads(SHOP).getFirst().items())
+                .last()
+                .satisfies(
+                        kept ->
+                                assertThat(kept.origin())
+                                        .isEqualTo(Origin.unsigned(new Task("shop-2"))));
+    }
+
+    @Test
+    void anUnsignedReplyOnNoPushOfTheTasksOwnIsLeftToItsRunAndNothingIsKept() {
+        final TaskIdentity reader =
+                new TaskIdentity(
+                        TaskIdentity.Format.LEGACY,
+                        "uc",
+                        "shop-3",
+                        "porelo-uc-shop-3",
+                        OTHER.task());
+
+        assertThat(replies(SHOP).takeUnsigned(reader, thread, "Looks right."))
+                .as("another task's push: its run's place decides")
+                .isEmpty();
+        assertThat(replies(OTHER).takeUnsigned(OWNER, "1234", "Fixed."))
+                .as("a thread no push of its own holds, such as a pull request's")
+                .isEmpty();
+        assertThat(store.kept).as("nothing kept").hasSize(1);
+    }
+
+    @Test
+    void anUnsignedReplyOnItsOwnPushIsJudgedAsASignedOneIs() {
+        check.answer = new ReviewRefusal(ReviewError.TEXT_REFUSED, "bidi");
+
+        assertThat(replies(SHOP).takeUnsigned(OWNER, thread, "Fixed."))
+                .contains(ReviewError.TEXT_REFUSED.wireName() + " (bidi)");
+        assertThat(replies(SHOP).takeUnsigned(OWNER, " ", "Fixed."))
+                .as("a thread id that is no reply at all")
+                .contains(ReviewError.TEXT_REFUSED.wireName());
+        assertThat(store.kept).hasSize(1);
+    }
 }

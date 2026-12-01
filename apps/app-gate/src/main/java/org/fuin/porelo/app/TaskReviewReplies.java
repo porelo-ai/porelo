@@ -14,6 +14,7 @@ import org.fuin.porelo.gate.review.ReviewRefusal;
 import org.fuin.porelo.gate.review.ReviewRefused;
 import org.fuin.porelo.gate.review.ReviewReply;
 import org.fuin.porelo.gate.review.Task;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Takes a task's reply in a review thread through the review's intake, bound to a push the task's
@@ -25,6 +26,9 @@ import org.fuin.porelo.gate.review.Task;
  * journal of the task's own recorded container, so its threads stay answerable. A task of the same
  * name in another project, or one started later under the same name, has another recorded
  * container, so it reaches no thread of this one.
+ *
+ * <p>A reply no certified key signed is found and kept the same way, marked unsigned, so an author
+ * task needs no current run to answer on its own push.
  */
 public final class TaskReviewReplies implements ReviewReplies {
 
@@ -96,37 +100,83 @@ public final class TaskReviewReplies implements ReviewReplies {
 
     @Override
     public Optional<String> take(final TaskIdentity task, final String thread, final String text) {
-        final Task producer;
-        final ReviewReply reply;
-        try {
-            producer = new Task(task.task());
-            reply = new ReviewReply(thread, new Body(text));
-        } catch (IllegalArgumentException ex) {
-            // A thread id or text that is no reply at all; the message's words are not quoted.
+        final Made made = made(task, thread, text);
+        if (made == null) {
             return Optional.of(ReviewError.TEXT_REFUSED.wireName());
         }
-        try {
-            // Its rights and place are recorded by its container; the thread shows it as before.
-            parts.intake()
-                    .takeAsTask(task.container(), producer, pushOf(task, thread), List.of(reply));
+        final Optional<Push> push = pushOf(task, thread);
+        if (push.isEmpty()) {
+            // Whether the thread exists elsewhere is not said: that would tell a task about others.
+            return Optional.of(words(new ReviewRefusal(ReviewError.NO_SUCH_THREAD, null)));
+        }
+        final String why = keep(task, push.get(), made, false);
+        return why.isEmpty() ? Optional.empty() : Optional.of(why);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>Judged and kept as a signed reply is, by the task's recorded rights, stamped unsigned.
+     */
+    @Override
+    public Optional<String> takeUnsigned(
+            final TaskIdentity task, final String thread, final String text) {
+        final Made made = made(task, thread, text);
+        if (made == null) {
+            return Optional.of(ReviewError.TEXT_REFUSED.wireName());
+        }
+        final Optional<Push> push = pushOf(task, thread);
+        if (push.isEmpty()) {
+            // Not on a push of its own: its run's place takes it, or refuses it.
             return Optional.empty();
-        } catch (TaskRightMissing ex) {
-            // Said as the right its start lacks, in the one form a missing right is said in.
-            return Optional.of(ex.rule());
-        } catch (ReviewRefused ex) {
-            return Optional.of(words(ex.refusal()));
+        }
+        return Optional.of(keep(task, push.get(), made, true));
+    }
+
+    /** A reply as the task's, ready to keep. */
+    private record Made(Task producer, ReviewReply reply) {}
+
+    /** The reply as the task's, or null for a thread id or text that is no reply at all. */
+    private static @Nullable Made made(
+            final TaskIdentity task, final String thread, final String text) {
+        try {
+            return new Made(new Task(task.task()), new ReviewReply(thread, new Body(text)));
+        } catch (IllegalArgumentException ex) {
+            // The message's words are not quoted.
+            return null;
         }
     }
 
-    /** The push of the task's own container that holds the thread. */
-    private Push pushOf(final TaskIdentity task, final String thread) throws ReviewRefused {
+    /** Keeps the reply at the push; answers the refusal's words, or "" when kept. */
+    private String keep(
+            final TaskIdentity task, final Push push, final Made made, final boolean unsigned) {
+        try {
+            // Its rights and place are recorded by its container; the thread shows it as before.
+            parts.intake()
+                    .takeAsTask(
+                            task.container(),
+                            made.producer(),
+                            push,
+                            List.of(made.reply()),
+                            unsigned);
+            return "";
+        } catch (TaskRightMissing ex) {
+            // Said as the right its start lacks, in the one form a missing right is said in.
+            return ex.rule();
+        } catch (ReviewRefused ex) {
+            return words(ex.refusal());
+        }
+    }
+
+    /** The push of the task's own container that holds the thread; empty for none. */
+    private Optional<Push> pushOf(final TaskIdentity task, final String thread) {
         for (final Push push : own.of(task)) {
             // Bound to the container its records name: a push of another container is never
             // answered in, whoever listed it.
             if (push.task().equals(task.recordedId())
                     && parts.store().threads(push).stream()
                             .anyMatch(each -> each.id().equals(thread))) {
-                return push;
+                return Optional.of(push);
             }
         }
         // A push that stopped waiting keeps its threads in the journal of the container that
@@ -138,11 +188,10 @@ public final class TaskReviewReplies implements ReviewReplies {
             if (recorded.isPresent()
                     && parts.store().threads(recorded.get()).stream()
                             .anyMatch(each -> each.id().equals(thread))) {
-                return recorded.get();
+                return recorded;
             }
         }
-        // Whether the thread exists elsewhere is not said: that would tell a task about others.
-        throw new ReviewRefused(new ReviewRefusal(ReviewError.NO_SUCH_THREAD, null));
+        return Optional.empty();
     }
 
     /**

@@ -41,8 +41,20 @@ class MessageDispatchTest {
 
     /** No message here is a submission; one taken as such fails the test. */
     private static final ReviewerComments NO_SUBMISSIONS =
-            (task, document, unsigned) -> {
-                throw new AssertionError("no submission here");
+            new ReviewerComments() {
+                @Override
+                public void take(final String task, final byte[] document, final boolean unsigned) {
+                    throw new AssertionError("no submission here");
+                }
+
+                @Override
+                public void reply(
+                        final String task,
+                        final String thread,
+                        final String text,
+                        final boolean unsigned) {
+                    throw new AssertionError("no reply to the holds here");
+                }
             };
 
     private final Mail mail =
@@ -407,6 +419,7 @@ class MessageDispatchTest {
         final List<String> tasks = new ArrayList<>();
         final List<String> documents = new ArrayList<>();
         final List<Boolean> unsigned = new ArrayList<>();
+        final List<String> replies = new ArrayList<>();
         private final @Nullable String rule;
 
         Submissions(final @Nullable String rule) {
@@ -419,6 +432,18 @@ class MessageDispatchTest {
             tasks.add(task);
             unsigned.add(marked);
             documents.add(new String(document, StandardCharsets.UTF_8));
+            if (rule != null) {
+                throw new ProfileRefused(rule);
+            }
+        }
+
+        @Override
+        public void reply(
+                final String task, final String thread, final String text, final boolean marked)
+                throws ProfileRefused {
+            tasks.add(task);
+            unsigned.add(marked);
+            replies.add(thread + "|" + text);
             if (rule != null) {
                 throw new ProfileRefused(rule);
             }
@@ -766,8 +791,53 @@ class MessageDispatchTest {
                 .doesNotExist();
     }
 
+    /** Takes an unsigned reply on a push of the task's own, as its review parts would. */
+    private static final class OwnPushReplies implements ReviewReplies {
+        final List<String> taken = new ArrayList<>();
+        private final String answer;
+
+        OwnPushReplies(final String answer) {
+            this.answer = answer;
+        }
+
+        @Override
+        public java.util.Optional<String> take(
+                final TaskIdentity task, final String thread, final String text) {
+            throw new AssertionError("an unsigned reply is never taken as a signed one");
+        }
+
+        @Override
+        public java.util.Optional<String> takeUnsigned(
+                final TaskIdentity task, final String thread, final String text) {
+            taken.add(task.task() + "|" + thread + "|" + text);
+            return java.util.Optional.of(answer);
+        }
+    }
+
     @Test
-    void anUnsignedReplyToTheReviewIsHeldAndReachesNoReview(@TempDir final Path dir)
+    void anUnsignedReplyOnThePushOfTheTasksOwnIsKeptThereAndNeverAsksForARun(
+            @TempDir final Path dir) throws IOException {
+        // An author task needs no current run to answer on its own push, signed or not.
+        final Mailbox mailbox =
+                accepted(
+                        dir,
+                        "m-20.json",
+                        toReview(",\"thread\":\"t-1\"", "[{\"text\":\"Agreed.\"}]"));
+        Files.delete(mailbox.accepted().resolve("m-20.json.sig"));
+        final OwnPushReplies own = new OwnPushReplies("");
+
+        final MessageDispatch.Outcome outcome =
+                atOwnWork(own, NO_SUBMISSIONS, OWNED).dispatch(mailbox, mail, undecided(mailbox));
+
+        assertThat(own.taken).as("kept at its own push").containsExactly("t|t-1|Agreed.");
+        assertThat(outcome.held()).as("nothing held").isEmpty();
+        assertThat(outcome.refused()).as("nothing refused").isEmpty();
+        assertThat(mailbox.accepted()).as("taken from the mailbox").isEmptyDirectory();
+        assertThat(bounces(mailbox)).as("the task is told nothing").isEmpty();
+    }
+
+    @Test
+    void anUnsignedReplyItsOwnPushRefusesBouncesWithThatPushsWords(@TempDir final Path dir)
             throws IOException {
         final Mailbox mailbox =
                 accepted(
@@ -777,18 +847,83 @@ class MessageDispatchTest {
         Files.delete(mailbox.accepted().resolve("m-20.json.sig"));
 
         final MessageDispatch.Outcome outcome =
+                atOwnWork(new OwnPushReplies("TextRefused (bidi)"), NO_SUBMISSIONS, OWNED)
+                        .dispatch(mailbox, mail, undecided(mailbox));
+
+        assertThat(outcome.refused()).as("refused for good").hasSize(1);
+        assertThat(bounces(mailbox))
+                .singleElement()
+                .satisfies(bounce -> assertThat(bounce).contains("TextRefused (bidi)"));
+    }
+
+    @Test
+    void anUnsignedReplyOnNoPushOfTheTasksOwnGoesToItsRunMarkedUnsignedAndIsNotHeld(
+            @TempDir final Path dir) throws IOException {
+        // A reader task's reply, or one toward a pull request: its run's place takes it.
+        final Mailbox mailbox =
+                accepted(
+                        dir,
+                        "m-20.json",
+                        toReview(",\"thread\":\"t-1\"", "[{\"text\":\"Agreed.\"}]"));
+        Files.delete(mailbox.accepted().resolve("m-20.json.sig"));
+        final Submissions review = new Submissions(null);
+
+        final MessageDispatch.Outcome outcome =
+                atOwnWork(NO_REPLY, review, OWNED).dispatch(mailbox, mail, undecided(mailbox));
+
+        assertThat(review.replies)
+                .as("one reply item, for its thread, with its text")
+                .containsExactly("t-1|Agreed.");
+        assertThat(review.unsigned).as("marked unsigned").containsExactly(true);
+        assertThat(review.tasks).as("as the mailbox's task").containsExactly("porelo-p-t");
+        assertThat(review.documents).as("no document made of it").isEmpty();
+        assertThat(outcome.held()).as("nothing held").isEmpty();
+        assertThat(outcome.refused()).as("nothing refused").isEmpty();
+        assertThat(mailbox.hold()).as("nothing in the mailbox's hold").isEmptyDirectory();
+        assertThat(mailbox.accepted()).as("taken from the mailbox").isEmptyDirectory();
+        assertThat(bounces(mailbox)).as("the task is told nothing").isEmpty();
+    }
+
+    @Test
+    void anUnsignedReplyOnNoPushOfItsOwnAndWithoutARunBouncesNamingTheRule(@TempDir final Path dir)
+            throws IOException {
+        final Mailbox mailbox =
+                accepted(
+                        dir,
+                        "m-20.json",
+                        toReview(",\"thread\":\"t-1\"", "[{\"text\":\"Agreed.\"}]"));
+        Files.delete(mailbox.accepted().resolve("m-20.json.sig"));
+
+        final MessageDispatch.Outcome outcome =
+                atOwnWork(NO_REPLY, new Submissions("run: none for the task"), OWNED)
+                        .dispatch(mailbox, mail, undecided(mailbox));
+
+        assertThat(outcome.refused()).as("refused for good").hasSize(1);
+        assertThat(bounces(mailbox))
+                .singleElement()
+                .satisfies(bounce -> assertThat(bounce).contains("run: none for the task"));
+        assertThat(mailbox.hold()).as("nothing held").isEmptyDirectory();
+    }
+
+    @Test
+    void anUnsignedMessageToTheReviewThatIsNeitherReplyNorSubmissionIsStillHeld(
+            @TempDir final Path dir) throws IOException {
+        // No thread named: no reply, so no item the gate's holds could keep.
+        final Mailbox mailbox =
+                accepted(dir, "m-20.json", toReview("", "[{\"text\":\"Agreed.\"}]"));
+        Files.delete(mailbox.accepted().resolve("m-20.json.sig"));
+
+        final MessageDispatch.Outcome outcome =
                 atOwnWork(NO_REPLY, NO_SUBMISSIONS, OWNED)
                         .dispatch(mailbox, mail, undecided(mailbox));
 
         assertThat(outcome.held())
-                .as("held, saying why")
                 .singleElement()
                 .satisfies(
                         held ->
                                 assertThat(held.reason())
                                         .as("the reason")
                                         .contains("no certified key signed it"));
-        assertThat(outcome.refused()).as("not refused for good").isEmpty();
         assertThat(mailbox.hold().resolve("m-20.json")).as("in the mailbox's hold").exists();
     }
 

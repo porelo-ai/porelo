@@ -572,6 +572,9 @@ public final class ReviewSarif implements ReviewWriter, ProfileWriting {
             case Task task -> {
                 properties.put("porelo/sourceKind", "task");
                 properties.put("porelo/taskId", task.id());
+                if (kept.origin().unsigned()) {
+                    properties.put("porelo/unsigned", true);
+                }
             }
             case ForgeAccount _ ->
                     throw new IllegalArgumentException(

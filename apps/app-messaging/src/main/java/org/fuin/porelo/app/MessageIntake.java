@@ -178,11 +178,15 @@ public final class MessageIntake {
                 continue;
             }
 
-            // A submission to the review goes on unsigned: it reaches no receiver but the gate's
-            // holds, where the owner account decides each item, marked so. Never from a person's
-            // directory, whose words are no run's.
+            // A submission or a reply to the review goes on unsigned: it reaches no receiver but
+            // the review, which keeps each item marked so and holds it for the owner account
+            // wherever it would leave the machine. Never from a person's directory, whose words are
+            // no task's.
             final boolean review =
-                    signing == null && !person && MessageDispatch.submissionToReview(bytes);
+                    signing == null
+                            && !person
+                            && (MessageDispatch.submissionToReview(bytes)
+                                    || MessageDispatch.replyToReview(bytes));
             if (signing == null && !review && reader && !MessageDispatch.toReviewAlone(bytes)) {
                 // Refused before a hold, as the dispatch refuses a signed one: held, a person would
                 // see it offered for release. Told from a copy that goes at once.

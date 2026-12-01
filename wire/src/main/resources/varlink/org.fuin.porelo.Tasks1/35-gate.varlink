@@ -706,7 +706,8 @@ type OpenPoint (
   path: ?string,
   # The thread's first line on that file; absent with path.
   line: ?int,
-  # Who wrote the thread's last item: "owner account", "task <id>", or the forge's login.
+  # Who wrote the thread's last item: "owner account", "task <id>", or the forge's login; a task's
+  # item no certified key signed reads "task <id>, unsigned".
   lastBy: string,
   # When the thread's last item was written. An item written before items carried a time reads as
   # the time its push started waiting.

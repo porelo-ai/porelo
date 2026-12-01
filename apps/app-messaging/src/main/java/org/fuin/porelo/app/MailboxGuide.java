@@ -182,6 +182,9 @@ public final class MailboxGuide {
                 - Exactly one text part, and no other part.
                 - You can answer only the threads of your own work. A reply that is refused comes back
                   into `inbox/new/` with the reason.
+                - A task without a certified key of its own sends the same message: Porelo takes it and
+                  marks it unsigned, so the owner account sees it was not signed; toward a pull request it
+                  waits for the owner first and stays marked unsigned once released. You send it once.
 
                 ## Reading a pull request's conversation
 

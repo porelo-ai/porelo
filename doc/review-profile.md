@@ -42,6 +42,7 @@ Each comment and each reply is its own result, ordered by thread and by each thr
 | `porelo/threadState` | `open` or `resolved`; resolving clears no finding and approves nothing. On the pages Porelo writes for a task, each result says `resolved` when its thread is among the conversation's resolved threads, else `open`; a thread reads as resolved only when every result of it says so |
 | `porelo/sourceKind` | who gave the item, by channel |
 | `porelo/taskId` | with `task` only: the task's name |
+| `porelo/unsigned` | with `task` only, and only as `true`, never `false`: no certified key signed the message the item came in; absent for every signed item |
 
 A reply carries no anchor of its own: it stands at its thread's place and never shares a `correlationGuid` with
 another result.

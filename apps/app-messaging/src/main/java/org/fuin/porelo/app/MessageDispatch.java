@@ -10,6 +10,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Stream;
 import org.fuin.porelo.core.project.Mail;
 import org.fuin.porelo.gate.review.ProfileRefused;
@@ -316,14 +317,21 @@ public final class MessageDispatch {
             return;
         }
         final boolean submission = Submission.claims(parsed);
-        if (unsigned && !submission && !Files.isRegularFile(released)) {
-            // A reply speaks at the task's own push; unsigned, it waits for a person.
+        // An unsigned reply goes to the review as a submission does, marked so: at a push waiting
+        // at the gate it is kept at once, toward a pull request it waits for the owner account.
+        final boolean unsignedReply =
+                unsigned && !submission && Reply.of(parsed).refusal().isEmpty();
+        if (unsigned && !submission && !unsignedReply && !Files.isRegularFile(released)) {
+            // Neither a submission nor a reply: unsigned, it waits for a person.
             hold(mailbox, message, name);
             held.add(new MessageDelivery.Held(name, UNSIGNED));
             return;
         }
         final TaskIdentity task = tasks.of(mailbox.root().getFileName().toString());
-        final String why = submission ? submit(parsed, task, unsigned) : reply(parsed, task);
+        final String why =
+                submission
+                        ? submit(parsed, task, unsigned)
+                        : unsignedReply ? replyHeld(parsed, task) : reply(parsed, task);
         Files.deleteIfExists(released);
         if (why.isEmpty()) {
             // Kept by the review, which holds it from now on. The message first: a crash between
@@ -340,7 +348,8 @@ public final class MessageDispatch {
      * Said of an unsigned message that is no submission to the review, which waits for a person.
      */
     static final String UNSIGNED =
-            "no certified key signed it, and only a submission to the review goes on without one";
+            "no certified key signed it, and only a submission or a reply to the review goes on"
+                    + " without one";
 
     /**
      * Returns whether a message's bytes are a run's submission to the review: addressed to the
@@ -358,6 +367,25 @@ public final class MessageDispatch {
             return false;
         }
         return List.of(Mail.REVIEW).equals(addressees(parsed)) && Submission.claims(parsed);
+    }
+
+    /**
+     * Returns whether a message's bytes are a task's reply to a review thread: addressed to the
+     * review alone, in the shape the mailbox guide gives. Read as the dispatch reads it, so the
+     * intake passes on unsigned exactly what the dispatch hands to the review's holds.
+     *
+     * @param bytes The message, as taken.
+     * @return Whether it is one.
+     */
+    static boolean replyToReview(final byte[] bytes) {
+        final Object parsed;
+        try {
+            parsed = Json.parse(new String(bytes, StandardCharsets.UTF_8));
+        } catch (final JsonException ex) {
+            return false;
+        }
+        return List.of(Mail.REVIEW).equals(addressees(parsed))
+                && Reply.of(parsed).refusal().isEmpty();
     }
 
     /**
@@ -436,6 +464,31 @@ public final class MessageDispatch {
             return NO_OWNER;
         }
         return replies.take(task, reply.thread(), reply.text()).orElse("");
+    }
+
+    /**
+     * Hands an unsigned reply to the review: to a thread of the task's own push at the gate as a
+     * signed reply goes, found without a run; else to its run's place as its mailbox's container,
+     * the task's one name on this machine, where a pull request holds it. Answers why it was not
+     * taken, or {@code ""}.
+     */
+    private String replyHeld(
+            final @org.jspecify.annotations.Nullable Object parsed,
+            final @org.jspecify.annotations.Nullable TaskIdentity task) {
+        final Reply reply = Reply.of(parsed);
+        if (task == null) {
+            return NO_OWNER;
+        }
+        final Optional<String> own = replies.takeUnsigned(task, reply.thread(), reply.text());
+        if (own.isPresent()) {
+            return own.get();
+        }
+        try {
+            comments.reply(task.container(), reply.thread(), reply.text(), true);
+            return "";
+        } catch (final ProfileRefused ex) {
+            return SHOWN_RULE.matcher(ex.rule()).matches() ? ex.rule() : UNSHOWN_RULE;
+        }
     }
 
     /**

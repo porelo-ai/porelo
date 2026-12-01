@@ -3,8 +3,9 @@ package org.fuin.porelo.gate.review;
 import java.util.Objects;
 
 /**
- * A reply in a forge's thread, named by the forge's own thread id. It never reaches a push at the
- * gate, whose threads are Porelo's.
+ * A reply in a forge's thread, named by the forge's own thread id. A task's reply is read as one
+ * before its place is known; at a push at the gate the intake takes it as a reply in that push's
+ * own thread of the same id, so it is never kept there as a forge's.
  *
  * @param thread The forge's native thread id, as profile 2 carries it: at most 64 characters.
  * @param body What it says.

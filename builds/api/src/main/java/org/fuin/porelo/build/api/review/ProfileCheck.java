@@ -144,6 +144,21 @@ public final class ProfileCheck {
     private final Set<Rule> skipped;
 
     /**
+     * Returns the rule a text of a comment or reply breaks as a result's message text does: its
+     * size and its characters, as a terminal judges what it shows. For a text that reaches the
+     * review by no document, so no other check has judged it.
+     *
+     * @param text The text as given, not as SARIF writes it.
+     * @return The rule it breaks, or {@code null} when it breaks none.
+     */
+    public static @Nullable Rule textRule(final String text) {
+        if (utf8Bytes(text) > MAX_TEXT_BYTES) {
+            return Rule.TEXT_SIZE;
+        }
+        return characterRule(text, true);
+    }
+
+    /**
      * Returns a checked message text as it was given, SARIF's escaping undone.
      *
      * @param written A {@code message.text} of a document {@link #check} passed.

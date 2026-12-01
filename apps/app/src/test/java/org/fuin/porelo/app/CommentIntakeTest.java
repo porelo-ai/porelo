@@ -86,7 +86,8 @@ class CommentIntakeTest {
         final String thread = store.opened(SHOP, Origin.of(new OwnerAccount()), COMMENT);
 
         final Kept kept =
-                intake.takeAsTask(CONTAINER, new Task("shop-2"), SHOP, List.of(reply(thread)))
+                intake.takeAsTask(
+                                CONTAINER, new Task("shop-2"), SHOP, List.of(reply(thread)), false)
                         .get(0);
 
         assertThat(kept.origin()).isEqualTo(Origin.of(new Task("shop-2")));
@@ -105,7 +106,8 @@ class CommentIntakeTest {
                                         CONTAINER,
                                         new Task("shop-2"),
                                         SHOP,
-                                        List.of(reply(foreign))))
+                                        List.of(reply(foreign)),
+                                        false))
                 .isInstanceOfSatisfying(
                         ReviewRefused.class,
                         ex ->
@@ -154,7 +156,11 @@ class CommentIntakeTest {
         assertThatThrownBy(
                         () ->
                                 intake.takeAsTask(
-                                        CONTAINER, new Task("shop-2"), SHOP, List.of(COMMENT)))
+                                        CONTAINER,
+                                        new Task("shop-2"),
+                                        SHOP,
+                                        List.of(COMMENT),
+                                        false))
                 .isInstanceOfSatisfying(
                         ReviewRefused.class,
                         ex ->
@@ -201,7 +207,8 @@ class CommentIntakeTest {
                                         CONTAINER,
                                         new Task("shop-2"),
                                         SHOP,
-                                        List.of(reply(foreign))))
+                                        List.of(reply(foreign)),
+                                        false))
                 .isInstanceOfSatisfying(
                         ReviewRefused.class,
                         ex -> assertThat(refusal(ex).error()).isEqualTo(ReviewError.TOO_LARGE));

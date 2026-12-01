@@ -7,7 +7,7 @@ import java.util.concurrent.Callable;
 import org.fuin.porelo.gate.review.ForgeReply;
 import org.fuin.porelo.gate.review.Kept;
 import org.fuin.porelo.gate.review.LineAnchor;
-import org.fuin.porelo.gate.review.Producer;
+import org.fuin.porelo.gate.review.Origin;
 import org.fuin.porelo.gate.review.Push;
 import org.fuin.porelo.gate.review.ReviewComment;
 import org.fuin.porelo.gate.review.ReviewRefused;
@@ -121,7 +121,8 @@ public class GateCommentsCommand implements Callable<Integer>, PoreloFactory.Con
     /**
      * Returns threads as text: each thread's id and state, and who set it when anybody did, then
      * each item's producer, the opening comment's file, side and lines, and every line of what was
-     * written, indented below.
+     * written, indented below. A resolve or an item no certified key signed ends its line with the
+     * word {@code unsigned}.
      *
      * <p>What a producer wrote goes through the terminal's escaping line by line and is indented
      * deeper than every header, so no text can draw a header of its own.
@@ -139,9 +140,10 @@ public class GateCommentsCommand implements Callable<Integer>, PoreloFactory.Con
                     .append(thread.id())
                     .append("  ")
                     .append(thread.state().name().toLowerCase(Locale.ROOT));
-            final Producer by = thread.stateBy();
+            final Origin by = thread.stateBy();
             if (by != null) {
-                text.append(" by ").append(TerminalText.line(by.words()));
+                text.append(" by ").append(TerminalText.line(by.producer().words()));
+                marked(text, by);
             }
             text.append('\n');
             for (final Kept kept : thread.items()) {
@@ -159,6 +161,7 @@ public class GateCommentsCommand implements Callable<Integer>, PoreloFactory.Con
                                             .append('-')
                                             .append(line.endLine());
                         }
+                        marked(text, kept.origin());
                         text.append('\n');
                         indented(text, comment.body().text());
                         final Suggestion suggestion = comment.suggestion();
@@ -168,19 +171,36 @@ public class GateCommentsCommand implements Callable<Integer>, PoreloFactory.Con
                         }
                     }
                     case ReviewReply reply -> {
-                        text.append("  replies\n");
+                        text.append("  replies");
+                        marked(text, kept.origin());
+                        text.append('\n');
                         indented(text, reply.body().text());
                     }
                     case ForgeReply reply -> {
-                        text.append("  replies\n");
+                        text.append("  replies");
+                        marked(text, kept.origin());
+                        text.append('\n');
                         indented(text, reply.body().text());
                     }
                     // A resolve sets its thread's state and is never kept as an item.
-                    case ThreadResolve _ -> text.append('\n');
+                    case ThreadResolve _ -> {
+                        marked(text, kept.origin());
+                        text.append('\n');
+                    }
                 }
             }
         }
         return text.toString();
+    }
+
+    /**
+     * Ends a header line with the word {@code unsigned} when no certified key signed what it shows;
+     * at its end, so neither a path nor a producer's name can stand in its place.
+     */
+    private static void marked(final StringBuilder text, final Origin origin) {
+        if (origin.unsigned()) {
+            text.append("  ").append(TrustMark.UNSIGNED);
+        }
     }
 
     /** Appends each line of a producer's text, escaped and indented below its header. */
