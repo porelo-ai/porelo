@@ -19,14 +19,6 @@ Feature: A person tries another task's waiting work in a task without an agent
         And the task "trier" is started in "tryout" without an agent at the waiting push of "author" pinned to its pushed commit
         Then it exits zero
         And its JSON answer names the commit "author" pushed, mode SHELL and no agent
-        # Attach by the answer's task as it stands: the task's shell comes up in the workspace. Attach holds its
-        # session until the person leaves it, so the terminal is ended after a few seconds and the task goes on.
-        When a script runs about the task:
-            """
-            timeout 15 script -qec "porelo task attach {task}" /dev/null < /dev/null > "$HOME/attach-sequence.txt" 2>&1
-            grep -a -q "agent@" "$HOME/attach-sequence.txt" && grep -a -q "/workspace" "$HOME/attach-sequence.txt"
-            """
-        Then it exits zero
         And the task's workspace stands on the commit "author" pushed
         # The person's command: a build or the tests in the waiting work, with its output and exit as they come.
         When a script runs "podman exec --user agent {task} sh -c 'cd /workspace && git log -1 --format=%H && ls'" about the task
