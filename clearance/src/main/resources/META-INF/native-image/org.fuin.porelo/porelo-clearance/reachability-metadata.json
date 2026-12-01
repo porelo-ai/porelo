@@ -1,9 +1,10 @@
 {
   "comment": [
-    "dbus-java uses dynamic proxies and instantiates signal classes reflectively, neither of",
-    "which native-image can see. Derived from spike S3's agent-generated metadata, with the",
-    "probe's interface names replaced by Porelo's own, then verified by running the binary.",
-    "This is the only significant reflection surface in the build."
+    "dbus-java uses dynamic proxies, instantiates signal classes reflectively, loads its transport",
+    "through ServiceLoader and reads the account's uid through JNI, none of which native-image can see.",
+    "Recorded with the tracing agent in NativeDesktopPromptTest, which drives DesktopPrompt against a",
+    "session bus of its own, and kept to what DesktopPrompt reaches: the test's own exported service,",
+    "JUnit's and surefire's entries stay out. The same test proves this file in an image."
   ],
   "reflection": [
     {
@@ -111,19 +112,6 @@
             "java.lang.String",
             "org.freedesktop.dbus.types.UInt32",
             "java.lang.String"
-          ]
-        }
-      ]
-    },
-    {
-      "type": "org.fuin.porelo.clearance.DesktopPrompt$Notifications$NotificationClosed",
-      "methods": [
-        {
-          "name": "<init>",
-          "parameterTypes": [
-            "java.lang.String",
-            "org.freedesktop.dbus.types.UInt32",
-            "org.freedesktop.dbus.types.UInt32"
           ]
         }
       ]

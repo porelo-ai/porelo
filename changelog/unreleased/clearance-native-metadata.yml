@@ -1,0 +1,2 @@
+title: porelo-clearance's native metadata for dbus-java is recorded with the tracing agent from a test that drives the desktop prompt against a session bus of its own, and proved by the same test in a native image
+type: changed

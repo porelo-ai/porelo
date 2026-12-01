@@ -15,6 +15,12 @@
     <name>Porelo Clearance</name>
     <description>Porelo - Allow/deny decisions (CLEARANCE)</description>
 
+    <properties>
+        <porelo.native.test.skip>false</porelo.native.test.skip>
+        <!-- dbus-java builds the proxies and signals for DesktopPrompt, so its registrations are held exactly too. -->
+        <porelo.native.test.exact>org.fuin.porelo,org.freedesktop.dbus</porelo.native.test.exact>
+    </properties>
+
     <dependencies>
 
         <!-- compile -->

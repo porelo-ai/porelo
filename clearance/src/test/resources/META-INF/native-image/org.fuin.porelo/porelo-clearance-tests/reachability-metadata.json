@@ -1,0 +1,17 @@
+{
+  "comment": [
+    "Only the native test's side of the bus: the notification service it exports, which dbus-java",
+    "reaches by reflection. What DesktopPrompt needs is in the jar's own metadata."
+  ],
+  "reflection": [
+    {
+      "type": "org.fuin.porelo.clearance.NativeDesktopPromptTest$AllowingNotifications",
+      "allDeclaredMethods": true,
+      "allPublicMethods": true
+    },
+    {
+      "type": "org.fuin.porelo.clearance.DesktopPrompt$Notifications",
+      "allPublicMethods": true
+    }
+  ]
+}
