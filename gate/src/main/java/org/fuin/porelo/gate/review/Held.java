@@ -28,6 +28,12 @@ import org.jspecify.annotations.Nullable;
  * @param unsigned Whether no certified key signed the message an outgoing item came in: its task
  *     has none, so this host's own word is that it came through the task's mailbox, nothing more.
  *     Never set on an incoming item.
+ * @param releasedBy Who released an outgoing item: the owner account or the holding rule, kept
+ *     through every state of its write and never part of its digest; null before a release, for an
+ *     incoming item and where the store does not know it.
+ * @param ruleProject The project whose class the holding rule judged when it released the item, so
+ *     its sending can ask that class again; set exactly when {@code releasedBy} is {@link
+ *     Releaser#RULE}.
  */
 public record Held(
         String id,
@@ -43,7 +49,9 @@ public record Held(
         HeldState state,
         @Nullable String reason,
         @Nullable Instant retryAt,
-        boolean unsigned) {
+        boolean unsigned,
+        @Nullable Releaser releasedBy,
+        @Nullable String ruleProject) {
 
     private static final Pattern COMMIT = Pattern.compile("[0-9a-f]{40}|[0-9a-f]{64}");
     private static final Pattern DIGEST = Pattern.compile("[0-9a-f]{64}");
@@ -54,7 +62,9 @@ public record Held(
      * item without its rule, an outgoing one with a reason in any state but {@link
      * HeldState#NOT_DELIVERED} or without one in it, a blank reason, a state that is not one of its
      * direction (a write's states are an outgoing item's, passed and dismissed an incoming one's),
-     * a retry time on any state but {@link HeldState#RETRY}, and an incoming item marked unsigned.
+     * a retry time on any state but {@link HeldState#RETRY}, an incoming item marked unsigned, and
+     * a releaser on a state no release leads to, and a project the rule judged on an item the rule
+     * did not release or none on one it did.
      */
     public Held {
         Objects.requireNonNull(id, "id");
@@ -107,10 +117,56 @@ public record Held(
         if (unsigned && direction == Direction.INCOMING) {
             throw new IllegalArgumentException("only an outgoing item is marked unsigned");
         }
+        if (releasedBy != null && !afterRelease(state)) {
+            throw new IllegalArgumentException("an item " + state + " was released by nobody");
+        }
+        if ((releasedBy == Releaser.RULE) != (ruleProject != null)
+                || ruleProject != null && ruleProject.isBlank()) {
+            throw new IllegalArgumentException(
+                    "an item the rule released names the project it judged, any other none");
+        }
         at = at.truncatedTo(ChronoUnit.SECONDS);
         if (retryAt != null) {
             retryAt = retryAt.truncatedTo(ChronoUnit.SECONDS);
         }
+    }
+
+    /**
+     * An item whose releaser is not known: every field but who released it.
+     *
+     * @param id The hold's own id.
+     * @param direction Outgoing from the run, or incoming to it.
+     * @param task The task whose run it belongs to.
+     * @param run The run's number at the place.
+     * @param place The place's name.
+     * @param commit The commit the run pinned, in full.
+     * @param item The item, unchanged.
+     * @param received What its place gave an incoming item; null for an outgoing one.
+     * @param digest The SHA-256 of the item's canonical content, in lowercase hex.
+     * @param at When it was held.
+     * @param state Where it stands.
+     * @param reason The place's reason or the rule; null otherwise.
+     * @param retryAt When a retried item may be written again; null otherwise.
+     * @param unsigned Whether no certified key signed it.
+     */
+    public Held(
+            final String id,
+            final Direction direction,
+            final String task,
+            final int run,
+            final String place,
+            final String commit,
+            final ReviewItem item,
+            final @Nullable Kept received,
+            final String digest,
+            final Instant at,
+            final HeldState state,
+            final @Nullable String reason,
+            final @Nullable Instant retryAt,
+            final boolean unsigned) {
+        this(
+                id, direction, task, run, place, commit, item, received, digest, at, state, reason,
+                retryAt, unsigned, null, null);
     }
 
     /**
@@ -149,6 +205,14 @@ public record Held(
                 retryAt, false);
     }
 
+    // The states a release leads to: released itself and every state of its write.
+    private static boolean afterRelease(final HeldState state) {
+        return switch (state) {
+            case RELEASED, SENDING, DELIVERED, NOT_DELIVERED, RETRY, OUTCOME_UNKNOWN -> true;
+            case UNDECIDED, LAPSED, REFUSED, PASSED, DISMISSED -> false;
+        };
+    }
+
     // A write's states are an outgoing item's, a run's an incoming one's; the rest are both's.
     private static boolean fits(final HeldState state, final Direction direction) {
         return switch (state) {
@@ -172,7 +236,8 @@ public record Held(
     }
 
     /**
-     * Returns this item in another state, keeping everything else, its mark included.
+     * Returns this item in another state, keeping everything else, its mark and its releaser
+     * included.
      *
      * @param next The new state.
      * @param why The place's reason or the rule, or null.
@@ -182,7 +247,63 @@ public record Held(
     public Held in(
             final HeldState next, final @Nullable String why, final @Nullable Instant retry) {
         return new Held(
-                id, direction, task, run, place, commit, item, received, digest, at, next, why,
-                retry, unsigned);
+                id,
+                direction,
+                task,
+                run,
+                place,
+                commit,
+                item,
+                received,
+                digest,
+                at,
+                next,
+                why,
+                retry,
+                unsigned,
+                releasedBy,
+                ruleProject);
+    }
+
+    /**
+     * Returns this item released by the owner account's decision, keeping everything else.
+     *
+     * @return The same item, now {@link HeldState#RELEASED} by {@link Releaser#OWNER}.
+     * @throws IllegalArgumentException For an incoming item, which is never released.
+     */
+    public Held releasedByOwner() {
+        return released(Releaser.OWNER, null);
+    }
+
+    /**
+     * Returns this item released by the holding rule, keeping everything else.
+     *
+     * @param project The project whose class the rule judged.
+     * @return The same item, now {@link HeldState#RELEASED} by {@link Releaser#RULE}.
+     * @throws IllegalArgumentException For an incoming item, which is never released, or a blank
+     *     project.
+     */
+    public Held releasedByRule(final String project) {
+        return released(Releaser.RULE, Objects.requireNonNull(project, "project"));
+    }
+
+    private Held released(final Releaser by, final @Nullable String judged) {
+        return new Held(
+                id,
+                direction,
+                task,
+                run,
+                place,
+                commit,
+                item,
+                received,
+                digest,
+                at,
+                HeldState.RELEASED,
+                null,
+                null,
+                unsigned,
+                by,
+                judged);
     }
 }

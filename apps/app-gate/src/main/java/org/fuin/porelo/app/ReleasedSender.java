@@ -8,6 +8,7 @@ import org.fuin.porelo.gate.review.ForgeCredential;
 import org.fuin.porelo.gate.review.Held;
 import org.fuin.porelo.gate.review.HeldState;
 import org.fuin.porelo.gate.review.PlaceUnreadable;
+import org.fuin.porelo.gate.review.Releaser;
 import org.fuin.porelo.gate.review.ReviewHolds;
 import org.fuin.porelo.gate.review.ReviewPlace;
 import org.fuin.porelo.gate.review.ReviewPlaces;
@@ -29,6 +30,11 @@ import org.fuin.porelo.gate.review.WriteOutcome;
  * with the next item and throws the failure at its end, named by its class, as it does when an
  * answer cannot be marked. The same for every place.
  *
+ * <p>An item the holding rule released is sent only while its project's class, read anew before the
+ * write, still lets it go at once; once it does not, the item is marked not delivered as {@value
+ * #NO_LONGER_AT_ONCE}. A class that cannot be read leaves it due. An item the owner account
+ * released is sent whatever the class says now.
+ *
  * <p>The credential is lent for each write and never kept; a waiting push at the gate is written as
  * the task itself, with {@link WaitingPushPlace#NO_ACCOUNT}, and no vault is asked.
  */
@@ -36,6 +42,13 @@ public final class ReleasedSender {
 
     /** The reason an item is not delivered when no place of its name can be reached any more. */
     public static final String PLACE_UNREACHABLE = "PlaceUnreachable";
+
+    /**
+     * The reason an item the holding rule released is not delivered once its project's class no
+     * longer lets it go at once.
+     */
+    public static final String NO_LONGER_AT_ONCE =
+            "intake: the project's class no longer lets it go at once";
 
     /**
      * Lends the write credential a vault entry holds, for one call.
@@ -65,6 +78,8 @@ public final class ReleasedSender {
 
     private final Clock clock;
 
+    private final HoldingRule rule;
+
     /**
      * Constructor with what a pass reads and writes.
      *
@@ -73,18 +88,21 @@ public final class ReleasedSender {
      * @param role Names the vault entry each task's items are written with at a place.
      * @param credentials Lends an entry's credential for one write.
      * @param clock What the time a pass runs at, and a retry is counted from, is read from.
+     * @param classes Reads a project's class anew for each item the holding rule released.
      */
     public ReleasedSender(
             final ReviewHolds holds,
             final ReviewPlaces places,
             final TaskRights role,
             final Credentials credentials,
-            final Clock clock) {
+            final Clock clock,
+            final HoldingRule.Classes classes) {
         this.holds = Objects.requireNonNull(holds, "holds");
         this.places = Objects.requireNonNull(places, "places");
         this.role = Objects.requireNonNull(role, "role");
         this.credentials = Objects.requireNonNull(credentials, "credentials");
         this.clock = Objects.requireNonNull(clock, "clock");
+        this.rule = new HoldingRule(Objects.requireNonNull(classes, "classes"));
     }
 
     /**
@@ -148,6 +166,14 @@ public final class ReleasedSender {
             throw new IllegalStateException(
                     "was not sent and stays due: " + ex.getClass().getSimpleName(), ex);
         }
+        if (!stillAtOnce(held)) {
+            holds.mark(
+                    held.task(),
+                    held.id(),
+                    new WriteOutcome.Refused(NO_LONGER_AT_ONCE),
+                    clock.instant());
+            return false;
+        }
         if (!stillMay(held, place)) {
             holds.mark(
                     held.task(),
@@ -198,6 +224,31 @@ public final class ReleasedSender {
             case org.fuin.porelo.gate.review.ThreadResolve resolve ->
                     role.mayResolve(held.task(), place);
         };
+    }
+
+    /**
+     * Whether an item may still go as it was released: one the owner account released always, one
+     * the holding rule released only while its project's class still sends at once. A class that
+     * cannot be read throws, named by its class alone, which leaves the item due.
+     */
+    private boolean stillAtOnce(final Held held) {
+        if (held.releasedBy() != Releaser.RULE) {
+            return true;
+        }
+        final String project = held.ruleProject();
+        if (project == null) {
+            // Fail closed: no item the rule released goes without its class asked.
+            throw new IllegalStateException(
+                    "was not sent and stays due: it names no project the rule judged");
+        }
+        try {
+            return rule.stillAtOnce(project);
+        } catch (RuntimeException ex) {
+            throw new IllegalStateException(
+                    "was not sent and stays due: the project's class cannot be read: "
+                            + ex.getClass().getSimpleName(),
+                    ex);
+        }
     }
 
     /** The rule an item's right breaks, as the intake names it. */

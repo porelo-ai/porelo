@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
+import org.fuin.porelo.core.project.SecurityClass;
 import org.fuin.porelo.gate.review.Body;
 import org.fuin.porelo.gate.review.CommentReading;
 import org.fuin.porelo.gate.review.Conversation;
@@ -68,6 +69,9 @@ class ReleasedSenderTest {
     private static final String COMMIT = "1".repeat(40);
 
     private static final String ENTRY = "git.token.forge.example";
+
+    /** The project the holding rule judged. */
+    private static final String PROJECT = "shop";
 
     private static final Instant START = Instant.parse("2026-11-25T12:00:00Z");
 
@@ -394,7 +398,90 @@ class ReleasedSenderTest {
                 .isEqualTo(HeldState.DELIVERED);
     }
 
+    @Test
+    void anItemTheRuleReleasedIsNotSentOnceItsProjectIsNoLongerOnline() {
+        // Tightened after the release: what went at once only because the project was online
+        // never goes once it is not.
+        for (final SecurityClass tightened :
+                List.of(SecurityClass.GUARDED, SecurityClass.OFFLINE)) {
+            final Fixture fixture = new Fixture();
+            fixture.holds.add(byRule("r"));
+            fixture.classes.put(PROJECT, tightened);
+
+            assertThat(fixture.sender().send()).as("written, " + tightened).isZero();
+
+            assertThat(fixture.place.written).as("handed to the place, " + tightened).isEmpty();
+            assertThat(fixture.role.lent).as("credentials lent, " + tightened).isZero();
+            assertThat(fixture.holds.get("r"))
+                    .as("marked not delivered with the reason, " + tightened)
+                    .satisfies(
+                            held -> {
+                                assertThat(held.state())
+                                        .as("its state")
+                                        .isEqualTo(HeldState.NOT_DELIVERED);
+                                assertThat(held.reason())
+                                        .as("its reason")
+                                        .isEqualTo(ReleasedSender.NO_LONGER_AT_ONCE)
+                                        .isEqualTo(
+                                                "intake: the project's class no longer lets it go"
+                                                        + " at once");
+                            });
+            assertThat(fixture.classesAsked)
+                    .as("the class asked, of the project the rule judged")
+                    .containsExactly(PROJECT);
+        }
+    }
+
+    @Test
+    void anItemTheRuleReleasedIsSentWhileItsProjectIsStillOnline() {
+        final Fixture fixture = new Fixture();
+        fixture.holds.add(byRule("r"));
+        fixture.classes.put(PROJECT, SecurityClass.ONLINE);
+
+        assertThat(fixture.sender().send()).as("written").isEqualTo(1);
+
+        assertThat(fixture.holds.state("r")).as("its state").isEqualTo(HeldState.DELIVERED);
+        assertThat(fixture.classesAsked).as("the class asked anew").containsExactly(PROJECT);
+    }
+
+    @Test
+    void anItemTheOwnerReleasedIsSentWhateverTheClassSaysNow() {
+        final Fixture fixture = new Fixture();
+        fixture.holds.add(held("o", PLACE, HeldState.UNDECIDED, null, null).releasedByOwner());
+        fixture.classes.put(PROJECT, SecurityClass.GUARDED);
+
+        assertThat(fixture.sender().send()).as("written").isEqualTo(1);
+
+        assertThat(fixture.holds.state("o")).as("its state").isEqualTo(HeldState.DELIVERED);
+        assertThat(fixture.classesAsked).as("no class asked").isEmpty();
+    }
+
+    @Test
+    void anItemTheRuleReleasedWhoseClassCannotBeReadStaysDueAndThePassSaysSo() {
+        // Fail closed: a class that cannot be read sends nothing unheld, and keeps no other back.
+        final Fixture fixture = new Fixture();
+        fixture.holds.add(byRule("r"));
+        fixture.holds.add(held("o", PLACE, HeldState.UNDECIDED, null, null).releasedByOwner());
+
+        assertThatThrownBy(() -> fixture.sender().send())
+                .as("the pass")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("The released item r ")
+                .hasMessageContaining("class cannot be read");
+
+        assertThat(fixture.holds.state("r")).as("still due").isEqualTo(HeldState.RELEASED);
+        assertThat(fixture.place.written)
+                .as("handed to the place")
+                .extracting(write -> write.held().id())
+                .containsExactly("o");
+    }
+
     // Stand-ins ---------------------------------------------------------------------------------
+
+    /** An item the holding rule released, judging {@link #PROJECT}. */
+    private static Held byRule(final String id) {
+        return held(id, PLACE, HeldState.UNDECIDED, null, null).releasedByRule(PROJECT);
+    }
 
     private static Held held(
             final String id, final String place, final HeldState state, final ReviewItem item) {
@@ -457,6 +544,13 @@ class ReleasedSenderTest {
 
         Lent lent = entry -> new ForgeCredential(entry, "secret");
 
+        /**
+         * Each project's class as its file says; a project not here has a file that cannot be read.
+         */
+        final Map<String, SecurityClass> classes = new HashMap<>();
+
+        final List<String> classesAsked = new ArrayList<>();
+
         Instant now = START;
 
         ReleasedSender sender() {
@@ -477,7 +571,20 @@ class ReleasedSenderTest {
                             return now;
                         }
                     };
-            return new ReleasedSender(holds, places, role, entry -> lent.lend(entry), clock);
+            return new ReleasedSender(
+                    holds,
+                    places,
+                    role,
+                    entry -> lent.lend(entry),
+                    clock,
+                    project -> {
+                        classesAsked.add(project);
+                        final SecurityClass known = classes.get(project);
+                        if (known == null) {
+                            throw new IllegalStateException("no project file");
+                        }
+                        return known;
+                    });
         }
     }
 

@@ -501,7 +501,11 @@ class PullRequestPlacesTest {
                         name -> Optional.of(place),
                         rights,
                         entry -> new ForgeCredential(entry, "w"),
-                        Clock.systemUTC());
+                        Clock.systemUTC(),
+                        project -> {
+                            throw new IllegalStateException(
+                                    "an item the owner account released never asks the class");
+                        });
 
         sender.send();
         assertThat(forge.asked).as("nothing before the release").isEmpty();
@@ -551,7 +555,11 @@ class PullRequestPlacesTest {
                         name -> Optional.of(place),
                         new Rights(),
                         entry -> new ForgeCredential(entry, "w"),
-                        Clock.systemUTC());
+                        Clock.systemUTC(),
+                        project -> {
+                            throw new IllegalStateException(
+                                    "an item the owner account released never asks the class");
+                        });
         holds.decide(task, held.id(), held.digest(), Decision.RELEASE);
 
         sender.send();
@@ -582,7 +590,11 @@ class PullRequestPlacesTest {
                         name -> Optional.of(place),
                         rights,
                         entry -> new ForgeCredential(entry, "w"),
-                        Clock.systemUTC());
+                        Clock.systemUTC(),
+                        project -> {
+                            throw new IllegalStateException(
+                                    "an item the owner account released never asks the class");
+                        });
         holds.decide(task, lost.id(), lost.digest(), Decision.RELEASE);
         rights.resolving = false;
 

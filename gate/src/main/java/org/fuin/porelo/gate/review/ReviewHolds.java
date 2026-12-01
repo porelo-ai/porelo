@@ -7,7 +7,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The items held for the owner account's decision, both ways, for every task of the machine.
- * Nothing held reaches its place or its run before it is decided.
+ * Nothing held reaches its place or its run before it is decided; an outgoing item that waits for
+ * nobody is kept released by the holding rule and was never held undecided.
  *
  * <p>A stand-in keeps them in memory.
  */
@@ -84,6 +85,24 @@ public interface ReviewHolds {
     }
 
     /**
+     * Journals an outgoing item of a run that waits for nobody as released by the holding rule, in
+     * one step: it is never undecided, so the owner account never sees it waiting nor decides it.
+     * An item of a run its task has already started again at the place is not kept and comes back
+     * lapsed.
+     *
+     * <p>A store that cannot journal it so refuses rather than hold it undecided.
+     *
+     * @param run The run it belongs to.
+     * @param task The task's name.
+     * @param item The item, signed by a certified key.
+     * @return The item, released by {@link Releaser#RULE}, or lapsed.
+     * @throws UnsupportedOperationException When this store keeps no item released by the rule.
+     */
+    default Held holdReleased(final Run run, final String task, final ReviewItem item) {
+        throw new UnsupportedOperationException("this store keeps no item released by the rule");
+    }
+
+    /**
      * Finds the hold of an incoming item at a place by the item's id there, in any state, so a
      * comment read again in a later run keeps its decision.
      *
@@ -139,7 +158,8 @@ public interface ReviewHolds {
     Optional<Held> find(String task, String id);
 
     /**
-     * Decides one item, if its content is still the one shown.
+     * Decides one item, if its content is still the one shown, as the owner account: a released
+     * item is released by {@link Releaser#OWNER} where the store keeps who released it.
      *
      * @param task The task's name.
      * @param id The item's id.

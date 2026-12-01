@@ -143,7 +143,13 @@ final class ReviewParts {
                         container -> new CommentGateCheck(writing, filter, holds, container),
                         delivery);
         final ReleasedSender sender =
-                new ReleasedSender(holds, everywhere, role, credentials, Clock.systemUTC());
+                new ReleasedSender(
+                        holds,
+                        everywhere,
+                        role,
+                        credentials,
+                        Clock.systemUTC(),
+                        HoldingRule.classes(context));
         final java.util.concurrent.ExecutorService sending =
                 java.util.concurrent.Executors.newSingleThreadExecutor(
                         Thread.ofPlatform().daemon().name("porelod-review-send").factory());

@@ -1,13 +1,8 @@
 package org.fuin.porelo.app;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import org.fuin.porelo.gate.review.Decision;
-import org.fuin.porelo.gate.review.Direction;
-import org.fuin.porelo.gate.review.Held;
 import org.fuin.porelo.gate.review.HeldState;
-import org.fuin.porelo.gate.review.HoldRefused;
 import org.fuin.porelo.gate.review.ProfileRefused;
 import org.fuin.porelo.gate.review.ReviewComment;
 import org.fuin.porelo.gate.review.ReviewHolds;
@@ -25,12 +20,12 @@ import org.fuin.porelo.gate.review.Task;
  * CommentIntake}, which judges every item by the task's recorded rights and place before it keeps
  * any: a refusal writes nothing.
  *
- * <p>Towards an online project's pull request nothing is written here: every item is held and then
- * released by this rule, bound to the run's pinned commit and its digest as a release by the owner
- * account is, and the released items' own sending writes it once, with the credential lent for that
- * write, marking what the forge answered, so one of unknown outcome is never sent again. Each item
- * is held before any is released; the journal has no entry that holds an item released, so between
- * its two lines the item is undecided, and one left so by a failure waits for the owner account.
+ * <p>Towards an online project's pull request nothing is written here: each item is journaled
+ * released by the holding rule in one entry, bound to the run's pinned commit and its digest as a
+ * release by the owner account is, and the released items' own sending writes it once, with the
+ * credential lent for that write, marking what the forge answered, so one of unknown outcome is
+ * never sent again. Such an item is never undecided: the owner account never sees it waiting and
+ * never decides it.
  */
 public final class UnheldWrites {
 
@@ -141,25 +136,14 @@ public final class UnheldWrites {
         if (run.pinned().facts() == null) {
             throw new IllegalArgumentException("a gate push is no forge's");
         }
-        // Every item held before any is released: a run started again meanwhile lapses them all,
-        // and nothing goes out.
-        final List<Held> held = new ArrayList<>();
-        for (final ReviewItem item : items) {
-            final Held one = holds.hold(run, task, Direction.OUTGOING, item, null, null, false);
-            if (one.state() != HeldState.UNDECIDED) {
-                throw new ProfileRefused(RUN_STARTED_AGAIN);
-            }
-            held.add(one);
-        }
         boolean released = false;
         try {
-            for (final Held one : held) {
-                // Recorded before it is released: one the log cannot name waits for the owner.
-                recorded(run, task, one.item());
-                try {
-                    holds.decide(task, one.id(), one.digest(), Decision.RELEASE);
-                } catch (HoldRefused ex) {
-                    // Lapsed by a later start meanwhile: the rest is never sent.
+            for (final ReviewItem item : items) {
+                // Recorded before it is released: one the log cannot name is never journaled.
+                recorded(run, task, item);
+                // Held and released by the rule in one entry, never undecided.
+                if (holds.holdReleased(run, task, item).state() != HeldState.RELEASED) {
+                    // Lapsed by a later start: the rest is never sent.
                     throw new ProfileRefused(RUN_STARTED_AGAIN);
                 }
                 released = true;

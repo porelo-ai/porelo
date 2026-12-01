@@ -53,19 +53,24 @@ import org.jspecify.annotations.Nullable;
  * format version and the task; each later one records a run started at a place, an item held (an
  * incoming one with what its place gave: its id and thread there, the forge account that wrote it
  * and its time, and the rule it was withheld by), a decision on it, or what became of a released
- * item's write. An outgoing item no certified key signed carries {@code "unsigned": true}, kept
- * through every later state. A state is only replayed: an undecided item of a run lapses when a
- * later run of its task starts at its place; a released one stays until it is handed to its place's
- * write, recorded as being sent before the write, and its answer marked: delivered, not delivered
- * (with the place's reason), to be retried (with the time, rounded up to a whole second) or of
- * unknown outcome. Only a released item or a retry whose time passed is due for a write; one left
- * being sent is shown as it is and never sent again by itself. Every write takes the store's lock
- * (in this process and, through a file lock, in every other) and appends one line, which it forces
- * to the disk. A last line without its line feed is the rest of a write cut off: it is ignored, and
- * cut away by the next write. Any other line that cannot be read, an item whose digest is not its
- * content's, or a newer format refuses the journal with an exception, never read as empty. Nothing
- * is followed through a symbolic link, and a task's directory or journal another account can reach
- * is refused. Removing a task's hold deletes its journal without reading it.
+ * item's write. An outgoing item that waits for nobody is held and released in one entry, which
+ * carries {@code "state": "released"}, {@code "releasedBy": "rule"} and the {@code "project"} whose
+ * class the rule judged, which its sending asks again: it is never undecided. A decision carries
+ * {@code "by": "owner"}; one written without it is read as the owner account's. So every released
+ * item says whether the rule or the owner account released it, kept through every later state. An
+ * outgoing item no certified key signed carries {@code "unsigned": true}, kept through every later
+ * state. A state is only replayed: an undecided item of a run lapses when a later run of its task
+ * starts at its place; a released one stays until it is handed to its place's write, recorded as
+ * being sent before the write, and its answer marked: delivered, not delivered (with the place's
+ * reason), to be retried (with the time, rounded up to a whole second) or of unknown outcome. Only
+ * a released item or a retry whose time passed is due for a write; one left being sent is shown as
+ * it is and never sent again by itself. Every write takes the store's lock (in this process and,
+ * through a file lock, in every other) and appends one line, which it forces to the disk. A last
+ * line without its line feed is the rest of a write cut off: it is ignored, and cut away by the
+ * next write. Any other line that cannot be read, an item whose digest is not its content's, or a
+ * newer format refuses the journal with an exception, never read as empty. Nothing is followed
+ * through a symbolic link, and a task's directory or journal another account can reach is refused.
+ * Removing a task's hold deletes its journal without reading it.
  *
  * <p>An item's digest is the SHA-256, in lowercase hex, of its canonical form: its fields in a
  * fixed order, each written as its length in UTF-8 bytes in decimal, a colon, its UTF-8 bytes and a
@@ -283,6 +288,72 @@ public final class HoldJournal implements ReviewHolds {
                 .orElseThrow();
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * <p>One entry is appended under the lock; an item of a run already followed appends nothing.
+     *
+     * @throws IllegalStateException When the run's number is above the last one its task started at
+     *     the place.
+     */
+    @Override
+    public Held holdReleased(final Run run, final String task, final ReviewItem item) {
+        Objects.requireNonNull(run, "run");
+        named(task);
+        Objects.requireNonNull(item, "item");
+        final Held held =
+                new Held(
+                                UUID.randomUUID().toString(),
+                                Direction.OUTGOING,
+                                task,
+                                run.number(),
+                                run.place(),
+                                run.push().head(),
+                                item,
+                                null,
+                                digest(item, run.place(), run.push().head()),
+                                clock.instant(),
+                                HeldState.UNDECIDED,
+                                null,
+                                null)
+                        .releasedByRule(run.push().project());
+        return locked(
+                        task,
+                        true,
+                        (container, journal) -> {
+                            if (journal.ahead(held)) {
+                                throw new IllegalStateException(
+                                        "run "
+                                                + held.run()
+                                                + " of "
+                                                + task
+                                                + " was not started at "
+                                                + held.place());
+                            }
+                            if (journal.lapses(held)) {
+                                // Never released: a run started again lets nothing of the old one
+                                // go.
+                                return new Held(
+                                        held.id(),
+                                        held.direction(),
+                                        task,
+                                        held.run(),
+                                        held.place(),
+                                        held.commit(),
+                                        item,
+                                        null,
+                                        held.digest(),
+                                        held.at(),
+                                        HeldState.LAPSED,
+                                        null,
+                                        null);
+                            }
+                            append(container, journal, holdEntry(held));
+                            return held;
+                        })
+                .orElseThrow();
+    }
+
     @Override
     public List<Held> undecided(final @Nullable String task) {
         return every(task, held -> held.state() == HeldState.UNDECIDED);
@@ -361,8 +432,7 @@ public final class HoldJournal implements ReviewHolds {
                                         return Outcome.refused(HoldRefused.Reason.DIGEST_CHANGED);
                                     }
                                     append(container, journal, decideEntry(id, decision));
-                                    return new Outcome(
-                                            now.in(decision.state(), now.reason(), null), null);
+                                    return new Outcome(decided(now, decision), null);
                                 })
                         .orElseGet(() -> Outcome.refused(HoldRefused.Reason.NO_SUCH_ITEM));
         final Held decided = outcome.held();
@@ -777,6 +847,13 @@ public final class HoldJournal implements ReviewHolds {
         if (held.unsigned()) {
             entry.put("unsigned", true);
         }
+        // Only for an item released by the rule as it is held; any other is held undecided.
+        final Releaser releasedBy = held.releasedBy();
+        if (releasedBy != null) {
+            entry.put("state", word(held.state()));
+            entry.put("releasedBy", word(releasedBy));
+            entry.put("project", held.ruleProject());
+        }
         return Json.write(entry);
     }
 
@@ -785,6 +862,7 @@ public final class HoldJournal implements ReviewHolds {
         entry.put("entry", "decide");
         entry.put("id", id);
         entry.put("decision", word(decision));
+        entry.put("by", word(Releaser.OWNER));
         return Json.write(entry);
     }
 
@@ -896,6 +974,40 @@ public final class HoldJournal implements ReviewHolds {
                 ReviewComments.optional(entry, "rule"),
                 null,
                 unsigned(entry));
+    }
+
+    // Absent, or released by the rule with no other mark; anything else is no entry this class
+    // wrote.
+    private static Held stated(final Held held, final Map<?, ?> entry) {
+        final String state = absentOr(entry, "state");
+        final String by = absentOr(entry, "releasedBy");
+        final String project = absentOr(entry, "project");
+        if (state == null && by == null && project == null) {
+            return held;
+        }
+        if (state == null
+                || by == null
+                || project == null
+                || project.isBlank()
+                || named(HeldState.class, state) != HeldState.RELEASED
+                || named(Releaser.class, by) != Releaser.RULE
+                || held.direction() != Direction.OUTGOING
+                || held.unsigned()) {
+            throw new IllegalArgumentException("an item held in a state no hold gives");
+        }
+        return held.releasedByRule(project);
+    }
+
+    // A field written only when it has a value: absent, or a text.
+    private static @Nullable String absentOr(final Map<?, ?> entry, final String key) {
+        return entry.containsKey(key) ? ReviewComments.text(entry, key) : null;
+    }
+
+    // A decision by the owner account: what it releases says so.
+    private static Held decided(final Held held, final Decision decision) {
+        return decision == Decision.RELEASE
+                ? held.releasedByOwner()
+                : held.in(decision.state(), held.reason(), null);
     }
 
     // Absent or true; anything else is no entry this class wrote.
@@ -1041,12 +1153,15 @@ public final class HoldJournal implements ReviewHolds {
                                             : held);
                 }
                 case "hold" -> {
-                    final Held held = held(entry, task);
+                    final Held held = stated(held(entry, task), entry);
                     if (items.containsKey(held.id())) {
                         throw new IllegalArgumentException("an item held twice");
                     }
                     if (ahead(held)) {
                         throw new IllegalArgumentException("an item of a run not started");
+                    }
+                    if (held.state() != HeldState.UNDECIDED && lapses(held)) {
+                        throw new IllegalArgumentException("an item released for a run followed");
                     }
                     items.put(
                             held.id(),
@@ -1056,10 +1171,14 @@ public final class HoldJournal implements ReviewHolds {
                     final Held now = existing(entry);
                     final Decision decision =
                             named(Decision.class, ReviewComments.text(entry, "decision"));
-                    if (now.state() != HeldState.UNDECIDED || !decision.fits(now.direction())) {
+                    // A decision that names no decider is the owner account's.
+                    final String by = absentOr(entry, "by");
+                    if (now.state() != HeldState.UNDECIDED
+                            || !decision.fits(now.direction())
+                            || by != null && named(Releaser.class, by) != Releaser.OWNER) {
                         throw new IllegalArgumentException("a decision that could not be taken");
                     }
-                    items.put(now.id(), now.in(decision.state(), now.reason(), null));
+                    items.put(now.id(), decided(now, decision));
                 }
                 case "mark" -> {
                     final Held now = existing(entry);

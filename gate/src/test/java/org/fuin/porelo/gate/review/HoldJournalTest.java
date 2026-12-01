@@ -102,7 +102,7 @@ class HoldJournalTest {
                 .contains(incoming.in(HeldState.LAPSED, RULE, null));
         assertThat(holds.due(LATER))
                 .as("the released item, still to be delivered against its own commit")
-                .containsExactly(released.in(HeldState.RELEASED, null, null));
+                .containsExactly(released.releasedByOwner());
         assertThat(holds.due(LATER).getFirst().commit())
                 .as("the commit the released item is delivered against")
                 .isEqualTo(FIRST_HEAD);
@@ -308,10 +308,11 @@ class HoldJournalTest {
 
         assertThat(again.find(TASK, released.id()))
                 .as("the released item")
-                .contains(released.in(HeldState.RELEASED, null, null));
+                .contains(released.releasedByOwner());
         assertThat(again.find(TASK, delivered.id()))
                 .as("the item marked not delivered")
-                .contains(delivered.in(HeldState.NOT_DELIVERED, "too long", null));
+                .contains(
+                        delivered.releasedByOwner().in(HeldState.NOT_DELIVERED, "too long", null));
         assertThat(again.find(TASK, passed.id()))
                 .as("the passed item")
                 .contains(passed.in(HeldState.PASSED, RULE, null));
@@ -1079,6 +1080,164 @@ class HoldJournalTest {
                 .as("a journal with a mark that is not true")
                 .isInstanceOf(UncheckedIOException.class)
                 .hasMessageContaining("cannot be read");
+    }
+
+    @Test
+    void anItemReleasedByTheRuleIsOneEntryNeverUndecidedAndSaysSoInEveryState() throws Exception {
+        // An item that waits for nobody is never shown to the owner account as waiting.
+        final Path root = dir.resolve("holds");
+        final HoldJournal holds = new HoldJournal(root, ticking());
+        final Run run = run(holds, PLACE, FIRST_HEAD);
+        final Path journal = root.resolve(TASK).resolve("holds");
+        final long before = Files.readAllLines(journal).size();
+
+        final Held released = holds.holdReleased(run, TASK, comment("at once"));
+
+        assertThat(released.state()).as("its state").isEqualTo(HeldState.RELEASED);
+        assertThat(released.releasedBy()).as("who released it").isEqualTo(Releaser.RULE);
+        assertThat(released.ruleProject())
+                .as("the project the rule judged, the run's")
+                .isEqualTo("shop");
+        assertThat(released.digest())
+                .as("its digest, the content's alone")
+                .isEqualTo(HoldJournal.digest(comment("at once"), PLACE, FIRST_HEAD));
+        assertThat(Files.readAllLines(journal))
+                .as("one entry, which holds and releases it")
+                .hasSize((int) before + 1)
+                .last()
+                .asString()
+                .contains("\"entry\":\"hold\"")
+                .contains("\"state\":\"released\"")
+                .contains("\"releasedBy\":\"rule\"")
+                .contains("\"project\":\"shop\"");
+        assertThat(holds.undecided(null)).as("undecided items").isEmpty();
+        // A write cut off after it changes nothing of it.
+        Files.write(
+                journal,
+                "{\"entry\":\"decide\",\"id\":\"".getBytes(StandardCharsets.UTF_8),
+                StandardOpenOption.APPEND);
+        final HoldJournal again = new HoldJournal(root, ticking());
+        assertThat(again.find(TASK, released.id())).as("read back").contains(released);
+        assertThat(again.due(LATER)).as("due for its write").containsExactly(released);
+        assertThat(again.undecided(TASK)).as("undecided items, read back").isEmpty();
+
+        again.startRun(TASK, PLACE);
+        assertThat(again.find(TASK, released.id()))
+                .as("a later run lapses no released item")
+                .contains(released);
+        assertThat(again.sending(TASK, released.id()).releasedBy())
+                .as("who released it, while it is sent")
+                .isEqualTo(Releaser.RULE);
+        again.mark(TASK, released.id(), new WriteOutcome.Delivered("t-1"), LATER);
+        assertThat(new HoldJournal(root).find(TASK, released.id()))
+                .as("delivered, still saying the rule released it")
+                .contains(released.in(HeldState.DELIVERED, null, null));
+    }
+
+    @Test
+    void aReleaseByTheRuleCutOffBeforeItsLineEndsIsNoItemAndIsNeverSent() throws Exception {
+        // A crash inside the one entry that holds and releases an item leaves nothing to send.
+        final Path root = dir.resolve("holds");
+        final HoldJournal holds = new HoldJournal(root, ticking());
+        final Run run = run(holds, PLACE, FIRST_HEAD);
+        final Path journal = root.resolve(TASK).resolve("holds");
+        final Held released = holds.holdReleased(run, TASK, comment("at once"));
+        final byte[] whole = Files.readAllBytes(journal);
+        Files.write(journal, java.util.Arrays.copyOf(whole, whole.length - 2));
+
+        final HoldJournal again = new HoldJournal(root, ticking());
+
+        assertThat(again.find(TASK, released.id())).as("the cut-off item").isEmpty();
+        assertThat(again.due(LATER)).as("due for a write").isEmpty();
+        assertThat(again.undecided(TASK)).as("undecided items").isEmpty();
+        final Held next = again.holdReleased(run, TASK, comment("next"));
+        assertThat(new HoldJournal(root).find(TASK, next.id()))
+                .as("the next entry, written after the fragment is cut away")
+                .contains(next);
+    }
+
+    @Test
+    void anItemOfARunAlreadyFollowedIsNeverReleasedByTheRuleNorJournaled() throws Exception {
+        final Path root = dir.resolve("holds");
+        final HoldJournal holds = new HoldJournal(root, ticking());
+        final Run first = run(holds, PLACE, FIRST_HEAD);
+        holds.startRun(TASK, PLACE);
+        final String whole = Files.readString(root.resolve(TASK).resolve("holds"));
+
+        final Held late = holds.holdReleased(first, TASK, comment("late"));
+
+        assertThat(late.state())
+                .as("an item of a run already followed")
+                .isEqualTo(HeldState.LAPSED);
+        assertThat(late.releasedBy()).as("released by nobody").isNull();
+        assertThat(late.ruleProject()).as("no project judged").isNull();
+        assertThat(Files.readString(root.resolve(TASK).resolve("holds")))
+                .as("the journal")
+                .isEqualTo(whole);
+        assertThat(holds.due(LATER)).as("due items").isEmpty();
+        assertThatThrownBy(
+                        () ->
+                                holds.holdReleased(
+                                        new Run(PLACE, new Pinned(push(FIRST_HEAD), null), 9),
+                                        TASK,
+                                        comment("ahead")))
+                .as("an item of a run not started")
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void theOwnersDecisionSaysSoAndOneJournaledWithoutTheWordIsReadAsTheOwners() throws Exception {
+        final Path root = dir.resolve("holds");
+        final HoldJournal holds = new HoldJournal(root, ticking());
+        final Run run = run(holds, PLACE, FIRST_HEAD);
+        final Held released = released(holds, run, "go");
+        final Held refused = decided(holds, run, "no", Decision.REFUSE);
+        final Path journal = root.resolve(TASK).resolve("holds");
+
+        assertThat(released.releasedBy()).as("who released it").isEqualTo(Releaser.OWNER);
+        assertThat(refused.releasedBy()).as("a refused item, released by nobody").isNull();
+        assertThat(released.ruleProject()).as("no project the rule judged").isNull();
+        assertThat(Files.readString(journal))
+                .as("each decision journaled as the owner account's")
+                .containsOnlyOnce("\"decision\":\"release\",\"by\":\"owner\"")
+                .containsOnlyOnce("\"decision\":\"refuse\",\"by\":\"owner\"");
+
+        // A journal written before decisions named their decider still reads.
+        Files.writeString(journal, Files.readString(journal).replace(",\"by\":\"owner\"", ""));
+        final HoldJournal old = new HoldJournal(root, ticking());
+        assertThat(old.find(TASK, released.id()))
+                .as("an old release, the owner account's")
+                .contains(released);
+        assertThat(old.find(TASK, refused.id())).as("an old refusal").contains(refused);
+    }
+
+    @Test
+    void aJournalThatNamesAnotherReleaserThanTheEntryGivesIsRefused() throws Exception {
+        // Read otherwise, an item the owner account never saw would pass as one it released.
+        final Path root = dir.resolve("holds");
+        final Path journal = root.resolve(TASK).resolve("holds");
+        final HoldJournal holds = new HoldJournal(root, ticking());
+        final Run run = run(holds, PLACE, FIRST_HEAD);
+        holds.holdReleased(run, TASK, comment("at once"));
+        final String rule = Files.readString(journal);
+        released(holds, run, "go");
+        final String both = Files.readString(journal);
+
+        for (final String damaged :
+                List.of(
+                        rule.replace("\"releasedBy\":\"rule\"", "\"releasedBy\":\"owner\""),
+                        rule.replace(",\"releasedBy\":\"rule\"", ""),
+                        rule.replace("\"state\":\"released\",", ""),
+                        rule.replace(",\"project\":\"shop\"", ""),
+                        rule.replace("\"project\":\"shop\"", "\"project\":\" \""),
+                        rule.replace("\"state\":\"released\"", "\"state\":\"delivered\""),
+                        both.replace("\"by\":\"owner\"", "\"by\":\"rule\""))) {
+            Files.writeString(journal, damaged);
+            assertThatThrownBy(() -> new HoldJournal(root).find(TASK, "any"))
+                    .as("a journal saying " + damaged)
+                    .isInstanceOf(UncheckedIOException.class)
+                    .hasMessageContaining("cannot be read");
+        }
     }
 
     // Helpers -----------------------------------------------------------------------------------

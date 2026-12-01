@@ -1,0 +1,2 @@
+title: "A comment that goes to an online project's pull request at once is never shown as held in `porelo gate held`, and is not sent once the project became `guarded` or `offline` before it went; the hold journal says for every released item whether the rule or the owner account released it"
+type: fixed

@@ -142,7 +142,10 @@ class RunIntakeReaderTest {
                             lent.add(entry);
                             return new ForgeCredential(entry, "secret");
                         },
-                        Clock.systemUTC());
+                        Clock.systemUTC(),
+                        project -> {
+                            throw new IllegalStateException("a waiting push never asks the class");
+                        });
         final ProfileReading reading =
                 (final byte[] document, final ProfileChannel channel) ->
                         new ProfileRead(submitted, Set.of(), Completeness.COMPLETE);

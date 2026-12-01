@@ -130,7 +130,8 @@ class RunIntakeHoldingTest {
                         named,
                         rights,
                         entry -> new ForgeCredential(entry, "secret"),
-                        Clock.systemUTC());
+                        Clock.systemUTC(),
+                        this::classOf);
         intake =
                 new RunIntake(
                         reading,
@@ -139,14 +140,7 @@ class RunIntakeHoldingTest {
                         holds,
                         runs,
                         named,
-                        new HoldingRule(
-                                project -> {
-                                    final SecurityClass known = classes.get(project);
-                                    if (known == null) {
-                                        throw new IllegalStateException("no project file");
-                                    }
-                                    return known;
-                                }),
+                        new HoldingRule(this::classOf),
                         new UnheldWrites(
                                 new CommentIntake(check, threads, writes),
                                 holds,
@@ -158,6 +152,15 @@ class RunIntakeHoldingTest {
                                     }
                                     events.add(kind + " " + project + " " + task + " " + detail);
                                 }));
+    }
+
+    /** The project's class as its file says, or a file that cannot be read. */
+    private SecurityClass classOf(final String project) {
+        final SecurityClass known = classes.get(project);
+        if (known == null) {
+            throw new IllegalStateException("no project file");
+        }
+        return known;
     }
 
     /** Begins the task's run at a place, a pull request with its facts, a gate push without. */
@@ -349,7 +352,7 @@ class RunIntakeHoldingTest {
     }
 
     @Test
-    void anOnlinePullRequestWhoseEventLogCannotBeWrittenSendsNothingAndTheItemWaits() {
+    void anOnlinePullRequestWhoseEventLogCannotBeWrittenSendsNothingAndHoldsNothing() {
         classes.put("uc", SecurityClass.ONLINE);
         runAt(PULL_REQUEST, FACTS);
         logWritten = false;
@@ -364,11 +367,11 @@ class RunIntakeHoldingTest {
                                         .as("the rule")
                                         .isEqualTo(UnheldWrites.NOT_RECORDED));
         assertThat(forge().written).as("the forge has nothing").isEmpty();
-        assertThat(holds.undecided(null))
-                .as("held, never released, for the owner account")
-                .singleElement()
-                .extracting(Held::item)
-                .isEqualTo(COMMENT);
+        // An item that goes at once is never undecided: refused, it is neither held nor due.
+        assertThat(holds.undecided(null)).as("nothing waits for the owner account").isEmpty();
+        assertThat(holds.due(java.time.Instant.now().plusSeconds(3600)))
+                .as("nothing due")
+                .isEmpty();
     }
 
     @Test
@@ -408,6 +411,10 @@ class RunIntakeHoldingTest {
                 .as("the forge's answer kept as for a released item")
                 .extracting(Held::state)
                 .isEqualTo(HeldState.DELIVERED);
+        assertThat(onlyHeld())
+                .as("released by the rule, never by the owner account")
+                .extracting(Held::releasedBy)
+                .isEqualTo(org.fuin.porelo.gate.review.Releaser.RULE);
         assertThat(threads.kept).as("nothing in a push's threads").isEmpty();
         assertThat(events)
                 .as("the event log names task and place, never the text")

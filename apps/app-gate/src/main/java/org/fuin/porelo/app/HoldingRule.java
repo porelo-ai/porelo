@@ -26,6 +26,11 @@ import org.fuin.porelo.gate.review.Run;
  * held marked unsigned in every class, as the one thing that shows the owner account it was
  * unsigned, and never goes at once. A place that is neither a gate push nor a pull request, and a
  * project whose file cannot be read, let nothing out.
+ *
+ * <p>An item that goes to a pull request at once is journaled released by this rule with the
+ * project it judged, and its sending asks that project's class again before the write: once the
+ * class is no longer {@code online} the item is not sent. An item the owner account released is
+ * never asked about again.
  */
 public final class HoldingRule {
 
@@ -84,7 +89,17 @@ public final class HoldingRule {
      * @return The rule.
      */
     public static HoldingRule of(final PoreloContext context) {
-        return new HoldingRule(project -> GateSupport.byName(context, project).securityClass());
+        return new HoldingRule(classes(context));
+    }
+
+    /**
+     * Returns how a machine's project classes are read: from the project file, at each question.
+     *
+     * @param context The machine.
+     * @return The reader.
+     */
+    public static Classes classes(final PoreloContext context) {
+        return project -> GateSupport.byName(context, project).securityClass();
     }
 
     /**
@@ -110,6 +125,19 @@ public final class HoldingRule {
         final Way way = atPullRequest(run);
         // Toward a forge only a hold shows the owner account that no certified key signed it.
         return unsigned ? Way.HOLD : way;
+    }
+
+    /**
+     * Whether an item this rule let go at once may still go: its project's class, read anew, still
+     * sends a pull request's items at once.
+     *
+     * @param project The project the rule judged when it released the item.
+     * @return True while the class is {@code online}; false once it is {@code guarded} or {@code
+     *     offline}.
+     * @throws RuntimeException When the project file cannot be read; nothing is sent then.
+     */
+    public boolean stillAtOnce(final String project) {
+        return classes.of(Objects.requireNonNull(project, "project")) == SecurityClass.ONLINE;
     }
 
     private Way atPullRequest(final Run run) throws ProfileRefused {
