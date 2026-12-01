@@ -25,6 +25,8 @@ import picocli.CommandLine.Command;
             TaskGiveCommand.class,
             TaskTakeBackCommand.class,
             TaskFilesCommand.class,
+            TaskPortCommand.class,
+            TaskPortRelayCommand.class,
             TaskWatchBuildsCommand.class,
             TaskCertificateCommand.class,
             TaskCertifyCommand.class,

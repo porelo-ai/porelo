@@ -230,7 +230,13 @@ public final class SocketRelay implements Runnable, AutoCloseable {
         }
     }
 
-    private static void pump(SocketChannel from, SocketChannel to) {
+    /**
+     * Copies one direction of a relayed connection until its end, then closes that direction.
+     *
+     * @param from Where the bytes come from.
+     * @param to Where they go.
+     */
+    static void pump(SocketChannel from, SocketChannel to) {
         final ByteBuffer buffer = ByteBuffer.allocate(16 * 1024);
         try {
             while (from.read(buffer) >= 0) {

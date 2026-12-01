@@ -313,6 +313,16 @@ public record PoreloPaths(
     }
 
     /**
+     * Returns the record of every port of a task opened on this machine's loopback and closed
+     * again: one line each, with when, who, which task and both ends.
+     *
+     * @return The file.
+     */
+    public Path portJournal() {
+        return xdg.state().resolve("ports.log");
+    }
+
+    /**
      * Returns where the files of a task's own files: its record, its state, its session, its
      * clearance journal and its image's build context are.
      *

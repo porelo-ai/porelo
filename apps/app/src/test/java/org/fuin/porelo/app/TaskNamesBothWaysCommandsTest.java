@@ -65,7 +65,14 @@ class TaskNamesBothWaysCommandsTest {
                     "<mode>", "deny",
                     "FILE", HANDED,
                     "NAME", "handed.txt",
-                    "CAPTION", "a caption");
+                    "CAPTION", "a caption",
+                    "PORT", "8080");
+
+    /**
+     * Options a command is given so that it reaches its task and stops there: a forward that would
+     * be held until interrupted is asked to end instead.
+     */
+    private static final Map<String, List<String>> OPTIONS = Map.of("task port", List.of("--stop"));
 
     @TempDir Path dir;
 
@@ -269,6 +276,7 @@ class TaskNamesBothWaysCommandsTest {
                 arguments.add(HANDED.equals(value) ? handed.toString() : value);
             }
         }
+        arguments.addAll(OPTIONS.getOrDefault(command, List.of()));
         final StringWriter out = new StringWriter();
         final StringWriter err = new StringWriter();
         line.setOut(new PrintWriter(out, true)).setErr(new PrintWriter(err, true));

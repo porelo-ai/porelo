@@ -584,6 +584,31 @@ same user can bind in between. The sequence is not race-free. Closing it needs a
 and an atomic rename, which is deliberately not built. The risk is availability, a process left
 unreachable; no credential travels this path.
 
+### A page opened from a task
+
+**A page opened from a task's forwarded port runs the agent's code in the person's browser, with the
+person's network and past the task's egress policy.** `porelo task port` makes a server in a task
+answer on this machine's `127.0.0.1` and `::1`, and on no other address, so nothing of the task is
+reachable from another machine. The forward goes one way: its half in the task listens on no port,
+on a socket file in an owner-only directory the task cannot see, so nothing in the task opens a
+connection through it. Only the person's command opens it, the command says what a page can do
+before it prints the address, and each forward opened and closed is journaled in `ports.log`.
+
+What the forward cannot bound is the page. Once a browser loads it, its scripts run as any page does:
+they can fetch from every host the browser reaches, including the machine's other loopback services
+and the person's network, and they can send what they read to wherever the agent chose. The task's
+firewall and resolver govern the container, not the browser. Open a forwarded port only to look at
+unreviewed work you chose to look at, preferably in a browser profile without your sessions.
+
+**Every account and every program on this machine reaches the port while the forward is open.** A
+listener on loopback is not the person's alone: another local account, and any program the person
+runs, can connect to it as the browser does. Open a forward on a machine others log in to only when
+they may see the task's server. A page served there also shares the browser's cookies of every other
+site on `127.0.0.1` and `localhost`, because a browser does not scope cookies by port: its scripts
+can read and set the cookies of another local service the person uses. And since the relay carries
+bytes without reading a `Host` header, a page on another site can reach the forwarded server through
+DNS rebinding, a name of its own that resolves to `127.0.0.1`, and read what it answers.
+
 ### Image build trust
 
 **What an image is built from is the person's own risk.** The lines of `image.run`, and of the file `image.run_file`

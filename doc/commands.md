@@ -114,6 +114,22 @@ Other task options:
 - `--no-input` controls questions during removal.
 - For `clearance`, MODE is `prompt`, `allow`, `deny` or `off`.
 
+To look at a web interface a task serves, run `porelo task port TASK 8080`. The task's port 8080
+answers on `127.0.0.1` and `::1` of this machine only, never on its other addresses, until you press
+Ctrl+C, run `porelo task port TASK 8080 --stop`, or stop the task. `--local PORT` chooses the port on
+this machine, 1024 or above, and `0` takes any free one; without it, the task's port is taken, or any
+free one when the task's port is below 1024. A port that is taken is refused, and so is a second
+forward of the same port of the task. Each forward opened and closed is a line in
+`$XDG_STATE_HOME/porelo/ports.log`, naming who ran it, the task and both ends; a forward whose
+command was killed is journaled closed by the next forward of that port.
+
+**A page opened from that address runs the agent's code in your browser, with your network and past
+the task's egress policy.** The command says so before it prints the address. Open it only to look at
+work you chose to look at. While the forward is open, every account and program on this machine
+reaches the port, a page served there shares the browser's cookies of every other site on
+`127.0.0.1` and `localhost`, and a page elsewhere can read it through DNS rebinding. See
+[security](security.md#a-page-opened-from-a-task).
+
 The `watch-builds`, `check-certificate` and `verify-signature` commands in the table are helpers run by Porelo, the host or the planner.
 
 | Command | What you get |
@@ -132,6 +148,7 @@ The `watch-builds`, `check-certificate` and `verify-signature` commands in the t
 | `porelo task give TASK FILE [--as NAME]` | Gives a file to the task to read. |
 | `porelo task take-back TASK NAME` | Takes a file back. |
 | `porelo task files TASK` | Lists files given to the task. |
+| `porelo task port TASK PORT [--local PORT] [--stop]` | Opens a port of the task on this machine's loopback until interrupted. |
 | `porelo task watch-builds TASK ...` | Helper: delivers build results to the task. |
 | `porelo task prepare -p PROJECT [-r REPOSITORY]` | Builds a task image without starting a task. |
 | `porelo task clearance TASK MODE` | Chooses how blocked connections are handled. |

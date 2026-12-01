@@ -51,6 +51,39 @@ class NftRulesetTest {
     }
 
     @Test
+    void aTaskReachesTheHostsLoopbackOnlyOnTheGatesAndTheHostServicesPorts() {
+        // pasta carries 169.254.1.2 to the host's own loopback, where 'porelo task port' listens:
+        // a forwarded port is one way, into the task, only while nothing else of the host's
+        // loopback is accepted. Built as a task's start builds it, for every security class.
+        for (final SecurityClass securityClass : SecurityClass.values()) {
+            final NftRuleset ruleset =
+                    new NftRuleset(securityClass)
+                            .gate("169.254.1.2", 9418)
+                            .hostService("169.254.1.2");
+            if (securityClass != SecurityClass.OFFLINE) {
+                ruleset.localV4("127.0.0.0/8").resolver("192.0.2.53");
+            }
+            final java.util.List<String> accepting =
+                    ruleset.render()
+                            .lines()
+                            .map(String::strip)
+                            .filter(line -> line.endsWith(" accept"))
+                            .toList();
+
+            assertThat(accepting.stream().filter(line -> line.contains("169.254.")))
+                    .as("the host's loopback in %s: the gate and TCP 443 alone", securityClass)
+                    .containsExactly(
+                            "ip daddr 169.254.1.2 tcp dport 9418 accept",
+                            "ip daddr 169.254.1.2 tcp dport 443 accept");
+            assertThat(accepting)
+                    .as("no rule in %s takes every address or a forwarded port", securityClass)
+                    .noneMatch(line -> line.contains("0.0.0.0/0"))
+                    .noneMatch(line -> line.contains("::/0"))
+                    .noneMatch(line -> line.contains("18080"));
+        }
+    }
+
+    @Test
     void aProjectWithoutHostServicesGetsOnlyTheGateRule() {
         assertThat(
                         new NftRuleset(SecurityClass.GUARDED)

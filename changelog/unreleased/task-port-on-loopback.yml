@@ -1,0 +1,2 @@
+title: "'porelo task port' makes a task's port answer on this machine's 127.0.0.1 and ::1 only, one way into the task, journaled in ports.log, after saying that a page opened from it runs the agent's code in the browser past the task's egress policy"
+type: added
