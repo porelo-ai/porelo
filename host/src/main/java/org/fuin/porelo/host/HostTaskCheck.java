@@ -80,6 +80,7 @@ final class HostTaskCheck {
                             "--wait",
                             "--quiet",
                             "--collect",
+                            HostPrograms.SYSTEMD_RUN_VERBATIM,
                             "--unit=" + unit,
                             "-p",
                             "DynamicUser=yes",

@@ -260,7 +260,8 @@ def local_services(state):
         "-subj", "/CN=upgrade-provider", "-addext", "subjectAltName=IP:127.0.0.1",
         "-keyout", str(ROOT / "provider-private.pem"), "-out", str(ROOT / "provider.pem"))
     place(ROOT / "provider.pem", CONFIG / "ca-certificates.pem", 0o600)
-    run("systemd-run", "--user", "--quiet", "--collect", "--unit=" + UNIT,
+    run("systemd-run", "--user", "--quiet", "--collect", "--expand-environment=no",
+        "--unit=" + UNIT,
         "python3", str(ROOT / "driver.py"), "provider")
     state["providerStarted"] = True
     save(state)

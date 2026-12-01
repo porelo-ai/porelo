@@ -2,10 +2,14 @@ package org.fuin.porelo.core.process;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
 class ScopeTest {
@@ -113,6 +117,7 @@ class ScopeTest {
                         "--collect",
                         "--slice=porelo.slice",
                         "--description=porelo porelo-p-t gate",
+                        "--expand-environment=no",
                         "--",
                         "porelo",
                         "gate",
@@ -134,7 +139,69 @@ class ScopeTest {
 
         assertThat(wrapped)
                 .containsSequence(
-                        "--property=MemoryMax=1G", "--property=TasksMax=256", "--", "porelo");
+                        "--property=MemoryMax=1G",
+                        "--property=TasksMax=256",
+                        Scope.VERBATIM,
+                        "--",
+                        "porelo");
+    }
+
+    @Test
+    void everyScopeHandsItsCommandsArgumentsOnUnexpanded() {
+        // Since systemd 254, systemd-run expands $VAR, ${VAR} and $$ in the command it starts
+        // unless told not to; an older one refuses the option and starts nothing.
+        final List<String> command = List.of("printf", "%s", "$HOME${USER}$$");
+        final List<String> around =
+                Scope.around("x", command, List.of(), SESSION::get, path -> true, path -> true);
+        final List<String> required =
+                Scope.required(
+                        "x",
+                        command,
+                        List.of("MemoryMax=256M"),
+                        SESSION::get,
+                        path -> true,
+                        path -> true);
+
+        for (final List<String> wrapped : List.of(around, required)) {
+            final int end = wrapped.indexOf("--");
+            assertThat(wrapped.subList(0, end)).contains("--expand-environment=no");
+            assertThat(wrapped.subList(end + 1, wrapped.size()))
+                    .as("the command itself, unchanged")
+                    .isEqualTo(command);
+        }
+    }
+
+    @Test
+    void aScopedCommandReadsDollarSignsBackUnchanged() throws Exception {
+        // Live: needs a user manager and a systemd-run to ask, as the scanner tests do. The unit
+        // tests switch scopes off for everything else, so the switch is left out here.
+        final String runtime = System.getenv("XDG_RUNTIME_DIR");
+        assumeTrue(
+                runtime != null && Files.exists(Path.of(runtime, "systemd", "private")),
+                "no user manager");
+        final List<String> command = List.of("printf", "%s", "$HOME$$");
+        final List<String> wrapped =
+                Scope.around(
+                        "porelo scope test",
+                        command,
+                        List.of(),
+                        name -> Scope.SWITCH.equals(name) ? null : System.getenv(name),
+                        Files::exists,
+                        Files::isExecutable);
+        assumeTrue(wrapped.size() > command.size(), "no systemd-run");
+
+        final Process process = new ProcessBuilder(wrapped).redirectErrorStream(true).start();
+        process.getOutputStream().close();
+        final String output;
+        try {
+            output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            assertThat(process.waitFor(30, TimeUnit.SECONDS)).as("the scope ended").isTrue();
+        } finally {
+            process.destroyForcibly();
+        }
+
+        assertThat(process.exitValue()).as("systemd-run and printf succeeded: %s", output).isZero();
+        assertThat(output).isEqualTo("$HOME$$");
     }
 
     @Test

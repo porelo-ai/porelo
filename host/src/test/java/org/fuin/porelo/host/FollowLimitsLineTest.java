@@ -76,6 +76,24 @@ class FollowLimitsLineTest {
                 .containsExactly("org", "fetch");
     }
 
+    @Test
+    void everyIsolatedPoreloGetsItsArgumentsUnexpanded() throws Exception {
+        // Since systemd 254 the service manager expands $VAR and $$ in a transient unit's command
+        // unless systemd-run is told not to; an older systemd-run refuses the option and starts
+        // nothing.
+        unexpanded(isolatedUnder(LimitFactors.DEFAULT), "under the host's dynamic user");
+        unexpanded(isolatedUnder(LimitFactors.DEFAULT, "alice"), "as a person");
+    }
+
+    private void unexpanded(final List<String> command, final String how) {
+        final int porelo = command.indexOf(f.runtime.checked("porelo").toString());
+        assertThat(porelo).as("porelo is started at all, %s", how).isPositive();
+        assertThat(command.subList(0, porelo))
+                .as("systemd-run's own options, %s", how)
+                .startsWith("systemd-run")
+                .contains("--expand-environment=no");
+    }
+
     private FollowContext under(final LimitFactors factors) {
         return new FollowContext(
                         f.host,

@@ -374,19 +374,15 @@ final class HostPool {
                                 java.nio.file.Files.getAttribute(
                                         state, "unix:mode", java.nio.file.LinkOption.NOFOLLOW_LINKS)
                         & 0777;
-        final Path staged = files.stage(state, ".pool-", "resetting\n");
-        try {
-            java.nio.file.Files.setAttribute(staged, "unix:mode", mode);
-            files.replace(staged, state);
-        } finally {
-            files.delete(staged);
-        }
+        final String before = files.text(state, false);
+        write(state, mode, "resetting\n");
         final var result =
                 runtime.run(
                         List.of(
                                 "systemd-run",
                                 "--quiet",
                                 "--collect",
+                                HostPrograms.SYSTEMD_RUN_VERBATIM,
                                 "--unit",
                                 "porelo-pool-give-back",
                                 "--on-active="
@@ -397,6 +393,33 @@ final class HostPool {
                         new byte[0],
                         ENVIRONMENT,
                         runtime.limits().machines(VIRSH));
-        return result.exitCode();
+        if (result.exitCode() != 0) {
+            // No shutdown is scheduled, so the account must not stay marked as resetting.
+            write(state, mode, before);
+            throw new HostRefusal(1, "the pool VM could not schedule its shutdown: " + why(result));
+        }
+        return 0;
+    }
+
+    /** Says why systemd-run failed: its first line of error, with control characters replaced. */
+    private static String why(HostPrograms.Result result) {
+        final String first = result.error().lines().findFirst().orElse("").strip();
+        if (first.isEmpty())
+            return "systemd-run exited "
+                    + result.exitCode()
+                    + " (porelo-host needs systemd 254 or newer)";
+        return "systemd-run said '"
+                + first.substring(0, Math.min(first.length(), 200)).replaceAll("\\p{Cntrl}", "?")
+                + "'";
+    }
+
+    private void write(Path state, int mode, String content) throws IOException {
+        final Path staged = files.stage(state, ".pool-", content);
+        try {
+            java.nio.file.Files.setAttribute(staged, "unix:mode", mode);
+            files.replace(staged, state);
+        } finally {
+            files.delete(staged);
+        }
     }
 }

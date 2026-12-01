@@ -219,6 +219,7 @@ final class FollowContext {
                                 "--wait",
                                 "--quiet",
                                 "--collect",
+                                HostPrograms.SYSTEMD_RUN_VERBATIM,
                                 "--unit=" + unit));
         if (user == null) {
             command.addAll(List.of("-p", "DynamicUser=yes"));

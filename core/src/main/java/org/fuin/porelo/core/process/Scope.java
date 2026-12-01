@@ -21,10 +21,11 @@ import org.jspecify.annotations.Nullable;
  * stopped.
  *
  * <p><strong>How.</strong> {@code systemd-run --user --scope} starts the command under a transient
- * scope, preserving its standard streams and environment. The command's PID can differ from the
- * launcher's; a kernel-limit probe must inspect the command itself. Everything the command starts
- * in turn stays in that scope, which ends once nothing in it runs. The CLI goes through here as
- * well: how a task was started must not decide how long it lives.
+ * scope, preserving its standard streams and environment, and its arguments byte for byte. The
+ * command's PID can differ from the launcher's; a kernel-limit probe must inspect the command
+ * itself. Everything the command starts in turn stays in that scope, which ends once nothing in it
+ * runs. The CLI goes through here as well: how a task was started must not decide how long it
+ * lives.
  *
  * <p>Without a user manager to ask - a container, a machine without systemd - the command runs as
  * it is, which is what it did before any of this.
@@ -38,6 +39,13 @@ public final class Scope {
     public static final String SLICE = "porelo.slice";
 
     private static final String SYSTEMD_RUN = "systemd-run";
+
+    /**
+     * Hands the command's arguments on as they are. Since systemd 254, systemd-run expands {@code
+     * $VAR}, {@code ${VAR}} and {@code $$} in them without it; a systemd-run that does not know the
+     * option refuses to start, so the command never runs with changed arguments.
+     */
+    static final String VERBATIM = "--expand-environment=no";
 
     /** The one launcher a required scope uses, never one found through {@code PATH}. */
     static final String REQUIRED_SYSTEMD_RUN = "/usr/bin/systemd-run";
@@ -70,6 +78,18 @@ public final class Scope {
                 System::getenv,
                 Files::exists,
                 Files::isExecutable);
+    }
+
+    /**
+     * Names the {@code systemd-run} that {@link #around(String, List)} would start a scope with:
+     * the first executable one on this process's {@code PATH}. Asking it for its version asks the
+     * program a scope really uses.
+     *
+     * @return Its path, or the bare program name when none is found, which no scope is made for.
+     */
+    public static String launcher() {
+        final String found = systemdRun(System::getenv, Files::isExecutable);
+        return found == null ? SYSTEMD_RUN : found;
     }
 
     /**
@@ -222,6 +242,7 @@ public final class Scope {
         for (final String limit : limits) {
             wrapped.add("--property=" + limit);
         }
+        wrapped.add(VERBATIM);
         wrapped.add("--");
         wrapped.addAll(command);
         return List.copyOf(wrapped);

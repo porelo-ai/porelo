@@ -789,7 +789,7 @@ the file and the fix. With no file, Porelo adds no mount, trust-store step, or N
   private SELinux label. Your original file keeps its label. Before the agent starts, one root step adds the
   authority to the system store: `/usr/local/share/ca-certificates/porelo-host.crt` with
   `update-ca-certificates` on Debian, Ubuntu and Alpine, or
-  `/etc/pki/ca-trust/source/anchors/porelo-host.pem` with `update-ca-trust` on Fedora and RHEL. Porelo
+  `/etc/pki/ca-trust/source/anchors/porelo-host.pem` with `update-ca-trust` on Fedora and RHEL 10. Porelo
   chooses by which update command exists.
 - If neither exists, or the update fails, the start refuses and the container is stopped; use an image with
   working CA update tooling. `NODE_EXTRA_CA_CERTS` names the mounted PEM file for Node. A JVM that does not

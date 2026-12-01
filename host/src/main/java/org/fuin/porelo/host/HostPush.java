@@ -295,6 +295,7 @@ final class HostPush {
                                     "--wait",
                                     "--quiet",
                                     "--collect",
+                                    HostPrograms.SYSTEMD_RUN_VERBATIM,
                                     "--unit=" + unit));
             for (String property :
                     List.of(

@@ -28,6 +28,19 @@ import org.jspecify.annotations.Nullable;
 final class HostPrograms {
     static final String HOST_PATH = "/usr/sbin:/usr/bin:/sbin:/bin";
     static final Map<String, String> ENVIRONMENT = Map.of("PATH", HOST_PATH, "LANG", "C.UTF-8");
+
+    /**
+     * Given to every systemd-run, so the program it starts gets its arguments as they are: since
+     * systemd 254 the service manager expands {@code $VAR}, {@code ${VAR}} and {@code $$} in a
+     * transient unit's command without it. A systemd-run that does not know the option refuses to
+     * start the unit, so nothing runs with changed arguments.
+     *
+     * <p>Porelo's own copy is {@code Scope.VERBATIM} in {@code porelo-core}, which this module does
+     * not depend on; the two must be the same text, and {@code SystemdRunVerbatimTest} fails when a
+     * class that starts systemd-run leaves the option out.
+     */
+    static final String SYSTEMD_RUN_VERBATIM = "--expand-environment=no";
+
     private final Duration timeout;
     private final int maximumBytes;
     private final Function<String, Path> programs;

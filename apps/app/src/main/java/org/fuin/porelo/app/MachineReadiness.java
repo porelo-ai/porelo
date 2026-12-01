@@ -924,6 +924,31 @@ public final class MachineReadiness {
     }
 
     /**
+     * Reports the systemd version, and whether Porelo will run on it.
+     *
+     * <p>Below the floor every scope a task starts fails, so this is missing; one that cannot be
+     * read refuses nothing, so this is unknown and says so.
+     *
+     * @return The version, with what is wrong with it when something is.
+     */
+    private Probe systemd() {
+        final String name = SystemdFloor.NAME;
+        return switch (SystemdFloor.ask(context.runner())) {
+            case SystemdFloor.Enough enough -> Probe.ok(name, Integer.toString(enough.version()));
+            case SystemdFloor.TooOld old ->
+                    Probe.missing(
+                            name,
+                            old.refusal(),
+                            "install systemd " + SystemdFloor.MINIMUM + " or newer");
+            case SystemdFloor.Unread unread ->
+                    Probe.unknown(
+                            name,
+                            unread.sentence(),
+                            "run 'systemd-run --version' to see what it says here");
+        };
+    }
+
+    /**
      * Returns what this machine has of everything a task depends on.
      *
      * <p>The doctor, setup and the exit code all go through this, so a machine cannot be reported
@@ -1153,6 +1178,7 @@ public final class MachineReadiness {
                 binary("nft", "nft", "a container comes up with no firewall ruleset"),
                 binary("git", "git", "the gate has no mirror to serve and no push can be reviewed"),
                 openSsh(),
+                systemd(),
                 transports(),
                 messages(context, MachineReadiness::answersAt),
                 messageFilter(),

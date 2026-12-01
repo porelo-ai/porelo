@@ -90,7 +90,7 @@ sudo apt update
 sudo apt install -y porelo porelo-agent-claude
 ```
 
-**Fedora and RHEL**
+**Fedora and RHEL 10**
 
 ```sh
 sudo tee /etc/yum.repos.d/porelo.repo >/dev/null <<'EOF'

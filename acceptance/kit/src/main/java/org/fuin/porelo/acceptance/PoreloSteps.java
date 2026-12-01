@@ -273,7 +273,7 @@ public class PoreloSteps {
             "if "
                     + DAEMON_ASK
                     + "; then echo 'another daemon answers on the socket'; exit 1; fi;"
-                    + " systemd-run --user --quiet --collect --unit="
+                    + " systemd-run --user --quiet --collect --expand-environment=no --unit="
                     + UNIT
                     + " -p Restart=on-failure -p RestartSec=1"
                     + " --setenv=PATH=\"$PATH\" ${PORELO_VAULT:+--setenv=PORELO_VAULT=\"$PORELO_VAULT\"} \"$(command -v porelod)\""

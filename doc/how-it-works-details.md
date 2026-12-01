@@ -5,7 +5,7 @@ Task isolation, gate behavior, credentials, network access and message handling.
 ## Platform requirements
 
 Linux and podman 5 or newer are required. Older Podman versions cannot map the machine's loopback into a container.
-Ubuntu 24.04 ships podman 4; Fedora, Debian 13 and Ubuntu 25.10 or later provide a suitable version.
+Ubuntu 24.04 ships podman 4; Fedora, Debian 13, RHEL 10 and Ubuntu 25.10 or later provide a suitable version.
 `porelo doctor` checks the machine; see [getting started](getting-started.md).
 
 ## A task

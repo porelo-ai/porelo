@@ -191,6 +191,10 @@ token - and the agent holds that token. What it can make the gate do is bounded:
   `MemoryMax=1G`, `TasksMax=256` and half the default CPU weight. Exceeding one ends what exceeded
   it, never `porelod` or another task.
 
+- **Arguments byte for byte.** Every program Porelo or porelo-host starts through `systemd-run`
+  gets its arguments unchanged: `systemd-run` is told not to replace `$NAME` and `$$` in them, and
+  one too old to know that starts nothing.
+
 An agent that sends requests in a loop or pushes as much as it can slows down its own gate and
 nothing else.
 

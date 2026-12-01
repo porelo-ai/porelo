@@ -15,8 +15,8 @@ For each command, see [commands](commands.md).
 You want to check that your machine can run Porelo.
 Run `podman info` as your own user, without `sudo`; it must succeed.
 
-Use Linux with podman 5 or newer and **OpenSSH 8.9 or newer**.
-Supported distributions are Ubuntu 26.04, Debian 13, and Fedora 43 and 44.
+Use Linux with podman 5 or newer, **OpenSSH 8.9 or newer** and systemd 254 or newer.
+Supported distributions are Ubuntu 26.04, Debian 13, Fedora 43 and 44, and RHEL 10.
 On Windows, install Ubuntu 26.04 or Debian 13 in WSL with `wsl --install -d <distribution>` and follow these steps there.
 
 ## 1. Install
@@ -43,7 +43,7 @@ sudo apt install porelo porelo-agent-claude
 
 The packages install Porelo and the agent.
 
-### Fedora and RHEL
+### Fedora and RHEL 10
 
 You want to install through `dnf`. Run:
 
@@ -59,7 +59,7 @@ sudo dnf install porelo porelo-agent-claude
 ```
 
 The packages install Porelo and the agent.
-Read the [repository signature settings](getting-started-details.md#fedora-and-rhel) before using this source.
+Read the [repository signature settings](getting-started-details.md#fedora-and-rhel-10) before using this source.
 
 ### The window
 
@@ -67,7 +67,7 @@ You want a graphical view of tasks and machines. On Linux, choose your package m
 
 ```
 sudo apt install porelo-frontend      # Debian and Ubuntu
-sudo dnf install porelo-frontend      # Fedora and RHEL
+sudo dnf install porelo-frontend      # Fedora and RHEL 10
 ```
 
 The package installs the window.
@@ -114,7 +114,7 @@ apparmor profile    installed
 
 If it names a command to load the profiles, run that command.
 
-### Fedora and RHEL
+### Fedora and RHEL 10
 
 You want to install the SELinux rules Porelo needs. If `porelo doctor` shows:
 
@@ -315,7 +315,7 @@ porelo setup --uninstall
 ```
 
 3. Remove the packages with your package manager: `sudo apt purge porelo 'porelo-agent-*'` on Debian and Ubuntu,
-   or `sudo dnf remove porelo 'porelo-agent-*'` on Fedora and RHEL.
+   or `sudo dnf remove porelo 'porelo-agent-*'` on Fedora and RHEL 10.
 
 Setup names the files it removes. Your vault, mirrors, placed projects, and agents you installed yourself remain.
 See [what remains](getting-started-details.md#removing-porelo) before deleting those files.
@@ -346,7 +346,7 @@ sudo apt install porelo porelo-agent-claude
 
 The source file now lists releases and snapshots.
 
-### Fedora and RHEL
+### Fedora and RHEL 10
 
 You want both sources in `dnf`. Run:
 

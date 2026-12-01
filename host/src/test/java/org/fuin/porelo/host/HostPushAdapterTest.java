@@ -530,6 +530,10 @@ class HostPushAdapterTest {
                         assertThat(args.getFirst())
                                 .as("the worker launcher is checked through fixed PATH")
                                 .isEqualTo("/usr/bin/systemd-run");
+                        assertThat(args.subList(0, args.indexOf("commit")))
+                                .as(
+                                        "systemd-run hands the verifier's arguments on unexpanded, or refuses")
+                                .contains("--expand-environment=no");
                         for (String property :
                                 args.stream()
                                         .filter(

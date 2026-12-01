@@ -23,21 +23,30 @@ and reaches Porelo there.
 loopback into a container. Without it the git gate would have to listen on every interface,
 on your local network. Porelo refuses to start a task rather than run with less, and
 `porelo doctor` says so. **Ubuntu 24.04 LTS cannot provide it**: it ships 4.9.3, and a stable
-release never changes a package's major version. Ubuntu 25.10 and 26.04, Debian 13 and
-Fedora 43 and 44 ship podman 5.
+release never changes a package's major version. Ubuntu 25.10 and 26.04, Debian 13,
+Fedora 43 and 44, and RHEL 10 ship podman 5.
 
 ### Supported distributions
 
-**Supported are Ubuntu 26.04, Debian 13, and Fedora 43 and 44.** The packages declare the C
-library and zlib their binaries need (glibc 2.34), and the build refuses a binary that
-needs more, or a floor above Debian 13's glibc 2.41, so a package that installs also starts.
+**Supported are Ubuntu 26.04, Debian 13, Fedora 43 and 44, and RHEL 10.** The packages
+declare the C library and zlib their binaries need (glibc 2.34), and the build refuses a binary
+that needs more, or a floor above Debian 13's glibc 2.41, so a package that installs also starts.
 
 ### OpenSSH version
 
 **OpenSSH 8.9 or newer is required.** Porelo signs and verifies with `ssh-keygen -Y`, and 8.9
 adds `match-principals`, which it calls. Below that, `porelo doctor` says so and a task refuses
 to start, naming the version found and the version needed. A version Porelo cannot read refuses
-nothing, and `porelo doctor` says it could not read it. Every system above ships 10.0 or newer.
+nothing, and `porelo doctor` says it could not read it. Every system above ships 9.9 or newer.
+
+### systemd version
+
+**systemd 254 or newer is required.** Porelo starts what a task leaves running through
+`systemd-run`, and tells it to hand every argument on unchanged: without that, systemd 254 and
+newer replace `$NAME` and `$$` in a command's arguments. An older `systemd-run` does not know the
+option and starts nothing, so a task fails rather than run with changed arguments, and
+`porelo doctor` names the version as unsupported. Ubuntu 26.04 ships 259, Debian 13 and RHEL 10
+257, and Fedora 43 and 44 258 or newer.
 
 ### Host programs and init
 
@@ -67,7 +76,7 @@ runtime, so a new agent needs no new release of Porelo.
 - **Dearmor the key.** `apt` wants the binary form at `/usr/share/keyrings/porelo.gpg`. The armored `.asc` fails
   with a verification error that never mentions the format.
 
-### Fedora and RHEL
+### Fedora and RHEL 10
 
 - **What Porelo recommends comes along**, as with `apt`: the message filter, and the Maven adapter,
   `porelo-ecosystem-maven`, which is in the snapshots repository only.
@@ -122,7 +131,7 @@ Where it reads `porelo-task is not loaded`, the package could not load the profi
 `porelo-task`. `absent on this kernel` means the kernel does not mediate unix sockets; there is nothing to load. Installed into your account rather than from the package, load them
 with `sudo apparmor/install-apparmor-profile.sh` from Porelo's source tree.
 
-### Fedora and RHEL
+### Fedora and RHEL 10
 
 `doctor` reports a missing SELinux policy and names
 `sudo /usr/share/porelo/selinux/install-selinux-policy.sh` to compile and load it. A compiled module
@@ -341,7 +350,7 @@ them pointing at binaries that are gone. Package removal commands:
 
 - Debian and Ubuntu: `sudo apt purge porelo 'porelo-agent-*'`
 
-- Fedora and RHEL: `sudo dnf remove porelo 'porelo-agent-*'`
+- Fedora and RHEL 10: `sudo dnf remove porelo 'porelo-agent-*'`
 
 **What is left is yours**, and the packages do not remove it: the vault
 (`$XDG_DATA_HOME/porelo/vault.bin`, not recoverable; `porelo vault clear` removes it before you

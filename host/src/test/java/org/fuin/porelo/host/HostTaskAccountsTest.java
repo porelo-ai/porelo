@@ -403,7 +403,13 @@ class HostTaskAccountsTest {
                         .findFirst()
                         .orElseThrow();
         assertThat(call)
-                .startsWith("systemd-run", "--pipe", "--wait", "--quiet", "--collect")
+                .startsWith(
+                        "systemd-run",
+                        "--pipe",
+                        "--wait",
+                        "--quiet",
+                        "--collect",
+                        "--expand-environment=no")
                 .contains(
                         "DynamicUser=yes",
                         "PrivateNetwork=yes",

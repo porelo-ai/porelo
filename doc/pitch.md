@@ -90,7 +90,7 @@ a new release of Porelo.
 
 ### Where does it run?
 
-On Linux: Debian, Ubuntu, Fedora, and RHEL. Porelo relies on kernel machinery that a macOS or Windows host
+On Linux: Debian, Ubuntu, Fedora, and RHEL 10. Porelo relies on kernel machinery that a macOS or Windows host
 keeps on the far side of a virtual machine.
 
 ### Does every change need my approval?

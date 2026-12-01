@@ -17,6 +17,7 @@ class PoolGiveBackTest {
     @TempDir Path root;
     private final List<List<String>> calls = new ArrayList<>();
     private boolean unsafeSystemctl;
+    private HostPrograms.Result answer = new HostPrograms.Result(0, "");
 
     private HostPool pool() throws Exception {
         final var files = new ProjectFiles(root, (int) Files.getAttribute(root, "unix:uid"));
@@ -28,7 +29,7 @@ class PoolGiveBackTest {
                             assertThat(Files.readString(root.resolve("var/lib/porelo-pool/run")))
                                     .as("resetting is durable before shutdown is scheduled")
                                     .isEqualTo("resetting\n");
-                            return new HostPrograms.Result(0, "");
+                            return answer;
                         },
                         name -> {
                             if (unsafeSystemctl && name.equals("/usr/bin/systemctl"))
@@ -76,6 +77,7 @@ class PoolGiveBackTest {
                                 "systemd-run",
                                 "--quiet",
                                 "--collect",
+                                "--expand-environment=no",
                                 "--unit",
                                 "porelo-pool-give-back",
                                 "--on-active=2",
@@ -104,5 +106,38 @@ class PoolGiveBackTest {
                 .as("a refused shutdown does not claim the account is resetting")
                 .isEqualTo("ready\n");
         assertThat(calls).as("no delayed command is submitted").isEmpty();
+    }
+
+    @Test
+    void aFailedScheduleLeavesTheAccountReadyAndSaysWhy() throws Exception {
+        final Path directory = ready();
+        answer =
+                new HostPrograms.Result(
+                        1,
+                        "",
+                        "systemd-run: unrecognized option '--expand-environment=no'\u001b[2J\nmore");
+
+        assertThatThrownBy(() -> pool().giveBack(Map.of("SUDO_USER", "run")))
+                .as("a shutdown that was not scheduled is refused, not returned as a bare code")
+                .isInstanceOf(HostRefusal.class)
+                .hasMessageContaining("could not schedule")
+                .hasMessageContaining("unrecognized option")
+                .hasMessageNotContaining("\u001b")
+                .hasMessageNotContaining("more");
+        assertThat(Files.readString(directory.resolve("run")))
+                .as("nothing will reset the account, so it is not marked as resetting")
+                .isEqualTo("ready\n");
+        assertThat((int) Files.getAttribute(directory.resolve("run"), "unix:mode") & 0777)
+                .isEqualTo(0644);
+    }
+
+    @Test
+    void aFailedScheduleWithoutWordsNamesTheSystemdFloor() throws Exception {
+        ready();
+        answer = new HostPrograms.Result(1, "");
+
+        assertThatThrownBy(() -> pool().giveBack(Map.of("SUDO_USER", "run")))
+                .isInstanceOf(HostRefusal.class)
+                .hasMessageContaining("systemd 254");
     }
 }
