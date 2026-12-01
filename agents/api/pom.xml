@@ -20,6 +20,7 @@
              compile against; without it there is no way to build an agent outside here. -->
         <maven.deploy.skip>false</maven.deploy.skip>
         <skipPublishing>false</skipPublishing>
+        <porelo.native.test.skip>false</porelo.native.test.skip>
     </properties>
 
     <dependencies>

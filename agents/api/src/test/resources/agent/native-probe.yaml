@@ -1,0 +1,10 @@
+# The agent the module's native test discovers: only what a definition must hold.
+name: native-probe
+binary: native-probe-cli
+
+git_identity:
+  name: Native Probe
+  email: noreply@example.com
+
+headless:
+  prompt_flag: "-p"

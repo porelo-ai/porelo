@@ -1,0 +1,2 @@
+title: porelo-agent-api ships the resource metadata for provider declarations under `providers/*.yaml` beside the agent definitions under `agent/*.yaml`, so a native image reads a declaration through `ProviderDefinitionReader.fromResource` without hints of its own
+type: changed
