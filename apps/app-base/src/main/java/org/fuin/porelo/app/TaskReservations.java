@@ -665,7 +665,27 @@ public final class TaskReservations {
      * name.
      */
     public Set<String> protectedNames() throws IOException {
-        final Set<String> names = new LinkedHashSet<>();
+        return new LinkedHashSet<>(
+                claimed(
+                        name -> {
+                            try {
+                                return required(name).stage() != Stage.RETIRED;
+                            } catch (IOException | RuntimeException ex) {
+                                return true;
+                            }
+                        }));
+    }
+
+    /**
+     * Walks the claims once: every actual name with a claim file that {@code keep} accepts, in the
+     * order the directory lists them. Takes no lock.
+     *
+     * @param keep Whether a name is wanted.
+     * @return The names.
+     * @throws IOException When the identity directory cannot be read.
+     */
+    private List<String> claimed(java.util.function.Predicate<String> keep) throws IOException {
+        final List<String> names = new java.util.ArrayList<>();
         final Path directory =
                 java.util.Objects.requireNonNull(
                         claim("porelo-x").getParent(), "a claim has its identity directory");
@@ -677,12 +697,7 @@ public final class TaskReservations {
                 final String filename = file.getFileName().toString();
                 if (!filename.endsWith(".json")) continue;
                 final String name = filename.substring(0, filename.length() - 5);
-                try {
-                    final Claim owner = required(name);
-                    if (owner.stage() != Stage.RETIRED) names.add(name);
-                } catch (IOException | RuntimeException ex) {
-                    names.add(name);
-                }
+                if (keep.test(name)) names.add(name);
             }
         }
         return names;
@@ -702,6 +717,28 @@ public final class TaskReservations {
             if (owner != null && owner.project().equals(project)) tasks.add(owner.task());
         }
         return tasks;
+    }
+
+    /**
+     * Returns the actual names whose retired claim names this project, the project read from the
+     * claim, never from the name. An unreadable claim is no project's. Takes no lock: a caller that
+     * acts on the answer holds the name lock while it reads and acts.
+     *
+     * @param project The project.
+     * @return The names, sorted.
+     * @throws IOException When the identity directory cannot be read.
+     */
+    public List<String> retiredNames(String project) throws IOException {
+        final List<String> names =
+                claimed(
+                        name -> {
+                            final Claim owner = known(name);
+                            return owner != null
+                                    && owner.stage() == Stage.RETIRED
+                                    && owner.project().equals(project);
+                        });
+        java.util.Collections.sort(names);
+        return List.copyOf(names);
     }
 
     /** Projects with recoverable attempts cannot be cleared by orphan detection. */
@@ -786,8 +823,45 @@ public final class TaskReservations {
 
     /** Clearing a project cannot cancel a live or recoverable start. Called under the name lock. */
     public @Nullable String projectBusy(String project) throws IOException {
+        return projectBusy(project, Set.of());
+    }
+
+    /**
+     * Returns the claims of a project that are created, not live and whose container is gone, as
+     * container name to the task's own name. Gone is what {@link #goneId} decides, as the task list
+     * and {@code task remove} decide it: no folder records an id, podman lists no container of the
+     * name and knows the claim's id neither by itself nor in its listing. A reserved start, a live
+     * claim and a claim whose id still names a container are never among them. Called under the
+     * name lock.
+     *
+     * @param project The project.
+     * @return The claims a forced clearing may finish, in claim order.
+     * @throws IOException When the claims cannot be read.
+     */
+    public Map<String, String> goneStarts(String project) throws IOException {
+        final Set<String> containers = new LinkedHashSet<>(context.podman().poreloContainers());
+        final Map<String, String> gone = new LinkedHashMap<>();
+        for (String container : protectedNames()) {
+            final Claim owner = known(container);
+            if (owner != null && owner.project().equals(project) && goneStart(owner, containers))
+                gone.put(container, owner.task());
+        }
+        return gone;
+    }
+
+    /** Whether a claim is a created, not live start whose container {@link #goneId} calls gone. */
+    private boolean goneStart(final Claim owner, final Set<String> containers) {
+        return owner.stage() == Stage.CREATED
+                && !owner.live()
+                && !containers.contains(owner.container())
+                && goneOrProtected(owner.container()) != null;
+    }
+
+    /** As {@link #projectBusy(String)}, leaving out the named claims, which the caller retires. */
+    public @Nullable String projectBusy(String project, Set<String> except) throws IOException {
         final Set<String> containers = new LinkedHashSet<>(context.podman().poreloContainers());
         for (String container : protectedNames()) {
+            if (except.contains(container)) continue;
             final Claim owner = required(container);
             if (owner.project().equals(project)
                     && (owner.live()
@@ -798,7 +872,11 @@ public final class TaskReservations {
                         + " has an unfinished start; retry it, or remove it with 'porelo task"
                         + " remove "
                         + container
-                        + "'";
+                        + "'"
+                        + (goneStart(owner, containers)
+                                ? "; its container is gone, so --force finishes it and retires its"
+                                        + " claim"
+                                : "");
             }
         }
         return null;

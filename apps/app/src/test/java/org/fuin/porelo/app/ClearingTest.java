@@ -98,6 +98,249 @@ class ClearingTest {
         return container;
     }
 
+    /** A task "shell" of project "uc" whose claim is created and whose container is gone. */
+    private String goneTask(final PoreloContext context) throws Exception {
+        project("uc");
+        runner.answering("for-each-ref", "");
+        runner.failing("container inspect", 125, "Error: no such container\n");
+        return gone(context, "uc", "porelo-uc-shell");
+    }
+
+    /**
+     * A task "shell" whose container was removed outside Porelo, as {@code task list} and {@code
+     * task remove} find one: its claim created with the id, its runtime folder, task record and
+     * session left, and no folder recording the id any more. A claim whose folders still record the
+     * id is not this: {@link TaskReservations#goneId} keeps such a name protected. The caller makes
+     * podman answer that it knows no container of the id.
+     */
+    private static String gone(
+            final PoreloContext context, final String project, final String container)
+            throws Exception {
+        final String id = "a".repeat(64);
+        try (var claim =
+                new TaskReservations(context).reserve(project, "shell", container, "first")) {
+            TaskIdentityFixture.running(context.paths(), container, project, "shell", id);
+            claim.created(id);
+        }
+        for (final Path folder :
+                java.util.List.of(
+                        context.paths().tasks().containerState(container),
+                        context.paths().tasks().taskRecord(container))) {
+            Files.delete(folder.resolve(org.fuin.porelo.wire.Sidecar.RECORDED_ID));
+        }
+        final Path session = context.paths().tasks().sessionRecord(container);
+        Files.createDirectories(java.util.Objects.requireNonNull(session.getParent()));
+        Files.writeString(session, "fixture-session\n", StandardCharsets.UTF_8);
+        return container;
+    }
+
+    @Test
+    void aForcedClearKeepsAClaimWhoseIdStillNamesAContainer(@TempDir final Path dir)
+            throws Exception {
+        // Its container was renamed: no container has its name, but its id still names one. The
+        // clear called it gone and retired the claim while its container lived.
+        final PoreloContext context = context(dir).recognizingTasks();
+        project("uc");
+        runner.answering("for-each-ref", "");
+        runner.answering("container inspect", "running\n");
+        final String container = gone(context, "uc", "porelo-uc-shell");
+        assertThat(new TaskReservations(context).goneId(container))
+                .as("the task list does not call it gone")
+                .isNull();
+
+        final Clearing.Result result = new Clearing(context).project("uc", false, true);
+
+        assertThat(result.items())
+                .as("refused: %s", result.items())
+                .noneMatch(item -> item.kind().equals("CLAIM"))
+                .anyMatch(item -> item.why().contains("task shell has an unfinished start"));
+        assertThat(new TaskReservations(context).protectedNames()).contains(container);
+        assertThat(context.paths().tasks().containerState(container)).exists();
+        assertThat(dir.resolve("data/porelo/mirrors/uc.git")).exists();
+    }
+
+    @Test
+    void aForcedClearRetiresAClaimWhoseContainerIsGoneAndSaysSo(@TempDir final Path dir)
+            throws Exception {
+        // Today the clear is refused with "has an unfinished start": the first assertion, that
+        // the clear is not refused, fails, as does every one after it.
+        final PoreloContext context = context(dir).recognizingTasks();
+        final String container = goneTask(context);
+        assertThat(new TaskReservations(context).goneId(container))
+                .as("the fixture is what the task list calls gone")
+                .isNotNull();
+
+        final Clearing.Result result = new Clearing(context).project("uc", false, true);
+
+        assertThat(result.refused()).as("%s", result.items()).isFalse();
+        assertThat(result.items())
+                .as("the retired claim is named by its task")
+                .anyMatch(
+                        item ->
+                                item.kind().equals("CLAIM")
+                                        && item.what()
+                                                .equals(
+                                                        "retired claim of task shell: its"
+                                                                + " container is gone")
+                                        && item.status() == Clearing.Status.REMOVED);
+        assertThat(new TaskReservations(context).protectedNames())
+                .as("no claim is left")
+                .doesNotContain(container);
+        assertThat(new TaskReservations(context).removed(container))
+                .as("the claim is kept retired")
+                .isTrue();
+        // Retiring the claim alone left these with nothing pointing at them. Its secrets are in
+        // the vault, which this fixture has none of; the removal that takes the folders takes
+        // them.
+        assertThat(context.paths().tasks().containerState(container))
+                .as("its runtime folder goes with the claim")
+                .doesNotExist();
+        assertThat(context.paths().tasks().taskRecord(container))
+                .as("its task record goes with the claim")
+                .doesNotExist();
+        assertThat(context.paths().tasks().sessionRecord(container))
+                .as("its session goes with the claim")
+                .doesNotExist();
+        assertThat(dir.resolve("data/porelo/mirrors/uc.git")).as("cleared").doesNotExist();
+    }
+
+    @Test
+    void aForcedDryRunPlansTheGoneClaimAndKeepsIt(@TempDir final Path dir) throws Exception {
+        final PoreloContext context = context(dir).recognizingTasks();
+        final String container = goneTask(context);
+
+        final Clearing.Result preview = new Clearing(context).project("uc", true, true);
+
+        assertThat(preview.items())
+                .as("planned: %s", preview.items())
+                .anyMatch(
+                        item ->
+                                item.kind().equals("CLAIM")
+                                        && item.what().contains("task shell")
+                                        && item.status() == Clearing.Status.WOULD_REMOVE);
+        assertThat(new TaskReservations(context).protectedNames())
+                .as("the claim stays")
+                .contains(container);
+        assertThat(context.paths().tasks().containerState(container)).exists();
+    }
+
+    @Test
+    void aForcedClearThatFailsAfterPlanningTheGoneClaimRetiresNothing(@TempDir final Path dir)
+            throws Exception {
+        final StoppingCommandRunner stopping = new StoppingCommandRunner();
+        final PoreloContext context = context(dir, stopping).recognizingTasks();
+        project("uc");
+        final String gone = gone(context, "uc", "porelo-uc-shell");
+        final String unlisted = "porelo-uc-build";
+        TaskIdentityFixture.unverifiable(context, unlisted, "uc", "build", SECOND_ID);
+        stopping.answering("ps --all --format {{.Names}}", unlisted + "\n");
+        stopping.answering(
+                "ps",
+                unlisted + "\tUp 4 minutes\t\t\tuc\tguarded\tr\t\t" + SECOND_ID + "\tbuild\n");
+        stopping.answering("for-each-ref", "");
+        stopping.refusesRemovalOf(SECOND_ID, "Error: container is busy");
+
+        final Clearing.Result result = new Clearing(context).project("uc", false, true);
+
+        assertThat(result.items())
+                .as("failed: %s", result.items())
+                .anyMatch(
+                        item ->
+                                item.status() == Clearing.Status.NOT_REMOVED
+                                        && item.why().contains(unlisted + " was not removed"));
+        final TaskReservations reservations = new TaskReservations(context);
+        assertThat(reservations.protectedNames())
+                .as("the gone claim is not retired")
+                .contains(gone);
+        assertThat(context.paths().tasks().containerState(gone)).exists();
+        assertThat(dir.resolve("data/porelo/mirrors/uc.git")).exists();
+    }
+
+    @Test
+    void aForcedClearLeavesAnotherProjectsGoneClaim(@TempDir final Path dir) throws Exception {
+        final PoreloContext context = context(dir).recognizingTasks();
+        goneTask(context);
+        final String other = gone(context, "two", "porelo-two-shell");
+
+        final Clearing.Result result = new Clearing(context).project("uc", false, true);
+
+        assertThat(result.refused()).as("%s", result.items()).isFalse();
+        assertThat(result.items())
+                .as("only its own claim is named: %s", result.items())
+                .filteredOn(item -> item.kind().equals("CLAIM"))
+                .hasSize(1);
+        final TaskReservations reservations = new TaskReservations(context);
+        assertThat(reservations.protectedNames()).contains(other);
+        assertThat(context.paths().tasks().containerState(other)).exists();
+    }
+
+    @Test
+    void aClearWithoutForceIsStillRefusedByAClaimWhoseContainerIsGone(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir).recognizingTasks();
+        final String container = goneTask(context);
+
+        final Clearing.Result result = new Clearing(context).project("uc", false, false);
+
+        assertThat(result.items())
+                .as("the refusal names the task")
+                .anyMatch(
+                        item ->
+                                item.status() == Clearing.Status.NOT_REMOVED
+                                        && item.why().contains("task shell has an unfinished start")
+                                        && item.why()
+                                                .contains(
+                                                        "its container is gone, so --force finishes"
+                                                                + " it and retires its claim"));
+        assertThat(new TaskReservations(context).protectedNames())
+                .as("the claim stays")
+                .contains(container);
+        assertThat(dir.resolve("data/porelo/mirrors/uc.git")).exists();
+    }
+
+    @Test
+    void aForcedClearStillRefusesAStartThatIsLiveOrReserved(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir).recognizingTasks();
+        project("uc");
+        final TaskReservations reservations = new TaskReservations(context);
+        try (var reserved = reservations.reserve("uc", "first", "porelo-uc-first", "a")) {
+            final Clearing.Result live = new Clearing(context).project("uc", false, true);
+            assertThat(live.items())
+                    .as("a claim a live start holds still blocks")
+                    .anyMatch(item -> item.why().contains("task first has an unfinished start"));
+        }
+        // Closed, it is a reserved start with no container: unfinished, not a gone container.
+        final Clearing.Result idle = new Clearing(context).project("uc", false, true);
+        assertThat(idle.items())
+                .as("a reserved start still blocks")
+                .anyMatch(item -> item.why().contains("task first has an unfinished start"));
+        assertThat(reservations.protectedNames()).contains("porelo-uc-first");
+        assertThat(dir.resolve("data/porelo/mirrors/uc.git")).exists();
+    }
+
+    @Test
+    void aForcedClearRefusedByALiveStartRetiresNoGoneClaim(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir).recognizingTasks();
+        final String gone = goneTask(context);
+        final TaskReservations reservations = new TaskReservations(context);
+        try (var live = reservations.reserve("uc", "first", "porelo-uc-first", "a")) {
+            final Clearing.Result result = new Clearing(context).project("uc", false, true);
+
+            assertThat(result.items())
+                    .as("refused by the live start")
+                    .anyMatch(item -> item.why().contains("task first has an unfinished start"));
+            assertThat(result.items())
+                    .as("nothing is said retired")
+                    .noneMatch(item -> item.kind().equals("CLAIM"));
+        }
+        assertThat(reservations.protectedNames())
+                .as("the gone claim is still there")
+                .contains(gone);
+        assertThat(dir.resolve("data/porelo/mirrors/uc.git")).exists();
+    }
+
     @Test
     void aForcedClearTakesARunningTasksRecordsTogether(@TempDir final Path dir) throws Exception {
         // On the test VM a forced clear left a running task's files without its identity record,
@@ -131,6 +374,499 @@ class ClearingTest {
         assertThat(TaskHistory.find(context.paths(), "uc", "shell"))
                 .as("the cleared task's ownership is still known")
                 .isNotNull();
+    }
+
+    private static final String UNLISTED_ID = "b".repeat(64);
+
+    private static final String OTHER_ID = "c".repeat(64);
+
+    /**
+     * A running container "porelo-uc-shell" of project "uc" whose identity record is gone, so the
+     * task inventory does not list it, beside an unrecorded running container of project "two".
+     */
+    private String unlistedTask(final PoreloContext context, final StoppingCommandRunner stopping)
+            throws Exception {
+        project("uc");
+        final String container = "porelo-uc-shell";
+        TaskIdentityFixture.unverifiable(context, container, "uc", "shell", UNLISTED_ID);
+        stopping.answering("ps --all --format {{.Names}}", container + "\nporelo-two-shell\n");
+        stopping.answering(
+                "ps",
+                container
+                        + "\tUp 4 minutes\t\t\tuc\tguarded\tr\t\t"
+                        + UNLISTED_ID
+                        + "\tshell\n"
+                        + "porelo-two-shell\tUp 4 minutes\t\t\ttwo\tguarded\tr\t\t"
+                        + OTHER_ID
+                        + "\tshell\n");
+        stopping.answering("for-each-ref", "");
+        return container;
+    }
+
+    @Test
+    void aClearWithoutForceNamesAContainerTheTaskListDoesNotShowAndChangesNothing(
+            @TempDir final Path dir) throws Exception {
+        final StoppingCommandRunner stopping = new StoppingCommandRunner();
+        final PoreloContext context = context(dir, stopping).recognizingTasks();
+        final String container = unlistedTask(context, stopping);
+
+        final Clearing.Result result = new Clearing(context).project("uc", false, false);
+
+        assertThat(result.refused()).as("refused: %s", result.items()).isTrue();
+        assertThat(result.items())
+                .as("the refusal names the container")
+                .anyMatch(item -> item.why().contains(container));
+        assertThat(stopping.lines())
+                .noneMatch(line -> line.startsWith("podman rm") || line.startsWith("podman stop"));
+        assertThat(new TaskReservations(context).protectedNames())
+                .as("its reservation stays")
+                .contains(container);
+        assertThat(context.paths().tasks().taskRecord(container)).exists();
+        assertThat(dir.resolve("data/porelo/mirrors/uc.git")).exists();
+    }
+
+    @Test
+    void aForcedClearTakesAContainerTheTaskListDoesNotShowWithItsRecords(@TempDir final Path dir)
+            throws Exception {
+        // A running task whose identity record was gone was not in the task list: a forced clear
+        // removed the project around it and left its container, its reservation and its record.
+        final StoppingCommandRunner stopping = new StoppingCommandRunner();
+        final PoreloContext context = context(dir, stopping).recognizingTasks();
+        final String container = unlistedTask(context, stopping);
+
+        final Clearing.Result result = new Clearing(context).project("uc", false, true);
+
+        assertThat(result.items())
+                .as("nothing was left: %s", result.items())
+                .noneMatch(item -> item.status() == Clearing.Status.NOT_REMOVED);
+        assertThat(result.items())
+                .anyMatch(
+                        item ->
+                                item.kind().equals("TASK")
+                                        && item.what().equals(container)
+                                        && item.status() == Clearing.Status.REMOVED);
+        assertThat(stopping.lines())
+                .as("its container went by its id")
+                .anyMatch(line -> line.startsWith("podman rm") && line.contains(UNLISTED_ID));
+        assertThat(stopping.lines())
+                .as("another project's container is never touched")
+                .noneMatch(
+                        line ->
+                                (line.startsWith("podman rm") || line.startsWith("podman stop"))
+                                        && (line.contains(OTHER_ID)
+                                                || line.contains("porelo-two-shell")));
+        assertThat(context.paths().tasks().containerState(container)).doesNotExist();
+        assertThat(context.paths().tasks().taskRecord(container)).doesNotExist();
+        final TaskReservations reservations = new TaskReservations(context);
+        assertThat(reservations.protectedNames())
+                .as("no reservation of the name is left")
+                .doesNotContain(container);
+        assertThat(reservations.removed(container)).as("its claim is kept retired").isTrue();
+        try (var again = reservations.reserve("uc", "shell", container, "second")) {
+            assertThat(again.attempt()).as("a new start of the task takes the name").isNotBlank();
+        }
+    }
+
+    /** Writes a hand-in record, a build record and a handed-back file's box for a task name. */
+    private static void taskRecords(final PoreloContext context, final String container)
+            throws IOException {
+        final Path state = context.paths().xdg().state();
+        Files.createDirectories(state.resolve("hand-ins"));
+        Files.writeString(
+                state.resolve("hand-ins").resolve(container + ".jsonl"),
+                "{\"event\":\"given\",\"name\":\"notes.txt\",\"bytes\":1,\"sha256\":\"00\","
+                        + "\"at\":\"2026-01-01T00:00:00Z\",\"by\":\"tester\",\"run\":\"r1\"}\n",
+                StandardCharsets.UTF_8);
+        Files.createDirectories(state.resolve("builds"));
+        Files.writeString(
+                state.resolve("builds").resolve(container + ".jsonl"),
+                "{\"commit\":\"abc\",\"verdict\":\"success\",\"jobs\":[],"
+                        + "\"since\":\"2026-01-01T00:00:00Z\",\"detail\":\"\",\"run\":\"r1\"}\n",
+                StandardCharsets.UTF_8);
+        new TaskResult(context.paths()).prepare(container, "out.txt");
+    }
+
+    /** A removed task of the name: its claim retired, naming its project and task. */
+    private static void retired(
+            final PoreloContext context, final String project, final String container)
+            throws IOException {
+        final TaskReservations reservations = new TaskReservations(context);
+        try (var claim = reservations.reserve(project, "shell", container, "first")) {
+            assertThat(claim.attempt()).isEqualTo("first");
+        }
+        reservations.retire(container);
+    }
+
+    @Test
+    void aClearTakesTheHandInsBuildsAndResultOfItsRetiredTaskNamesAndNoOtherProjects(
+            @TempDir final Path dir) throws Exception {
+        // A later task of a cleared project's name showed the cleared one's hand-ins, builds and
+        // handed-back file.
+        final StoppingCommandRunner stopping = new StoppingCommandRunner();
+        final PoreloContext context = context(dir, stopping).recognizingTasks();
+        project("uc");
+        stopping.answering("for-each-ref", "");
+        final String container = "porelo-uc-shell";
+        final String other = "porelo-two-shell";
+        retired(context, "uc", container);
+        retired(context, "two", other);
+        taskRecords(context, container);
+        taskRecords(context, other);
+        assertThat(HandIns.of(context).record(container)).as("the record reads").isNotEmpty();
+        assertThat(new TaskBuilds(context.paths().tasks()).record(container)).isNotEmpty();
+        assertThat(new TaskResult(context.paths()).answer(container)).isNotNull();
+
+        final Clearing.Result preview = new Clearing(context).project("uc", true, false);
+        assertThat(preview.items())
+                .as("the preview names the name whose records go: %s", preview.items())
+                .anyMatch(
+                        item ->
+                                item.kind().equals("TASK_RECORDS")
+                                        && item.what().equals(container)
+                                        && item.status() == Clearing.Status.WOULD_REMOVE)
+                .noneMatch(item -> item.what().equals(other));
+
+        final Clearing.Result result = new Clearing(context).project("uc", false, false);
+
+        assertThat(result.refused()).as("refused: %s", result.items()).isFalse();
+        assertThat(HandIns.of(context).record(container)).isEmpty();
+        assertThat(new TaskBuilds(context.paths().tasks()).record(container)).isEmpty();
+        assertThat(new TaskResult(context.paths()).answer(container)).isNull();
+        assertThat(HandIns.of(context).record(other))
+                .as("another project's names keep theirs")
+                .isNotEmpty();
+        assertThat(new TaskBuilds(context.paths().tasks()).record(other)).isNotEmpty();
+        assertThat(new TaskResult(context.paths()).answer(other)).isNotNull();
+        final TaskReservations reservations = new TaskReservations(context);
+        assertThat(reservations.removed(container)).as("the retired claim stays").isTrue();
+        try (var again = reservations.reserve("uc", "shell", container, "second")) {
+            assertThat(again.attempt()).as("a new start of the task takes the name").isNotBlank();
+        }
+    }
+
+    /** An id no container has, which a stale record names. */
+    private static final String STALE_ID = "d".repeat(64);
+
+    /** A second unlisted container's id. */
+    private static final String SECOND_ID = "e".repeat(64);
+
+    /** Whether a command stops or removes a container. */
+    private static boolean stopsOrRemoves(final String line) {
+        return line.startsWith("podman rm") || line.startsWith("podman stop");
+    }
+
+    @Test
+    void aForcedClearTakesTheRecordsOfAContainerItsRecordedIdNoLongerNames(@TempDir final Path dir)
+            throws Exception {
+        // Its records named another id: once its container was removed, the task removal verified
+        // that identity again and refused, and the clear failed with the container already gone and
+        // its runtime folder, task record and claim left, so the next clear was refused too.
+        final StoppingCommandRunner stopping = new StoppingCommandRunner();
+        final PoreloContext context = context(dir, stopping).recognizingTasks();
+        project("uc");
+        final String container = "porelo-uc-shell";
+        try (var claim = new TaskReservations(context).reserve("uc", "shell", container, "first")) {
+            TaskIdentityFixture.running(context.paths(), container, "uc", "shell", UNLISTED_ID);
+            claim.created(UNLISTED_ID);
+        }
+        for (final Path folder :
+                java.util.List.of(
+                        context.paths().tasks().containerState(container),
+                        context.paths().tasks().taskRecord(container))) {
+            org.fuin.porelo.wire.Sidecar.recordId(folder, STALE_ID);
+        }
+        stopping.answering("ps --all --format {{.Names}}", container + "\n");
+        stopping.answering(
+                "ps",
+                container + "\tUp 4 minutes\t\t\tuc\tguarded\tr\t\t" + UNLISTED_ID + "\tshell\n");
+        stopping.answering("for-each-ref", "");
+        assertThat(new TaskInventory(context).tasks())
+                .as("the task list does not show it")
+                .isEmpty();
+
+        final Clearing.Result result = new Clearing(context).project("uc", false, true);
+
+        assertThat(result.items())
+                .as("nothing was left: %s", result.items())
+                .noneMatch(item -> item.status() == Clearing.Status.NOT_REMOVED);
+        assertThat(stopping.lines())
+                .as("its container went by the id the runtime lists")
+                .anyMatch(line -> line.startsWith("podman rm") && line.contains(UNLISTED_ID));
+        assertThat(context.paths().tasks().containerState(container)).doesNotExist();
+        assertThat(context.paths().tasks().taskRecord(container)).doesNotExist();
+        final TaskReservations reservations = new TaskReservations(context);
+        assertThat(reservations.protectedNames()).doesNotContain(container);
+        assertThat(reservations.removed(container)).as("its claim is kept retired").isTrue();
+        assertThat(dir.resolve("data/porelo/mirrors/uc.git")).as("cleared").doesNotExist();
+    }
+
+    @Test
+    void aRefusedRemovalOfASecondUnlistedContainerTakesTheFirstOnesRecordsAndSaysSo(
+            @TempDir final Path dir) throws Exception {
+        // The first container went and its records stayed, and the answer said nothing else had
+        // been removed.
+        final StoppingCommandRunner stopping = new StoppingCommandRunner();
+        final PoreloContext context = context(dir, stopping).recognizingTasks();
+        project("uc");
+        final String first = "porelo-uc-shell";
+        final String second = "porelo-uc-build";
+        TaskIdentityFixture.unverifiable(context, first, "uc", "shell", UNLISTED_ID);
+        TaskIdentityFixture.unverifiable(context, second, "uc", "build", SECOND_ID);
+        stopping.answering("ps --all --format {{.Names}}", first + "\n" + second + "\n");
+        stopping.answering(
+                "ps",
+                first
+                        + "\tUp 4 minutes\t\t\tuc\tguarded\tr\t\t"
+                        + UNLISTED_ID
+                        + "\tshell\n"
+                        + second
+                        + "\tUp 4 minutes\t\t\tuc\tguarded\tr\t\t"
+                        + SECOND_ID
+                        + "\tbuild\n");
+        stopping.answering("for-each-ref", "");
+        stopping.refusesRemovalOf(SECOND_ID, "Error: container is busy");
+
+        final Clearing.Result result = new Clearing(context).project("uc", false, true);
+
+        assertThat(result.items())
+                .as("the refusal names both: %s", result.items())
+                .anyMatch(
+                        item ->
+                                item.status() == Clearing.Status.NOT_REMOVED
+                                        && item.why().contains(second + " was not removed")
+                                        && item.why()
+                                                .contains(
+                                                        first
+                                                                + " was removed with its runtime"
+                                                                + " folder"));
+        assertThat(context.paths().tasks().taskRecord(first))
+                .as("the removed container's records went with it")
+                .doesNotExist();
+        final TaskReservations reservations = new TaskReservations(context);
+        assertThat(reservations.protectedNames()).doesNotContain(first).contains(second);
+        assertThat(context.paths().tasks().taskRecord(second)).exists();
+        assertThat(dir.resolve("data/porelo/mirrors/uc.git")).as("nothing else went").exists();
+    }
+
+    @Test
+    void anUnlistedContainerWhoseClaimNamesAnotherProjectIsARefusalAndNeverPlanned(
+            @TempDir final Path dir) throws Exception {
+        // The preview listed it under what goes, and only the clear itself refused it.
+        final StoppingCommandRunner stopping = new StoppingCommandRunner();
+        final PoreloContext context = context(dir, stopping).recognizingTasks();
+        project("uc");
+        final String container = "porelo-uc-shell";
+        TaskIdentityFixture.unverifiable(context, container, "two", "shell", UNLISTED_ID);
+        stopping.answering("ps --all --format {{.Names}}", container + "\n");
+        stopping.answering(
+                "ps",
+                container + "\tUp 4 minutes\t\t\tuc\tguarded\tr\t\t" + UNLISTED_ID + "\tshell\n");
+        stopping.answering("for-each-ref", "");
+
+        final Clearing.Result preview = new Clearing(context).project("uc", true, true);
+        final Clearing.Result result = new Clearing(context).project("uc", false, true);
+
+        for (final Clearing.Result each : java.util.List.of(preview, result)) {
+            assertThat(each.items())
+                    .as("never planned: %s", each.items())
+                    .noneMatch(item -> item.what().equals(container))
+                    .anyMatch(
+                            item ->
+                                    item.status() == Clearing.Status.NOT_REMOVED
+                                            && item.why().contains("claim names project two"));
+        }
+        assertThat(stopping.lines()).noneMatch(ClearingTest::stopsOrRemoves);
+        assertThat(new TaskReservations(context).protectedNames()).contains(container);
+        assertThat(dir.resolve("data/porelo/mirrors/uc.git")).exists();
+    }
+
+    @Test
+    void aContainerThatOnlyCarriesTheLabelGoesAndTheRecordsUnderItsNameStay(@TempDir final Path dir)
+            throws Exception {
+        // Its name was taken for the project's: the records of another project's task of that
+        // name went with it.
+        final StoppingCommandRunner stopping = new StoppingCommandRunner();
+        final PoreloContext context = context(dir, stopping).recognizingTasks();
+        project("uc");
+        final String other = "porelo-two-shell";
+        taskRecords(context, other);
+        stopping.answering("ps --all --format {{.Names}}", other + "\n");
+        stopping.answering(
+                "ps", other + "\tUp 4 minutes\t\t\tuc\tguarded\tr\t\t" + OTHER_ID + "\tshell\n");
+        stopping.answering("for-each-ref", "");
+
+        final Clearing.Result result = new Clearing(context).project("uc", false, true);
+
+        assertThat(result.items())
+                .as("nothing was left: %s", result.items())
+                .noneMatch(item -> item.status() == Clearing.Status.NOT_REMOVED);
+        assertThat(stopping.lines())
+                .as("the container of the project's label went")
+                .anyMatch(line -> line.startsWith("podman rm") && line.contains(OTHER_ID));
+        assertThat(HandIns.of(context).record(other))
+                .as("nothing ties the name to the project: its records stay")
+                .isNotEmpty();
+        assertThat(new TaskBuilds(context.paths().tasks()).record(other)).isNotEmpty();
+        assertThat(new TaskResult(context.paths()).answer(other)).isNotNull();
+    }
+
+    @Test
+    void aProjectWhoseNameBeginsAnothersLeavesTheOthersWhole(@TempDir final Path dir)
+            throws Exception {
+        final StoppingCommandRunner stopping = new StoppingCommandRunner();
+        final PoreloContext context = context(dir, stopping).recognizingTasks();
+        project("u");
+        project("uc");
+        project("uc-x");
+        retired(context, "u", "porelo-u-shell");
+        retired(context, "uc", "porelo-uc-shell");
+        retired(context, "uc-x", "porelo-uc-x-shell");
+        for (final String name :
+                java.util.List.of("porelo-u-shell", "porelo-uc-shell", "porelo-uc-x-shell")) {
+            taskRecords(context, name);
+        }
+        stopping.answering("ps --all --format {{.Names}}", "porelo-uc-build\nporelo-uc-x-build\n");
+        stopping.answering(
+                "ps",
+                "porelo-uc-build\tUp 4 minutes\t\t\tuc\tguarded\tr\t\t"
+                        + UNLISTED_ID
+                        + "\tbuild\n"
+                        + "porelo-uc-x-build\tUp 4 minutes\t\t\tuc-x\tguarded\tr\t\t"
+                        + OTHER_ID
+                        + "\tbuild\n");
+        stopping.answering("for-each-ref", "");
+
+        final Clearing.Result result = new Clearing(context).project("u", false, true);
+
+        assertThat(result.items())
+                .as("cleared: %s", result.items())
+                .noneMatch(item -> item.status() == Clearing.Status.NOT_REMOVED);
+        assertThat(dir.resolve("data/porelo/mirrors/u.git")).doesNotExist();
+        assertThat(HandIns.of(context).record("porelo-u-shell")).isEmpty();
+        assertThat(stopping.lines())
+                .as("no container or image of the other projects is touched")
+                .noneMatch(
+                        line ->
+                                stopsOrRemoves(line)
+                                        && (line.contains("porelo-uc")
+                                                || line.contains("porelo/uc")));
+        for (final String project : java.util.List.of("uc", "uc-x")) {
+            assertThat(dir.resolve("data/porelo/mirrors/" + project + ".git")).exists();
+            assertThat(dir.resolve("data/porelo/build/" + project)).exists();
+            final String name = "porelo-" + project + "-shell";
+            assertThat(HandIns.of(context).record(name)).as(name).isNotEmpty();
+            assertThat(new TaskBuilds(context.paths().tasks()).record(name)).isNotEmpty();
+            assertThat(new TaskResult(context.paths()).answer(name)).isNotNull();
+        }
+    }
+
+    @Test
+    void aForcedClearForgetsTheRecordsUnderItsListedAndUnlistedTasksNames(@TempDir final Path dir)
+            throws Exception {
+        final StoppingCommandRunner stopping = new StoppingCommandRunner();
+        final PoreloContext context = context(dir, stopping).recognizingTasks();
+        project("uc");
+        final String listed = "porelo-uc-shell";
+        final String unlisted = "porelo-uc-build";
+        final String id = "a".repeat(64);
+        try (var claim = new TaskReservations(context).reserve("uc", "shell", listed, "first")) {
+            TaskIdentityFixture.running(context.paths(), listed, "uc", "shell", id);
+            claim.created(id);
+        }
+        TaskIdentityFixture.unverifiable(context, unlisted, "uc", "build", UNLISTED_ID);
+        taskRecords(context, listed);
+        taskRecords(context, unlisted);
+        stopping.answering("ps --all --format {{.Names}}", listed + "\n" + unlisted + "\n");
+        stopping.answering(
+                "ps",
+                listed
+                        + "\tUp 4 minutes\t\t\tuc\tguarded\tr\t\t"
+                        + id
+                        + "\tshell\n"
+                        + unlisted
+                        + "\tUp 4 minutes\t\t\tuc\tguarded\tr\t\t"
+                        + UNLISTED_ID
+                        + "\tbuild\n");
+        stopping.answering("for-each-ref", "");
+
+        final Clearing.Result result = new Clearing(context).project("uc", false, true);
+
+        assertThat(result.items())
+                .as("nothing was left: %s", result.items())
+                .noneMatch(item -> item.status() == Clearing.Status.NOT_REMOVED);
+        for (final String name : java.util.List.of(listed, unlisted)) {
+            assertThat(HandIns.of(context).record(name)).as(name).isEmpty();
+            assertThat(new TaskBuilds(context.paths().tasks()).record(name)).as(name).isEmpty();
+            assertThat(new TaskResult(context.paths()).answer(name)).as(name).isNull();
+        }
+    }
+
+    @Test
+    void aDryRunNamesAContainerTheTaskListDoesNotShowUnderWhatGoes(@TempDir final Path dir)
+            throws Exception {
+        final StoppingCommandRunner stopping = new StoppingCommandRunner();
+        final PoreloContext context = context(dir, stopping).recognizingTasks();
+        final String container = unlistedTask(context, stopping);
+
+        final Clearing.Result preview = new Clearing(context).project("uc", true, false);
+
+        assertThat(preview.items())
+                .as("listed under what goes: %s", preview.items())
+                .anyMatch(
+                        item ->
+                                item.kind().equals("TASK")
+                                        && item.what().equals(container)
+                                        && item.status() == Clearing.Status.WOULD_REMOVE);
+        assertThat(stopping.lines()).noneMatch(ClearingTest::stopsOrRemoves);
+        assertThat(new TaskReservations(context).protectedNames()).contains(container);
+    }
+
+    @Test
+    void aLockedVaultLeavesTheDeployKeysForAPersonAndTheClearGoesOn(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        project("uc");
+        Files.createDirectories(context.vault().path().getParent());
+        context.vault().write(java.util.Map.of(), "test-passphrase".toCharArray());
+        assertThat(context.opener()).as("the vault is locked").isEmpty();
+
+        final Clearing.Result result = new Clearing(context).project("uc", false, false);
+
+        assertThat(result.items())
+                .as("a locked vault fails nothing")
+                .noneMatch(item -> item.status() == Clearing.Status.NOT_REMOVED);
+        assertThat(result.items())
+                .anyMatch(
+                        item ->
+                                item.kind().equals("deploy key")
+                                        && item.status() == Clearing.Status.FOR_A_PERSON
+                                        && item.why().contains("vault is locked")
+                                        && item.why().contains("not read")
+                                        && !item.why().contains("clear again")
+                                        && item.why().contains("'porelo vault clear'"));
+        assertThat(dir.resolve("data/porelo/mirrors/uc.git")).doesNotExist();
+        assertThat(new Clearing(context).project("uc", false, false).items())
+                .as("a second clear does not know the project, so it cannot forget its keys")
+                .isEmpty();
+        final java.io.StringWriter out = new java.io.StringWriter();
+        assertThat(ClearCommand.render(result, false, false, new java.io.PrintWriter(out)))
+                .as("the exit code")
+                .isZero();
+    }
+
+    @Test
+    void aLockedVaultDoesNotStopTheAccountCleanUp(@TempDir final Path dir) throws Exception {
+        final PoreloContext context = context(dir);
+        project("uc");
+        Files.createDirectories(context.vault().path().getParent());
+        context.vault().write(java.util.Map.of(), "test-passphrase".toCharArray());
+
+        final Clearing.Result result = new Clearing(context).account(false, false);
+
+        assertThat(result.refused()).isFalse();
+        assertThat(result.items()).noneMatch(item -> item.status() == Clearing.Status.NOT_REMOVED);
+        assertThat(result.items()).anyMatch(item -> item.kind().equals("deploy key"));
+        assertThat(dir.resolve("data/porelo/mirrors/uc.git")).doesNotExist();
     }
 
     @Test

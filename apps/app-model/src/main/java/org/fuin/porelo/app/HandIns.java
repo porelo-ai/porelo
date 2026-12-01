@@ -482,6 +482,28 @@ public final class HandIns {
     }
 
     /**
+     * Forgets a task name's record, as clearing its project does, so a later task of the name lists
+     * nothing of it; the event log keeps each hand-in.
+     *
+     * @param container The task's name.
+     * @return Whether there was a record.
+     * @throws IOException When it cannot be deleted.
+     */
+    public boolean forget(final String container) throws IOException {
+        return Files.deleteIfExists(recordOf(container));
+    }
+
+    /**
+     * Tells whether a task name has a record.
+     *
+     * @param container The task's name.
+     * @return Whether one is kept.
+     */
+    public boolean recorded(final String container) {
+        return Files.exists(recordOf(container), java.nio.file.LinkOption.NOFOLLOW_LINKS);
+    }
+
+    /**
      * Returns every file handed into a task, of every run, oldest first: taken back or not, what
      * the agent saw may be in its work.
      *

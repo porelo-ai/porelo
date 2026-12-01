@@ -1,0 +1,2 @@
+title: "`porelo project clear --force` retires the claim of a task whose container was removed outside Porelo and names it, so that task no longer blocks the clear; without `--force` the clear is still refused with the task named, and a live or reserved start still blocks either way"
+type: fixed

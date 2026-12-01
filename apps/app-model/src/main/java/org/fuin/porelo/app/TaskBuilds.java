@@ -419,6 +419,28 @@ public final class TaskBuilds {
     }
 
     /**
+     * Forgets a task name's record, as clearing its project does, so a later task of the name shows
+     * no build of it.
+     *
+     * @param container The task's name.
+     * @return Whether there was a record.
+     * @throws IOException When it cannot be deleted.
+     */
+    public boolean forget(final String container) throws IOException {
+        return Files.deleteIfExists(recordOf(container));
+    }
+
+    /**
+     * Tells whether a task name has a record.
+     *
+     * @param container The task's name.
+     * @return Whether one is kept.
+     */
+    public boolean recorded(final String container) {
+        return Files.exists(recordOf(container), java.nio.file.LinkOption.NOFOLLOW_LINKS);
+    }
+
+    /**
      * Returns the builds of a task's current run, each commit's newest verdict, the newest commit
      * first.
      *

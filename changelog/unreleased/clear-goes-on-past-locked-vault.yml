@@ -1,0 +1,2 @@
+title: "`porelo project clear` goes on past a locked vault: it lists the project's deploy keys as not read, for you to clear again after unlocking, and no longer ends 1 or leaves the clean-up half done"
+type: fixed

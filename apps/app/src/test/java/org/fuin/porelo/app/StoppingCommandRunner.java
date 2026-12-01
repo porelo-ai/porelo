@@ -39,6 +39,11 @@ final class StoppingCommandRunner extends FakeCommandRunner {
 
     private final java.util.Map<String, String> names = new java.util.HashMap<>();
 
+    /**
+     * Each scripted container's id by its name, so a listing of names alone drops a removed one.
+     */
+    private final java.util.Map<String, String> scriptedIds = new java.util.HashMap<>();
+
     private final Set<String> stopped = new HashSet<>();
     private final Set<String> removed = new HashSet<>();
 
@@ -50,6 +55,13 @@ final class StoppingCommandRunner extends FakeCommandRunner {
     void refusesRemovals(int times, String reason) {
         refusedRemovals = times;
         refusal = reason;
+    }
+
+    private final java.util.Map<String, String> refusedIds = new java.util.HashMap<>();
+
+    /** Answers every removal of the container with this id as the runtime refuses one. */
+    void refusesRemovalOf(String id, String reason) {
+        refusedIds.put(id, reason);
     }
 
     /** Lists a removed container {@code times} more inspections, as on its way out. */
@@ -73,6 +85,7 @@ final class StoppingCommandRunner extends FakeCommandRunner {
                                 final String[] fields = row.split("\t", -1);
                                 if (fields.length > 1)
                                     initialStates.put(id(row), stateWord(fields[1]));
+                                scriptedIds.put(fields[0], id(row));
                             });
         }
         return super.answering(match, output);
@@ -103,6 +116,12 @@ final class StoppingCommandRunner extends FakeCommandRunner {
             refusedRemovals--;
             super.run(command);
             return new CommandResult(command, 2, "", refusal);
+        }
+        if (command.describe().startsWith("podman rm ")
+                && refusedIds.containsKey(command.arguments().getLast())) {
+            super.run(command);
+            return new CommandResult(
+                    command, 2, "", refusedIds.getOrDefault(command.arguments().getLast(), ""));
         }
         if (command.describe().startsWith("podman start ")) beforeStart.accept(command);
         if (command.describe().startsWith("podman create ")) beforeCreate.accept(command);
@@ -150,6 +169,10 @@ final class StoppingCommandRunner extends FakeCommandRunner {
                     result.standardOutput()
                             .lines()
                             .filter(row -> !removed.contains(id(row)))
+                            .filter(
+                                    row ->
+                                            !removed.contains(
+                                                    scriptedIds.getOrDefault(row.strip(), "")))
                             .map(
                                     row ->
                                             stopped.contains(id(row))

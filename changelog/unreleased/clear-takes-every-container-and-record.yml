@@ -1,0 +1,2 @@
+title: "`porelo project clear` takes a container of the project that the task list does not show (named without `--force`, stopped and removed with it) and the hand-in, build and handed-back records of every task name of the project, so a later task of the same name shows nothing of the cleared one"
+type: fixed

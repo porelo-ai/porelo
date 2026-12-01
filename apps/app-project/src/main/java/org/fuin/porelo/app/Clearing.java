@@ -545,14 +545,22 @@ public final class Clearing {
             final Project project, final boolean dryRun, final List<Item> items) {
         if (context.vault().exists() && context.opener().isEmpty()) {
             // Said as such: a locked vault answered no keys at all, silently, and a person took
-            // that for none.
+            // that for none. Left for the person, not a failure: the rest of the clear goes on.
+            // Once the project is cleared no later clear knows it, so "clear again" is said only
+            // where the project is still there to clear.
             items.add(
                     new Item(
                             "deploy key",
                             "this machine's deploy keys for " + project.name(),
-                            Status.NOT_REMOVED,
-                            "the vault is locked, so they can be neither read nor forgotten; 'porelo vault unlock' and clear"
-                                    + " again"));
+                            Status.FOR_A_PERSON,
+                            dryRun
+                                    ? "the vault is locked, so they were not read; unlock it and"
+                                            + " clear again to forget them"
+                                    : "the vault is locked, so they were not read or forgotten;"
+                                            + " with the project cleared, no later clear finds"
+                                            + " them unless it is added here again, and they stay"
+                                            + " in the vault until 'porelo vault clear' removes"
+                                            + " it with all it holds"));
             return List.of();
         }
         final List<LeftDeployKeys.Key> keys =

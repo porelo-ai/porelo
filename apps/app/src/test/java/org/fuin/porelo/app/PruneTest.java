@@ -67,6 +67,10 @@ class PruneTest {
     private final FakeCommandRunner runner = new FakeCommandRunner();
 
     private PoreloContext context() {
+        return context(runner);
+    }
+
+    private PoreloContext context(final FakeCommandRunner commands) {
         final XdgPaths xdg =
                 XdgPaths.of(
                         name ->
@@ -78,7 +82,8 @@ class PruneTest {
                                     default -> null;
                                 },
                         dir);
-        return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0);
+        return new PoreloContext(
+                commands, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0);
     }
 
     @org.junit.jupiter.params.ParameterizedTest
@@ -307,6 +312,28 @@ class PruneTest {
         if (registered) {
             assertThat(entry).as("nor its registry entry").exists();
         }
+    }
+
+    @Test
+    void aRunningContainerTheTaskListDoesNotShowKeepsItsProjectAndIsNeverStopped()
+            throws IOException {
+        // No record verified it, so it counted as no running task: the project was orphaned, and
+        // with --including-work its clear stopped and removed the running container.
+        final StoppingCommandRunner stopping = new StoppingCommandRunner();
+        final PoreloContext context = context(stopping).recognizingTasks();
+        final Path mirror = leftOver(context, "web");
+        stopping.answering("ps --all --format {{.Names}}", "porelo-web-x\n");
+        stopping.answering(
+                "ps",
+                "porelo-web-x\tUp 2 minutes\t\t\tweb\tguarded\tr\t\t" + "b".repeat(64) + "\tx\n");
+
+        final Prune.Result result = new Prune(context).run(true, true);
+
+        assertThat(stopping.lines())
+                .as("a running container is never stopped")
+                .noneMatch(line -> line.startsWith("podman rm") || line.startsWith("podman stop"));
+        assertThat(result.removes()).extracting(Prune.Item::name).doesNotContain("web");
+        assertThat(mirror).as("its project is not orphaned").exists();
     }
 
     @Test

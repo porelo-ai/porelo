@@ -638,7 +638,10 @@ which otherwise stops or starts the task as removing it needs. `--no-input` asks
 
 A start refused before it joined its project's conversations - for a secret in its tree or for a credential - leaves
 no unfinished start. One that stopped later, before its container was made, leaves an unfinished start, which `project clear` and `project remove` refuse for, naming `porelo task remove <container>`; `task remove` takes it by that name or by the task's own name, and
-a task name whose unfinished starts are in several projects is refused, exit 64, listing them.
+a task name whose unfinished starts are in several projects is refused, exit 64, listing them. With `--force`, `project
+clear` and `project remove` finish a start whose container was made and is gone, as `task list` finds it, the way `task
+remove` does, and list its retired claim as `CLAIM`; the refusal without `--force` says so. A reserved or live start
+still refuses them, with `--force` too.
 
 A task whose container was removed outside Porelo, by `podman rm` or by a forced removal of its image, keeps its name
 taken: `task list` names it under the list, a start of its name is refused naming `porelo task remove <container>`, and
@@ -2106,6 +2109,21 @@ and any deploy keys made by an earlier version from the vault. Without `--yes` i
 would go. Each earlier key is still forgotten here and named for you to remove at the forge,
 alongside this machine's line in a `machine-signers` an earlier version had the project list, which
 nothing reads any more. See [clear](#clear).
+
+Both take a container of the project's label that no task record verifies, which the task list does not
+show: without `--force` they name it and remove nothing, and with `--force` they remove it with its
+records, so its name is free again. With `--force` both also finish each start of the project whose container is
+gone, with its runtime folder, task record, session and secrets, and list its retired claim as `CLAIM`; a reserved or
+live start refuses them even then. Both also take the hand-in record, the build record and the
+handed-back file of each of the project's task names, so a later task of the same name shows none of
+them; the event log keeps each hand-in, and each removed task's name stays its own, free for a new start of the
+same task in the same project. A container that carries the project's label but has no claim of the project and a
+name the project and its task label do not make is removed, and the records kept under its name stay; one whose
+claim names another project refuses the clear, and the listing says so instead of naming it. `prune`
+counts a running container of a project's label that the task list does not show as a running task of that
+project, so it never stops a running container.
+`default` is never cleared this way: `porelo clear` removes the tasks of `default` the task list shows, each as
+`task remove` does, and leaves the project, its other containers and its task names' records.
 
 ### The default project
 

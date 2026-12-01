@@ -3,13 +3,26 @@ package org.fuin.porelo.app;
 import java.io.IOException;
 import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.SortedSet;
+import java.util.TreeSet;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.fuin.porelo.gate.GateMode;
 import org.fuin.porelo.gate.GitGate;
+import org.fuin.porelo.runtime.ContainerName;
+import org.fuin.porelo.runtime.ContainerSummary;
+import org.fuin.porelo.runtime.Podman;
+import org.fuin.porelo.wire.Sidecar;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -26,6 +39,12 @@ import org.jspecify.annotations.Nullable;
  * nothing else has them, anywhere - and a running task is work being cut off mid-flight. Both stop
  * it, both are named, and {@code force} is how somebody says they meant it. That is the shape
  * {@link TaskControl#stop} already has, so saying it twice means the same thing here as there.
+ *
+ * <p><strong>The records of a task name go under the name lock, their writers do not.</strong> A
+ * hand-in record and a build record are appended without the reservations lock, so a build watch
+ * ({@code task watch-builds}) still running for a removed task may append to its build record after
+ * the clear has taken it. Such a line names the removed task's commit and is taken by the next
+ * clear.
  */
 public final class ProjectDeletion {
 
@@ -58,7 +77,8 @@ public final class ProjectDeletion {
      * One thing a deletion removes.
      *
      * @param kind MIRROR, IMAGE, BUILD, REGISTRY, UPSTREAM_RECORD, FOLLOWED_CLONE (the clone or its
-     *     adjacent lock), or TASK.
+     *     adjacent lock), TASK, TASK_RECORDS (a task name's hand-in record, build record and
+     *     handed-back file), or CLAIM (a task's claim retired because its container is gone).
      * @param what The thing itself, as a person would recognise it.
      */
     public record Removal(String kind, String what) {
@@ -152,7 +172,12 @@ public final class ProjectDeletion {
         try {
             return reservations.locked(
                     () -> {
-                        final String pending = reservations.projectBusy(project);
+                        // With force, a created claim that nothing holds and whose container is
+                        // gone is no start to retry: the removal retires it once nothing else
+                        // refuses, and the plan names it.
+                        final Map<String, String> gone =
+                                force ? reservations.goneStarts(project) : Map.of();
+                        final String pending = reservations.projectBusy(project, gone.keySet());
                         if (pending != null)
                             return new Result(
                                     Outcome.FAILED,
@@ -161,7 +186,7 @@ public final class ProjectDeletion {
                                     List.of(),
                                     List.of(),
                                     pending);
-                        return deleteHeld(project, dryRun, force);
+                        return deleteHeld(project, dryRun, force, gone);
                     });
         } catch (IOException ex) {
             return new Result(
@@ -174,8 +199,9 @@ public final class ProjectDeletion {
         }
     }
 
-    private Result deleteHeld(String project, boolean dryRun, boolean force) {
-        final Prepared prepared = prepare(project, force);
+    private Result deleteHeld(
+            String project, boolean dryRun, boolean force, Map<String, String> gone) {
+        final Prepared prepared = prepare(project, force, gone);
         final Result checked = prepared.result();
         if (dryRun || checked.outcome() != Outcome.PREVIEWED) {
             return checked;
@@ -193,9 +219,23 @@ public final class ProjectDeletion {
         }
     }
 
-    private record Prepared(Result result, List<TaskInventory.Task> tasks) {}
+    /**
+     * What a deletion prepared.
+     *
+     * @param result The answer so far.
+     * @param tasks The project's tasks the inventory lists.
+     * @param unlisted Containers of the project's label the inventory does not list, whose
+     *     ownership cannot be verified.
+     * @param gone The claims a forced clear retires, container name to task: their containers are
+     *     gone.
+     */
+    private record Prepared(
+            Result result,
+            List<TaskInventory.Task> tasks,
+            List<ContainerSummary> unlisted,
+            Map<String, String> gone) {}
 
-    private Prepared prepare(String project, boolean force) {
+    private Prepared prepare(String project, boolean force, Map<String, String> gone) {
         if (DefaultProject.is(project)) {
             return new Prepared(
                     new Result(
@@ -208,7 +248,9 @@ public final class ProjectDeletion {
                                     + project
                                     + "' is always there and is never removed; take a repository out of it with"
                                     + " 'porelo project default remove <repository>'"),
-                    List.of());
+                    List.of(),
+                    List.of(),
+                    Map.of());
         }
 
         final ProjectInventory.Summary summary =
@@ -226,17 +268,34 @@ public final class ProjectDeletion {
                             List.of(),
                             List.of(),
                             "nothing here knows a project called " + project),
-                    List.of());
+                    List.of(),
+                    List.of(),
+                    Map.of());
         }
 
+        final List<TaskInventory.Task> inventory = new TaskInventory(context).tasks();
         final List<TaskInventory.Task> tasks =
-                new TaskInventory(context)
-                        .tasks().stream().filter(task -> project.equals(task.project())).toList();
-        final List<String> running =
-                tasks.stream()
-                        .filter(TaskInventory.Task::running)
-                        .map(TaskInventory.Task::name)
-                        .toList();
+                inventory.stream().filter(task -> project.equals(task.project())).toList();
+        final List<ContainerSummary> unlisted = unlisted(project, inventory);
+        // Asked here, where the plan is made: a container this clear can never take is a refusal,
+        // never a removal a preview promises.
+        final String untakable = untakable(project, unlisted);
+        if (untakable != null) {
+            return new Prepared(
+                    new Result(
+                            Outcome.FAILED, List.of(), List.of(), List.of(), List.of(), untakable),
+                    List.of(),
+                    List.of(),
+                    Map.of());
+        }
+        // An unlisted container counts as running, whatever its state: nothing verifies whose it
+        // is, so only force takes it.
+        final List<String> running = new ArrayList<>();
+        tasks.stream()
+                .filter(TaskInventory.Task::running)
+                .map(TaskInventory.Task::name)
+                .forEach(running::add);
+        unlisted.stream().map(ContainerSummary::name).forEach(running::add);
         final List<String> unreviewed = unreviewedIn(project);
 
         // Named so a confirmation can say what survives. The interface would otherwise have to know
@@ -254,7 +313,7 @@ public final class ProjectDeletion {
         }
         keeps.add("the checkout and the real upstream, wherever they are");
 
-        final List<Removal> removes = plan(project, summary, tasks);
+        final List<Removal> removes = plan(project, summary, tasks, unlisted, gone);
 
         if (!force && !unreviewed.isEmpty()) {
             return new Prepared(
@@ -267,7 +326,9 @@ public final class ProjectDeletion {
                             unreviewed.size()
                                     + " push(es) reached the gate and nobody reviewed them."
                                     + " Nothing else has them: review or reject them, or say force."),
-                    tasks);
+                    tasks,
+                    unlisted,
+                    gone);
         }
         if (!force && !running.isEmpty()) {
             return new Prepared(
@@ -277,11 +338,89 @@ public final class ProjectDeletion {
                             keeps,
                             unreviewed,
                             running,
-                            running.size() + " task(s) are still up. Stop them, or say force."),
-                    tasks);
+                            running.size()
+                                    + " task(s) are still up. Stop them, or say force."
+                                    + unverified(unlisted)),
+                    tasks,
+                    unlisted,
+                    gone);
         }
         return new Prepared(
-                new Result(Outcome.PREVIEWED, removes, keeps, unreviewed, running, null), tasks);
+                new Result(Outcome.PREVIEWED, removes, keeps, unreviewed, running, null),
+                tasks,
+                unlisted,
+                gone);
+    }
+
+    /** Names the containers no task record verifies, which only force removes; "" when none. */
+    private static String unverified(List<ContainerSummary> unlisted) {
+        if (unlisted.isEmpty()) {
+            return "";
+        }
+        return " Of them, "
+                + String.join(", ", unlisted.stream().map(ContainerSummary::name).toList())
+                + " carry this project's label with no task record that verifies them; only force"
+                + " removes them.";
+    }
+
+    /**
+     * Returns the containers of the project's label that the task inventory does not list: a task
+     * whose identity record is missing, or whose recorded id no longer names its container.
+     * Selected by the label alone, so a container of another project's label is never among them.
+     */
+    private List<ContainerSummary> unlisted(String project, List<TaskInventory.Task> inventory) {
+        final Set<String> listed =
+                inventory.stream().map(TaskInventory.Task::name).collect(Collectors.toSet());
+        return context.podman().taskCandidates().stream()
+                .filter(row -> project.equals(row.project()))
+                .filter(row -> !listed.contains(row.name()))
+                .toList();
+    }
+
+    /**
+     * Says why an unlisted container can never be taken by this clear: its claim names another
+     * project, or the runtime reports no id to remove it by.
+     *
+     * @return Why, or {@code null} when each one can be taken.
+     */
+    private @Nullable String untakable(String project, List<ContainerSummary> unlisted) {
+        final TaskReservations reservations = new TaskReservations(context);
+        for (final ContainerSummary row : unlisted) {
+            final TaskReservations.Owner owner = reservations.owner(row.name());
+            if (owner != null && !owner.project().isEmpty() && !owner.project().equals(project)) {
+                return "container "
+                        + row.name()
+                        + " carries this project's label but its claim names project "
+                        + owner.project()
+                        + "; nothing was removed";
+            }
+            final String id = row.id();
+            if (id == null || id.isBlank()) {
+                return "container "
+                        + row.name()
+                        + " carries this project's label and the runtime reports no id for it;"
+                        + " nothing was removed";
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Whether an unlisted container's name is the project's, so the records kept under it are the
+     * project's to take: its claim names the project, or its name is the one the project and its
+     * task label make. A container that only carries the label is removed, and the records under
+     * its name, which may be another project's task's, stay.
+     */
+    private boolean ownName(String project, ContainerSummary row) {
+        final TaskReservations.Owner owner = new TaskReservations(context).owner(row.name());
+        if (owner != null && owner.project().equals(project)) {
+            return true;
+        }
+        final String task = row.task();
+        return task != null
+                && !task.isBlank()
+                && (ContainerName.isEncoded(project, task, row.name())
+                        || ContainerName.contract(project, task).equals(row.name()));
     }
 
     private Result remove(String project, Prepared prepared, boolean force) {
@@ -290,6 +429,10 @@ public final class ProjectDeletion {
         final List<String> keeps = new ArrayList<>(checked.keeps());
         final List<String> unreviewed = checked.unreviewed();
         final List<String> running = checked.running();
+        final String unlistedLeft = removeUnlisted(prepared.unlisted());
+        if (unlistedLeft != null) {
+            return new Result(Outcome.FAILED, removes, keeps, unreviewed, running, unlistedLeft);
+        }
         try {
             for (final TaskInventory.Task task : prepared.tasks()) {
                 // Through the same removal 'task remove' uses, so a deletion writes down what a
@@ -323,12 +466,28 @@ public final class ProjectDeletion {
                                     + " was not removed: "
                                     + removal.outcome()
                                             .name()
-                                            .toLowerCase(java.util.Locale.ROOT)
+                                            .toLowerCase(Locale.ROOT)
                                             .replace('_', ' ')
                                     + (removal.work() == null ? "" : " - " + removal.work())
                                     + ". Nothing else has been removed. Deal with it, or say"
                                     + " force.");
                 }
+            }
+            // Only for a project that is known and not built in, once its containers are gone:
+            // a clearing refused or failed before here retires nothing. Each goes through the
+            // removal 'task remove' uses for a start whose container is gone, so its runtime
+            // folder, task record, session, secrets and conversations go with its claim.
+            final String goneLeft = takeRecords(List.copyOf(prepared.gone().keySet()));
+            if (goneLeft != null) {
+                return new Result(Outcome.FAILED, removes, keeps, unreviewed, running, goneLeft);
+            }
+            for (final String name :
+                    taskNames(
+                            project,
+                            prepared.tasks(),
+                            prepared.unlisted(),
+                            prepared.gone().keySet())) {
+                forgetRecords(name);
             }
             context.podman().removeImage("porelo/" + project);
             // Its repositories' own images too, which are named after it.
@@ -419,9 +578,161 @@ public final class ProjectDeletion {
                 detail);
     }
 
+    /**
+     * Stops and removes each unlisted container by its id, then takes its runtime folder, task
+     * record and reservation together through the removal 'task remove' uses. When the runtime
+     * keeps one, the records of those already removed are taken before the clear fails, and nothing
+     * else is touched.
+     *
+     * @return Why one was left, or {@code null} when none was.
+     */
+    private @Nullable String removeUnlisted(List<ContainerSummary> unlisted) {
+        final List<String> removed = new ArrayList<>();
+        for (final ContainerSummary row : unlisted) {
+            final String id = Objects.requireNonNull(row.id());
+            final String refused = context.podman().remove(id);
+            if (refused != null || context.podman().stateOf(id) != Podman.ContainerState.ABSENT) {
+                final String left = takeRecords(removed);
+                final String before;
+                if (removed.isEmpty()) {
+                    before = "";
+                } else if (left != null) {
+                    before = "; " + left;
+                } else {
+                    before =
+                            "; "
+                                    + String.join(", ", removed)
+                                    + (removed.size() == 1
+                                            ? " was removed with its runtime folder, task record"
+                                                    + " and reservation"
+                                            : " were removed with their runtime folders, task"
+                                                    + " records and reservations");
+                }
+                return "container "
+                        + row.name()
+                        + " was not removed"
+                        + (refused == null ? "" : ": " + refused)
+                        + before
+                        + "; nothing else has been removed";
+            }
+            removed.add(row.name());
+        }
+        return takeRecords(removed);
+    }
+
+    /**
+     * Takes the runtime folder, task record and reservation of each name whose container was just
+     * removed, or was removed outside Porelo. An id a record still names, which podman confirms
+     * names no container, is forgotten first, so the removal finishes the name as a start whose
+     * container is gone rather than verifying again an identity that names nothing.
+     *
+     * @param names Names whose containers are confirmed gone.
+     * @return Why one name's records were left, or {@code null} when none were.
+     */
+    private @Nullable String takeRecords(List<String> names) {
+        final TaskReservations reservations = new TaskReservations(context);
+        for (final String name : names) {
+            try {
+                for (final Path folder :
+                        List.of(
+                                context.paths().tasks().containerState(name),
+                                context.paths().tasks().taskRecord(name))) {
+                    final String recorded = Sidecar.recordedId(folder);
+                    if (recorded != null) {
+                        reservations.forgetGone(name, recorded);
+                    }
+                }
+                final TaskControl.Stopped removal =
+                        new TaskControl(context).remove(name, false, true);
+                if (removal.outcome() != TaskControl.Outcome.NOT_A_TASK
+                        && (!removal.removed() || !removal.clean())) {
+                    final String detail = removal.detail();
+                    return "container "
+                            + name
+                            + " was removed, but its records were not taken: "
+                            + (detail == null
+                                    ? removal.outcome().name().toLowerCase(Locale.ROOT)
+                                    : detail);
+                }
+                if (Files.exists(
+                                context.paths().tasks().containerState(name),
+                                LinkOption.NOFOLLOW_LINKS)
+                        || Files.exists(
+                                context.paths().tasks().taskRecord(name), LinkOption.NOFOLLOW_LINKS)
+                        || reservations.protectedNames().contains(name)) {
+                    return "container "
+                            + name
+                            + " was removed, but its runtime folder, task record or reservation"
+                            + " is left";
+                }
+            } catch (IOException | RuntimeException ex) {
+                return "container "
+                        + name
+                        + " was removed, but its records were not taken: "
+                        + ex.getMessage();
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Returns every task name of the project: the listed ones, the unlisted ones whose name is the
+     * project's ({@link #ownName}), those whose claim this clear retires, and those whose retired
+     * claim names it, read from the claim.
+     */
+    private SortedSet<String> taskNames(
+            String project,
+            List<TaskInventory.Task> tasks,
+            List<ContainerSummary> unlisted,
+            Set<String> retiring)
+            throws IOException {
+        final SortedSet<String> names = new TreeSet<>();
+        tasks.forEach(task -> names.add(task.name()));
+        unlisted.stream()
+                .filter(row -> ownName(project, row))
+                .forEach(row -> names.add(row.name()));
+        names.addAll(retiring);
+        names.addAll(new TaskReservations(context).retiredNames(project));
+        return names;
+    }
+
+    /** Whether a task name keeps a hand-in record, a build record or a handed-back file. */
+    private boolean keepsRecords(String name) {
+        return HandIns.of(context).recorded(name)
+                || new TaskBuilds(context.paths().tasks()).recorded(name)
+                || TaskResult.named(name)
+                        && Files.exists(
+                                context.paths().tasks().result(name), LinkOption.NOFOLLOW_LINKS);
+    }
+
+    /**
+     * Deletes a task name's hand-in record, build record and handed-back file, so a later task of
+     * the name shows none of them. The hand-in events stay in the event log.
+     */
+    private void forgetRecords(String name) throws IOException {
+        HandIns.of(context).forget(name);
+        new TaskBuilds(context.paths().tasks()).forget(name);
+        if (TaskResult.named(name)) {
+            new TaskResult(context.paths()).forget(name);
+        }
+    }
+
     private List<Removal> plan(
-            String project, ProjectInventory.Summary summary, List<TaskInventory.Task> tasks) {
+            String project,
+            ProjectInventory.Summary summary,
+            List<TaskInventory.Task> tasks,
+            List<ContainerSummary> unlisted,
+            Map<String, String> gone) {
         final List<Removal> removes = new ArrayList<>();
+        // First: the claims a forced clear retires, whose containers are gone.
+        gone.forEach(
+                (container, task) ->
+                        removes.add(
+                                new Removal(
+                                        "CLAIM",
+                                        "retired claim of task "
+                                                + task
+                                                + ": its container is gone")));
         for (final Path mirror : mirrorsOf(project)) {
             removes.add(new Removal("MIRROR", mirror.toString()));
         }
@@ -454,6 +765,18 @@ public final class ProjectDeletion {
             removes.add(new Removal("FILE", writtenPlace(project).toString()));
         }
         tasks.forEach(task -> removes.add(new Removal("TASK", task.name())));
+        unlisted.forEach(row -> removes.add(new Removal("TASK", row.name())));
+        final SortedSet<String> names;
+        try {
+            names = taskNames(project, tasks, unlisted, gone.keySet());
+        } catch (IOException ex) {
+            throw new IllegalStateException("cannot read the retired task names", ex);
+        }
+        for (final String name : names) {
+            if (keepsRecords(name)) {
+                removes.add(new Removal("TASK_RECORDS", name));
+            }
+        }
         return removes;
     }
 
@@ -508,7 +831,7 @@ public final class ProjectDeletion {
                                 final String name = path.getFileName().toString();
                                 return name.equals(project) || name.startsWith(project + ".");
                             })
-                    .sorted(java.util.Comparator.comparing(Path::toString))
+                    .sorted(Comparator.comparing(Path::toString))
                     .toList();
         } catch (IOException ex) {
             throw new IllegalStateException(
@@ -556,11 +879,11 @@ public final class ProjectDeletion {
         }
         final Path named = mirrors.resolve(project);
         if (Files.isDirectory(named)) {
-            try (java.util.stream.Stream<Path> entries = Files.list(named)) {
+            try (Stream<Path> entries = Files.list(named)) {
                 found.addAll(
                         entries.filter(Files::isDirectory)
                                 .filter(path -> path.getFileName().toString().endsWith(".git"))
-                                .sorted(java.util.Comparator.comparing(Path::toString))
+                                .sorted(Comparator.comparing(Path::toString))
                                 .toList());
             } catch (IOException ex) {
                 throw new IllegalStateException("cannot read the mirrors under " + named, ex);
@@ -601,7 +924,7 @@ public final class ProjectDeletion {
             return;
         }
         try (var walk = Files.walk(root)) {
-            for (final Path path : walk.sorted(java.util.Comparator.reverseOrder()).toList()) {
+            for (final Path path : walk.sorted(Comparator.reverseOrder()).toList()) {
                 Files.deleteIfExists(path);
             }
         }

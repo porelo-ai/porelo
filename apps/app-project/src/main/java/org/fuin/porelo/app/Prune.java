@@ -14,6 +14,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Stream;
 import org.fuin.porelo.runtime.ContainerName;
+import org.fuin.porelo.runtime.ContainerSummary;
 import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.vault.VaultException;
 import org.fuin.porelo.vault.VaultFile;
@@ -178,6 +179,14 @@ public final class Prune {
         for (final TaskInventory.Task task : new TaskInventory(context).tasks()) {
             if (task.running() && task.project() != null) {
                 running.add(task.project());
+            }
+        }
+        // And a running container the task list does not show, by its project label: no record
+        // verifies it, and a project clear would stop it, so its project is never orphaned.
+        for (final ContainerSummary row : context.podman().taskCandidates()) {
+            final String label = row.project();
+            if (row.running() && label != null && !label.isBlank()) {
+                running.add(label);
             }
         }
         final Set<String> remaining = new TreeSet<>(claimedProjects);
