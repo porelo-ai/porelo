@@ -1752,6 +1752,89 @@ public class Podman {
         runner.runOrFail(podman("cp", target(container) + ":" + source, target.toString()));
     }
 
+    /**
+     * Reads one file of a container's workspace as the agent's user, writing at most {@code most}
+     * bytes of it to a file on this machine: what a task shows its person.
+     *
+     * <p>As the agent's user, so it reads nothing the agent could not read itself, and only a
+     * regular file reached by no link at all: {@code realpath} of the path must be the path itself.
+     * The path is an argument of a fixed script, never text in it.
+     *
+     * @param container The task's container.
+     * @param path An absolute, normalized path under {@code /workspace}.
+     * @param most The most bytes to read; one more than a bound tells a larger file apart.
+     * @param target The file on this machine its bytes are written to.
+     * @return 0 when read; {@link #READ_MISSING}, {@link #READ_LINKED} or {@link #READ_NOT_A_FILE}
+     *     when refused; anything else when it could not run.
+     */
+    public int readFile(String container, String path, long most, Path target) {
+        final List<String> arguments = new ArrayList<>(List.of(executable));
+        arguments.addAll(readFileArguments(container, path, most));
+        final String named = System.getProperty(NAMED);
+        if (named != null && !named.isBlank()) {
+            arguments.set(0, named);
+        }
+        try {
+            final Process process =
+                    new ProcessBuilder(arguments)
+                            .redirectOutput(target.toFile())
+                            .redirectError(ProcessBuilder.Redirect.DISCARD)
+                            .redirectInput(
+                                    ProcessBuilder.Redirect.from(new java.io.File("/dev/null")))
+                            .start();
+            if (!process.waitFor(
+                    READ_TIMEOUT.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                process.destroyForcibly();
+                throw new RunTimedOut(READ_TIMEOUT);
+            }
+            return process.exitValue();
+        } catch (IOException ex) {
+            throw new ContainerException("Cannot read " + path + " in " + container, ex);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new ContainerException("Interrupted while reading " + path, ex);
+        }
+    }
+
+    /** No file at the path. */
+    public static final int READ_MISSING = 3;
+
+    /** A link on the way to the file, or the file a link. */
+    public static final int READ_LINKED = 4;
+
+    /** Something there, but no regular file. */
+    public static final int READ_NOT_A_FILE = 5;
+
+    private static final java.time.Duration READ_TIMEOUT = java.time.Duration.ofSeconds(60);
+
+    /**
+     * The script {@link #readFile} runs: the path and the count are its arguments, never its text.
+     * The file is opened once and what is read is that open file, checked to be a regular file: a
+     * file swapped for another kind after the checks by name is never read. Opening a FIFO swapped
+     * in between the checks and the open waits for a writer; {@code READ_TIMEOUT} bounds that wait
+     * on the host, as no other script here runs under {@code timeout}.
+     */
+    static final String READ_SCRIPT =
+            "p=$1; n=$2; [ -L \"$p\" ] && exit 4; r=$(realpath -e -- \"$p\") || exit 3;"
+                    + " [ \"$r\" = \"$p\" ] || exit 4; [ -f \"$p\" ] || exit 5;"
+                    + " exec 3< \"$p\" || exit 1; [ -f /proc/self/fd/3 ] || exit 5;"
+                    + " exec head -c \"$n\" <&3";
+
+    /**
+     * Returns the arguments {@link #readFile} runs podman with, without the executable.
+     *
+     * @param container The task's container.
+     * @param path The path in it.
+     * @param most The most bytes.
+     * @return Arguments.
+     */
+    List<String> readFileArguments(String container, String path, long most) {
+        final List<String> arguments = exec(AGENT_USER);
+        arguments.add(target(container));
+        arguments.addAll(List.of("sh", "-c", READ_SCRIPT, "sh", path, Long.toString(most)));
+        return arguments;
+    }
+
     public List<String> attachArguments(String container, String shell) {
         return attachArguments(container, List.of(shell));
     }

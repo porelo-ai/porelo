@@ -893,6 +893,29 @@ public final class ProjectFileCheck {
                             + limits.reports()
                             + "'");
         }
+        if (limits.shown() != null
+                && (limits.shown() < 0
+                        || limits.shown() > org.fuin.porelo.core.project.Limits.MOST_SHOWN)) {
+            fault(
+                    "limits.shown",
+                    "'limits.shown' must be a whole number of 0 or more, at most "
+                            + org.fuin.porelo.core.project.Limits.MOST_SHOWN
+                            + ", not '"
+                            + limits.shown()
+                            + "'");
+        }
+        if (limits.shownBytes() != null) {
+            final Long bytes = bytes(limits.shownBytes(), "limits.shown_bytes");
+            if (bytes != null
+                    && (bytes < 1
+                            || bytes > org.fuin.porelo.core.project.Limits.MOST_SHOWN_BYTES)) {
+                fault(
+                        "limits.shown_bytes",
+                        "'limits.shown_bytes' must be a size from 1 byte to 32m, such as 8m, not '"
+                                + shown(limits.shownBytes())
+                                + "'");
+            }
+        }
     }
 
     private @Nullable Long bytes(final String size, final String path) {

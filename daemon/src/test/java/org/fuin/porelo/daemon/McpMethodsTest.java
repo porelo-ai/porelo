@@ -51,6 +51,7 @@ class McpMethodsTest {
                     "Review",
                     "ReviewPage",
                     "Sets",
+                    "Show",
                     "Start",
                     "Stop",
                     "Tail",

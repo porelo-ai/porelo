@@ -381,6 +381,23 @@ final class ProjectSchema {
                             "0",
                             false),
                     key(
+                            "limits",
+                            "shown",
+                            "The most pictures Porelo keeps of one task's Show over its own"
+                                    + " socket, at most 100; past it the oldest is pushed out. 0 for"
+                                    + " none. Read at each Show.",
+                            "integer",
+                            "0",
+                            false),
+                    key(
+                            "limits",
+                            "shown_bytes",
+                            "The largest picture a task may show, such as 8m, at most 32m. Read"
+                                    + " at each Show.",
+                            "string",
+                            "8m",
+                            false),
+                    key(
                             "mail",
                             "peers",
                             "The names tasks may write to, each with where it is reached.",

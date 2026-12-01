@@ -586,6 +586,29 @@ one the endpoint does not have. The project file's `mcp` section stays the upper
 - Another task of the project is sent `reports: 0` in its own listing unless its endpoint reads output
   (`Logs` or `Tail`), and no task endpoint carries `Reports`.
 
+### Shown pictures
+
+- A task whose MCP endpoint carries `Show`, and whose project file sets
+  [`limits.shown`](project-file.md#limits) above 0, can show its person a picture with
+  `Show(task: CONTAINER, path: ...)`: a file in its `/workspace`, by an absolute path under it or one relative
+  to it. Porelo reads it in the container as the agent's user, through no link at all, at most
+  `limits.shown_bytes` of it, and keeps a copy only when its bytes are a PNG, JPEG, WebP or GIF; an SVG is
+  refused until Porelo cleans SVGs. It answers the picture's number in the sequence of the task's name.
+- An endpoint without `Show` does not carry the method at all. A path with `..`, outside the workspace or
+  through a link is refused with `FileNameRefused`; a file of another kind with `NotAPicture`, naming what
+  its bytes were read as; so is a picture whose header states more than 16384 pixels a side or 100000000 in
+  all, or whose bytes end with its header, naming its kind; a larger one with `PictureTooLarge`; a project
+  that allows none with `NotAllowed` naming `limits.shown`; a call naming another task with `NotItsOwn`.
+  Past `limits.shown` the oldest picture is pushed out.
+- Porelo keeps its copies on the host with the task's work records, outside the task's mounts, also after
+  the task is removed: neither `porelo task remove` nor `records.kept_days` removes them, only
+  `limits.shown` pushes them out. What a person opens is always Porelo's copy, named by Porelo's number;
+  the name the agent gave is shown as text only.
+- `Shown(task)` on the person's socket answers the kept pictures, oldest first, and, called with `more`, each
+  change after, once: a new picture, or a pushed-out one again with `dropped: true`. `ShownContent(task, number,
+  offset)` answers a picture's bytes in parts of at most 256 KiB. `porelo task shown TASK` lists them and
+  `--save DIR` writes the copies. No task endpoint carries `Shown` or `ShownContent`.
+
 ### Guide file and notifications
 
 - An agent learns what Porelo gives it in its task from one guide, which it takes into its standing

@@ -140,6 +140,7 @@ The `watch-builds`, `check-certificate` and `verify-signature` commands in the t
 | `porelo task status TASK [--json]` | Shows one task and its work. |
 | `porelo task records --project PROJECT --since TIME [--json]` | Shows task records for a project. |
 | `porelo task reports TASK [--after N] [--json]` | Shows what a task reported back. |
+| `porelo task shown TASK [--save DIR] [--json]` | Lists the pictures a task showed and saves Porelo's copies. |
 | `porelo task logs TASK [LOG]` | Shows the task helpers’ logs. |
 | `porelo task logs TASK --zip [FILE] [--with-agent-output]` | Saves logs and task information in an archive. |
 | `porelo task attach TASK` | Opens the task’s session; Ctrl+b then d leaves it. |

@@ -1,0 +1,2 @@
+title: "A task can show its person a picture with `Show`: Porelo keeps a checked copy of a PNG, JPEG, WebP or GIF from its workspace, at most 16384 pixels a side and 100000000 in all, within `limits.shown` and `limits.shown_bytes`, and hands it out only over the person's socket (`Shown`, `ShownContent`) and with `porelo task shown`"
+type: added

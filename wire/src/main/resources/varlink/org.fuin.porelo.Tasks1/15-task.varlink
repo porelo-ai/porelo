@@ -648,6 +648,57 @@ method SignForPlanner(bytes: string) -> (signature: string, principal: string)
 # x-mcp: false what any task reported back, for whoever started it: never another agent's prompt
 method Reports(task: string, after: ?int) -> (reports: []TaskReport, last: int, more: bool)
 
+# A picture a task showed its person, as Porelo kept it: Porelo's own copy, named by Porelo's number.
+type ShownDraft (
+  # The task's own sequence, 1, 2, ...; never reused, also after the task is removed.
+  number: int,
+  # When the host kept it, ISO-8601 UTC.
+  at: string,
+  # png, jpeg, webp, gif or svg, as Porelo read it from the bytes, never from the file's name.
+  kind: string,
+  # The kept bytes.
+  size: int,
+  # Lower-case hex SHA-256 of the kept bytes.
+  sha256: string,
+  # In pixels, read from the picture's header; absent for an svg that states none.
+  width: ?int,
+  height: ?int,
+  # The file name the agent gave, cleaned to display text (at most 128 characters, no control or
+  # bidirectional characters, no path). Shown only as text: never a path, link or name to open.
+  name: string,
+  # true when this draft was pushed out past limits.shown: Porelo no longer keeps it, and ShownContent
+  # answers NoSuchDraft for it. Absent otherwise.
+  dropped: ?bool
+)
+
+# The task shows its person a picture: a file in its /workspace. The daemon takes a copy out of the
+# container, never following a link, keeps it only when its bytes are a PNG, JPEG, WebP or GIF within
+# limits.shown_bytes, and numbers it in the task's own sequence. On the task socket only, and there
+# only when the project's mcp.methods includes Show: without it the socket does not carry the method
+# (org.varlink.service.MethodNotFound). NotAllowed when the project's limits.shown is 0; task must be
+# that socket's task, else NotItsOwn. Past limits.shown the oldest draft is pushed out. path is
+# absolute under /workspace or relative to it; one that leaves it (.., a link) is FileNameRefused.
+# NotAPicture names the kind seen: an svg too, until Porelo cleans SVGs, and png, jpeg, webp or gif
+# for one whose header states more than 16384 pixels a side or 100000000 in all, or whose bytes end
+# with its header. PictureTooLarge names the bound.
+# x-mcp: true
+method Show(task: string, path: string) -> (number: int)
+
+# The task's kept drafts, oldest first, then, called with "more", one answer per change: a new draft,
+# or one it was sent pushed out, again with dropped: true; each change is sent once. A draft kept and
+# pushed out again between two looks, about twice a second, may never be sent. Without "more" it
+# answers once with every kept draft. The drafts of a removed task are kept too: neither removing
+# the task nor records.kept_days removes them, only limits.shown pushes them out. Never over a task
+# socket.
+# x-mcp: false a task's pictures are for its person, never another agent's prompt
+method Shown(task: string) -> (drafts: []ShownDraft)
+
+# The kept bytes of one draft from offset (0 when absent), standard base64, at most 262,144 bytes
+# decoded per answer; more when bytes follow. NoSuchDraft for a number not kept. Never over a task
+# socket.
+# x-mcp: false a task's pictures are for its person, never another agent's prompt
+method ShownContent(task: string, number: int, offset: ?int) -> (data: string, more: bool)
+
 # The file a task hands back, as the host took it, read from this machine's files alone: also after
 # its container is gone and after the task was removed, until the next start of its name, which
 # forgets it. The host takes the file at the task's end: at Done, at the end of a prompt run, when a
@@ -1860,6 +1911,16 @@ error NoSuchTask(task: string)
 
 # Result for a task that was started without Start's result: it hands nothing back.
 error NoResultNamed(task: string)
+
+# The task keeps no draft of that number: never shown, pushed out, or gone with the task's records.
+error NoSuchDraft(task: string, number: int)
+
+# Show's file is not a picture Porelo keeps; kind is what its bytes were read as ("svg", "html",
+# "unknown", ...). Nothing was kept.
+error NotAPicture(kind: string)
+
+# Show's file has more bytes than the project's limits.shown_bytes. Nothing was kept.
+error PictureTooLarge(limit: int)
 
 # The refusals of a task's MCP socket, the per-task socket porelod serves a task's porelo-mcp on
 # when its project's file has an 'mcp' section. Over that socket the caller is the socket's task, never

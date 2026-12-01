@@ -91,6 +91,8 @@ final class FileYaml {
             put(limits, "subagents", file.limits().subagents());
             put(limits, "pass_on", file.limits().passOn());
             put(limits, "reports", file.limits().reports());
+            put(limits, "shown", file.limits().shown());
+            put(limits, "shown_bytes", file.limits().shownBytes());
             top.put("limits", limits);
         }
         if (file.mail() != null) {

@@ -19,6 +19,7 @@ import picocli.CommandLine.Command;
             TaskStatusCommand.class,
             TaskRecordsCommand.class,
             TaskReportsCommand.class,
+            TaskShownCommand.class,
             TaskLogsCommand.class,
             TaskPrepareCommand.class,
             TaskClearanceCommand.class,

@@ -382,6 +382,8 @@ public final class ProjectReader {
         final Integer subagents = limits.subagents();
         final String passOn = limits.passOn();
         final Integer reports = limits.reports();
+        final Integer shown = limits.shown();
+        final String shownBytes = limits.shownBytes();
         // 'none' is how a project opts out on purpose, which reads differently from having
         // forgotten to set one.
         return new Limits(
@@ -392,7 +394,12 @@ public final class ProjectReader {
                 subagents == null ? 0 : subagents,
                 passOn == null ? Limits.DEFAULT_PASS_ON : Limits.passOn(passOn, "limits.pass_on"),
                 // Read at each report, so a changed bound holds for the next one.
-                reports == null ? 0 : reports);
+                reports == null ? 0 : reports,
+                // Read at each Show, as the reports' bound is.
+                shown == null ? 0 : shown,
+                shownBytes == null
+                        ? Limits.DEFAULT_SHOWN_BYTES
+                        : Limits.bytes(shownBytes, "limits.shown_bytes"));
     }
 
     private static Egress egress(org.fuin.porelo.core.project.file.@Nullable Egress egress) {

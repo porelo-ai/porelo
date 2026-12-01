@@ -164,6 +164,14 @@ packages layer and before `run` lines and agent layers, and never becomes an ima
 - A zero or exhausted bound returns `NotAllowed`, naming the bound. A negative, nonwhole or greater-than-100
   value refuses the file.
 
+### Shown pictures
+
+- `limits.shown` permits 0 pictures by default, at most 100 kept per task name; past it the oldest is pushed
+  out. The [MCP endpoint](#a-tasks-mcp-endpoint) must also list `Show` in `mcp.methods`.
+- `limits.shown_bytes` is the largest picture a task may show, 8m by default, at most 32m.
+- Both are read at each `Show`, so lowering one holds for the next. A value out of range refuses the file.
+- `Shown`, `ShownContent` and `porelo task shown` return them; see [running tasks](running.md).
+
 ## The default model
 
 A task runs on the model its start names (`--model`, or `model` over the daemon), else on the one the repository's own

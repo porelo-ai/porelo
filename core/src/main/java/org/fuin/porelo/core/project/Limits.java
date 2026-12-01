@@ -16,6 +16,9 @@ import org.jspecify.annotations.Nullable;
  * @param subagents The most subagents a task's agent may run at the same time; 0 for none.
  * @param passOn How long an online task's gate waits for the forge to take a push it passes on.
  * @param reports The most reports one task may hand back over its own socket; 0 for none.
+ * @param shown The most pictures Porelo keeps of one task's showing over its own socket; 0 for
+ *     none.
+ * @param shownBytes The most bytes one shown picture may have.
  */
 public record Limits(
         @Nullable String memory,
@@ -24,7 +27,9 @@ public record Limits(
         long handIn,
         int subagents,
         java.time.Duration passOn,
-        int reports) {
+        int reports,
+        int shown,
+        long shownBytes) {
 
     /** Memory a task gets unless the project says otherwise. */
     public static final String DEFAULT_MEMORY = "8g";
@@ -40,6 +45,15 @@ public record Limits(
      * past its removal.
      */
     public static final int MOST_REPORTS = 100;
+
+    /** The most pictures a project may let Porelo keep of one task's showing. */
+    public static final int MOST_SHOWN = 100;
+
+    /** The bytes one shown picture may have unless the project says otherwise. */
+    public static final long DEFAULT_SHOWN_BYTES = 8L * 1024 * 1024;
+
+    /** The most bytes a project may let one shown picture have. */
+    public static final long MOST_SHOWN_BYTES = 32L * 1024 * 1024;
 
     /** Processes a task gets unless the project says otherwise, matching podman's own default. */
     public static final int DEFAULT_PIDS = 2048;
@@ -81,7 +95,15 @@ public record Limits(
      */
     public static Limits defaults() {
         return new Limits(
-                DEFAULT_MEMORY, DEFAULT_CPUS, DEFAULT_PIDS, DEFAULT_HAND_IN, 0, DEFAULT_PASS_ON, 0);
+                DEFAULT_MEMORY,
+                DEFAULT_CPUS,
+                DEFAULT_PIDS,
+                DEFAULT_HAND_IN,
+                0,
+                DEFAULT_PASS_ON,
+                0,
+                0,
+                DEFAULT_SHOWN_BYTES);
     }
 
     /**
@@ -107,6 +129,8 @@ public record Limits(
      * @param subagents The most subagents at the same time.
      * @param passOn How long a gate waits for the forge to take a push.
      * @param reports The most reports one task may hand back.
+     * @param shown The most pictures kept of one task's showing.
+     * @param shownBytes The most bytes of one shown picture.
      */
     public Limits {
         if (pids < 1) {
@@ -131,6 +155,39 @@ public record Limits(
             throw new ProjectException(
                     "A report limit of " + reports + " is over the most of " + MOST_REPORTS);
         }
+        if (shown < 0 || shown > MOST_SHOWN) {
+            throw new ProjectException(
+                    "A shown limit of " + shown + " is outside none to the most of " + MOST_SHOWN);
+        }
+        if (shownBytes < 1 || shownBytes > MOST_SHOWN_BYTES) {
+            throw new ProjectException(
+                    "A shown-bytes limit of "
+                            + shownBytes
+                            + " is outside one byte to the most of "
+                            + MOST_SHOWN_BYTES);
+        }
+    }
+
+    /**
+     * Constructor for limits that let a task show no pictures.
+     *
+     * @param memory Memory limit, or {@code null}.
+     * @param cpus CPU limit, or {@code null}.
+     * @param pids Process limit.
+     * @param handIn Bytes one file handed to a running task may have.
+     * @param subagents The most subagents at the same time.
+     * @param passOn How long a gate waits for the forge to take a push.
+     * @param reports The most reports one task may hand back.
+     */
+    public Limits(
+            @Nullable String memory,
+            @Nullable String cpus,
+            int pids,
+            long handIn,
+            int subagents,
+            java.time.Duration passOn,
+            int reports) {
+        this(memory, cpus, pids, handIn, subagents, passOn, reports, 0, DEFAULT_SHOWN_BYTES);
     }
 
     /**

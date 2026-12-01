@@ -36,6 +36,9 @@ The task works in `/workspace`, a copy of the repository.
 - To stop and keep the work, use `porelo task stop`.
 - To resume, use `porelo task start` with the task's name.
 - To remove a task, use `porelo task remove`.
+- To see a picture a task showed you, use `porelo task shown`. Porelo reads it out of the task as the
+  agent's user, keeps it only when its bytes are a picture, and you open Porelo's copy, never a path the
+  agent wrote.
 
 See [commands](commands.md#task) and [what each agent can and cannot do](agents.md).
 

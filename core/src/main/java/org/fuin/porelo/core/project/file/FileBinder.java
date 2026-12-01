@@ -235,7 +235,9 @@ final class FileBinder {
                 b.text(s.get("hand_in"), "limits.hand_in"),
                 b.number(s.get("subagents"), "limits.subagents"),
                 b.text(s.get("pass_on"), "limits.pass_on"),
-                b.number(s.get("reports"), "limits.reports"));
+                b.number(s.get("reports"), "limits.reports"),
+                b.number(s.get("shown"), "limits.shown"),
+                b.text(s.get("shown_bytes"), "limits.shown_bytes"));
     }
 
     private static @Nullable Mail mail(final Binding b, final @Nullable Node node) {

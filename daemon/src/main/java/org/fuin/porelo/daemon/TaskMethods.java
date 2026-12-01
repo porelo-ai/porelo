@@ -317,6 +317,244 @@ final class TaskMethods {
         return new org.fuin.porelo.app.TaskReports(context.paths()).page(task, after).asMap();
     }
 
+    /**
+     * Keeps a picture the socket's own task shows its person: a copy of a file in its workspace,
+     * taken as the agent's user through no link, kept only when its bytes are a picture Porelo
+     * keeps and within its project's bounds.
+     */
+    static Map<String, Object> show(
+            final PoreloContext context, final Map<String, Object> parameters)
+            throws java.io.IOException {
+        final String task = text(parameters, "task");
+        // For itself alone, as Report: a picture under another's name is put before its person.
+        if (!task.equals(McpTaskSockets.caller())
+                || !(new org.fuin.porelo.app.TaskIdentities(context).lookup(task, null)
+                        instanceof org.fuin.porelo.app.TaskIdentities.Found found)) {
+            throw new VarlinkException(
+                    INTERFACE + ".NotItsOwn", Map.of("task", task, "parent", ""));
+        }
+        for (final String parameter : new java.util.TreeSet<>(parameters.keySet())) {
+            if (!java.util.Set.of("task", "path").contains(parameter)) {
+                throw new VarlinkException(
+                        "org.varlink.service.InvalidParameter", Map.of("parameter", parameter));
+            }
+        }
+        if (!(parameters.get("path") instanceof String given)) {
+            throw new VarlinkException(
+                    "org.varlink.service.InvalidParameter", Map.of("parameter", "path"));
+        }
+        final org.fuin.porelo.app.ShownPicture.WorkspacePath place =
+                org.fuin.porelo.app.ShownPicture.workspacePath(given);
+        final String path = place.path();
+        final String name = org.fuin.porelo.app.ShownPicture.displayName(given);
+        if (path == null) {
+            throw new VarlinkException(
+                    INTERFACE + ".FileNameRefused",
+                    Map.of("name", name, "reason", java.util.Objects.requireNonNull(place.why())));
+        }
+        final String project = found.identity().project();
+        // Read at each call, as the reports' bound is: a bound the person lowered holds at once.
+        final org.fuin.porelo.core.project.Limits limits;
+        try {
+            limits =
+                    org.fuin.porelo.core.project.ProjectReader.read(
+                                    org.fuin.porelo.app.ProjectSource.require(context, project))
+                            .limits();
+        } catch (org.fuin.porelo.core.project.ProjectException ex) {
+            // Without the reason: it names where the file lies and the machine's other projects.
+            throw new VarlinkException(
+                    INTERFACE + ".NotAllowed",
+                    Map.of(
+                            "message",
+                            "the file of project '"
+                                    + project
+                                    + "' cannot be read, so it allows no picture"));
+        }
+        if (limits.shown() < 1) {
+            throw new VarlinkException(
+                    INTERFACE + ".NotAllowed",
+                    Map.of(
+                            "message",
+                            "project '"
+                                    + project
+                                    + "' lets a task show no pictures: limits.shown is 0, the"
+                                    + " default"));
+        }
+        final byte[] bytes = taken(context, task, path, limits.shownBytes(), name);
+        final org.fuin.porelo.app.ShownPicture.Read read =
+                org.fuin.porelo.app.ShownPicture.read(bytes);
+        if (!read.kept()) {
+            throw new VarlinkException(INTERFACE + ".NotAPicture", Map.of("kind", read.kind()));
+        }
+        final String incarnation = found.identity().recordedId();
+        // Under the lock a removal takes, and only for the container the check found.
+        final Object kept =
+                new org.fuin.porelo.app.TaskReservations(context)
+                        .locked(
+                                () -> {
+                                    if (!(new org.fuin.porelo.app.TaskIdentities(context)
+                                                            .lookup(task, null)
+                                                    instanceof
+                                                    org.fuin.porelo.app.TaskIdentities.Found now)
+                                            || !now.identity().recordedId().equals(incarnation)
+                                            || !org.fuin.porelo.app.TaskReservations.matches(
+                                                    context.paths(), now.identity())) {
+                                        return Boolean.FALSE;
+                                    }
+                                    try {
+                                        return new org.fuin.porelo.app.TaskShown(context.paths())
+                                                .keep(
+                                                        task,
+                                                        now.identity().recordedId(),
+                                                        read,
+                                                        bytes,
+                                                        name,
+                                                        limits.shown());
+                                    } catch (IllegalArgumentException noContainer) {
+                                        return Boolean.FALSE;
+                                    }
+                                });
+        if (kept instanceof org.fuin.porelo.app.TaskShown.Draft draft) {
+            return Map.of("number", draft.number());
+        }
+        // Removed, or its name started again, since the check: the socket's task is gone.
+        throw new VarlinkException(INTERFACE + ".NotItsOwn", Map.of("task", task, "parent", ""));
+    }
+
+    /** Reads the file out of the task's container, at most one byte past the bound. */
+    private static byte[] taken(
+            final PoreloContext context,
+            final String task,
+            final String path,
+            final long bound,
+            final String name)
+            throws java.io.IOException {
+        final java.nio.file.Path directory = context.paths().tasks().workRecords();
+        org.fuin.porelo.wire.Directories.create(directory);
+        java.nio.file.Files.setPosixFilePermissions(
+                directory, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        final java.nio.file.Path copy =
+                java.nio.file.Files.createTempFile(
+                        directory,
+                        ".shown-",
+                        ".part",
+                        java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
+                                java.nio.file.attribute.PosixFilePermissions.fromString(
+                                        "rw-------")));
+        try {
+            final int exit;
+            try {
+                exit = context.podman().readFile(task, path, bound + 1, copy);
+            } catch (org.fuin.porelo.runtime.ContainerException ex) {
+                throw new java.io.IOException("the file could not be read in the task", ex);
+            }
+            switch (exit) {
+                case 0 -> {}
+                case org.fuin.porelo.runtime.Podman.READ_MISSING ->
+                        throw new VarlinkException(
+                                INTERFACE + ".FileNameRefused",
+                                Map.of("name", name, "reason", "there is no such file"));
+                case org.fuin.porelo.runtime.Podman.READ_LINKED ->
+                        throw new VarlinkException(
+                                INTERFACE + ".FileNameRefused",
+                                Map.of("name", name, "reason", "a link is on its way"));
+                case org.fuin.porelo.runtime.Podman.READ_NOT_A_FILE ->
+                        throw new VarlinkException(
+                                INTERFACE + ".FileNameRefused",
+                                Map.of("name", name, "reason", "it is not a regular file"));
+                default ->
+                        throw new java.io.IOException(
+                                "the file could not be read in the task (exit " + exit + ")");
+            }
+            if (java.nio.file.Files.size(copy) > bound) {
+                throw new VarlinkException(INTERFACE + ".PictureTooLarge", Map.of("limit", bound));
+            }
+            return java.nio.file.Files.readAllBytes(copy);
+        } finally {
+            java.nio.file.Files.deleteIfExists(copy);
+        }
+    }
+
+    /** A task named as a caller of Shown or ShownContent names it, a removed one's too. */
+    private static String shownTask(
+            final Map<String, Object> parameters, final java.util.Set<String> known) {
+        for (final String parameter : new java.util.TreeSet<>(parameters.keySet())) {
+            if (!known.contains(parameter)) {
+                throw new VarlinkException(
+                        "org.varlink.service.InvalidParameter", Map.of("parameter", parameter));
+            }
+        }
+        if (!(parameters.get("task") instanceof String task)
+                || !org.fuin.porelo.app.TaskResult.named(task)) {
+            throw new VarlinkException(
+                    "org.varlink.service.InvalidParameter", Map.of("parameter", "task"));
+        }
+        return task;
+    }
+
+    /** How often a watch of a task's pictures looks for a change. */
+    private static final java.time.Duration SHOWN_POLL = java.time.Duration.ofMillis(500);
+
+    /**
+     * Sends a task's kept pictures, then, streaming, each change: a new one, or one pushed out
+     * again with dropped. The person's alone, never a task socket's.
+     */
+    static void shown(
+            final PoreloContext context,
+            final Map<String, Object> parameters,
+            final VarlinkServer.Replies replies)
+            throws java.io.IOException {
+        final String task = shownTask(parameters, java.util.Set.of("task"));
+        // One read for the first answer, and each change after it once, across a compaction too.
+        final org.fuin.porelo.app.TaskShown.Watch watch =
+                new org.fuin.porelo.app.TaskShown(context.paths()).watch(task);
+        final List<Map<String, Object>> first =
+                watch.first().stream().map(org.fuin.porelo.app.TaskShown.Draft::asMap).toList();
+        if (!replies.streaming()) {
+            replies.last(Map.of("drafts", first));
+            return;
+        }
+        replies.more(Map.of("drafts", first));
+        while (replies.open()) {
+            try {
+                Thread.sleep(SHOWN_POLL);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+            for (final org.fuin.porelo.app.TaskShown.Draft change : watch.next()) {
+                replies.more(Map.of("drafts", List.of(change.asMap())));
+            }
+        }
+    }
+
+    /** Answers a part of one kept picture's bytes; the person's alone, never a task socket's. */
+    static Map<String, Object> shownContent(
+            final PoreloContext context, final Map<String, Object> parameters)
+            throws java.io.IOException {
+        final String task = shownTask(parameters, java.util.Set.of("task", "number", "offset"));
+        final long number =
+                org.fuin.porelo.wire.varlink.VarlinkNumbers.longParameter(parameters, "number");
+        final long offset =
+                parameters.get("offset") == null
+                        ? 0
+                        : org.fuin.porelo.wire.varlink.VarlinkNumbers.longParameter(
+                                parameters, "offset");
+        if (offset < 0) {
+            throw new VarlinkException(
+                    "org.varlink.service.InvalidParameter", Map.of("parameter", "offset"));
+        }
+        final org.fuin.porelo.app.TaskShown.Part part =
+                new org.fuin.porelo.app.TaskShown(context.paths()).content(task, number, offset);
+        if (part == null) {
+            throw new VarlinkException(
+                    INTERFACE + ".NoSuchDraft", Map.of("task", task, "number", number));
+        }
+        return Map.of(
+                "data", java.util.Base64.getEncoder().encodeToString(part.data()),
+                "more", part.more());
+    }
+
     /** Answers the file a task handed back, or why there is none; from the host's files alone. */
     static Map<String, Object> result(final PoreloContext context, final String task) {
         // A task's name and nothing else: one with a directory part would read beside the results.
@@ -643,6 +881,61 @@ final class TaskMethods {
                                                 "the report of task "
                                                         + parameters.get("task")
                                                         + " cannot be kept",
+                                                ex)));
+                    }
+                });
+
+        server.method(
+                "Show",
+                (parameters, replies) -> {
+                    try {
+                        replies.last(show(context, parameters));
+                    } catch (java.io.IOException ex) {
+                        // Answered, so the task knows its picture was not kept.
+                        throw new VarlinkException(
+                                INTERFACE + ".Failed",
+                                Map.of(
+                                        "message",
+                                        FileFailure.said(
+                                                "the picture of task "
+                                                        + parameters.get("task")
+                                                        + " cannot be kept",
+                                                ex)));
+                    }
+                });
+
+        server.method(
+                "Shown",
+                (parameters, replies) -> {
+                    try {
+                        shown(context, parameters, replies);
+                    } catch (java.io.IOException ex) {
+                        throw new VarlinkException(
+                                INTERFACE + ".Failed",
+                                Map.of(
+                                        "message",
+                                        FileFailure.said(
+                                                "the pictures of task "
+                                                        + parameters.get("task")
+                                                        + " cannot be read",
+                                                ex)));
+                    }
+                });
+
+        server.method(
+                "ShownContent",
+                (parameters, replies) -> {
+                    try {
+                        replies.last(shownContent(context, parameters));
+                    } catch (java.io.IOException ex) {
+                        throw new VarlinkException(
+                                INTERFACE + ".Failed",
+                                Map.of(
+                                        "message",
+                                        FileFailure.said(
+                                                "the picture of task "
+                                                        + parameters.get("task")
+                                                        + " cannot be read",
                                                 ex)));
                     }
                 });

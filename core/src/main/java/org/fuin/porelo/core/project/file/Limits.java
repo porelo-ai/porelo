@@ -13,6 +13,8 @@ import org.jspecify.annotations.Nullable;
  * @param passOn How long the gate waits for the forge to take a push, such as {@code 2m} ({@code
  *     pass_on}).
  * @param reports The most reports one task may hand back ({@code reports}).
+ * @param shown The most pictures kept of one task's showing ({@code shown}).
+ * @param shownBytes The largest shown picture, such as {@code 8m} ({@code shown_bytes}).
  */
 public record Limits(
         @Nullable String memory,
@@ -21,7 +23,9 @@ public record Limits(
         @Nullable String handIn,
         @Nullable Integer subagents,
         @Nullable String passOn,
-        @Nullable Integer reports) {
+        @Nullable Integer reports,
+        @Nullable Integer shown,
+        @Nullable String shownBytes) {
 
     /**
      * Constructor for a section that leaves the pass-on and report limits to their defaults.
@@ -38,6 +42,28 @@ public record Limits(
             @Nullable String cpus,
             @Nullable String handIn,
             @Nullable Integer subagents) {
-        this(memory, pids, cpus, handIn, subagents, null, null);
+        this(memory, pids, cpus, handIn, subagents, null, null, null, null);
+    }
+
+    /**
+     * Constructor for a section that leaves the shown limits to their defaults.
+     *
+     * @param memory As podman takes it, or {@code none}.
+     * @param pids The most processes.
+     * @param cpus As podman takes it, or {@code none}.
+     * @param handIn The largest file handed to a running task.
+     * @param subagents The most subagents at the same time.
+     * @param passOn How long the gate waits for the forge to take a push.
+     * @param reports The most reports one task may hand back.
+     */
+    public Limits(
+            @Nullable String memory,
+            @Nullable Integer pids,
+            @Nullable String cpus,
+            @Nullable String handIn,
+            @Nullable Integer subagents,
+            @Nullable String passOn,
+            @Nullable Integer reports) {
+        this(memory, pids, cpus, handIn, subagents, passOn, reports, null, null);
     }
 }
