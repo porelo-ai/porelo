@@ -74,6 +74,10 @@ final class ProjectMigration {
             }
             final String publicKey = publicKey(manifest.directory(), address.repository());
             try (HttpForgeAdmin api = central.open(address.origin(), token)) {
+                if (ProjectReadKeys.id(item) > 0
+                        && !carriedKeyStands(api, address, publicKey, item)) {
+                    item.put("key_id", 0L);
+                }
                 if (ProjectReadKeys.id(item) == 0) {
                     deployKey(api, project, address, publicKey, item, manifest);
                 }
@@ -207,6 +211,65 @@ final class ProjectMigration {
             files.publish(publicPath, ".repositories-", publicKey + "\n");
         }
         return ProjectRecords.signingKey(files.text(publicPath, false).strip(), "signing key", 65);
+    }
+
+    /** Whether central still holds the carried key; false when it answers 404 for it. */
+    private static boolean carriedKeyStands(
+            HttpForgeAdmin api,
+            ProjectAddress address,
+            String publicKey,
+            Map<String, @Nullable Object> item)
+            throws IOException {
+        final long keyId = ProjectReadKeys.id(item);
+        final Object answer =
+                api.request(
+                        "GET",
+                        "/repos/" + address.owner() + "/" + address.repository() + "/keys/" + keyId,
+                        null,
+                        200,
+                        404);
+        if (answer == null) {
+            // A 404 and an empty answer read alike here: the key list must agree that it is gone.
+            final String route = "/repos/" + address.owner() + "/" + address.repository() + "/keys";
+            final Set<String> seen = new HashSet<>();
+            for (int page = 1; ; page++) {
+                if (page > 100) {
+                    throw new HostRefusal(69, "the central forge listed too many deploy keys");
+                }
+                final Object listed =
+                        api.request(
+                                "GET",
+                                route + "?page=" + page + "&per_page=50&limit=50",
+                                null,
+                                200);
+                if (!(listed instanceof List<?> keys)
+                        || keys.stream()
+                                .anyMatch(
+                                        key ->
+                                                !(key instanceof Map<?, ?> entry)
+                                                        || Long.valueOf(keyId)
+                                                                .equals(entry.get("id")))) {
+                    throw new HostRefusal(
+                            69,
+                            "the central forge gave no clear answer whether the read key is kept");
+                }
+                if (keys.isEmpty()) {
+                    break;
+                }
+                if (!seen.add(ProjectRecords.pythonJson(keys, false))) {
+                    throw new HostRefusal(69, "the central forge repeated a deploy-key page");
+                }
+            }
+            return false;
+        }
+        if (!(answer instanceof Map<?, ?> value)
+                || !Long.valueOf(keyId).equals(value.get("id"))
+                || !Boolean.TRUE.equals(value.get("read_only"))
+                || !publicKey.equals(value.get("key"))) {
+            throw new HostRefusal(
+                    69, "the central forge confirmed no matching read-only deploy key");
+        }
+        return true;
     }
 
     private void deployKey(

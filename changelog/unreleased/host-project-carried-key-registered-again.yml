@@ -1,0 +1,2 @@
+title: A host project migration with a token asks central for the read key it carries and registers it again when central no longer holds it, and refuses with exit 69 a key central answers differently
+type: fixed

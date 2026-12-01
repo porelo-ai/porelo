@@ -992,6 +992,159 @@ class HostProjectTest {
                 .contains("DELETE /api/v1/repos/acme/code/keys/1");
     }
 
+    @Test
+    void aTokenRetryRegistersAgainWhereTheCarriedKeyWasDeleted() throws Exception {
+        host.add();
+        host.readKeys();
+        host.centralKeys.clear();
+        final byte[] privateBefore = Files.readAllBytes(host.keyPath());
+        final byte[] publicBefore = Files.readAllBytes(Path.of(host.keyPath() + ".pub"));
+        host.clear();
+        final Answer answer = migrate(ADDRESS);
+        assertThat(answer.code()).as(answer.err()).isZero();
+        assertThat(host.centralCalls)
+                .as("central is asked for the carried key, then given it again")
+                .containsSubsequence(
+                        "GET /api/v1/repos/acme/code/keys/1", "POST /api/v1/repos/acme/code/keys");
+        assertThat(host.centralKeys)
+                .as("the carried public key is registered once, read-only")
+                .singleElement()
+                .satisfies(
+                        key -> {
+                            assertThat(key.get("key")).isEqualTo(KEY);
+                            assertThat(key.get("read_only")).isEqualTo(true);
+                        });
+        assertThat(((List<?>) HostJson.parse(Files.readString(host.manifest()))))
+                .as("the manifest carries the new id as a number")
+                .singleElement()
+                .satisfies(
+                        entry ->
+                                assertThat(((Number) ((Map<?, ?>) entry).get("key_id")).longValue())
+                                        .isEqualTo(100L));
+        assertThat(Files.readAllBytes(host.keyPath())).isEqualTo(privateBefore);
+        assertThat(Files.readAllBytes(Path.of(host.keyPath() + ".pub"))).isEqualTo(publicBefore);
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "read-only-false",
+                "other-key",
+                "other-id",
+                "a-list",
+                "forbidden",
+                "empty-but-listed"
+            })
+    void aCarriedKeyCentralAnswersWrongIsRefused(String wrong) throws Exception {
+        host.add();
+        host.readKeys();
+        final Object reply =
+                switch (wrong) {
+                    case "read-only-false" -> carried(1L, KEY, false);
+                    case "other-key" -> carried(1L, "ssh-ed25519 another-public-key", true);
+                    case "other-id" -> carried(2L, KEY, true);
+                    case "a-list" -> List.of(carried(1L, KEY, true));
+                    default -> null;
+                };
+        host.centralReplies.put(
+                "GET /api/v1/repos/acme/code/keys/1",
+                new ProjectFixture.Reply(wrong.equals("forbidden") ? 403 : 200, reply));
+        if (wrong.equals("empty-but-listed")) {
+            // An empty answer reads like a 404; the key list still holds the key, so it is kept.
+            host.centralKeys.add(carried(1L, KEY, true));
+        }
+        final String before = Files.readString(host.manifest());
+        refused(migrate(ADDRESS), 69, "central");
+        assertThat(Files.readString(host.manifest())).as("manifest unchanged").isEqualTo(before);
+        assertThat(host.centralCalls)
+                .as("nothing is registered or deleted at central")
+                .noneMatch(call -> call.startsWith("POST") || call.startsWith("DELETE"));
+    }
+
+    private static final String CARRIED = "GET /api/v1/repos/acme/code/keys/1";
+    private static final String LIST = "GET /api/v1/repos/acme/code/keys?";
+    private static final String PAGE = "page=%d&per_page=50&limit=50";
+
+    private void carriedGone() throws Exception {
+        host.add();
+        host.readKeys();
+        host.centralKeys.clear();
+        host.centralReplies.put(CARRIED, new ProjectFixture.Reply(404, null));
+    }
+
+    private void unchanged(String before) throws Exception {
+        assertThat(Files.readString(host.manifest())).as("manifest unchanged").isEqualTo(before);
+        assertThat(host.centralCalls)
+                .as("nothing is registered or deleted at central")
+                .noneMatch(call -> call.startsWith("POST") || call.startsWith("DELETE"));
+    }
+
+    @Test
+    void aCarriedIdOnTheSecondListPageIsKept() throws Exception {
+        carriedGone();
+        host.centralReplies.put(
+                LIST + PAGE.formatted(1),
+                new ProjectFixture.Reply(200, List.of(carried(7L, "other", true))));
+        host.centralReplies.put(
+                LIST + PAGE.formatted(2),
+                new ProjectFixture.Reply(200, List.of(carried(1L, KEY, true))));
+        final String before = Files.readString(host.manifest());
+        refused(migrate(ADDRESS), 69, "central");
+        unchanged(before);
+    }
+
+    @Test
+    void aRepeatedListPageRefusesTheCarriedKeyCheck() throws Exception {
+        carriedGone();
+        for (int page = 1; page <= 2; page++) {
+            host.centralReplies.put(
+                    LIST + PAGE.formatted(page),
+                    new ProjectFixture.Reply(200, List.of(carried(7L, "other", true))));
+        }
+        final String before = Files.readString(host.manifest());
+        refused(migrate(ADDRESS), 69, "repeated");
+        unchanged(before);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"status-500", "not-a-list", "entry-not-a-map"})
+    void aMalformedKeyListRefusesTheCarriedKeyCheck(String wrong) throws Exception {
+        carriedGone();
+        host.centralReplies.put(
+                LIST + PAGE.formatted(1),
+                switch (wrong) {
+                    case "status-500" -> new ProjectFixture.Reply(500, null);
+                    case "not-a-list" -> new ProjectFixture.Reply(200, Map.of("keys", List.of()));
+                    default -> new ProjectFixture.Reply(200, List.of("text"));
+                });
+        final String before = Files.readString(host.manifest());
+        refused(migrate(ADDRESS), 69, "central");
+        unchanged(before);
+    }
+
+    @Test
+    void aFailedRegistrationAfterTheResetLeavesTheManifestUnchanged() throws Exception {
+        carriedGone();
+        host.centralReplies.put(
+                "POST /api/v1/repos/acme/code/keys", new ProjectFixture.Reply(500, null));
+        final String before = Files.readString(host.manifest());
+        refused(migrate(ADDRESS), 69, "central");
+        assertThat(Files.readString(host.manifest())).as("manifest unchanged").isEqualTo(before);
+    }
+
+    private static Map<String, Object> carried(long id, String key, boolean readOnly) {
+        return new LinkedHashMap<>(
+                Map.of(
+                        "id",
+                        id,
+                        "title",
+                        "porelo host build-host project alpha",
+                        "key",
+                        key,
+                        "read_only",
+                        readOnly));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"another host", "a person"})
     void migrationLeavesUnrelatedDeployKeys(String title) {

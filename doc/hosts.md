@@ -185,6 +185,10 @@ and the host key a person's machine pinned stay the same.
   not carried: its key is registered under another title`: `porelo host give-up` could never remove it by this
   host's title. The SSH host keys are the ed25519, ecdsa and rsa keys of `/etc/ssh` that exist.
 
+  A migration with a token asks the central forge for the key id a repository carries, registers the carried key
+  again only when central holds no such key (and no listed key with that id), and refuses with exit 69 on any other
+  answer.
+
   Export writes
   nothing, not even the follow's lock file.
 - **`porelo-host identity import`**, as root, reads that object on standard input, at most 256 KiB. It writes the

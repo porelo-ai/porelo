@@ -41,6 +41,9 @@ final class ProjectFixture implements AutoCloseable {
     final Map<String, List<Object>> packages = new ConcurrentHashMap<>();
     final List<Map<String, Object>> centralKeys = new CopyOnWriteArrayList<>();
     final List<String> centralCalls = new CopyOnWriteArrayList<>();
+    final Map<Long, String> centralOwners = new ConcurrentHashMap<>();
+    long nextKeyId = 100;
+    final Map<String, Reply> centralReplies = new ConcurrentHashMap<>();
     final Map<String, Reply> replies = new ConcurrentHashMap<>();
     final Map<String, List<List<Object>>> pages = new ConcurrentHashMap<>();
     final Map<String, Object> protectedBranches = new ConcurrentHashMap<>();
@@ -178,34 +181,65 @@ final class ProjectFixture implements AutoCloseable {
                 .isEqualTo("token " + CENTRAL_TOKEN);
         final Object request = parseBody(body);
         final Reply reply;
-        if (method.equals("GET") && path.matches(".*/keys/[0-9]+")) {
-            final long id = Long.parseLong(path.substring(path.lastIndexOf('/') + 1));
-            final Object found =
-                    centralKeys.stream()
-                            .filter(item -> ((Number) item.get("id")).longValue() == id)
-                            .findFirst()
-                            .orElse(null);
-            reply = new Reply(found == null ? 404 : 200, found);
-        } else if (method.equals("GET")) {
-            reply =
-                    new Reply(
-                            200,
-                            uri.getQuery().startsWith("page=1&")
-                                    ? List.copyOf(centralKeys)
-                                    : List.of());
-        } else if (method.equals("POST")) {
-            final Map<String, Object> made = copy((Map<?, ?>) request);
-            made.put("id", 100L + centralKeys.size());
-            centralKeys.add(made);
-            reply = new Reply(201, made);
+        final String withQuery = method + " " + path + "?" + uri.getQuery();
+        if (centralReplies.containsKey(withQuery)) {
+            reply = centralReplies.get(withQuery);
+        } else if (centralReplies.containsKey(method + " " + path)) {
+            reply = centralReplies.get(method + " " + path);
         } else {
-            if (!holdDeployKey) {
-                final long id = Long.parseLong(path.substring(path.lastIndexOf('/') + 1));
-                centralKeys.removeIf(item -> ((Number) item.get("id")).longValue() == id);
-            }
-            reply = new Reply(204, null);
+            reply = centralKeyReply(method, path, uri.getQuery(), request);
         }
         return responseBytes(reply);
+    }
+
+    /**
+     * Deploy keys belong to one repository each, with ids unique across all, as at a real forge.
+     */
+    private synchronized Reply centralKeyReply(
+            String method, String path, String query, Object request) {
+        final String[] parts = path.substring("/api/v1/repos/".length()).split("/");
+        final String repository = parts[0] + "/" + parts[1];
+        final boolean one = parts.length > 3;
+        final List<Map<String, Object>> mine =
+                centralKeys.stream()
+                        .filter(
+                                item ->
+                                        repository.equals(
+                                                centralOwners.getOrDefault(
+                                                        ((Number) item.get("id")).longValue(),
+                                                        "acme/code")))
+                        .toList();
+        if (method.equals("POST")) {
+            final Map<String, Object> made = copy((Map<?, ?>) request);
+            final long id = nextKeyId++;
+            made.put("id", id);
+            centralKeys.add(made);
+            centralOwners.put(id, repository);
+            return new Reply(201, made);
+        }
+        final Map<String, Object> found =
+                !one
+                        ? null
+                        : mine.stream()
+                                .filter(
+                                        item ->
+                                                ((Number) item.get("id")).longValue()
+                                                        == Long.parseLong(parts[3]))
+                                .findFirst()
+                                .orElse(null);
+        if (method.equals("GET")) {
+            if (one) {
+                return new Reply(found == null ? 404 : 200, found);
+            }
+            return new Reply(200, query.startsWith("page=1&") ? List.copyOf(mine) : List.of());
+        }
+        if (found == null) {
+            return new Reply(404, null);
+        }
+        if (!holdDeployKey) {
+            centralKeys.remove(found);
+        }
+        return new Reply(204, null);
     }
 
     private static TestForgeAdmin.Response responseBytes(Reply reply) {
