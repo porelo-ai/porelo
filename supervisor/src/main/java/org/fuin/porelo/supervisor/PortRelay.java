@@ -24,6 +24,12 @@ import org.jspecify.annotations.Nullable;
  * loopback. Nothing listens in the task's namespace, so nothing in the task can open a connection
  * that this carries: every connection starts at the host's loopback and ends at the task's port.
  *
+ * <p><strong>Who may connect.</strong> A listener on a port is reached by every account of the
+ * machine, so a relay on one carries only the connections its {@link Admission} admits, and closes
+ * every other before it connects anywhere: the host's half admits only the account that opened the
+ * forward ({@link SameAccount}). A socket file is reached only by whoever may enter its owner-only
+ * directory, so a relay on one needs no admission.
+ *
  * <p>It resolves no names and reads none of what it carries.
  */
 public final class PortRelay implements Runnable, AutoCloseable {
@@ -53,19 +59,83 @@ public final class PortRelay implements Runnable, AutoCloseable {
 
     private final java.util.concurrent.Semaphore slots;
 
+    private final Admission admission;
+
     /** Every connection open now, both ends, so that a close ends them too. */
     private final Set<SocketChannel> open = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     private volatile boolean running = true;
 
+    /** Decides, before anything is carried, whether a connection that arrived is carried at all. */
+    @FunctionalInterface
+    public interface Admission {
+
+        /**
+         * Returns whether a connection is carried. Called before the relay connects anywhere and
+         * before it reads anything from the connection; a refused one is closed.
+         *
+         * @param client The accepted connection.
+         * @return {@code true} to carry it.
+         */
+        boolean admits(SocketChannel client);
+    }
+
     /**
-     * Constructor.
+     * Constructor for a listener on a socket file, which only whoever may enter its owner-only
+     * directory reaches.
+     *
+     * @param server The bound listener on a socket file, which the relay closes.
+     * @param upstream Where each connection is carried, tried in this order until one answers.
+     * @throws IllegalArgumentException If the listener is on a port: every account reaches one, so
+     *     a relay on it needs an {@link Admission}; or if it is not bound. The listener is closed
+     *     first.
+     */
+    public PortRelay(ServerSocketChannel server, List<? extends SocketAddress> upstream) {
+        this(onASocketFile(server), upstream, MAX_CONNECTIONS, PortRelay::onSocketFileOnly);
+    }
+
+    /**
+     * Returns a listener bound to a socket file, or closes it and refuses it.
+     *
+     * @param server The listener.
+     * @return It.
+     * @throws IllegalArgumentException If it is on a port, unbound, or its address cannot be read;
+     *     it is closed first, since no relay takes it.
+     */
+    private static ServerSocketChannel onASocketFile(ServerSocketChannel server) {
+        @Nullable SocketAddress bound;
+        try {
+            bound = server.getLocalAddress();
+        } catch (IOException ex) {
+            bound = null;
+        }
+        if (bound instanceof UnixDomainSocketAddress) {
+            return server;
+        }
+        try {
+            server.close();
+        } catch (IOException ex) {
+            // Refused either way.
+        }
+        throw new IllegalArgumentException(
+                bound == null
+                        ? "A relay needs a listener bound to a socket file, and this one is not bound"
+                        : "A relay on a port is reached by every account of the machine, so it"
+                                + " needs a check of who connects");
+    }
+
+    /**
+     * Constructor with a check of who connects.
      *
      * @param server The bound listener, which the relay closes.
      * @param upstream Where each connection is carried, tried in this order until one answers.
+     * @param admission Which connections are carried; every other is closed as it arrives.
      */
-    public PortRelay(ServerSocketChannel server, List<? extends SocketAddress> upstream) {
-        this(server, upstream, MAX_CONNECTIONS);
+    public PortRelay(
+            ServerSocketChannel server,
+            List<? extends SocketAddress> upstream,
+            Admission admission) {
+        this(server, upstream, MAX_CONNECTIONS, admission);
     }
 
     /**
@@ -74,8 +144,13 @@ public final class PortRelay implements Runnable, AutoCloseable {
      * @param server The bound listener, which the relay closes.
      * @param upstream Where each connection is carried, tried in this order until one answers.
      * @param connections How many connections it carries at once.
+     * @param admission Which connections are carried; every other is closed as it arrives.
      */
-    PortRelay(ServerSocketChannel server, List<? extends SocketAddress> upstream, int connections) {
+    PortRelay(
+            ServerSocketChannel server,
+            List<? extends SocketAddress> upstream,
+            int connections,
+            Admission admission) {
         if (upstream.isEmpty()) {
             throw new IllegalArgumentException("A relay needs somewhere to carry connections");
         }
@@ -85,6 +160,16 @@ public final class PortRelay implements Runnable, AutoCloseable {
         this.server = server;
         this.upstream = List.copyOf(upstream);
         this.slots = new java.util.concurrent.Semaphore(connections);
+        this.admission = admission;
+    }
+
+    /** Admits what reaches a socket file, whose directory already decides who connects. */
+    private static boolean onSocketFileOnly(SocketChannel client) {
+        try {
+            return client.getLocalAddress() instanceof UnixDomainSocketAddress;
+        } catch (IOException ex) {
+            return false;
+        }
     }
 
     /**
@@ -209,7 +294,8 @@ public final class PortRelay implements Runnable, AutoCloseable {
     private void relay(SocketChannel client) {
         open.add(client);
         try {
-            if (!running) {
+            if (!running || !admitted(client)) {
+                // Closed below, before anything is connected or read.
                 return;
             }
             try (SocketChannel to = connected()) {
@@ -234,6 +320,15 @@ public final class PortRelay implements Runnable, AutoCloseable {
             open.remove(client);
             quietly(client);
             slots.release();
+        }
+    }
+
+    /** Asks the admission; one that fails refuses the connection. */
+    private boolean admitted(SocketChannel client) {
+        try {
+            return admission.admits(client);
+        } catch (RuntimeException ex) {
+            return false;
         }
     }
 

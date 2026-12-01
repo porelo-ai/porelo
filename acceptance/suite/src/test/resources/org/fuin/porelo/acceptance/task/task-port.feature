@@ -5,6 +5,7 @@ Feature: A port of a task, on this machine's loopback only
     listening in a running task answer on this machine's 127.0.0.1 and ::1, and on no other address, until the command
     ends. It says first that a page opened from it runs the agent's code in the person's browser, past the task's
     egress policy, and every forward opened and closed is a line in ports.log naming who ran it, the task and both ends.
+    Only the account that opened the forward is carried; a connection another account opens is closed and journaled.
 
     Scenario: a server in a task answers on the forwarded loopback port and nowhere else, and the journal names both ends
         Given the suite runs as an unprivileged user
@@ -73,10 +74,13 @@ Feature: A port of a task, on this machine's loopback only
             grep -q "runs the agent's code in your browser" "$out" && echo "says what a page can do"
             journal="${XDG_STATE_HOME:-$HOME/.local/state}/porelo/ports.log"
             grep -F " opened user=$(id -un) " "$journal" | grep -F " task="{task}" task-port=8080 local=127.0.0.1:18080,[::1]:18080 " >/dev/null && echo "journaled opened"
+            grep -F " refused " "$journal" | grep -qF " task="{task}" " || echo "refused none of the opening account's connections"
             """
         Then its output contains "warned first"
         And its output contains "says what a page can do"
         And its output contains "journaled opened"
+        # The kernel names this account as the owner of its own connections, on 127.0.0.1 and on ::1.
+        And its output contains "refused none of the opening account's connections"
         When a script runs "porelo task port {task} 8080 --stop" about the task
         Then it exits zero
         And within 30 seconds this script about the task exits zero:

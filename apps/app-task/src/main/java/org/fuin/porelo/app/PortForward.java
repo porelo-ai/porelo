@@ -303,13 +303,26 @@ final class PortForward {
             final String local,
             final String host,
             final String via) {
+        return line(java.time.Instant.now(), event, container, taskPort, local, host)
+                + " via="
+                + via;
+    }
+
+    /** Returns a journal line up to the host's half, written at a given time. */
+    private static String line(
+            final java.time.Instant at,
+            final String event,
+            final String container,
+            final int taskPort,
+            final String local,
+            final String host) {
         String machine;
         try {
             machine = java.nio.file.Files.readString(Path.of("/proc/sys/kernel/hostname")).strip();
         } catch (IOException | RuntimeException ex) {
             machine = "unknown";
         }
-        return java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS)
+        return at.truncatedTo(java.time.temporal.ChronoUnit.SECONDS)
                 + " "
                 + event
                 + " user="
@@ -323,9 +336,159 @@ final class PortForward {
                 + " local="
                 + local
                 + " "
-                + host
+                + host;
+    }
+
+    /**
+     * Returns the journal line of a connection refused because another account opened it.
+     *
+     * @param at When.
+     * @param container The task.
+     * @param taskPort The port in the task.
+     * @param local The host's ends.
+     * @param peer The refused peer's uid, or {@code unknown}.
+     * @param unjournaled How many refusals before it were counted and not journaled.
+     * @return The line, without its line break; it names the peer and nothing the peer sent.
+     */
+    static String refusedLine(
+            final java.time.Instant at,
+            final String container,
+            final int taskPort,
+            final List<InetSocketAddress> local,
+            final String peer,
+            final long unjournaled) {
+        return line(
+                        at,
+                        "refused",
+                        container,
+                        taskPort,
+                        String.join(",", local.stream().map(PortForward::hostPort).toList()),
+                        identity(ProcessHandle.current()))
+                + " peer="
+                + peer
+                + " unjournaled="
+                + unjournaled;
+    }
+
+    /**
+     * Returns the journal line of a forward's close, written by the host's half itself.
+     *
+     * @param container The task.
+     * @param taskPort The port in the task.
+     * @param local The host's ends.
+     * @param unjournaled How many refused connections were counted and not journaled since the last
+     *     refusal line, so that a flood that stopped, or one the close cut short, is counted.
+     * @param via What closed it.
+     * @return The line, without its line break.
+     */
+    static String closedLine(
+            final String container,
+            final int taskPort,
+            final List<InetSocketAddress> local,
+            final long unjournaled,
+            final String via) {
+        return line(
+                        java.time.Instant.now(),
+                        "closed",
+                        container,
+                        taskPort,
+                        String.join(",", local.stream().map(PortForward::hostPort).toList()),
+                        identity(ProcessHandle.current()))
+                + " unjournaled="
+                + unjournaled
                 + " via="
                 + via;
+    }
+
+    /**
+     * Journals the connections a forward refused, bounded so that a flood of them cannot fill the
+     * disk: at most one line per peer and minute, and at most {@link #LINES_PER_MINUTE} lines a
+     * minute in all. A refusal not journaled is counted, and the count is written in the next line,
+     * or in the forward's {@code closed} line when no next one comes.
+     */
+    static final class Refusals implements java.util.function.Consumer<String> {
+
+        /** The most refusal lines one forward writes in a minute. */
+        static final int LINES_PER_MINUTE = 16;
+
+        private final Path journal;
+
+        private final String container;
+
+        private final int taskPort;
+
+        private final List<InetSocketAddress> local;
+
+        private final java.util.function.Supplier<java.time.Instant> clock;
+
+        private final java.util.function.Consumer<IOException> failed;
+
+        /** The minute the peers in {@link #journaled} belong to. */
+        private long minute = Long.MIN_VALUE;
+
+        /** The peers journaled in this minute; at most {@link #LINES_PER_MINUTE}. */
+        private final java.util.Set<String> journaled = new java.util.HashSet<>();
+
+        /** Refusals counted and not journaled since the last line. */
+        private long unjournaled;
+
+        /**
+         * Constructor.
+         *
+         * @param journal The journal.
+         * @param container The task.
+         * @param taskPort The port in the task.
+         * @param local The host's ends.
+         * @param clock The time now.
+         * @param failed Told when a line cannot be written; the connection is refused all the same.
+         */
+        Refusals(
+                final Path journal,
+                final String container,
+                final int taskPort,
+                final List<InetSocketAddress> local,
+                final java.util.function.Supplier<java.time.Instant> clock,
+                final java.util.function.Consumer<IOException> failed) {
+            this.journal = journal;
+            this.container = container;
+            this.taskPort = taskPort;
+            this.local = List.copyOf(local);
+            this.clock = clock;
+            this.failed = failed;
+        }
+
+        /**
+         * Returns the refusals counted and not journaled since the last line, and starts the count
+         * anew: the close of the forward writes them.
+         *
+         * @return The count.
+         */
+        synchronized long drain() {
+            final long counted = unjournaled;
+            unjournaled = 0;
+            return counted;
+        }
+
+        @Override
+        public synchronized void accept(final String peer) {
+            final java.time.Instant now = clock.get();
+            final long current = Math.floorDiv(now.getEpochSecond(), 60);
+            if (current != minute) {
+                minute = current;
+                journaled.clear();
+            }
+            if (journaled.size() >= LINES_PER_MINUTE || !journaled.add(peer)) {
+                unjournaled++;
+                return;
+            }
+            try {
+                journal(journal, refusedLine(now, container, taskPort, local, peer, unjournaled));
+                unjournaled = 0;
+            } catch (IOException ex) {
+                unjournaled++;
+                failed.accept(ex);
+            }
+        }
     }
 
     /**

@@ -28,6 +28,13 @@ import picocli.CommandLine.Spec;
  * namespace, listens on that socket file and carries the connection on to the task's port. Nothing
  * listens in the task, so nothing in the task can open a connection through the forward.
  *
+ * <p><strong>The opening account's alone.</strong> Every account of the machine reaches a port on
+ * loopback, so the host's half carries only connections that its own account opened, as the
+ * kernel's socket tables name their owner ({@link org.fuin.porelo.supervisor.SameAccount}). Any
+ * other, or one whose owner cannot be told, is closed before anything reaches the task, and
+ * journaled with the peer's uid and nothing it sent. The task's half needs no such check: its
+ * socket file lies in an owner-only directory, which only this account enters.
+ *
  * <p><strong>Said before the address.</strong> A page opened from the forward is the agent's work,
  * run by the person's browser with the person's network: past the task's egress policy. The command
  * says so first, and the forward is opened only by this command, never by anything a task reaches.
@@ -341,6 +348,36 @@ public class TaskPortCommand implements Callable<Integer>, PoreloFactory.Context
         try (Teardown closing =
                 Teardown.arm(
                         () -> close(listeners, held, state, directory, socket, ends, journal))) {
+            // Every account of the machine reaches a port on loopback: only connections this
+            // process's own account opened are carried, and each other one is journaled.
+            final PortForward.Refusals refusals =
+                    new PortForward.Refusals(
+                            journal,
+                            container,
+                            port,
+                            ends,
+                            java.time.Instant::now,
+                            ex -> {
+                                err.println(
+                                        "porelo: could not journal a refused connection in "
+                                                + journal
+                                                + ": "
+                                                + ex.getMessage());
+                                err.flush();
+                            });
+            held.refusals = refusals;
+            final org.fuin.porelo.supervisor.SameAccount admission;
+            try {
+                admission = org.fuin.porelo.supervisor.SameAccount.ofThisProcess(refusals);
+            } catch (org.fuin.porelo.supervisor.SupervisorException ex) {
+                err.println(
+                        "porelo: "
+                                + ex.getMessage()
+                                + ", so who connects cannot be checked and the forward is not"
+                                + " opened");
+                err.flush();
+                return 70;
+            }
             try {
                 Files.createDirectory(
                         directory,
@@ -409,7 +446,9 @@ public class TaskPortCommand implements Callable<Integer>, PoreloFactory.Context
             for (final java.nio.channels.ServerSocketChannel channel : listeners.channels()) {
                 final PortRelay each =
                         new PortRelay(
-                                channel, List.of(java.net.UnixDomainSocketAddress.of(socket)));
+                                channel,
+                                List.of(java.net.UnixDomainSocketAddress.of(socket)),
+                                admission);
                 held.relays.add(each);
                 Thread.ofPlatform().name("porelo-port").daemon(true).start(each);
             }
@@ -447,6 +486,9 @@ public class TaskPortCommand implements Callable<Integer>, PoreloFactory.Context
 
         /** What ended it; a signal unless the command saw the end itself. */
         private volatile String via = "signal";
+
+        /** The refusals journaled, whose count not journaled the close carries. */
+        private volatile PortForward.@Nullable Refusals refusals;
     }
 
     /** Ends a forward: the listeners first, so nothing new arrives, then the task's half. */
@@ -473,8 +515,15 @@ public class TaskPortCommand implements Callable<Integer>, PoreloFactory.Context
             Files.deleteIfExists(taskRecord(state, port));
             if (held.opened) {
                 Files.deleteIfExists(hostRecord(state, port));
+                final PortForward.Refusals refusals = held.refusals;
                 PortForward.journal(
-                        journal, PortForward.line("closed", container, port, ends, held.via));
+                        journal,
+                        PortForward.closedLine(
+                                container,
+                                port,
+                                ends,
+                                refusals == null ? 0 : refusals.drain(),
+                                held.via));
             }
         } catch (IOException ex) {
             // On the way out; what is left is named by nothing that runs, and the next forward of

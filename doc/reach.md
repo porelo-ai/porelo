@@ -30,9 +30,9 @@ The numbers here are checked against the code by a test.
 | The host's files | Nothing outside what Porelo itself mounts or writes | control |
 
 **A port of a task opened with `porelo task port`** goes one way, into the task: only the person's
-command opens it, it listens on this machine's `127.0.0.1` and `::1` and on no other address, and its
-half in the task listens on no port, so nothing in the task can open a connection through it. Each
-forward is journaled. What a page from it can reach is in [security](security.md#a-page-opened-from-a-task).
+command opens it, it listens on this machine's `127.0.0.1` and `::1` and on no other address, it
+carries only connections of the account that opened it, and its half in the task listens on no port,
+so nothing in the task can open a connection through it. Each forward is journaled. What a page from it can reach is in [security](security.md#a-page-opened-from-a-task).
 
 **Not bounded:**
 

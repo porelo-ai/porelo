@@ -600,14 +600,32 @@ and the person's network, and they can send what they read to wherever the agent
 firewall and resolver govern the container, not the browser. Open a forwarded port only to look at
 unreviewed work you chose to look at, preferably in a browser profile without your sessions.
 
-**Every account and every program on this machine reaches the port while the forward is open.** A
-listener on loopback is not the person's alone: another local account, and any program the person
-runs, can connect to it as the browser does. Open a forward on a machine others log in to only when
-they may see the task's server. A page served there also shares the browser's cookies of every other
-site on `127.0.0.1` and `localhost`, because a browser does not scope cookies by port: its scripts
-can read and set the cookies of another local service the person uses. And since the relay carries
-bytes without reading a `Host` header, a page on another site can reach the forwarded server through
-DNS rebinding, a name of its own that resolves to `127.0.0.1`, and read what it answers.
+**Only the account that opened the forward reaches the port.** A listener on loopback is reached by
+every account of the machine, so the forward looks up who opened each connection in the kernel's
+socket tables (`/proc/net/tcp` and `/proc/net/tcp6`) and carries it only when that is its own
+account. A connection of another account, of a container on the host's network that runs as one, or
+of anything whose owner cannot be told is closed before a byte reaches the task, and journaled in
+`ports.log` as `refused` with the peer's uid, or `unknown`, and nothing it sent. A client that has
+already closed its end, whose socket the tables keep without an owner, counts as `unknown`, so a
+client that sends and closes at once may be refused. When the tables cannot be read, or too many
+connections wait to be looked up at once, the connection is refused. A forward does not open as
+root or as the overflow uid, the two uids the tables also write for sockets that are not that
+account's.
+
+`ports.log` is not rotated. A forward writes at most 16 `refused` lines a minute, one per peer, and
+counts the refusals it leaves out in its next line or in its `closed` line.
+
+Every program the person runs as that account still reaches the port, as the browser does. The check
+cannot tell those programs from what acts for them under their uid: pasta carries a task's traffic to
+the host's loopback as the person's account. What keeps a task's agent off the forward is still the
+task's egress firewall, which lets it reach the host only on the gate's port and on TCP 443, while a
+forward takes no port below 1024.
+
+A page served there also shares the browser's cookies of every other site on `127.0.0.1` and
+`localhost`, because a browser does not scope cookies by port: its scripts can read and set the
+cookies of another local service the person uses. And since the relay carries bytes without reading
+a `Host` header, a page on another site can reach the forwarded server through DNS rebinding, a name
+of its own that resolves to `127.0.0.1`, and read what it answers.
 
 ### Image build trust
 

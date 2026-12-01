@@ -125,10 +125,11 @@ command was killed is journaled closed by the next forward of that port.
 
 **A page opened from that address runs the agent's code in your browser, with your network and past
 the task's egress policy.** The command says so before it prints the address. Open it only to look at
-work you chose to look at. While the forward is open, every account and program on this machine
-reaches the port, a page served there shares the browser's cookies of every other site on
-`127.0.0.1` and `localhost`, and a page elsewhere can read it through DNS rebinding. See
-[security](security.md#a-page-opened-from-a-task).
+work you chose to look at. Only the account that opened the forward reaches the port: a connection
+another account opens is closed before it reaches the task and journaled as `refused` with its uid.
+Every program of your own account still reaches it, a page served there shares the browser's cookies
+of every other site on `127.0.0.1` and `localhost`, and a page elsewhere can read it through DNS
+rebinding. See [security](security.md#a-page-opened-from-a-task).
 
 The `watch-builds`, `check-certificate` and `verify-signature` commands in the table are helpers run by Porelo, the host or the planner.
 

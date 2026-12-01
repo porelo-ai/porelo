@@ -81,6 +81,7 @@ class PortRelayTest {
 
     @Test
     void carriesAConnectionFromTheHostsLoopbackThroughTheSocketToTheTasksPort() throws IOException {
+        final List<String> refused = new java.util.concurrent.CopyOnWriteArrayList<>();
         try (ServerSocketChannel task = server()) {
             final int port = ((InetSocketAddress) task.getLocalAddress()).getPort();
             final Path socket = ownerOnlyDirectory().resolve("relay.sock");
@@ -89,7 +90,10 @@ class PortRelayTest {
             try (PortRelay inside =
                             new PortRelay(PortRelay.ownerOnly(socket), PortRelay.loopback(port));
                     PortRelay outside =
-                            new PortRelay(host, List.of(UnixDomainSocketAddress.of(socket)))) {
+                            new PortRelay(
+                                    host,
+                                    List.of(UnixDomainSocketAddress.of(socket)),
+                                    SameAccount.ofThisProcess(refused::add))) {
                 Thread.ofVirtual().start(inside);
                 Thread.ofVirtual().start(outside);
 
@@ -99,6 +103,7 @@ class PortRelayTest {
                         .as("each connection is carried on its own")
                         .isEqualTo("served again\n");
             }
+            assertThat(refused).as("the account that runs the forward is admitted").isEmpty();
         }
     }
 
@@ -144,7 +149,8 @@ class PortRelayTest {
         final Path socket = ownerOnlyDirectory().resolve("nobody.sock");
         final ServerSocketChannel host = ServerSocketChannel.open();
         host.bind(new InetSocketAddress(java.net.InetAddress.ofLiteral("127.0.0.1"), 0));
-        try (PortRelay outside = new PortRelay(host, List.of(UnixDomainSocketAddress.of(socket)))) {
+        try (PortRelay outside =
+                new PortRelay(host, List.of(UnixDomainSocketAddress.of(socket)), everyone())) {
             Thread.ofVirtual().start(outside);
             try (java.net.Socket client = new java.net.Socket()) {
                 client.connect(outside.address(), 5_000);
@@ -190,6 +196,11 @@ class PortRelayTest {
         return server;
     }
 
+    /** Admits every connection: for the tests of what a relay does with one it carries. */
+    private static PortRelay.Admission everyone() {
+        return client -> true;
+    }
+
     private static ServerSocketChannel hostListener() throws IOException {
         final ServerSocketChannel host = ServerSocketChannel.open();
         host.bind(new InetSocketAddress(java.net.InetAddress.ofLiteral("127.0.0.1"), 0));
@@ -203,7 +214,7 @@ class PortRelayTest {
         try (ServerSocketChannel task = holding(taken);
                 java.net.Socket client = new java.net.Socket()) {
             final PortRelay outside =
-                    new PortRelay(hostListener(), List.of(task.getLocalAddress()));
+                    new PortRelay(hostListener(), List.of(task.getLocalAddress()), everyone());
             Thread.ofVirtual().start(outside);
             client.connect(outside.address(), 5_000);
             client.setSoTimeout(5_000);
@@ -225,7 +236,8 @@ class PortRelayTest {
                 new java.util.concurrent.CountDownLatch(1);
         try (ServerSocketChannel task = holding(taken);
                 PortRelay outside =
-                        new PortRelay(hostListener(), List.of(task.getLocalAddress()), 1);
+                        new PortRelay(
+                                hostListener(), List.of(task.getLocalAddress()), 1, everyone());
                 java.net.Socket first = new java.net.Socket();
                 java.net.Socket second = new java.net.Socket()) {
             Thread.ofVirtual().start(outside);
@@ -241,6 +253,147 @@ class PortRelayTest {
             assertThatThrownBy(() -> first.getInputStream().read())
                     .as("the first is still carried, waiting for an answer")
                     .isInstanceOf(java.net.SocketTimeoutException.class);
+        }
+    }
+
+    @Test
+    void refusesARelayOnAPortWithoutACheckOfWhoConnects() throws IOException {
+        try (ServerSocketChannel host = hostListener()) {
+            assertThatThrownBy(
+                            () ->
+                                    new PortRelay(
+                                            host,
+                                            List.of(
+                                                    UnixDomainSocketAddress.of(
+                                                            dir.resolve("relay.sock")))))
+                    .as("every account reaches a port, so a relay on one needs an admission")
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("every account");
+            assertThat(host.isOpen())
+                    .as("the listener no relay takes is closed, not left listening")
+                    .isFalse();
+        }
+    }
+
+    @Test
+    void refusesAndClosesAListenerThatIsNotBound() throws IOException {
+        try (ServerSocketChannel unbound =
+                ServerSocketChannel.open(java.net.StandardProtocolFamily.UNIX)) {
+            assertThatThrownBy(
+                            () ->
+                                    new PortRelay(
+                                            unbound,
+                                            List.of(
+                                                    UnixDomainSocketAddress.of(
+                                                            dir.resolve("relay.sock")))))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("not bound");
+            assertThat(unbound.isOpen()).isFalse();
+        }
+    }
+
+    @Test
+    void closesARefusedConnectionBeforeAnythingReachesTheTask() throws Exception {
+        final java.util.concurrent.CountDownLatch taken =
+                new java.util.concurrent.CountDownLatch(1);
+        try (ServerSocketChannel task = holding(taken);
+                PortRelay outside =
+                        new PortRelay(
+                                hostListener(), List.of(task.getLocalAddress()), client -> false);
+                java.net.Socket client = new java.net.Socket()) {
+            Thread.ofVirtual().start(outside);
+            client.connect(outside.address(), 5_000);
+            client.setSoTimeout(5_000);
+            assertThat(client.getInputStream().read()).as("closed at once").isEqualTo(-1);
+            assertThat(taken.await(500, java.util.concurrent.TimeUnit.MILLISECONDS))
+                    .as("no connection reached the task's port")
+                    .isFalse();
+        }
+    }
+
+    @Test
+    void closesTheConnectionWhenTheCheckOfWhoConnectsFails() throws Exception {
+        final java.util.concurrent.CountDownLatch taken =
+                new java.util.concurrent.CountDownLatch(1);
+        final PortRelay.Admission failing =
+                client -> {
+                    throw new IllegalStateException("marker");
+                };
+        try (ServerSocketChannel task = holding(taken);
+                PortRelay outside =
+                        new PortRelay(hostListener(), List.of(task.getLocalAddress()), failing);
+                java.net.Socket client = new java.net.Socket()) {
+            Thread.ofVirtual().start(outside);
+            client.connect(outside.address(), 5_000);
+            client.setSoTimeout(5_000);
+
+            assertThat(client.getInputStream().read())
+                    .as("a check that fails refuses, never lets through")
+                    .isEqualTo(-1);
+            assertThat(taken.await(500, java.util.concurrent.TimeUnit.MILLISECONDS)).isFalse();
+        }
+    }
+
+    @Test
+    void admitsTheAccountThatRunsItOnIpv4AndIpv6Loopback() throws Exception {
+        // Live: the kernel's own socket tables name this process's account as the far end's
+        // owner, for a client of each family, an IPv6 one to 127.0.0.1 (mapped) included.
+        final List<String> refused = new java.util.concurrent.CopyOnWriteArrayList<>();
+        final List<java.net.InetAddress> loopbacks = new java.util.ArrayList<>();
+        loopbacks.add(java.net.InetAddress.ofLiteral("127.0.0.1"));
+        if (java.net.NetworkInterface.getByInetAddress(java.net.InetAddress.ofLiteral("::1"))
+                != null) {
+            loopbacks.add(java.net.InetAddress.ofLiteral("::1"));
+        }
+        try (ServerSocketChannel task = server()) {
+            for (final java.net.InetAddress loopback : loopbacks) {
+                final ServerSocketChannel host =
+                        ServerSocketChannel.open(
+                                loopback instanceof java.net.Inet6Address
+                                        ? java.net.StandardProtocolFamily.INET6
+                                        : java.net.StandardProtocolFamily.INET);
+                host.bind(new InetSocketAddress(loopback, 0));
+                try (PortRelay outside =
+                        new PortRelay(
+                                host,
+                                List.of(task.getLocalAddress()),
+                                SameAccount.ofThisProcess(refused::add))) {
+                    Thread.ofVirtual().start(outside);
+                    final InetSocketAddress address = (InetSocketAddress) outside.address();
+                    assertThat(ask(address, "marker"))
+                            .as("served on %s", loopback)
+                            .isEqualTo("served marker\n");
+                    if (loopback instanceof java.net.Inet4Address) {
+                        assertThat(askFrom(java.net.StandardProtocolFamily.INET, address, "plain"))
+                                .as("an IPv4 socket's client, found in the IPv4 table")
+                                .isEqualTo("served plain\n");
+                    }
+                    if (loopbacks.size() > 1) {
+                        assertThat(askFrom(java.net.StandardProtocolFamily.INET6, address, "six"))
+                                .as(
+                                        "an IPv6 socket's client on %s, found in the IPv6 table",
+                                        loopback)
+                                .isEqualTo("served six\n");
+                    }
+                }
+            }
+        }
+        assertThat(refused).isEmpty();
+    }
+
+    private static String askFrom(
+            java.net.ProtocolFamily family, InetSocketAddress address, String what)
+            throws IOException {
+        try (SocketChannel client = SocketChannel.open(family)) {
+            client.connect(address);
+            client.write(ByteBuffer.wrap((what + "\n").getBytes(StandardCharsets.US_ASCII)));
+            final ByteBuffer answer = ByteBuffer.allocate(64);
+            while (client.read(answer) >= 0
+                    && answer.position() < ("served " + what + "\n").length()) {
+                // Read until the whole line is in.
+            }
+            answer.flip();
+            return StandardCharsets.US_ASCII.decode(answer).toString();
         }
     }
 }

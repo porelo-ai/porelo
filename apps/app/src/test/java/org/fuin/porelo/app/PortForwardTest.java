@@ -198,4 +198,135 @@ class PortForwardTest {
                 .isInstanceOf(IOException.class);
         assertThat(elsewhere).hasContent("marker");
     }
+
+    private static final List<InetSocketAddress> ENDS =
+            List.of(new InetSocketAddress(InetAddress.ofLiteral("127.0.0.1"), 18080));
+
+    /** A clock the test moves by hand. */
+    private static final class Clock implements java.util.function.Supplier<java.time.Instant> {
+
+        private java.time.Instant now = java.time.Instant.parse("2026-01-01T10:00:00Z");
+
+        @Override
+        public java.time.Instant get() {
+            return now;
+        }
+    }
+
+    @Test
+    void journalsARefusedPeerByItsUidAndNothingItSent() throws IOException {
+        final Path journal = dir.resolve("state").resolve("ports.log");
+        final PortForward.Refusals refusals =
+                new PortForward.Refusals(
+                        journal, "porelo-accept_web", 8080, ENDS, new Clock(), ex -> {});
+
+        refusals.accept("1001");
+
+        assertThat(Files.readAllLines(journal))
+                .singleElement()
+                .satisfies(
+                        line ->
+                                assertThat(line)
+                                        .startsWith("2026-01-01T10:00:00Z refused ")
+                                        .contains(" task=porelo-accept_web ")
+                                        .contains(" task-port=8080 ")
+                                        .contains(" local=127.0.0.1:18080 ")
+                                        .endsWith(" peer=1001 unjournaled=0"));
+        assertThat(PortForward.unclosed(journal, "porelo-accept_web", 8080))
+                .as("a refusal is no forward opened")
+                .isEmpty();
+    }
+
+    @Test
+    void journalsOneLinePerPeerAndMinuteAndCountsTheRest() throws IOException {
+        final Path journal = dir.resolve("state").resolve("ports.log");
+        final Clock clock = new Clock();
+        final PortForward.Refusals refusals =
+                new PortForward.Refusals(journal, "porelo-accept_web", 8080, ENDS, clock, ex -> {});
+
+        for (int each = 0; each < 1_000; each++) {
+            refusals.accept("1001");
+        }
+        refusals.accept("unknown");
+        clock.now = clock.now.plusSeconds(60);
+        refusals.accept("1001");
+
+        assertThat(Files.readAllLines(journal))
+                .satisfiesExactly(
+                        first -> assertThat(first).endsWith(" peer=1001 unjournaled=0"),
+                        other -> assertThat(other).endsWith(" peer=unknown unjournaled=999"),
+                        next ->
+                                assertThat(next)
+                                        .startsWith("2026-01-01T10:01:00Z")
+                                        .endsWith(" peer=1001 unjournaled=0"));
+    }
+
+    @Test
+    void journalsAtMostSoManyLinesAMinuteWhateverThePeers() throws IOException {
+        final Path journal = dir.resolve("state").resolve("ports.log");
+        final PortForward.Refusals refusals =
+                new PortForward.Refusals(
+                        journal, "porelo-accept_web", 8080, ENDS, new Clock(), ex -> {});
+
+        for (int uid = 100_000; uid < 165_536; uid++) {
+            refusals.accept(String.valueOf(uid));
+        }
+
+        assertThat(Files.readAllLines(journal))
+                .as("a flood from many uids, as one account's own user namespace holds")
+                .hasSize(PortForward.Refusals.LINES_PER_MINUTE);
+    }
+
+    @Test
+    void saysWhenARefusalCannotBeJournaled() throws IOException {
+        final Path elsewhere = Files.writeString(dir.resolve("elsewhere.txt"), "marker");
+        final Path journal = Files.createDirectories(dir.resolve("state")).resolve("ports.log");
+        Files.createSymbolicLink(journal, elsewhere);
+        final List<IOException> failed = new java.util.ArrayList<>();
+        final PortForward.Refusals refusals =
+                new PortForward.Refusals(
+                        journal, "porelo-accept_web", 8080, ENDS, new Clock(), failed::add);
+
+        refusals.accept("1001");
+
+        assertThat(failed).hasSize(1);
+        assertThat(elsewhere).hasContent("marker");
+    }
+
+    @Test
+    void theCloseCarriesTheRefusalsNotJournaledWhenTheFloodStops() throws IOException {
+        final Path journal = dir.resolve("state").resolve("ports.log");
+        final PortForward.Refusals refusals =
+                new PortForward.Refusals(
+                        journal, "porelo-accept_web", 8080, ENDS, new Clock(), ex -> {});
+        for (int each = 0; each < 5; each++) {
+            refusals.accept("1001");
+        }
+
+        PortForward.journal(
+                journal,
+                PortForward.closedLine(
+                        "porelo-accept_web", 8080, ENDS, refusals.drain(), "signal"));
+
+        assertThat(Files.readAllLines(journal))
+                .satisfiesExactly(
+                        refused -> assertThat(refused).endsWith(" peer=1001 unjournaled=0"),
+                        closed ->
+                                assertThat(closed)
+                                        .contains(" closed ")
+                                        .contains(" task=porelo-accept_web ")
+                                        .endsWith(" unjournaled=4 via=signal"));
+        assertThat(refusals.drain()).as("counted once").isZero();
+    }
+
+    @Test
+    void aCloseWithItsCountStillClosesTheOpenedForward() throws IOException {
+        final Path journal = dir.resolve("state").resolve("ports.log");
+        PortForward.journal(
+                journal, PortForward.line("opened", "porelo-accept_web", 8080, ENDS, "task port"));
+        PortForward.journal(
+                journal, PortForward.closedLine("porelo-accept_web", 8080, ENDS, 3, "signal"));
+
+        assertThat(PortForward.unclosed(journal, "porelo-accept_web", 8080)).isEmpty();
+    }
 }
