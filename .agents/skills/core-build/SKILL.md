@@ -28,6 +28,9 @@ description: porelo (core) build and publishing rules. Use when building, packag
   -pl core,shield,vault -am verify` fails on one the tests made that is not registered, and
   `-Dporelo.ffm.update=true` records it; the changed `reachability-metadata.json` goes into the commit that adds or
   changes the downcall.
+- **A library proves its own native metadata**: a `Native*Test` class, `porelo.native.test.skip` set to `false` in its
+  pom, run with `./mvnw -s settings.xml -Pnative-test -pl <module> clean verify`; `doc/build-details.md` says how its
+  entries are recorded and what `porelo.native.test.exact` does.
 - **Two files are shell, since they run where there is no Java yet**:
   - `selinux/install-selinux-policy.sh` loads the shipped SELinux module, run once by an administrator;
   - `dist/dist-setup/porelo-setup.sh` prepares a machine that has nothing installed, run as root, and is also shipped

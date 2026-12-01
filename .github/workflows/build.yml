@@ -125,6 +125,26 @@ jobs:
               with:
                   key: ${{ steps.pinned-jdk.outputs.maven-cache-key }}
 
+    # Each library's own native test: an image of the module's Native*Test classes with only the metadata its jars
+    # ship. A library whose metadata misses what its users reach fails here, not in somebody's image.
+    native-tests:
+        name: Native tests of the libraries
+        runs-on: ubuntu-24.04
+        # About twenty images in quick build mode.
+        timeout-minutes: 60
+        if: ${{ !(github.event_name == 'workflow_dispatch' && github.event.inputs.publish_only == 'true') }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: The pinned GraalVM
+              uses: ./.github/actions/pinned-jdk
+
+            # test, not verify: the Build job packages and checks the reactor; this job needs only the images.
+            - name: Build and run the native tests
+              run: ./mvnw -B -U -s settings.xml -Pnative-test test
+
     # Before anything is rented: a run of this repository that already proved this commit's tree on both legs - a
     # squash merge of a branch that is up to date with main gives main that branch's tree - from a push, a dispatch
     # or a schedule, at most a day old. Then the legs are taken from it and said so, and nothing is rented.
@@ -308,12 +328,12 @@ jobs:
         runs-on: ubuntu-24.04
         # Allow two three-minute Ubuntu attempts and ten minutes for Debian when apt archives are slow.
         timeout-minutes: 45
-        needs: [build, proven, legs, native]
+        needs: [build, native-tests, proven, legs, native]
         # With the legs passed, or taken from a proof and the binaries built on the runner.
         # A forge that publishes no packages deploys jars after the Build alone. A dispatch on main with publish_only
         # publishes after the native binaries alone, with no test run.
         if: >-
-            !cancelled() && ((needs.build.result == 'success'
+            !cancelled() && ((needs.build.result == 'success' && needs.native-tests.result == 'success'
                 && (needs.legs.result == 'success'
                     || (needs.proven.outputs.proven == 'yes' && needs.native.result == 'success')
                     || vars.PORELO_PUBLISH == 'false')

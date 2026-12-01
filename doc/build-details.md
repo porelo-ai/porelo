@@ -91,6 +91,20 @@ registrations are generated from a test run rather than maintained by hand.
 The check is `porelo-ffm-check`, the exec plugin's dependency, and CI runs it. With `-Dporelo.ffm.update=true` it
 writes what the run found into `reachability-metadata.json`, which is kept beside the code that makes the downcall.
 
+### Native tests of the libraries
+
+A library whose types or resources are reached dynamically ships its metadata in its own jar, under
+`META-INF/native-image/org.fuin.porelo/<artifactId>/`, and proves it with a native test of its own: a class named
+`Native*Test` that runs on the JVM with the module's other tests and, with `-Pnative-test`, in an image built from the
+module's test class path alone, so no other module's hints can cover a gap. A module turns its image on with
+`porelo.native.test.skip` set to `false`. A registration missing in the packages `porelo.native.test.exact` names ends
+the image (`--exact-reachability-metadata`, `-XX:MissingRegistrationReportingMode=Exit`); a module whose library makes
+the dynamic access for it, such as picocli, adds that library's package. The entries are recorded with the tracing
+agent (`-Pnative-test -Dagent=true -Dporelo.native.test.skip=true -Dtest=<classes> test`, output under
+`target/native/agent-output/test/`) and kept to what the module's own code reaches. Every run of a native test starts
+with `clean`, since the image takes every test id left in `target/`. CI runs `./mvnw -Pnative-test test` over the
+reactor in its own job, which Publish waits for.
+
 ### Packages
 
 Produces a `.deb` and an `.rpm` for Porelo itself, in `dist/dist-deb/target` and

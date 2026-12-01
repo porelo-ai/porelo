@@ -89,6 +89,10 @@
         <porelo.snapshot.suffix></porelo.snapshot.suffix>
         <!-- The FFM check runs only in a module whose ffm-check profile turns it on. -->
         <porelo.ffm.skip>true</porelo.ffm.skip>
+        <!-- native-test builds an image only in a module that turns this off; doc/build-details.md, native tests. -->
+        <porelo.native.test.skip>true</porelo.native.test.skip>
+        <!-- The packages whose missing registration ends a native test's image; JUnit's own discovery is not one. -->
+        <porelo.native.test.exact>org.fuin.porelo</porelo.native.test.exact>
         <!-- The CPU check runs only in a native profile, which names its images here and turns it on. -->
         <porelo.cpu.skip>true</porelo.cpu.skip>
         <!-- The tests too slow for a run of the touched modules; the whole suite turns the profile 'whole' on, which runs them.
@@ -965,6 +969,54 @@
             <properties>
                 <porelo.tests.excluded>second-account</porelo.tests.excluded>
             </properties>
+        </profile>
+        <profile>
+            <!-- A library's own native test, Native*Test in an image of the module's test class path alone. -->
+            <id>native-test</id>
+            <dependencies>
+                <dependency>
+                    <groupId>org.junit.platform</groupId>
+                    <artifactId>junit-platform-launcher</artifactId>
+                    <scope>test</scope>
+                </dependency>
+            </dependencies>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <configuration>
+                            <includes>
+                                <include>**/Native*Test.java</include>
+                            </includes>
+                        </configuration>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.graalvm.buildtools</groupId>
+                        <artifactId>native-maven-plugin</artifactId>
+                        <extensions>true</extensions>
+                        <executions>
+                            <execution>
+                                <id>native-test</id>
+                                <phase>test</phase>
+                                <goals>
+                                    <goal>test</goal>
+                                </goals>
+                                <configuration>
+                                    <skipNativeTests>${porelo.native.test.skip}</skipNativeTests>
+                                    <quickBuild>true</quickBuild>
+                                    <buildArgs combine.children="append">
+                                        <buildArg>--exact-reachability-metadata=${porelo.native.test.exact}</buildArg>
+                                    </buildArgs>
+                                    <runtimeArgs>
+                                        <runtimeArg>-XX:MissingRegistrationReportingMode=Exit</runtimeArg>
+                                    </runtimeArgs>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
         </profile>
         <profile>
             <!-- A change to documents: only the tests that read them, tagged so. -->

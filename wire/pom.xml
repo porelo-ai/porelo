@@ -30,6 +30,7 @@
              porelo-agent-api's pom names it, so resolving the agent API needs it too. -->
         <maven.deploy.skip>false</maven.deploy.skip>
         <skipPublishing>false</skipPublishing>
+        <porelo.native.test.skip>false</porelo.native.test.skip>
     </properties>
 
     <build>
