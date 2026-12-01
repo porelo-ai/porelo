@@ -41,7 +41,7 @@ Feature: A task reads another task's push where it waits at the gate
             """
         When a script runs "porelo gate comments author --project readpush"
         Then it exits zero
-        And its output has a line matching "task porelo-readpush_reader  notes.txt  new 3-3"
+        And its output has a line matching "task porelo-readpush_reader  notes.txt  new 3-3(  unsigned)?"
         And its output contains "Why does three follow two here?"
         When a script runs "porelo gate held {task}" about the task
         Then it exits zero
@@ -57,7 +57,7 @@ Feature: A task reads another task's push where it waits at the gate
         Then it exits zero
         And within 120 seconds this script exits zero:
             """
-            porelo gate comments conversedpush --project conversedpush | grep -q '^  task porelo-conversedpush_reviewer  notes.txt  new 3-3$'
+            porelo gate comments conversedpush --project conversedpush | grep -qE '^  task porelo-conversedpush_reviewer  notes.txt  new 3-3(  unsigned)?$'
             """
         When a script runs "porelo gate comments conversedpush --project conversedpush"
         Then it exits zero
@@ -72,7 +72,7 @@ Feature: A task reads another task's push where it waits at the gate
             """
         When a script runs "porelo gate comments conversedpush --project conversedpush"
         Then it exits zero
-        And its output has a line matching "task conversedpush  replies"
+        And its output has a line matching "task conversedpush  replies(  unsigned)?"
         When in its next run the stub agent replies to every open thread it is given
         And the task "reviewer" is run in "conversedpush" at the waiting push of "conversedpush" for the stub agent with the rights "reply, openThreads"
         Then it exits zero
@@ -81,7 +81,7 @@ Feature: A task reads another task's push where it waits at the gate
         And the task was given "Three follows two because the file lists the numbers in order."
         And within 120 seconds this script exits zero:
             """
-            porelo gate comments conversedpush --project conversedpush | grep -q '^  task porelo-conversedpush_reviewer  replies$'
+            porelo gate comments conversedpush --project conversedpush | grep -qE '^  task porelo-conversedpush_reviewer  replies(  unsigned)?$'
             """
         When a script runs "porelo gate comments conversedpush --project conversedpush"
         Then it exits zero
@@ -140,7 +140,7 @@ Feature: A task reads another task's push where it waits at the gate
         When a script runs "porelo gate comments author --project readreply"
         Then it exits zero
         And its output has a line matching "owner account  notes.txt  new 2-2"
-        And its output has a line matching "task porelo-readreply_reader  replies"
+        And its output has a line matching "task porelo-readreply_reader  replies(  unsigned)?"
         And its output contains "Two stays; it is the middle line."
         When a script runs "porelo gate held {task}" about the task
         Then it exits zero
@@ -162,11 +162,11 @@ Feature: A task reads another task's push where it waits at the gate
         Then it exits zero
         Then within 120 seconds this script exits zero:
             """
-            porelo gate comments author --project readresolve | grep -q '  resolved by task porelo-readresolve_resolving$'
+            porelo gate comments author --project readresolve | grep -qE '  resolved by task porelo-readresolve_resolving(  unsigned)?$'
             """
         When a script runs "porelo gate comments author --project readresolve"
         Then it exits zero
-        And its output has a line matching "thread [0-9a-f-]+  resolved by task porelo-readresolve_resolving"
+        And its output has a line matching "thread [0-9a-f-]+  resolved by task porelo-readresolve_resolving(  unsigned)?"
         When a script runs "porelo gate held {task}" about the task
         Then it exits zero
         And its output contains "nothing held"

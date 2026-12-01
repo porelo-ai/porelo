@@ -494,6 +494,12 @@ public final class Leg {
         suite(repository, address, hostKey, credential, Map.of(), passes.getLast());
     }
 
+    /**
+     * Ends a pass at its first failed scenario, so the leg's job turns red minutes after the fault
+     * rather than at the suite's end: a running job's log is not served, only its end is seen.
+     */
+    static final String FAIL_FAST = "-Dporelo.acceptance.failFast=true";
+
     /** Keeps transient host services ahead of any scenario that reboots the machine. */
     static List<List<String>> suitePasses(List<String> users) {
         return List.of(
@@ -501,10 +507,12 @@ public final class Leg {
                         "-Dporelo.acceptance.users=" + String.join(",", users),
                         "-Dporelo.acceptance.parallel=true",
                         "-Dporelo.acceptance.parallelism=" + users.size(),
-                        "-Dcucumber.filter.tags=" + MACHINE_WIDE_EXCLUDED),
+                        "-Dcucumber.filter.tags=" + MACHINE_WIDE_EXCLUDED,
+                        FAIL_FAST),
                 List.of(
                         "-Dcucumber.filter.tags=" + MACHINE_WIDE + " and not " + PACKAGE_ONLY,
-                        "-Dporelo.acceptance.report=" + RESTART_REPORT));
+                        "-Dporelo.acceptance.report=" + RESTART_REPORT,
+                        FAIL_FAST));
     }
 
     /** Gives readiness only to the process that runs the prepared scenarios. */

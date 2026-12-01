@@ -108,6 +108,9 @@ class HostServicesTest {
                     .contains(
                             "-Dcucumber.filter.tags=@restart and not @machine-package",
                             "-Dporelo.acceptance.report=" + Leg.RESTART_REPORT);
+            assertThat(passes)
+                    .as("each pass ends at its first failed scenario")
+                    .allSatisfy(pass -> assertThat(pass).contains(Leg.FAIL_FAST));
         }
     }
 

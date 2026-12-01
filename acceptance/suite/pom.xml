@@ -32,6 +32,8 @@
         <!-- Features at a time; more than one needs as many accounts in porelo.acceptance.users. -->
         <porelo.acceptance.parallelism>1</porelo.acceptance.parallelism>
         <porelo.acceptance.parallel>false</porelo.acceptance.parallel>
+        <!-- true ends the run at its first failed scenario; the legs set it, a run by hand wants every fault. -->
+        <porelo.acceptance.failFast>false</porelo.acceptance.failFast>
         <!-- Package replacement has its own disposable account and pinned inputs, and the pull request on
              GitHub or Forgejo a test identity; select each explicitly. -->
         <cucumber.filter.tags>not @upgrade and not @github and not @forgejo</cucumber.filter.tags>
@@ -97,6 +99,7 @@
                         <porelo.acceptance.as>${porelo.acceptance.as}</porelo.acceptance.as>
                         <porelo.acceptance.key>${porelo.acceptance.key}</porelo.acceptance.key>
                         <porelo.acceptance.users>${porelo.acceptance.users}</porelo.acceptance.users>
+                        <porelo.acceptance.failFast>${porelo.acceptance.failFast}</porelo.acceptance.failFast>
                         <!-- A feature's scenarios in order on one thread, so it keeps its account;
                              features beside each other, each on a thread and account of its own. -->
                         <cucumber.execution.parallel.enabled>${porelo.acceptance.parallel}</cucumber.execution.parallel.enabled>

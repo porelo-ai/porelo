@@ -61,7 +61,7 @@ Feature: A port of a task, on this machine's loopback only
                 case "$addr" in *:*) url="http://[$addr]:18080/marker.txt" ;; *) url="http://$addr:18080/marker.txt" ;; esac
                 if curl -fsS --max-time 5 "$url" >/dev/null 2>&1; then echo "answered on $addr"; else echo "refused on $addr"; fi
             done
-            ss -ltnH 'sport = :18080' | awk '{print $4}' | sort | tr '\n' ' ' | sed 's/^/listening: /'; echo
+            ss -ltnH 'sport = :18080' | awk '{print $4}' | LC_ALL=C sort | tr '\n' ' ' | sed 's/^/listening: /'; echo
             """
         Then its output contains "refused on "
         And its output does not contain "answered on "

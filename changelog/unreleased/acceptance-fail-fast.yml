@@ -1,0 +1,2 @@
+title: The acceptance kit ends a run at its first failed scenario when `porelo.acceptance.failFast` is `true`, skipping each scenario that starts after it and naming the one that failed; the build's legs turn it on, a run by hand leaves it off
+type: added
