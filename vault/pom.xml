@@ -18,6 +18,7 @@
     <properties>
         <!-- A JVM per class at a time: this module's tests share nothing across JVMs. -->
         <forkCount>4</forkCount>
+        <porelo.native.test.skip>false</porelo.native.test.skip>
     </properties>
 
     <dependencies>
@@ -79,9 +80,7 @@
 
     <profiles>
 
-        <!-- Runs the tests under the tracing agent, which records the libkeyutils downcalls the
-             kernel-keyring tier makes. Unlike the netlink calls in porelo-shield these are
-             observable: binding a key needs no capability a test process lacks. -->
+        <!-- Runs the tests under the tracing agent, which records the libkeyutils downcalls the kernel-keyring tier makes. -->
 
         <profile>
             <id>native</id>

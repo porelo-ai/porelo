@@ -15,6 +15,10 @@
     <name>Porelo Shield</name>
     <description>Porelo - Egress control and audit (SHIELD)</description>
 
+    <properties>
+        <porelo.native.test.skip>false</porelo.native.test.skip>
+    </properties>
+
     <dependencies>
 
         <!-- compile -->
@@ -46,9 +50,7 @@
 
     <profiles>
 
-        <!-- Runs the tests under the tracing agent. The netlink downcalls cannot be observed this
-             way - binding NFLOG needs CAP_NET_ADMIN - so they are registered by hand in
-             src/main/resources; the check script treats the committed set as a superset. -->
+        <!-- Runs the tests under the tracing agent, which records the netlink downcalls even where the kernel refuses the NFLOG bind for want of CAP_NET_ADMIN. -->
 
         <profile>
             <id>native</id>

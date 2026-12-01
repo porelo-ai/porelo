@@ -15,6 +15,10 @@
     <name>Porelo Core</name>
     <description>Porelo - Domain model and config stack (CORE)</description>
 
+    <properties>
+        <porelo.native.test.skip>false</porelo.native.test.skip>
+    </properties>
+
     <dependencies>
 
         <!-- compile -->

@@ -1,10 +1,8 @@
 {
   "comment": [
-    "Written by hand, not generated. Binding an NFLOG group needs CAP_NET_ADMIN in the owning",
-    "user namespace, which a test process does not have, so the tracing agent never observes",
-    "these downcalls. The FFM check (porelo-ffm-check) treats the committed set as a superset",
-    "of what the agent records, so it will not delete them.",
-    "Verified by running the native binary inside a container network namespace."
+    "Recorded with the tracing agent from the tests. Binding an NFLOG group needs CAP_NET_ADMIN,",
+    "which a test account lacks: the kernel answers the bind with a refusal, read by recv, so every",
+    "downcall is still made and recorded. NativeNflogTest makes them in an image built with this file."
   ],
   "foreign": {
     "downcalls": [
