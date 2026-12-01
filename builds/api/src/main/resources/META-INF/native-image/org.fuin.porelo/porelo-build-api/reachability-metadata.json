@@ -2,8 +2,9 @@
   "comment": [
     "SarifReading binds a review document to java-sarif's model with Jackson, which reaches every",
     "class of the model reflectively, and java-sarif ships no metadata of its own. SarifReading",
-    "also loads the two bundled profile schemas as resources. SarifReadingMetadataTest holds",
-    "this file to the model's classes and the schemas."
+    "also loads the three bundled profile schemas as resources. SarifReadingMetadataTest holds",
+    "this file to the model's classes and the schemas. BuildServer and ReviewMethods read the two",
+    "interface descriptions as resources; InterfaceDescriptionMetadataTest holds them here."
   ],
   "reflection": [
     {
@@ -500,6 +501,12 @@
     }
   ],
   "resources": [
+    {
+      "glob": "org/fuin/porelo/build/api/org.fuin.porelo.Build2.varlink"
+    },
+    {
+      "glob": "org/fuin/porelo/build/api/org.fuin.porelo.Review1.varlink"
+    },
     {
       "glob": "org/fuin/porelo/build/api/review/review-profile-1.schema.json"
     },

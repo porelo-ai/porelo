@@ -1,0 +1,2 @@
+title: porelo-build-api and porelo-ecosystem-api ship the resource metadata for their interface descriptions (`org.fuin.porelo.Build2`, `org.fuin.porelo.Review1`, `org.fuin.porelo.Ecosystem1`) in their jars, so a build reader, an ecosystem plugin or an adapter built as a native image no longer relies on the builder finding those files by itself
+type: changed

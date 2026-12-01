@@ -1,0 +1,11 @@
+{
+  "comment": [
+    "EcosystemServer reads its interface description as a resource; InterfaceDescriptionMetadataTest",
+    "holds it here, so no plugin relies on the builder resolving the name by itself."
+  ],
+  "resources": [
+    {
+      "glob": "org/fuin/porelo/ecosystem/api/org.fuin.porelo.Ecosystem1.varlink"
+    }
+  ]
+}
