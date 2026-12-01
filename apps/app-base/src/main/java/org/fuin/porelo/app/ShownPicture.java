@@ -27,8 +27,8 @@ public final class ShownPicture {
     /**
      * What the bytes were read as.
      *
-     * @param kind png, jpeg, webp or gif as its bytes were read, kept or not; otherwise svg, html
-     *     or unknown.
+     * @param kind png, jpeg, webp or gif as its bytes were read, kept or not; svg, kept only once
+     *     {@link ShownSvg#clean} wrote it anew; otherwise html or unknown.
      * @param width Width in pixels, or {@code null} when not kept.
      * @param height Height in pixels, or {@code null} when not kept.
      */

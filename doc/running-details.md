@@ -592,14 +592,17 @@ one the endpoint does not have. The project file's `mcp` section stays the upper
   [`limits.shown`](project-file.md#limits) above 0, can show its person a picture with
   `Show(task: CONTAINER, path: ...)`: a file in its `/workspace`, by an absolute path under it or one relative
   to it. Porelo reads it in the container as the agent's user, through no link at all, at most
-  `limits.shown_bytes` of it, and keeps a copy only when its bytes are a PNG, JPEG, WebP or GIF; an SVG is
-  refused until Porelo cleans SVGs. It answers the picture's number in the sequence of the task's name.
+  `limits.shown_bytes` of it, and keeps a copy only when its bytes are a PNG, JPEG, WebP, GIF or SVG. An SVG
+  is parsed on the host and written anew from an allowlist, and only that cleaned SVG is kept; see
+  [what a shown SVG can hold](security.md#what-a-shown-svg-can-hold). It answers the picture's number in the
+  sequence of the task's name.
 - An endpoint without `Show` does not carry the method at all. A path with `..`, outside the workspace or
   through a link is refused with `FileNameRefused`; a file of another kind with `NotAPicture`, naming what
-  its bytes were read as; so is a picture whose header states more than 16384 pixels a side or 100000000 in
-  all, or whose bytes end with its header, naming its kind; a larger one with `PictureTooLarge`; a project
-  that allows none with `NotAllowed` naming `limits.shown`; a call naming another task with `NotItsOwn`.
-  Past `limits.shown` the oldest picture is pushed out.
+  its bytes were read as, `svg` for an SVG Porelo refuses to clean; so is a picture whose header states more
+  than 16384 pixels a side or 100000000 in all, or whose bytes end with its header, naming its kind; a larger
+  one, or an SVG larger once cleaned, with `PictureTooLarge`; a project that allows none with `NotAllowed`
+  naming `limits.shown`; a call naming another task with `NotItsOwn`. Past `limits.shown` the oldest picture
+  is pushed out.
 - Porelo keeps its copies on the host with the task's work records, outside the task's mounts, also after
   the task is removed: neither `porelo task remove` nor `records.kept_days` removes them, only
   `limits.shown` pushes them out. What a person opens is always Porelo's copy, named by Porelo's number;

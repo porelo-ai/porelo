@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -24,7 +25,18 @@ class TaskShownTest {
 
     private static final ShownPicture.Read READ = new ShownPicture.Read("png", 1, 1);
 
-    private static final byte[] BYTES = {1, 2, 3};
+    /** A PNG's header stating 1 x 1, padded past it. */
+    private static final byte[] BYTES = png();
+
+    private static byte[] png() {
+        final byte[] png = new byte[45];
+        final byte[] head = {
+            (byte) 0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 'I', 'H', 'D', 'R'
+        };
+        System.arraycopy(head, 0, png, 0, head.length);
+        ByteBuffer.wrap(png, 16, 8).putInt(1).putInt(1);
+        return png;
+    }
 
     @TempDir Path dir;
 
@@ -52,7 +64,7 @@ class TaskShownTest {
     }
 
     private static TaskShown.Draft keep(final TaskShown store, final int most) throws IOException {
-        return store.keep(TASK, ID, READ, BYTES, "a.png", most);
+        return store.keep(TASK, ID, TaskShown.check(READ, BYTES), "a.png", most);
     }
 
     private List<String> files() throws IOException {

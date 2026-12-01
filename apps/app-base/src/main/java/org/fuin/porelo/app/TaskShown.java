@@ -161,13 +161,55 @@ public record TaskShown(PoreloPaths paths) {
     private record Index(List<Draft> lines, int unreadable) {}
 
     /**
+     * A picture checked to be one Porelo keeps; made by {@link #check} alone, before any lock is
+     * taken.
+     */
+    public static final class Checked {
+
+        private final ShownPicture.Read read;
+        private final byte[] bytes;
+
+        private Checked(final ShownPicture.Read read, final byte[] bytes) {
+            this.read = read;
+            this.bytes = bytes;
+        }
+
+        /**
+         * Returns what the bytes are.
+         *
+         * @return Their kind and size.
+         */
+        public ShownPicture.Read read() {
+            return read;
+        }
+    }
+
+    /**
+     * Checks that the bytes are a picture Porelo keeps and are what {@code read} says: a raster
+     * kind read again from the bytes alone, an svg only as {@link ShownSvg#clean} wrote it.
+     *
+     * @param read What the bytes were read as.
+     * @param bytes The picture; for an svg, the cleaned bytes. Handed over, not copied: the caller
+     *     changes them no more.
+     * @return The checked picture.
+     * @throws IllegalArgumentException If they are not.
+     */
+    public static Checked check(final ShownPicture.Read read, final byte[] bytes) {
+        final boolean raster = read.kept() && ShownPicture.read(bytes).equals(read);
+        // An SVG only as the cleaner wrote it: cleaning it again gives the same bytes and size.
+        if (!(raster || ShownSvg.isClean(bytes, read))) {
+            throw new IllegalArgumentException("not a picture Porelo keeps: " + read.kind());
+        }
+        return new Checked(read, bytes);
+    }
+
+    /**
      * Keeps one more picture of the task's, numbered next in the name's sequence, pushing out the
      * oldest past the bound.
      *
      * @param container The task.
      * @param id The recorded id of its container.
-     * @param read What the bytes were read as; only a kept kind is taken.
-     * @param bytes The picture.
+     * @param picture The picture as {@link #check} checked it; its SHA-256 is recorded.
      * @param name The agent's file name as display text.
      * @param most The most pictures the name keeps, at least 1.
      * @return The picture as kept.
@@ -178,17 +220,18 @@ public record TaskShown(PoreloPaths paths) {
     public Draft keep(
             final String container,
             final String id,
-            final ShownPicture.Read read,
-            final byte[] bytes,
+            final Checked picture,
             final String name,
             final int most)
             throws IOException {
         if (!CONTAINER.matcher(id).matches()) {
             throw new IllegalArgumentException("not a container id: " + id);
         }
-        if (!read.kept() || most < 1) {
-            throw new IllegalArgumentException("not a picture Porelo keeps: " + read.kind());
+        if (most < 1) {
+            throw new IllegalArgumentException("keeps no picture: " + most);
         }
+        final ShownPicture.Read read = picture.read;
+        final byte[] bytes = picture.bytes;
         final Path directory = directory(container);
         return locked(
                 () -> {

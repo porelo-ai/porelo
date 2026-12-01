@@ -194,7 +194,7 @@ limits:
                    # approval forwards, 10s to 1h
   reports: 0       # the most reports one task may hand back with Report; 0 for none, at most 100
   shown: 0         # the most pictures kept of one task's Show; past it the oldest goes; 0 for none, at most 100
-  shown_bytes: 8m  # the largest picture a task may show, at most 32m
+  shown_bytes: 8m  # the largest picture a task may show, an SVG also once cleaned, at most 32m
 
 # Optional. Whom the project's tasks may write to. Tasks of one project reach each other by task
 # name without being listed, and a project with a conversation has 'people', the people in it,

@@ -1,0 +1,2 @@
+title: "A task can show its person an SVG with `Show`: Porelo parses it on the host and keeps, numbers and hands on only an SVG written anew from an allowlist, with no script, event handler, foreignObject, style element, link, animation or reference outside the file, and refuses one with a DOCTYPE, an entity, a processing instruction, more than 10,000 elements or a depth over 64 with `NotAPicture`"
+type: added

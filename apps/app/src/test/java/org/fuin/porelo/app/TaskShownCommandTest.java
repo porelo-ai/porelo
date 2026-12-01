@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -37,6 +38,19 @@ class TaskShownCommandTest {
     }
 
     /** What one run of the command line wrote, and its exit code. */
+    /** A PNG's header stating 1 x 1, padded past it. */
+    private static final byte[] PNG = png();
+
+    private static byte[] png() {
+        final byte[] png = new byte[45];
+        final byte[] head = {
+            (byte) 0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 'I', 'H', 'D', 'R'
+        };
+        System.arraycopy(head, 0, png, 0, head.length);
+        ByteBuffer.wrap(png, 16, 8).putInt(1).putInt(1);
+        return png;
+    }
+
     private record Ran(int code, String out, String err) {}
 
     private static Ran run(final PoreloContext context, final String... arguments) {
@@ -54,8 +68,7 @@ class TaskShownCommandTest {
                 .keep(
                         TASK,
                         ID,
-                        new ShownPicture.Read("png", 1, 1),
-                        new byte[] {1, 2, 3},
+                        TaskShown.check(new ShownPicture.Read("png", 1, 1), PNG),
                         "a.png",
                         5);
     }
@@ -91,7 +104,7 @@ class TaskShownCommandTest {
         assertThat(first.code()).as("saved: " + first.err()).isZero();
         assertThat(Files.readAllBytes(save.resolve(TASK + "-1.png")))
                 .as("Porelo's copy")
-                .isEqualTo(new byte[] {1, 2, 3});
+                .isEqualTo(PNG);
 
         Files.writeString(save.resolve(TASK + "-1.png"), "the person's own");
         final Ran again = run(context, "task", "shown", TASK, "--save", save.toString());

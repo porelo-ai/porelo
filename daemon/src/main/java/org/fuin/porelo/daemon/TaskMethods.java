@@ -380,10 +380,35 @@ final class TaskMethods {
                                     + "' lets a task show no pictures: limits.shown is 0, the"
                                     + " default"));
         }
-        final byte[] bytes = taken(context, task, path, limits.shownBytes(), name);
-        final org.fuin.porelo.app.ShownPicture.Read read =
-                org.fuin.porelo.app.ShownPicture.read(bytes);
-        if (!read.kept()) {
+        final byte[] taken = taken(context, task, path, limits.shownBytes(), name);
+        final org.fuin.porelo.app.ShownPicture.Read seen =
+                org.fuin.porelo.app.ShownPicture.read(taken);
+        final byte[] bytes;
+        final org.fuin.porelo.app.ShownPicture.Read read;
+        if ("svg".equals(seen.kind())) {
+            // Only the SVG written anew from the allowlist is kept, numbered and handed on.
+            final org.fuin.porelo.app.ShownSvg.Outcome outcome =
+                    org.fuin.porelo.app.ShownSvg.clean(taken, limits.shownBytes());
+            if (outcome instanceof org.fuin.porelo.app.ShownSvg.TooLarge) {
+                throw new VarlinkException(
+                        INTERFACE + ".PictureTooLarge", Map.of("limit", limits.shownBytes()));
+            }
+            if (!(outcome instanceof org.fuin.porelo.app.ShownSvg.Cleaned cleaned)) {
+                throw new VarlinkException(INTERFACE + ".NotAPicture", Map.of("kind", "svg"));
+            }
+            bytes = cleaned.bytes();
+            read = cleaned.read();
+        } else if (seen.kept()) {
+            bytes = taken;
+            read = seen;
+        } else {
+            throw new VarlinkException(INTERFACE + ".NotAPicture", Map.of("kind", seen.kind()));
+        }
+        // Checked here, outside the lock: a picture refused is never taken for a task gone.
+        final org.fuin.porelo.app.TaskShown.Checked picture;
+        try {
+            picture = org.fuin.porelo.app.TaskShown.check(read, bytes);
+        } catch (IllegalArgumentException notKept) {
             throw new VarlinkException(INTERFACE + ".NotAPicture", Map.of("kind", read.kind()));
         }
         final String incarnation = found.identity().recordedId();
@@ -406,11 +431,12 @@ final class TaskMethods {
                                                 .keep(
                                                         task,
                                                         now.identity().recordedId(),
-                                                        read,
-                                                        bytes,
+                                                        picture,
                                                         name,
                                                         limits.shown());
                                     } catch (IllegalArgumentException noContainer) {
+                                        // Only an id or a name keep does not take: the picture
+                                        // was checked above, before the lock.
                                         return Boolean.FALSE;
                                     }
                                 });

@@ -198,6 +198,38 @@ token - and the agent holds that token. What it can make the gate do is bounded:
 An agent that sends requests in a loop or pushes as much as it can slows down its own gate and
 nothing else.
 
+### What a shown SVG can hold
+
+A task can show its person a picture with `Show` (see [running tasks](running-details.md#shown-pictures)).
+An SVG is a document a viewer runs, so Porelo never hands on the agent's bytes: it parses the SVG on the
+host and writes it anew from what it allows, and keeps, numbers and hands on only that cleaned SVG. Its
+`size` and `sha256` are those of the cleaned bytes.
+
+- **Refused whole** with `NotAPicture` naming `svg`: XML other than 1.0, a DOCTYPE, an entity of its own,
+  a processing instruction other than the XML declaration, a character XML 1.0 does not allow, more than
+  10,000 elements, a depth over 64, a root that is no SVG `svg`, and anything that is no well-formed XML.
+  The parser reads no DTD and fetches nothing.
+- **Refused as too costly to draw**: `use` elements whose `#id` references, followed through the drawing,
+  add more than 10,000 instances or lead back to themselves; a root `width`, `height` or `viewBox` side over
+  16,384 pixels; `numOctaves` or a convolution's `order` over 10; a blur's `stdDeviation` or a morphology's
+  `radius` over 1,000.
+- **Bounded while written**: the cleaned SVG is written into a buffer of at most `limits.shown_bytes` and
+  answers `PictureTooLarge` the moment it passes it.
+- **Kept**: SVG's structural, shape, text, gradient, pattern, clip, mask, marker and filter elements, an
+  `image`, and their geometry, presentation and accessibility attributes, written as UTF-8 with no DOCTYPE.
+  Its size in pixels is read from the root's `width` and `height`, else from its `viewBox`.
+- **Removed**, an element with its whole subtree: `script`, `foreignObject`, `style`, `a`, every animation
+  element (`set`, `animate` and the others), `feImage`, every element of another namespace, and every
+  attribute not allowed, the event handlers (`onload`, `onclick`, ...) among them.
+- **References**: an `href` or `xlink:href` stays on an `image` only as a `data:` URI of a PNG, JPEG, WebP
+  or GIF whose bytes are that kind, and on every other element only as a local `#id`. A value calls only color, transform and filter functions, and `url()`
+  only as `url(#id)`; a value with a CSS escape, comment or at-rule is removed. A `style` attribute stays only
+  when each of its declarations sets a presentation property by the same rule.
+
+Nothing in a kept SVG runs, and nothing in it reaches outside the file. A shown SVG is displayed as an
+image, or in a sandbox of its own, and never inlined into a page's DOM, where its ids and classes would
+meet the page's own.
+
 ## The firewall
 
 - Each task container has its own packet filter.

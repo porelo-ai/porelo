@@ -308,6 +308,125 @@ class TaskShowMethodsTest {
     }
 
     @Test
+    void anSvgIsKeptOnlyAsCleanedAndItsHashIsThatOfTheCleanedBytes() throws Exception {
+        final PoreloContext context = context();
+        project("limits:\n  shown: 3\n", "Show");
+        Files.writeString(
+                workspace.resolve("chart.svg"),
+                "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40\" height=\"30\">"
+                        + "<script>console.log('marker')</script>"
+                        + "<rect width=\"10\" height=\"10\" onclick=\"console.log('marker')\"/>"
+                        + "</svg>");
+        asTheTask(
+                context,
+                TASK,
+                client ->
+                        assertThat(client.call(SHOW, show(TASK, "chart.svg")))
+                                .as("kept as the first picture")
+                                .containsEntry("number", 1L));
+        asThePerson(
+                context,
+                client -> {
+                    final Map<String, Object> answer = client.call(SHOWN, Map.of("task", TASK));
+                    assertThat(drafts(answer)).as("one kept").hasSize(1);
+                    final Map<String, Object> draft = draft(drafts(answer).getFirst());
+                    assertThat(draft)
+                            .as("an svg of its stated size")
+                            .containsEntry("kind", "svg")
+                            .containsEntry("width", 40L)
+                            .containsEntry("height", 30L)
+                            .containsEntry("name", "chart.svg");
+                    final Map<String, Object> part =
+                            client.call(CONTENT, Map.of("task", TASK, "number", 1));
+                    assertThat(part).as("in one part").containsEntry("more", false);
+                    final byte[] kept = Base64.getDecoder().decode((String) part.get("data"));
+                    assertThat(new String(kept, StandardCharsets.UTF_8))
+                            .as("the cleaned svg, its drawing kept")
+                            .contains("<rect width=\"10\" height=\"10\"/>")
+                            .doesNotContain("script")
+                            .doesNotContain("onclick")
+                            .doesNotContain("marker");
+                    assertThat(draft)
+                            .as("size and hash of the cleaned bytes")
+                            .containsEntry("size", (long) kept.length)
+                            .containsEntry(
+                                    "sha256",
+                                    java.util.HexFormat.of()
+                                            .formatHex(
+                                                    java.security.MessageDigest.getInstance(
+                                                                    "SHA-256")
+                                                            .digest(kept)));
+                });
+    }
+
+    @Test
+    void anSvgLargerOnceCleanedIsRefusedByTheBoundAndNothingIsKept() throws Exception {
+        final PoreloContext context = context();
+        project("limits:\n  shown: 3\n  shown_bytes: 1k\n", "Show");
+        // 900 quotes fit the bound; written as &quot; they are six bytes each.
+        Files.writeString(
+                workspace.resolve("quotes.svg"),
+                "<svg xmlns=\"http://www.w3.org/2000/svg\" id='" + "\"".repeat(900) + "'/>");
+        assertThat(Files.size(workspace.resolve("quotes.svg")))
+                .as("within the bound as shown")
+                .isLessThan(1024);
+        asTheTask(
+                context,
+                TASK,
+                client -> {
+                    final Throwable thrown =
+                            org.assertj.core.api.Assertions.catchThrowable(
+                                    () -> client.call(SHOW, show(TASK, "quotes.svg")));
+                    refused(thrown, "PictureTooLarge");
+                    assertThat(((VarlinkException) thrown).getParameters())
+                            .as("the bound")
+                            .containsEntry("limit", 1024L);
+                });
+        asThePerson(
+                context,
+                client ->
+                        assertThat(drafts(client.call(SHOWN, Map.of("task", TASK))))
+                                .as("nothing kept")
+                                .isEmpty());
+    }
+
+    @Test
+    void anSvgWithADoctypeOrTooDeepIsRefusedAsNotAPictureAndNothingIsKept() throws Exception {
+        final PoreloContext context = context();
+        project("limits:\n  shown: 3\n", "Show");
+        Files.writeString(
+                workspace.resolve("doctype.svg"),
+                "<!DOCTYPE svg [<!ENTITY marker \"marker\">]>"
+                        + "<svg xmlns=\"http://www.w3.org/2000/svg\"><text>&marker;</text></svg>");
+        Files.writeString(
+                workspace.resolve("deep.svg"),
+                "<svg xmlns=\"http://www.w3.org/2000/svg\">"
+                        + "<g>".repeat(64)
+                        + "</g>".repeat(64)
+                        + "</svg>");
+        asTheTask(
+                context,
+                TASK,
+                client -> {
+                    for (final String file : List.of("doctype.svg", "deep.svg")) {
+                        final Throwable thrown =
+                                org.assertj.core.api.Assertions.catchThrowable(
+                                        () -> client.call(SHOW, show(TASK, file)));
+                        refused(thrown, "NotAPicture");
+                        assertThat(((VarlinkException) thrown).getParameters())
+                                .as("%s named as an svg", file)
+                                .containsEntry("kind", "svg");
+                    }
+                });
+        asThePerson(
+                context,
+                client ->
+                        assertThat(drafts(client.call(SHOWN, Map.of("task", TASK))))
+                                .as("nothing kept")
+                                .isEmpty());
+    }
+
+    @Test
     void pastTheBoundTheOldestIsPushedOutAndAWatchSeesBoth() throws Exception {
         final PoreloContext context = context();
         project("limits:\n  shown: 2\n", "Show");

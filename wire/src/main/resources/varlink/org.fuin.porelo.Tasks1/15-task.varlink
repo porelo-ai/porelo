@@ -656,11 +656,12 @@ type ShownDraft (
   at: string,
   # png, jpeg, webp, gif or svg, as Porelo read it from the bytes, never from the file's name.
   kind: string,
-  # The kept bytes.
+  # The kept bytes; for an svg, the cleaned ones.
   size: int,
-  # Lower-case hex SHA-256 of the kept bytes.
+  # Lower-case hex SHA-256 of the kept bytes; for an svg, of the cleaned ones.
   sha256: string,
-  # In pixels, read from the picture's header; absent for an svg that states none.
+  # In pixels, read from the picture's header; for an svg from its root's width and height, else its
+  # viewBox, and absent when it states none.
   width: ?int,
   height: ?int,
   # The file name the agent gave, cleaned to display text (at most 128 characters, no control or
@@ -672,15 +673,21 @@ type ShownDraft (
 )
 
 # The task shows its person a picture: a file in its /workspace. The daemon takes a copy out of the
-# container, never following a link, keeps it only when its bytes are a PNG, JPEG, WebP or GIF within
-# limits.shown_bytes, and numbers it in the task's own sequence. On the task socket only, and there
-# only when the project's mcp.methods includes Show: without it the socket does not carry the method
-# (org.varlink.service.MethodNotFound). NotAllowed when the project's limits.shown is 0; task must be
-# that socket's task, else NotItsOwn. Past limits.shown the oldest draft is pushed out. path is
+# container, never following a link, keeps it only when its bytes are a PNG, JPEG, WebP, GIF or SVG
+# within limits.shown_bytes, and numbers it in the task's own sequence. An SVG is parsed on the host
+# and written anew from an allowlist: no script, event handler, foreignObject, style element, link,
+# animation or reference outside the file; only the cleaned SVG is kept. On the task socket only, and
+# there only when the project's mcp.methods includes Show: without it the socket does not carry the
+# method (org.varlink.service.MethodNotFound). NotAllowed when the project's limits.shown is 0; task
+# must be that socket's task, else NotItsOwn. Past limits.shown the oldest draft is pushed out. path is
 # absolute under /workspace or relative to it; one that leaves it (.., a link) is FileNameRefused.
-# NotAPicture names the kind seen: an svg too, until Porelo cleans SVGs, and png, jpeg, webp or gif
-# for one whose header states more than 16384 pixels a side or 100000000 in all, or whose bytes end
-# with its header. PictureTooLarge names the bound.
+# NotAPicture names the kind seen: png, jpeg, webp or gif for one whose header states more than 16384
+# pixels a side or 100000000 in all, or whose bytes end with its header; "svg" for an SVG of an XML
+# version other than 1.0, with a DOCTYPE, an entity, a processing instruction other than the XML
+# declaration, more than 10,000 elements, a depth over 64, or one too costly to draw (use references
+# adding more than 10,000 instances or leading back to themselves, a filter value past its bound, a
+# side over 16,384 pixels). PictureTooLarge names the bound, also for an SVG whose cleaned bytes
+# exceed it.
 # x-mcp: true
 method Show(task: string, path: string) -> (number: int)
 
@@ -1915,11 +1922,12 @@ error NoResultNamed(task: string)
 # The task keeps no draft of that number: never shown, pushed out, or gone with the task's records.
 error NoSuchDraft(task: string, number: int)
 
-# Show's file is not a picture Porelo keeps; kind is what its bytes were read as ("svg", "html",
-# "unknown", ...). Nothing was kept.
+# Show's file is not a picture Porelo keeps; kind is what its bytes were read as ("svg" for an SVG
+# Porelo refuses to clean, "html", "unknown", ...). Nothing was kept.
 error NotAPicture(kind: string)
 
-# Show's file has more bytes than the project's limits.shown_bytes. Nothing was kept.
+# Show's file, or an SVG as cleaned, has more bytes than the project's limits.shown_bytes. Nothing was
+# kept.
 error PictureTooLarge(limit: int)
 
 # The refusals of a task's MCP socket, the per-task socket porelod serves a task's porelo-mcp on
