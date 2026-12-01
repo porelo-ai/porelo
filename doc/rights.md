@@ -62,6 +62,8 @@ Each start rule is checked before anything is made and refused as `StartRuleBrok
 
 A task that reads another task's work sends nothing except to its own review: a message addressed to anyone else is refused when dispatched or released by the rule `readsAnothersWork` (not a start rule).
 
+On its own endpoint, such a task is answered by `List`, `Watch`, `Events`, `Arrivals`, `Prompts`, `Talk` and `Authorizations` only what concerns itself and the push or pull request that is its place: no other task's name, prompt, branch or commit id, and `Arrivals` only the entries of the commits it was pinned to. A record that cannot be read gives the same narrow answer.
+
 ### Defaults
 
 - **No part named:** own work with `push` and `reply`, the project's services, and the account `author`.

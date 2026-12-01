@@ -1648,7 +1648,16 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
         }
 
         /** Wraps a method in the file's check first, then in what holds it to the caller. */
-        private VarlinkServer.Method guarded(final String name, final VarlinkServer.Method method) {
+        private VarlinkServer.Method guarded(
+                final String name, final VarlinkServer.Method registered) {
+            // A task that reads another's work is answered what concerns itself and its place;
+            // cut before the project's own cut, so a change of another task changes no answer.
+            final VarlinkServer.Method method =
+                    ReaderCuts.METHODS.contains(name)
+                            ? (parameters, replies) ->
+                                    registered.call(
+                                            parameters, ReaderCuts.of(context, task, name, replies))
+                            : registered;
             // Every method is registered and the file is asked at the call, so a later open can
             // allow a method or take it away; one not allowed answers as an unregistered one does.
             final VarlinkServer.Method held;
