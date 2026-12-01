@@ -253,6 +253,62 @@ class PruneTest {
         assertThat(lock).as("not held any more, it goes with its project").doesNotExist();
     }
 
+    /**
+     * A hand-written project folder whose file has no {@code project:}, registered under a name.
+     */
+    private Path unreadableProject(final PoreloContext context, final String project)
+            throws IOException {
+        final Path folder = Files.createDirectories(dir.resolve("hand").resolve(project));
+        Files.writeString(folder.resolve("project.yml"), "image:\n  from: \"ubuntu:24.04\"\n");
+        Files.writeString(
+                Files.createDirectories(context.paths().projects().projectRegistry())
+                        .resolve(project),
+                folder.resolve("project.yml") + "\n");
+        return folder;
+    }
+
+    @Test
+    void aProjectWhoseFileDoesNotReadIsNeitherListedNorRemoved() throws IOException {
+        final PoreloContext context = context();
+        final Path folder = unreadableProject(context, "handmade");
+
+        final Prune.Result shown = new Prune(context).run(false, false);
+        final Prune.Result done = new Prune(context).run(true, false);
+
+        assertThat(
+                        java.util.stream.Stream.concat(
+                                        shown.removes().stream(), shown.keeps().stream())
+                                .map(Prune.Item::name))
+                .as("an unreadable file is not an empty project")
+                .doesNotContain("handmade");
+        assertThat(done.removes()).extracting(Prune.Item::name).doesNotContain("handmade");
+        assertThat(folder.resolve("project.yml")).as("--yes leaves it").exists();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void anUnreadableFileWhereTheStartWritesItSurvivesYes(final boolean registered)
+            throws IOException {
+        final PoreloContext context = context();
+        final Path file = context.paths().projects().defaultProjectFile("handmade");
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, "image:\n  from: \"ubuntu:24.04\"\n");
+        final Path entry =
+                Files.createDirectories(context.paths().projects().projectRegistry())
+                        .resolve("handmade");
+        if (registered) {
+            Files.writeString(entry, file + "\n");
+        }
+
+        final Prune.Result done = new Prune(context).run(true, false);
+
+        assertThat(done.removes()).extracting(Prune.Item::name).doesNotContain("handmade");
+        assertThat(file).as("the file a start wrote is not removed").exists();
+        if (registered) {
+            assertThat(entry).as("nor its registry entry").exists();
+        }
+    }
+
     @Test
     void aProjectWithARunningTaskOrAReadableFileIsNeverOrphaned() throws IOException {
         final PoreloContext context = context();

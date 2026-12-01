@@ -2420,6 +2420,9 @@ not used /usr/libexec/porelo/agents/porelo-agent-<name>
 An agent's description in `agents.d/` hidden by the account's own is said the same way, and one that names no
 usable executable as `not taken <file>` with the reason.
 
+The `projects` line is `DEGRADED` for a project whose file exists but does not read, and names the file's error on one line
+and the file to correct.
+
 ### Message checks
 
 The `messages` line says whether this machine can carry its projects' messages. For each project that names a
@@ -2495,7 +2498,7 @@ porelo prune [--yes] [--including-work]
 Lists what nothing owns any more, and removes it with `--yes` or terminal confirmation: projects no start placed whose project
 file is gone, leftovers of tasks whose container is gone (after 15 minutes unchanged), and images or
 records named after projects that no longer exist, and a reviewer's served repository left without its task. Running tasks and placed projects are never
-touched.
+touched. A project whose file exists but does not read is never listed or removed: nothing says it is empty.
 
 **Unreviewed work is kept**: an unreviewed push, a stopped task's workspace, a held or unsent
 message. `--including-work` removes those too. The clearance journal is always kept.

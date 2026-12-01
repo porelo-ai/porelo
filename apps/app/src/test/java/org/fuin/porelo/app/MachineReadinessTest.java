@@ -40,4 +40,46 @@ class MachineReadinessTest {
                 .as("the readiness rule preserves usable degraded machines")
                 .isTrue();
     }
+
+    @org.junit.jupiter.api.io.TempDir java.nio.file.Path dir;
+
+    @Test
+    void aProjectWhoseFileDoesNotReadIsNamedWithItsErrorAndIsNoLeftover() throws Exception {
+        final var xdg =
+                org.fuin.porelo.core.config.XdgPaths.of(
+                        name ->
+                                switch (name) {
+                                    case "XDG_CONFIG_HOME" -> dir.resolve("config").toString();
+                                    case "XDG_DATA_HOME" -> dir.resolve("data").toString();
+                                    case "XDG_STATE_HOME" -> dir.resolve("state").toString();
+                                    case "XDG_RUNTIME_DIR" -> dir.resolve("run").toString();
+                                    default -> null;
+                                },
+                        dir);
+        final var context =
+                new PoreloContext(
+                        new org.fuin.porelo.testing.FakeCommandRunner(),
+                        new PoreloPaths(xdg, dir.resolve("bin")),
+                        arguments -> 0);
+        final var file =
+                java.nio.file.Files.createDirectories(dir.resolve("hand")).resolve("project.yml");
+        java.nio.file.Files.writeString(file, "image:\n  from: \"ubuntu:24.04\"\n");
+        java.nio.file.Files.writeString(
+                java.nio.file.Files.createDirectories(context.paths().projects().projectRegistry())
+                        .resolve("handmade"),
+                file + "\n");
+        final var readiness = new MachineReadiness(context);
+
+        final Probe projects = readiness.projects();
+        final Probe leftovers = readiness.leftovers();
+
+        assertThat(projects.state()).isEqualTo(Probe.State.DEGRADED);
+        assertThat(projects.detail())
+                .contains("handmade does not read: ", "'project' is required")
+                .doesNotContain("unreadable");
+        assertThat(projects.action()).isEqualTo("correct " + file);
+        assertThat(projects.detail()).as("one line").doesNotContain("\n");
+        assertThat(leftovers.state()).isEqualTo(Probe.State.OK);
+        assertThat(leftovers.detail()).doesNotContain("handmade", "left over");
+    }
 }

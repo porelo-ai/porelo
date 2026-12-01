@@ -58,6 +58,8 @@ public final class ProjectInventory {
      * @param lastUsed Latest recorded task start or message event, ISO-8601, or "".
      * @param carried Whether a host carries it for this person and it has no file here yet.
      * @param hostFileError The host file and why it does not read, or {@code null}.
+     * @param fileError Why the project file here does not read, or {@code null} when it reads or
+     *     there is none.
      * @param hostTakingDone Completed copies in a live taking run, or {@code null} while counting.
      * @param hostTakingTotal Repositories to copy in that run, or {@code null} while counting.
      * @param hostTakingSince The run's UTC start, or {@code null} outside taking.
@@ -81,7 +83,8 @@ public final class ProjectInventory {
             @Nullable Integer hostTakingDone,
             @Nullable Integer hostTakingTotal,
             @Nullable String hostTakingSince,
-            @Nullable String hostFileError) {
+            @Nullable String hostFileError,
+            @Nullable String fileError) {
 
         public Summary(
                 String name,
@@ -111,6 +114,7 @@ public final class ProjectInventory {
                     repositories,
                     lastUsed,
                     carried,
+                    null,
                     null,
                     null,
                     null,
@@ -223,7 +227,8 @@ public final class ProjectInventory {
                             hostTakingDone,
                             hostTakingTotal,
                             hostTakingSince,
-                            hostFileError);
+                            hostFileError,
+                            fileError);
         }
 
         Summary prepared(boolean built, Readiness state) {
@@ -246,7 +251,8 @@ public final class ProjectInventory {
                     hostTakingDone,
                     hostTakingTotal,
                     hostTakingSince,
-                    hostFileError);
+                    hostFileError,
+                    fileError);
         }
 
         /**
@@ -279,7 +285,8 @@ public final class ProjectInventory {
                     hostTakingDone,
                     hostTakingTotal,
                     hostTakingSince,
-                    hostFileError);
+                    hostFileError,
+                    fileError);
         }
 
         /**
@@ -308,7 +315,8 @@ public final class ProjectInventory {
                     hostTakingDone,
                     hostTakingTotal,
                     hostTakingSince,
-                    hostFileError);
+                    hostFileError,
+                    fileError);
         }
 
         /**
@@ -337,7 +345,8 @@ public final class ProjectInventory {
                     hostTakingDone,
                     hostTakingTotal,
                     hostTakingSince,
-                    hostFileError);
+                    hostFileError,
+                    fileError);
         }
 
         /**
@@ -366,7 +375,8 @@ public final class ProjectInventory {
                     hostTakingDone,
                     hostTakingTotal,
                     hostTakingSince,
-                    hostFileError);
+                    hostFileError,
+                    fileError);
         }
 
         Summary hostStatus(HostCentral.@Nullable Status status) {
@@ -390,7 +400,8 @@ public final class ProjectInventory {
                     status.takingDone(),
                     status.takingTotal(),
                     status.takingSince(),
-                    hostFileError);
+                    hostFileError,
+                    fileError);
         }
 
         Summary hostFileError(@Nullable String error) {
@@ -413,6 +424,31 @@ public final class ProjectInventory {
                     hostTakingDone,
                     hostTakingTotal,
                     hostTakingSince,
+                    error,
+                    fileError);
+        }
+
+        Summary fileError(@Nullable String error) {
+            return new Summary(
+                    name,
+                    securityClass,
+                    file,
+                    mirror,
+                    pending,
+                    tasks,
+                    running,
+                    prepared,
+                    readiness,
+                    behind,
+                    repositories,
+                    lastUsed,
+                    carried,
+                    hostState,
+                    hostWhy,
+                    hostTakingDone,
+                    hostTakingTotal,
+                    hostTakingSince,
+                    hostFileError,
                     error);
         }
 
@@ -632,6 +668,7 @@ public final class ProjectInventory {
                                                     .status(summary.name());
                             // The class of the file in force, which a new task starts with; a
                             // task's only where no file is read.
+                            final ProjectRead file = readProject(summary.file());
                             return summary.classed(classOf(summary.file()))
                                     .prepared(
                                             built,
@@ -643,9 +680,11 @@ public final class ProjectInventory {
                                                             : java.nio.file.Path.of(summary.file()),
                                                     built))
                                     .behind(upstream.get(summary.name()))
+                                    .fileError(file.error())
                                     .repositories(
                                             repositoriesOf(
                                                     summary,
+                                                    file.project(),
                                                     upstream,
                                                     host,
                                                     perRepository.getOrDefault(
@@ -963,6 +1002,25 @@ public final class ProjectInventory {
         }
     }
 
+    /** A project file as read: the project, or why it does not read. */
+    private record ProjectRead(
+            org.fuin.porelo.core.project.@Nullable Project project, @Nullable String error) {}
+
+    /** Reads a project file once, so the reader's message is kept rather than dropped. */
+    private static ProjectRead readProject(final @Nullable String file) {
+        if (file == null) {
+            return new ProjectRead(null, null);
+        }
+        try {
+            return new ProjectRead(GateSupport.project(java.nio.file.Path.of(file)), null);
+        } catch (final RuntimeException ex) {
+            final String message = ex.getMessage();
+            return new ProjectRead(
+                    null,
+                    message == null || message.isBlank() ? ex.getClass().getSimpleName() : message);
+        }
+    }
+
     /**
      * Returns the repositories a project names, its own first.
      *
@@ -973,6 +1031,7 @@ public final class ProjectInventory {
      */
     private List<RepositorySummary> repositoriesOf(
             final Summary summary,
+            final org.fuin.porelo.core.project.@Nullable Project read,
             final UpstreamRecords upstream,
             final OrganizationProjects.@Nullable Placed host,
             final Map<String, int[]> counts) {
@@ -982,12 +1041,10 @@ public final class ProjectInventory {
                     ? carriedBeforeTaken(summary.name(), host, counts)
                     : List.of();
         }
-        final org.fuin.porelo.core.project.Project project;
-        try {
-            project = GateSupport.project(java.nio.file.Path.of(summary.file()));
-        } catch (final RuntimeException ex) {
+        if (read == null) {
             return List.of();
         }
+        final org.fuin.porelo.core.project.Project project = read;
         final List<RepositorySummary> found = new java.util.ArrayList<>();
         for (final org.fuin.porelo.core.project.Repository repository : project.allRepositories()) {
             if (DefaultProject.is(project.name()) && repository.name().equals(project.name())) {

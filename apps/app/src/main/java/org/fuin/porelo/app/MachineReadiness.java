@@ -218,6 +218,12 @@ public final class MachineReadiness {
             if (running != null && Prune.orphaned(summary, running)) {
                 continue;
             }
+            // A file that does not read is named under projects; here only while a task of it runs.
+            if (running != null
+                    && summary.fileError() != null
+                    && !running.contains(summary.name())) {
+                continue;
+            }
             final String file = summary.file();
             // A task of 'default' talks to nobody, whatever its file says.
             if (file == null || DefaultProject.is(summary.name())) {
@@ -372,7 +378,7 @@ public final class MachineReadiness {
      *
      * @return The probe.
      */
-    private Probe projects() {
+    Probe projects() {
         final String name = "projects";
         final java.util.List<ProjectInventory.Summary> projects;
         try {
@@ -389,14 +395,25 @@ public final class MachineReadiness {
             return Probe.ok(name, "none yet - one appears the first time you follow one");
         }
         final java.util.List<String> said = new java.util.ArrayList<>();
+        String unreadable = null;
         for (final ProjectInventory.Summary project : owned) {
+            if (project.fileError() != null) {
+                said.add(
+                        project.name()
+                                + " does not read: "
+                                + String.join("; ", project.fileError().strip().split("\\R+")));
+                unreadable = unreadable != null ? unreadable : project.file();
+                continue;
+            }
             if (DefaultProject.is(project.name()) && project.repositories().isEmpty()) {
                 said.add(project.name() + " (no repository yet)");
                 continue;
             }
             said.add(project.name() + " " + repositories(project));
         }
-        return Probe.ok(name, String.join(", ", said));
+        return unreadable == null
+                ? Probe.ok(name, String.join(", ", said))
+                : Probe.degraded(name, String.join(", ", said), "correct " + unreadable);
     }
 
     /** The projects a task runs for: one of them is not orphaned, whatever its file says. */
@@ -534,7 +551,7 @@ public final class MachineReadiness {
                                 .collect(java.util.stream.Collectors.joining(", ")));
     }
 
-    private Probe leftovers() {
+    Probe leftovers() {
         final String name = "leftovers";
         final Prune.Result found;
         try {

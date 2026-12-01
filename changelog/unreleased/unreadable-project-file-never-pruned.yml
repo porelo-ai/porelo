@@ -1,0 +1,2 @@
+title: "`porelo prune` never removes a project whose file does not read, and `porelo doctor` names it with the parse error instead of as left over"
+type: fixed
