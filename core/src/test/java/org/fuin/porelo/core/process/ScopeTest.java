@@ -190,18 +190,60 @@ class ScopeTest {
                         Files::isExecutable);
         assumeTrue(wrapped.size() > command.size(), "no systemd-run");
 
-        final Process process = new ProcessBuilder(wrapped).redirectErrorStream(true).start();
+        final Process process =
+                new ProcessBuilder(wrapped).redirectError(ProcessBuilder.Redirect.DISCARD).start();
         process.getOutputStream().close();
         final String output;
         try {
-            output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            // Waited for first, so a scope that never ends fails the test instead of hanging it;
+            // what it writes is a few bytes, far below the pipe's buffer.
             assertThat(process.waitFor(30, TimeUnit.SECONDS)).as("the scope ended").isTrue();
+            output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         } finally {
             process.destroyForcibly();
         }
 
         assertThat(process.exitValue()).as("systemd-run and printf succeeded: %s", output).isZero();
         assertThat(output).isEqualTo("$HOME$$");
+    }
+
+    @Test
+    void aScopedCommandKeepsTheLaunchersPid() throws Exception {
+        // Live, guarded as the dollar-sign test above is. Pins what Scope's Javadoc says: the
+        // command runs under the PID systemd-run was started with. Fails if the command ran
+        // under another PID, as a forked child would.
+        final String runtime = System.getenv("XDG_RUNTIME_DIR");
+        assumeTrue(
+                runtime != null && Files.exists(Path.of(runtime, "systemd", "private")),
+                "no user manager");
+        // The shell's own read builtin opens /proc/self/stat, so self is the command's PID.
+        final List<String> command =
+                List.of("sh", "-c", "read pid rest < /proc/self/stat; echo \"$pid\"");
+        final List<String> wrapped =
+                Scope.around(
+                        "porelo scope test",
+                        command,
+                        List.of(),
+                        name -> Scope.SWITCH.equals(name) ? null : System.getenv(name),
+                        Files::exists,
+                        Files::isExecutable);
+        assumeTrue(wrapped.size() > command.size(), "no systemd-run");
+
+        final Process process =
+                new ProcessBuilder(wrapped).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+        process.getOutputStream().close();
+        final String output;
+        try {
+            // Waited for first, so a scope that never ends fails the test instead of hanging it;
+            // what it writes is a few bytes, far below the pipe's buffer.
+            assertThat(process.waitFor(30, TimeUnit.SECONDS)).as("the scope ended").isTrue();
+            output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        } finally {
+            process.destroyForcibly();
+        }
+
+        assertThat(process.exitValue()).as("systemd-run and sh succeeded: %s", output).isZero();
+        assertThat(output.strip()).isEqualTo(Long.toString(process.pid()));
     }
 
     @Test

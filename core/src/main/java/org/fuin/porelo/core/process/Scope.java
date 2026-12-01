@@ -22,10 +22,11 @@ import org.jspecify.annotations.Nullable;
  *
  * <p><strong>How.</strong> {@code systemd-run --user --scope} starts the command under a transient
  * scope, preserving its standard streams and environment, and its arguments byte for byte. The
- * command's PID can differ from the launcher's; a kernel-limit probe must inspect the command
- * itself. Everything the command starts in turn stays in that scope, which ends once nothing in it
- * runs. The CLI goes through here as well: how a task was started must not decide how long it
- * lives.
+ * command keeps the launcher's PID, since systemd-run registers itself in the scope and then
+ * executes the command in place. A kernel-limit probe still reads the limits of the command itself
+ * and of what it starts, never the scope's configuration, which says only what was asked for.
+ * Everything the command starts stays in that scope, which ends once nothing in it runs. The CLI
+ * goes through here as well: how a task was started must not decide how long it lives.
  *
  * <p>Without a user manager to ask - a container, a machine without systemd - the command runs as
  * it is, which is what it did before any of this.
