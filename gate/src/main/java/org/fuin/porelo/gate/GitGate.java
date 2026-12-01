@@ -2953,21 +2953,34 @@ public class GitGate {
 
     /**
      * Writes pending work as a git bundle, for somebody who merges it elsewhere - a person who
-     * signs the merge on their own computer. Only what the branch in the mirror does not have yet,
-     * when the mirror has it; the whole history otherwise.
+     * signs the merge on their own computer. Only what no branch in the mirror holds yet, so work
+     * on a new branch never carries history the mirror already has; the whole history only when the
+     * mirror has no branch at all. A commit a branch already holds goes as itself alone.
      *
      * @param name Incoming ref name, without the namespace prefix.
-     * @param branch The branch it is to be merged onto.
      * @param into The bundle file to write.
      * @return The bundle's size in bytes.
      * @throws GateException If nothing is pending under that name, or the bundle cannot be written.
      */
-    public long bundle(String name, String branch, Path into) {
+    public long bundle(String name, Path into) {
         requirePending(name);
         final List<String> arguments =
                 new ArrayList<>(List.of("bundle", "create", into.toString(), INCOMING + name));
-        if (resolves("refs/heads/" + branch)) {
-            arguments.addAll(List.of("--not", "refs/heads/" + branch));
+        arguments.addAll(List.of("--not", "--branches"));
+        if (gitIn("rev-list", "-1", INCOMING + name, "--not", "--branches")
+                .standardOutput()
+                .isBlank()) {
+            // Some branch already holds the pending commit: git refuses an empty bundle, and the
+            // person fetches the pending ref from it, so it carries that one commit alone.
+            arguments.clear();
+            arguments.addAll(
+                    List.of(
+                            "bundle",
+                            "create",
+                            into.toString(),
+                            INCOMING + name,
+                            "--not",
+                            INCOMING + name + "^@"));
         }
         gitIn(arguments.toArray(String[]::new));
         try {

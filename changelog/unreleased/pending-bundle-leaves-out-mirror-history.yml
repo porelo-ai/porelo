@@ -1,0 +1,2 @@
+title: A pending bundle taken off a host leaves out every commit the mirror's branches already hold, so a push to a new task branch no longer carries the whole history or fails as too large for history the upstream already has
+type: fixed

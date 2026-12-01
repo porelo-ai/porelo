@@ -19,17 +19,16 @@ class PendingBundlingTest {
         final AtomicReference<Path> scratch = new AtomicReference<>();
         final var service =
                 new PendingBundling(
-                        (name, branch, file) -> {
+                        (name, file) -> {
                             scratch.set(file);
                             assertThat(Files.getPosixFilePermissions(file.getParent()))
                                     .as("bundle directory is owner only")
                                     .isEqualTo(PosixFilePermissions.fromString("rwx------"));
                             assertThat(name).as("pending ref").isEqualTo("task");
-                            assertThat(branch).as("target branch").isEqualTo("main");
                             Files.writeString(file, "work");
                             return 4;
                         });
-        final var result = service.bundle(new PendingBundling.Request("task", "main"));
+        final var result = service.bundle(new PendingBundling.Request("task"));
         assertThat(result.bytes())
                 .as("bundle bytes")
                 .containsExactly("work".getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -41,12 +40,12 @@ class PendingBundlingTest {
         final AtomicReference<Path> scratch = new AtomicReference<>();
         final var service =
                 new PendingBundling(
-                        (name, branch, file) -> {
+                        (name, file) -> {
                             scratch.set(file);
                             return org.fuin.porelo.gate.GitGate.BUNDLE_LIMIT + 1;
                         },
                         () -> Files.createTempDirectory(dir, "bundle-"));
-        assertThatThrownBy(() -> service.bundle(new PendingBundling.Request("task", "main")))
+        assertThatThrownBy(() -> service.bundle(new PendingBundling.Request("task")))
                 .as("a nonexistent oversized file is refused by size before any read")
                 .isInstanceOf(PendingBundling.TooLarge.class);
         assertThat(scratch.get().getParent()).as("oversized scratch is removed").doesNotExist();
@@ -57,13 +56,13 @@ class PendingBundlingTest {
         final AtomicReference<Path> scratch = new AtomicReference<>();
         final var service =
                 new PendingBundling(
-                        (name, branch, file) -> {
+                        (name, file) -> {
                             scratch.set(file);
                             Files.writeString(file, "partial");
                             throw new IOException("failed");
                         },
                         () -> Files.createTempDirectory(dir, "bundle-"));
-        assertThatThrownBy(() -> service.bundle(new PendingBundling.Request("task", "main")))
+        assertThatThrownBy(() -> service.bundle(new PendingBundling.Request("task")))
                 .as("writer failure remains visible")
                 .isInstanceOf(IOException.class);
         assertThat(scratch.get().getParent()).as("partial bundle is removed").doesNotExist();
@@ -74,13 +73,13 @@ class PendingBundlingTest {
         final IOException cause = new IOException("unavailable");
         final var service =
                 new PendingBundling(
-                        (name, branch, file) -> {
+                        (name, file) -> {
                             throw new AssertionError("write");
                         },
                         () -> {
                             throw cause;
                         });
-        assertThatThrownBy(() -> service.bundle(new PendingBundling.Request("task", "main")))
+        assertThatThrownBy(() -> service.bundle(new PendingBundling.Request("task")))
                 .as("scratch allocation keeps its distinct failure and cause")
                 .isInstanceOf(PendingBundling.NoScratch.class)
                 .hasCause(cause)
@@ -94,13 +93,13 @@ class PendingBundlingTest {
         final AtomicReference<Path> scratch = new AtomicReference<>();
         final var service =
                 new PendingBundling(
-                        (name, branch, file) -> {
+                        (name, file) -> {
                             scratch.set(file);
                             Files.writeString(file, "work");
                             return org.fuin.porelo.gate.GitGate.BUNDLE_LIMIT;
                         },
                         () -> Files.createTempDirectory(dir, "bundle-"));
-        final var result = service.bundle(new PendingBundling.Request("task", "main"));
+        final var result = service.bundle(new PendingBundling.Request("task"));
         assertThat(result.size())
                 .as("only a size above the limit is refused")
                 .isEqualTo(org.fuin.porelo.gate.GitGate.BUNDLE_LIMIT);
@@ -115,7 +114,7 @@ class PendingBundlingTest {
         final AtomicReference<Path> scratch = new AtomicReference<>();
         final var service =
                 new PendingBundling(
-                        (name, branch, file) -> {
+                        (name, file) -> {
                             scratch.set(file);
                             // A directory where the bundle should be: the size is fine, the read
                             // is not.
@@ -123,7 +122,7 @@ class PendingBundlingTest {
                             return 4;
                         },
                         () -> Files.createTempDirectory(dir, "bundle-"));
-        assertThatThrownBy(() -> service.bundle(new PendingBundling.Request("task", "main")))
+        assertThatThrownBy(() -> service.bundle(new PendingBundling.Request("task")))
                 .as("the read failure remains visible")
                 .isInstanceOf(IOException.class)
                 .isNotInstanceOf(PendingBundling.NoScratch.class);

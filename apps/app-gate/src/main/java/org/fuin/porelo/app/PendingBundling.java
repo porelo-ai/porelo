@@ -7,8 +7,8 @@ import org.fuin.porelo.gate.GitGate;
 
 /** Takes pending work through a private, bounded bundle and removes its scratch files. */
 public final class PendingBundling {
-    /** The pending ref and the branch it is compared with. */
-    public record Request(String name, String branch) {}
+    /** The pending ref to bundle. */
+    public record Request(String name) {}
 
     /** The bundle bytes, owned by the caller, and the size reported by its writer. */
     public record Result(byte[] bytes, long size) {
@@ -66,7 +66,7 @@ public final class PendingBundling {
 
     @FunctionalInterface
     interface Writer {
-        long write(String name, String branch, Path file) throws IOException;
+        long write(String name, Path file) throws IOException;
     }
 
     @FunctionalInterface
@@ -100,7 +100,7 @@ public final class PendingBundling {
             throw new NoScratch(ex);
         }
         try {
-            final long size = writer.write(request.name(), request.branch(), file);
+            final long size = writer.write(request.name(), file);
             if (size > GitGate.BUNDLE_LIMIT) throw new TooLarge(size);
             return new Result(Files.readAllBytes(file), size);
         } finally {

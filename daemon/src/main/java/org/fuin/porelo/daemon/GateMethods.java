@@ -160,11 +160,11 @@ final class GateMethods {
                 org.fuin.porelo.app.PendingBundling.Request request) throws java.io.IOException;
     }
 
-    /** Bundles the pending work of a name onto a branch and answers it. */
-    static Map<String, Object> pendingBundle(Bundling bundling, String name, String branch) {
+    /** Bundles the pending work of a name and answers it. */
+    static Map<String, Object> pendingBundle(Bundling bundling, String name) {
         try {
             final var result =
-                    bundling.bundle(new org.fuin.porelo.app.PendingBundling.Request(name, branch));
+                    bundling.bundle(new org.fuin.porelo.app.PendingBundling.Request(name));
             return Map.of(
                     "bundle",
                     java.util.Base64.getEncoder().encodeToString(result.bytes()),
@@ -714,12 +714,10 @@ final class GateMethods {
                 "PendingBundle",
                 (parameters, replies) -> {
                     final GitGate gate = gate(parameters, context);
-                    final String branch = approvalBranch(parameters, context);
                     replies.last(
                             pendingBundle(
                                     new org.fuin.porelo.app.PendingBundling(gate)::bundle,
-                                    text(parameters, "name"),
-                                    branch));
+                                    text(parameters, "name")));
                 });
 
         server.method("Landed", (parameters, replies) -> replies.last(landed(parameters, context)));

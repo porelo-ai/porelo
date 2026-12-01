@@ -2026,7 +2026,7 @@ class GitGateTest {
         pendingEnrolment(gate);
 
         final Path bundle = root.resolve("pending.bundle");
-        assertThat(gate.bundle("enroll-second", "main", bundle))
+        assertThat(gate.bundle("enroll-second", bundle))
                 .isPositive()
                 .isLessThan(GitGate.BUNDLE_LIMIT);
         final Path person = root.resolve("person");
@@ -2052,6 +2052,150 @@ class GitGateTest {
         assertThat(after.landed()).isTrue();
         assertThat(after.detail()).isEmpty();
         assertThat(gate.pending()).as("cleared, never rejected").isEmpty();
+    }
+
+    @Test
+    void aBundleForANewBranchLeavesOutWhatTheMirrorsBranchesHold() throws IOException {
+
+        // The target branch does not exist in the mirror yet, as for a push to a new task branch:
+        // the bundle must still require the mirror's main instead of carrying its history.
+        final Path upstream = upstreamWithMain();
+        final GitGate gate = gate(GateMode.GATEKEEPING, upstream.toString());
+        pendingEnrolment(gate);
+        final String main = git(mirror, "rev-parse", "refs/heads/main").standardOutput().strip();
+
+        final Path bundle = root.resolve("new-branch.bundle");
+        gate.bundle("enroll-second", bundle);
+
+        final String header =
+                new String(
+                        Files.readAllBytes(bundle), java.nio.charset.StandardCharsets.ISO_8859_1);
+        assertThat(header)
+                .as("the mirror's main is a prerequisite, not part of the bundle")
+                .contains("\n-" + main);
+    }
+
+    @Test
+    void aBundleForABranchAtACommitTheMirrorHoldsCarriesThatCommitAlone() throws IOException {
+
+        // A new task branch at main's own commit: git refuses an empty bundle, and the person
+        // still fetches the pending ref, so the bundle holds the tip and none of its history.
+        final Path upstream = upstreamWithMain();
+        final GitGate gate = gate(GateMode.GATEKEEPING, upstream.toString());
+        pendingEnrolment(gate);
+        final String enrolment =
+                git(mirror, "rev-parse", GitGate.INCOMING + "enroll-second")
+                        .standardOutput()
+                        .strip();
+        git(mirror, "update-ref", "refs/heads/main", enrolment);
+        final String parent = git(mirror, "rev-parse", enrolment + "^").standardOutput().strip();
+
+        final Path bundle = root.resolve("held.bundle");
+        gate.bundle("enroll-second", bundle);
+
+        final String header =
+                new String(
+                        Files.readAllBytes(bundle), java.nio.charset.StandardCharsets.ISO_8859_1);
+        assertThat(header).as("the parent is only a prerequisite").contains("\n-" + parent);
+        final Path person = root.resolve("person-held");
+        git(root, "clone", "--quiet", upstream.toString(), person.toString());
+        git(person, "fetch", "--quiet", bundle.toString(), GitGate.INCOMING + "enroll-second");
+        assertThat(git(person, "rev-parse", "FETCH_HEAD").standardOutput().strip())
+                .as("the pending ref is fetched from the bundle")
+                .isEqualTo(enrolment);
+    }
+
+    @Test
+    void aPendingRootCommitHeldByABranchBundlesAndFetches() throws IOException {
+
+        // A root commit has no parent to exclude and a branch already holds it: the bundle still
+        // exists and the person still fetches the pending ref from it.
+        final GitGate gate = gate(GateMode.GATEKEEPING, null);
+        git(root, "init", "--quiet", "--initial-branch=main", work.toString());
+        makeCommit("first.txt", "first\n");
+        final String first = git(work, "rev-parse", "HEAD").standardOutput().strip();
+        git(work, "push", "--quiet", mirror.toString(), "HEAD:" + GitGate.INCOMING + "rooted");
+        git(work, "push", "--quiet", mirror.toString(), "HEAD:refs/heads/main");
+        assertThat(gate.pending()).containsExactly("rooted");
+
+        final Path bundle = root.resolve("rooted.bundle");
+        assertThat(gate.bundle("rooted", bundle)).isPositive();
+
+        final Path person = root.resolve("person-rooted");
+        git(root, "init", "--quiet", person.toString());
+        git(person, "fetch", "--quiet", bundle.toString(), GitGate.INCOMING + "rooted");
+        assertThat(git(person, "rev-parse", "FETCH_HEAD").standardOutput().strip())
+                .as("the pending ref is fetched from the bundle")
+                .isEqualTo(first);
+    }
+
+    @Test
+    void aBundleOnlyRequiresThePendingCommitsParentWhateverOtherBranchesHold() throws IOException {
+
+        // main holds the pending commit's parent; b holds other commits. Only the parent is a
+        // prerequisite, and a clone that has main takes the bundle.
+        final GitGate gate = gate(GateMode.GATEKEEPING, null);
+        git(root, "init", "--quiet", "--initial-branch=main", work.toString());
+        makeCommit("base.txt", "base\n");
+        git(work, "checkout", "--quiet", "-b", "b");
+        makeCommit("other-1.txt", "one\n");
+        makeCommit("other-2.txt", "two\n");
+        git(work, "checkout", "--quiet", "main");
+        makeCommit("main.txt", "main\n");
+        final String parent = git(work, "rev-parse", "HEAD").standardOutput().strip();
+        git(work, "push", "--quiet", mirror.toString(), "main:refs/heads/main");
+        git(work, "push", "--quiet", mirror.toString(), "b:refs/heads/b");
+        makeCommit("pending.txt", "pending\n");
+        final String pending = git(work, "rev-parse", "HEAD").standardOutput().strip();
+        git(work, "push", "--quiet", mirror.toString(), "HEAD:" + GitGate.INCOMING + "grown");
+        assertThat(gate.pending()).containsExactly("grown");
+
+        final Path bundle = root.resolve("grown.bundle");
+        gate.bundle("grown", bundle);
+
+        final List<String> prerequisites =
+                new String(Files.readAllBytes(bundle), java.nio.charset.StandardCharsets.ISO_8859_1)
+                        .lines()
+                        .takeWhile(line -> !line.isEmpty())
+                        .filter(line -> line.startsWith("-"))
+                        .map(line -> line.substring(1, 41))
+                        .toList();
+        assertThat(prerequisites)
+                .as("only the parent on main, nothing of b")
+                .containsExactly(parent);
+        final Path person = root.resolve("person-grown");
+        git(root, "init", "--quiet", person.toString());
+        git(person, "fetch", "--quiet", mirror.toString(), "refs/heads/main:refs/heads/main");
+        git(person, "fetch", "--quiet", bundle.toString(), GitGate.INCOMING + "grown");
+        assertThat(git(person, "rev-parse", "FETCH_HEAD").standardOutput().strip())
+                .as("the pending ref is fetched from the bundle")
+                .isEqualTo(pending);
+    }
+
+    @Test
+    void aNameThatIsNoPendingRefIsRefusedBeforeGitSeesIt() throws IOException {
+
+        final GitGate gate = gate(GateMode.GATEKEEPING, null);
+        git(root, "init", "--quiet", "--initial-branch=main", work.toString());
+        makeCommit("one.txt", "one\n");
+        git(work, "push", "--quiet", mirror.toString(), "HEAD:" + GitGate.INCOMING + "real");
+
+        for (final String name :
+                List.of(
+                        "real^",
+                        "real~1",
+                        "real..real",
+                        "real@{0}",
+                        "real x",
+                        "real.lock",
+                        "real/",
+                        "real^@")) {
+            assertThatThrownBy(() -> gate.bundle(name, root.resolve("never.bundle")))
+                    .as(name)
+                    .isInstanceOf(GateException.class)
+                    .hasMessageContaining("no pending push named");
+        }
+        assertThat(root.resolve("never.bundle")).doesNotExist();
     }
 
     @Test

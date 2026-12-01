@@ -49,7 +49,7 @@ class ServiceMappingTest {
 
         assertThat(
                         GateMethods.pendingBundle(
-                                request -> new PendingBundling.Result(bytes, 3), "task", "main"))
+                                request -> new PendingBundling.Result(bytes, 3), "task"))
                 .containsEntry("bundle", java.util.Base64.getEncoder().encodeToString(bytes))
                 .containsEntry("bytes", 3L);
     }
@@ -64,8 +64,7 @@ class ServiceMappingTest {
                                             throw new PendingBundling.TooLarge(
                                                     GitGate.BUNDLE_LIMIT + 1);
                                         },
-                                        "task",
-                                        "main"));
+                                        "task"));
 
         assertThat(ex.getErrorName()).isEqualTo(API + "BundleTooLarge");
         assertThat(ex.getParameters())
@@ -84,8 +83,7 @@ class ServiceMappingTest {
                                         request -> {
                                             throw new PendingBundling.NoScratch(cause);
                                         },
-                                        "task",
-                                        "main"));
+                                        "task"));
 
         assertThat(ex.getErrorName()).isEqualTo(API + "Failed");
         assertThat(ex.getParameters())
@@ -105,8 +103,7 @@ class ServiceMappingTest {
                                         request -> {
                                             throw cause;
                                         },
-                                        "task",
-                                        "main"));
+                                        "task"));
 
         assertThat(ex.getErrorName()).isEqualTo(API + "Failed");
         assertThat(ex.getParameters())

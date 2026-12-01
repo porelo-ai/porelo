@@ -450,9 +450,10 @@ method Approve(
 )
 
 # Pending work as a git bundle, for a person who merges it on their own computer - signed with their own key -
-# and pushes it: what is on the pending ref and not on 'branch' in the mirror (the whole history when the mirror
-# has no such branch). Fetch it with 'git fetch <file> refs/porelo/incoming/<name>'. Refused as BundleTooLarge
-# above the limit, rather than sent: a reply is one message.
+# and pushes it: what is on the pending ref and on no branch in the mirror (the whole history when the mirror
+# has no branch; the commit alone when a branch already holds it). Fetch it with
+# 'git fetch <file> refs/porelo/incoming/<name>'. Refused as BundleTooLarge above the limit, rather than sent: a
+# reply is one message.
 # x-mcp: false the gate's work is the person's to move
 method PendingBundle(
   project: string,
@@ -460,8 +461,7 @@ method PendingBundle(
   # Which repository of the project. Default: the project's own.
   repository: ?string,
   name: string,
-  # The branch it is to be merged onto. Default: the task's own branch, as Approve chooses it; with a branch
-  # block, a named one must match its branch.pattern (BranchRefused otherwise).
+  # No longer used: the bundle leaves out what any branch in the mirror holds, whatever branch it is merged onto.
   branch: ?string
 ) -> (
   # The bundle, base64.
@@ -526,7 +526,7 @@ error CommitNotNamed(name: string, waiting: string)
 # branch block, not recorded; without one, not recorded and the pending push's name is no task's.
 error BranchRequired(name: string)
 
-# Approve or PendingBundle named a branch the project's branch.pattern does not accept, so the forge's
+# Approve named a branch the project's branch.pattern does not accept, so the forge's
 # rules would not cover it: nothing was pushed. Name one the pattern accepts, or none for the task's own.
 error BranchRefused(branch: string, pattern: string)
 

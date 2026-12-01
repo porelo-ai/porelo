@@ -8,7 +8,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Where a guarded task's approved work goes: one rule for {@code porelo gate approve} and the
- * daemon's {@code Approve} and {@code PendingBundle}.
+ * daemon's {@code Approve}.
  *
  * <p>In a project with a {@code branch} block, the task's own branch, as its start recorded it,
  * unless a person names another, and a named one only when the forge's pattern accepts it: so work
