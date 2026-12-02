@@ -1,0 +1,2 @@
+title: A task image falls back to the list of public mirrors Porelo's own builds use, Debian's security archive included, in place of four addresses in the code; existing task images count as stale once
+type: changed

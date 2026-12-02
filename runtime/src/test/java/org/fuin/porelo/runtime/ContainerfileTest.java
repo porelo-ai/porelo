@@ -59,7 +59,9 @@ class ContainerfileTest {
                 new Project(
                         "uc", "Ultimate Container", SecurityClass.GUARDED, "ubuntu:24.04", null);
 
-        assertThat(Containerfile.render(project)).isEqualTo(golden("Containerfile.uc"));
+        // The mirror lines are MirrorListsTest's, so a changed shared list changes no golden file.
+        assertThat(Containerfile.render(project).replaceAll("(?m)^ {12}'https?://.*\\n", ""))
+                .isEqualTo(golden("Containerfile.uc"));
     }
 
     @Test
@@ -275,7 +277,8 @@ class ContainerfileTest {
                 .containsExactly(
                         Project.DEFAULT_PACKAGE_SOURCES.getFirst(),
                         "http://archive.ubuntu.com/ubuntu/",
-                        Containerfile.OUTAGE_MIRROR);
+                        "http://mirrors.edge.kernel.org/ubuntu/",
+                        "http://ftp.fau.de/ubuntu/");
         assertThat(run.output()).contains("porelo: apt-get update failed on every mirror");
         assertThat(run.log()).doesNotContain("install");
     }
@@ -300,7 +303,8 @@ class ContainerfileTest {
                 .containsExactly(
                         Project.DEFAULT_PACKAGE_SOURCES.getFirst(),
                         "http://archive.ubuntu.com/ubuntu/",
-                        Containerfile.OUTAGE_MIRROR,
+                        "http://mirrors.edge.kernel.org/ubuntu/",
+                        "http://ftp.fau.de/ubuntu/",
                         Project.DEFAULT_PACKAGE_SOURCES.getFirst());
         assertThat(Files.readString(ubuntu))
                 .as("the first mirror's sources are back")
@@ -315,6 +319,7 @@ class ContainerfileTest {
 
         // A Debian base under the Ubuntu defaults: no Ubuntu mirror serves it, and deb.debian.org
         // is the one it already has, so a failed update is not repeated against the same host.
+        // Debian's other mirrors follow.
         final Project project =
                 new Project("uc", "", SecurityClass.GUARDED, "python:3.13-slim", null);
         Files.writeString(directory.resolve("debian.sources"), debianSources());
@@ -323,7 +328,12 @@ class ContainerfileTest {
         final Run run = runAptStep(project, directory, "http", true);
 
         assertThat(run.code()).isNotZero();
-        assertThat(run.updates()).containsExactly("http://deb.debian.org/debian");
+        assertThat(run.updates())
+                .containsExactly(
+                        "http://deb.debian.org/debian",
+                        "http://cloudfront.debian.net/debian/",
+                        "http://mirrors.edge.kernel.org/debian/",
+                        "http://ftp.fau.de/debian/");
     }
 
     @Test
@@ -336,7 +346,25 @@ class ContainerfileTest {
 
         assertThat(run.code()).as(run.output()).isZero();
         assertThat(run.updates())
-                .containsExactly("http://127.0.0.1:9/debian/", "http://deb.debian.org/debian");
+                .containsExactly("http://127.0.0.1:9/debian/", "http://deb.debian.org/debian/");
+    }
+
+    @Test
+    void aDebianMirrorIsLeftTogetherWithItsSecurityMirror(@TempDir Path directory)
+            throws Exception {
+
+        // Left behind, the security stanza would fail or stall the next mirror's attempt too.
+        final Project project =
+                new Project("uc", "", SecurityClass.GUARDED, "python:3.13-slim", null);
+        Files.writeString(directory.resolve("debian.sources"), debianSources());
+
+        final Run run = runAptStep(project, directory, "http://deb.debian.org", false);
+
+        assertThat(run.code()).as(run.output()).isZero();
+        assertThat(Files.readString(directory.resolve("debian.sources")))
+                .contains("URIs: http://cloudfront.debian.net/debian/")
+                .contains("URIs: http://cloudfront.debian.net/debian-security/")
+                .doesNotContain("deb.debian.org");
     }
 
     @Test
@@ -401,14 +429,13 @@ class ContainerfileTest {
     @Test
     void theOnlyMirrorLeftIsNotCut(@TempDir Path directory) throws Exception {
 
-        // Debian's own mirror on a Debian base: no other entry would change a stanza, so cutting it
-        // would end a build that only is slow.
-        final Project project =
-                new Project("uc", "", SecurityClass.GUARDED, "python:3.13-slim", null);
-        Files.writeString(directory.resolve("debian.sources"), debianSources());
+        // A cache without an archive path replaces every URIs line, so no other entry would change
+        // a stanza, and cutting it would end a build that only is slow.
+        final Project project = projectWithSources(List.of("http://cache.example.test:3142/"));
+        Files.writeString(directory.resolve("ubuntu.sources"), ubuntuSources());
         rewriteSources(project, directory);
 
-        final Run run = runSlowStep(project, directory, "update", "deb.debian.org", "tmux");
+        final Run run = runSlowStep(project, directory, "update", "cache.example.test", "tmux");
 
         assertThat(run.code()).as("the slow build passes: %s", run.output()).isZero();
         assertThat(run.output()).doesNotContain(" stalled in ");
@@ -638,7 +665,9 @@ class ContainerfileTest {
 
         // The URIs line itself, not the whole file: the comment above it names the default's hosts
         // as measurements, and a naive doesNotContain trips over its own documentation.
-        assertThat(Containerfile.render(project))
+        // The fallbacks, which the apt steps hold, come after it.
+        final String rendered = Containerfile.render(project);
+        assertThat(rendered.substring(0, rendered.indexOf("RUN --mount")))
                 .contains("URIs: http://mirror.example.test/ubuntu/|")
                 .doesNotContain("URIs: http://azure.archive.ubuntu.com");
     }

@@ -133,13 +133,6 @@ public final class Containerfile {
      */
     public static final String LAYER_EPOCH = "PORELO_LAYER_EPOCH";
 
-    /**
-     * TEMPORARY, for Canonical's outage of 2026-11-11 (its archive and DNS down): a public Ubuntu
-     * mirror outside Canonical's hosts, the last Ubuntu mirror tried. apt still checks every
-     * signature. Removed by the issue that names this constant.
-     */
-    static final String OUTAGE_MIRROR = "http://mirrors.edge.kernel.org/ubuntu/";
-
     /** What the image's own package steps ask for, as the Debian family names it. */
     static final List<String> TOOLS =
             List.of(
@@ -150,18 +143,6 @@ public final class Containerfile {
                     "tmux",
                     "util-linux",
                     "python3");
-
-    /**
-     * The mirrors an apt step goes on to, in order, after a project's own sources, when an update
-     * fails: azure's first, as the default, then Canonical's own, then {@link #OUTAGE_MIRROR}, then
-     * Debian's. Each is tried only where it serves the archive a stanza names and would change it.
-     */
-    static final List<String> FALLBACK_PACKAGE_SOURCES =
-            List.of(
-                    "http://azure.archive.ubuntu.com/ubuntu/",
-                    "http://archive.ubuntu.com/ubuntu/",
-                    OUTAGE_MIRROR,
-                    "http://deb.debian.org/debian");
 
     /** Where the sources step's per-source commands go, replaced once the lines are listed. */
     private static final String POINTING = "\u0000pointing";
@@ -348,12 +329,45 @@ public final class Containerfile {
                 + "|' \"$f\"; \\";
     }
 
-    /** The mirrors an update goes on to, the project's own first, each once. */
-    private static List<String> mirrors(Project project) {
-        final java.util.LinkedHashSet<String> mirrors =
-                new java.util.LinkedHashSet<>(project.effectivePackageSources());
-        mirrors.addAll(FALLBACK_PACKAGE_SOURCES);
-        return List.copyOf(mirrors);
+    /** The sed script that points every stanza serving a source's archive at that source alone. */
+    private static String script(String source) {
+        return "s|" + packageSourcePattern(List.of(source)) + "|URIs: " + source + "|";
+    }
+
+    /**
+     * The mirrors an apt step goes on to, each once, and the sed script that points the sources at
+     * it: the project's own first, then Ubuntu's, then Debian's of {@link MirrorLists}, a Debian
+     * mirror together with its security mirror, since a base uses both.
+     */
+    private static java.util.SequencedMap<String, String> mirrors(Project project) {
+        final java.util.SequencedMap<String, String> mirrors = new java.util.LinkedHashMap<>();
+        final java.util.Set<String> known = new java.util.HashSet<>();
+        for (final String source : project.effectivePackageSources()) {
+            if (known.add(withoutSlash(source))) {
+                mirrors.put(source, script(source));
+            }
+        }
+        for (final String source : MirrorLists.ubuntu()) {
+            if (known.add(withoutSlash(source))) {
+                mirrors.put(source, script(source));
+            }
+        }
+        final List<String> debian = MirrorLists.debian();
+        final List<String> security = MirrorLists.debianSecurity();
+        for (int index = 0; index < debian.size(); index++) {
+            if (known.add(withoutSlash(debian.get(index)))) {
+                mirrors.put(
+                        debian.get(index),
+                        script(debian.get(index))
+                                + ";"
+                                + script(security.get(Math.min(index, security.size() - 1))));
+            }
+        }
+        return mirrors;
+    }
+
+    private static String withoutSlash(String source) {
+        return source.replaceFirst("/+$", "");
     }
 
     /**
@@ -394,10 +408,12 @@ public final class Containerfile {
                 "        porelo_bound="
                         + aptBound(limits)
                         + "; porelo_log=/var/tmp/porelo-apt-log; mkdir -p /var/tmp; \\");
+        // Debian's images name their mirror without the trailing slash the list has.
+        lines.add("        porelo_plain() { sed -E '/^URIs:/s#/+[[:space:]]*$##' | cksum; }; \\");
         lines.add(
                 "        porelo_changes() { for f in /etc/apt/sources.list.d/*.sources; do [ -e \"$f\" ] || continue; \\");
         lines.add(
-                "                [ \"$(sed -E \"s|$2|URIs: $1|\" \"$f\" | cksum)\" = \"$(cksum < \"$f\")\" ] || return 0; done; return 1; }; \\");
+                "                [ \"$(sed -E \"$2\" \"$f\" | porelo_plain)\" = \"$(porelo_plain < \"$f\")\" ] || return 0; done; return 1; }; \\");
         lines.add(
                 "        porelo_usable() { ! grep -qxF \"${1%/}\" "
                         + STALLED
@@ -454,23 +470,19 @@ public final class Containerfile {
                         + WARNED
                         + "/*.sources /etc/apt/sources.list.d/ 2>/dev/null || :; apt-get update || :; }; \\");
         lines.add("        porelo_fetch() { ! porelo_attempt \"$@\" || return 0; \\");
-        lines.add("            while [ $# -gt 1 ]; do mirror=$1; pattern=$2; shift 2; \\");
-        lines.add("                porelo_usable \"$mirror\" \"$pattern\" || continue; \\");
+        lines.add("            while [ $# -gt 1 ]; do mirror=$1; script=$2; shift 2; \\");
+        lines.add("                porelo_usable \"$mirror\" \"$script\" || continue; \\");
         lines.add(
                 "                for f in /etc/apt/sources.list.d/*.sources; do [ -e \"$f\" ] || continue; \\");
-        lines.add("                    sed -E -i \"s|$pattern|URIs: $mirror|\" \"$f\"; done; \\");
+        lines.add("                    sed -E -i \"$script\" \"$f\"; done; \\");
         lines.add("                echo \"porelo: $why; trying the next mirror, $mirror\" >&2; \\");
         lines.add("                ! porelo_attempt \"$@\" || return 0; done; \\");
         lines.add("            porelo_warned; }; \\");
         lines.add("        porelo_fetch \\");
-        for (final String mirror : mirrors(project)) {
-            lines.add(
-                    "            '"
-                            + mirror
-                            + "' '"
-                            + packageSourcePattern(List.of(mirror))
-                            + "' \\");
-        }
+        mirrors(project)
+                .forEach(
+                        (mirror, script) ->
+                                lines.add("            '" + mirror + "' '" + script + "' \\"));
         lines.add("            ; \\");
         lines.add("        rm -rf " + WARNED + " \"$porelo_log\"; \\");
         return lines;

@@ -55,8 +55,9 @@ RUN --mount=type=cache,id=porelo-apt-ubuntu-24.04,target=/var/cache/apt/archives
         && command -v setpriv >/dev/null 2>&1 && split --version >/dev/null 2>&1; then :; \
     elif command -v apt-get >/dev/null 2>&1; then \
         porelo_bound=180; porelo_log=/var/tmp/porelo-apt-log; mkdir -p /var/tmp; \
+        porelo_plain() { sed -E '/^URIs:/s#/+[[:space:]]*$##' | cksum; }; \
         porelo_changes() { for f in /etc/apt/sources.list.d/*.sources; do [ -e "$f" ] || continue; \
-                [ "$(sed -E "s|$2|URIs: $1|" "$f" | cksum)" = "$(cksum < "$f")" ] || return 0; done; return 1; }; \
+                [ "$(sed -E "$2" "$f" | porelo_plain)" = "$(porelo_plain < "$f")" ] || return 0; done; return 1; }; \
         porelo_usable() { ! grep -qxF "${1%/}" /var/tmp/porelo-apt-stalled 2>/dev/null && porelo_changes "$1" "$2"; }; \
         porelo_left() { while [ $# -gt 1 ]; do ! porelo_usable "$1" "$2" || return 0; shift 2; done; return 1; }; \
         porelo_run() { code=0; if [ "$limit" = 0 ]; then "$@" || code=$?; return 0; fi; \
@@ -82,18 +83,14 @@ RUN --mount=type=cache,id=porelo-apt-ubuntu-24.04,target=/var/cache/apt/archives
             echo 'porelo: every mirror warned; installing with the lists of the first that answered' >&2; \
             cp /var/tmp/porelo-apt-warned/*.sources /etc/apt/sources.list.d/ 2>/dev/null || :; apt-get update || :; }; \
         porelo_fetch() { ! porelo_attempt "$@" || return 0; \
-            while [ $# -gt 1 ]; do mirror=$1; pattern=$2; shift 2; \
-                porelo_usable "$mirror" "$pattern" || continue; \
+            while [ $# -gt 1 ]; do mirror=$1; script=$2; shift 2; \
+                porelo_usable "$mirror" "$script" || continue; \
                 for f in /etc/apt/sources.list.d/*.sources; do [ -e "$f" ] || continue; \
-                    sed -E -i "s|$pattern|URIs: $mirror|" "$f"; done; \
+                    sed -E -i "$script" "$f"; done; \
                 echo "porelo: $why; trying the next mirror, $mirror" >&2; \
                 ! porelo_attempt "$@" || return 0; done; \
             porelo_warned; }; \
         porelo_fetch \
-            'http://azure.archive.ubuntu.com/ubuntu/' '^URIs:.*[[:space:]]https?://[^/[:space:]]+(/[^/[:space:]]+)*/(ubuntu)/*([[:space:]].*)?$' \
-            'http://archive.ubuntu.com/ubuntu/' '^URIs:.*[[:space:]]https?://[^/[:space:]]+(/[^/[:space:]]+)*/(ubuntu)/*([[:space:]].*)?$' \
-            'http://mirrors.edge.kernel.org/ubuntu/' '^URIs:.*[[:space:]]https?://[^/[:space:]]+(/[^/[:space:]]+)*/(ubuntu)/*([[:space:]].*)?$' \
-            'http://deb.debian.org/debian' '^URIs:.*[[:space:]]https?://[^/[:space:]]+(/[^/[:space:]]+)*/(debian)/*([[:space:]].*)?$' \
             ; \
         rm -rf /var/tmp/porelo-apt-warned "$porelo_log"; \
         apt-get install -y --no-install-recommends curl ca-certificates git openssh-client tmux util-linux \
@@ -109,8 +106,9 @@ RUN --mount=type=cache,id=porelo-apt-ubuntu-24.04,target=/var/cache/apt/archives
     if command -v python3 >/dev/null 2>&1; then :; \
     elif command -v apt-get >/dev/null 2>&1; then \
         porelo_bound=180; porelo_log=/var/tmp/porelo-apt-log; mkdir -p /var/tmp; \
+        porelo_plain() { sed -E '/^URIs:/s#/+[[:space:]]*$##' | cksum; }; \
         porelo_changes() { for f in /etc/apt/sources.list.d/*.sources; do [ -e "$f" ] || continue; \
-                [ "$(sed -E "s|$2|URIs: $1|" "$f" | cksum)" = "$(cksum < "$f")" ] || return 0; done; return 1; }; \
+                [ "$(sed -E "$2" "$f" | porelo_plain)" = "$(porelo_plain < "$f")" ] || return 0; done; return 1; }; \
         porelo_usable() { ! grep -qxF "${1%/}" /var/tmp/porelo-apt-stalled 2>/dev/null && porelo_changes "$1" "$2"; }; \
         porelo_left() { while [ $# -gt 1 ]; do ! porelo_usable "$1" "$2" || return 0; shift 2; done; return 1; }; \
         porelo_run() { code=0; if [ "$limit" = 0 ]; then "$@" || code=$?; return 0; fi; \
@@ -136,18 +134,14 @@ RUN --mount=type=cache,id=porelo-apt-ubuntu-24.04,target=/var/cache/apt/archives
             echo 'porelo: every mirror warned; installing with the lists of the first that answered' >&2; \
             cp /var/tmp/porelo-apt-warned/*.sources /etc/apt/sources.list.d/ 2>/dev/null || :; apt-get update || :; }; \
         porelo_fetch() { ! porelo_attempt "$@" || return 0; \
-            while [ $# -gt 1 ]; do mirror=$1; pattern=$2; shift 2; \
-                porelo_usable "$mirror" "$pattern" || continue; \
+            while [ $# -gt 1 ]; do mirror=$1; script=$2; shift 2; \
+                porelo_usable "$mirror" "$script" || continue; \
                 for f in /etc/apt/sources.list.d/*.sources; do [ -e "$f" ] || continue; \
-                    sed -E -i "s|$pattern|URIs: $mirror|" "$f"; done; \
+                    sed -E -i "$script" "$f"; done; \
                 echo "porelo: $why; trying the next mirror, $mirror" >&2; \
                 ! porelo_attempt "$@" || return 0; done; \
             porelo_warned; }; \
         porelo_fetch \
-            'http://azure.archive.ubuntu.com/ubuntu/' '^URIs:.*[[:space:]]https?://[^/[:space:]]+(/[^/[:space:]]+)*/(ubuntu)/*([[:space:]].*)?$' \
-            'http://archive.ubuntu.com/ubuntu/' '^URIs:.*[[:space:]]https?://[^/[:space:]]+(/[^/[:space:]]+)*/(ubuntu)/*([[:space:]].*)?$' \
-            'http://mirrors.edge.kernel.org/ubuntu/' '^URIs:.*[[:space:]]https?://[^/[:space:]]+(/[^/[:space:]]+)*/(ubuntu)/*([[:space:]].*)?$' \
-            'http://deb.debian.org/debian' '^URIs:.*[[:space:]]https?://[^/[:space:]]+(/[^/[:space:]]+)*/(debian)/*([[:space:]].*)?$' \
             ; \
         rm -rf /var/tmp/porelo-apt-warned "$porelo_log"; \
         apt-get install -y --no-install-recommends python3 \
@@ -281,6 +275,6 @@ ENV PATH=/usr/local/bin:/usr/bin:/bin:/home/agent/.local/bin
 ENV LANG=C.UTF-8
 
 LABEL org.fuin.porelo.project="uc"
-LABEL org.fuin.porelo.recipe="faacb1c3be8b02c1"
+LABEL org.fuin.porelo.recipe="19c45c4c72e04988"
 LABEL org.fuin.porelo.security-class="guarded"
 LABEL org.fuin.porelo.settings=""

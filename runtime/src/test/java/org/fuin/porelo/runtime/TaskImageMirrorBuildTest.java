@@ -66,7 +66,7 @@ class TaskImageMirrorBuildTest {
             assertThat(build.exitValue()).as("the build passes: %s", output).isZero();
             assertThat(output)
                     .contains(
-                            "apt-get update failed; trying the next mirror, http://deb.debian.org/debian");
+                            "apt-get update failed; trying the next mirror, http://deb.debian.org/debian/");
         } finally {
             new ProcessBuilder("podman", "rmi", "--force", tag)
                     .redirectErrorStream(true)

@@ -39,4 +39,25 @@
 
     </dependencies>
 
+    <build>
+
+        <!-- The mirrors a task image falls back to are the lists this repository's own builds fetch through. -->
+
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
+            <resource>
+                <directory>${project.basedir}/../.github/actions/porelo-fetch/mirrors</directory>
+                <targetPath>org/fuin/porelo/runtime/mirrors</targetPath>
+                <includes>
+                    <include>ubuntu.list</include>
+                    <include>debian.list</include>
+                    <include>debian-security.list</include>
+                </includes>
+            </resource>
+        </resources>
+
+    </build>
+
 </project>
