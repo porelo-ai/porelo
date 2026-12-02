@@ -214,7 +214,8 @@ public final class Preparation {
                                     project,
                                     context.paths().tasks().buildContext(project.imageKey()),
                                     layers,
-                                    rebuild);
+                                    rebuild,
+                                    out::println);
             out.println("image     " + image);
             out.flush();
             return new Result(Outcome.PREPARED, image, rebuild, "");

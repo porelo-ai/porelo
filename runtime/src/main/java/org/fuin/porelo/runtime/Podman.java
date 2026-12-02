@@ -695,10 +695,35 @@ public class Podman {
      */
     public String buildImage(
             Project project, Path contextDirectory, ImageLayers layers, Rebuild rebuild) {
+        return buildImage(project, contextDirectory, layers, rebuild, line -> {});
+    }
+
+    /**
+     * Builds the task image and hands on what the recipe says of a mirror it left.
+     *
+     * @param project The project.
+     * @param contextDirectory Where the Containerfile is written.
+     * @param layers What the agent and the project contribute.
+     * @param rebuild How much to discard.
+     * @param noted Takes each line the recipe prints as its own, once the build has passed.
+     * @return The image name.
+     */
+    public String buildImage(
+            Project project,
+            Path contextDirectory,
+            ImageLayers layers,
+            Rebuild rebuild,
+            java.util.function.Consumer<String> noted) {
         loadImages(project, layers);
-        runner.runOrFail(
-                Command.of(buildArguments(project, contextDirectory, layers, rebuild))
-                        .withLimitInstead(buildLimit(limits.get())));
+        final CommandResult result =
+                runner.runOrFail(
+                        Command.of(buildArguments(project, contextDirectory, layers, rebuild))
+                                .withLimitInstead(buildLimit(limits.get())));
+        (result.standardOutput() + "\n" + result.standardError())
+                .lines()
+                .filter(line -> line.startsWith("porelo: "))
+                .map(Podman::shown)
+                .forEach(noted);
         return project.imageName();
     }
 
@@ -785,12 +810,15 @@ public class Podman {
         if (lines.isEmpty()) {
             return "podman said nothing";
         }
-        final String last =
-                lines.getLast()
-                        .replaceAll("\\p{C}", " ")
+        return shown(lines.getLast());
+    }
+
+    private static String shown(String line) {
+        final String clean =
+                line.replaceAll("\\p{C}", " ")
                         .replaceAll("://[^/@\\s]*@", "://")
                         .replaceAll("\\?[^\\s\"]*", "?...");
-        return last.length() > 400 ? last.substring(0, 400) + "..." : last;
+        return clean.length() > 400 ? clean.substring(0, 400) + "..." : clean;
     }
 
     /** How long building an image may take. */

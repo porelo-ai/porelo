@@ -214,6 +214,27 @@ class AgentLoginTest {
     }
 
     @Test
+    void aBaseImageThatIsNotLoadedInTimeEndsTheSignInBeforeTheTerminalBuild(@TempDir Path dir) {
+        // The build on the terminal has no limit, so a registry that stalls would hold it for good.
+        runner.failing("image exists", 1, "").timingOut("--file -");
+        final HeldLogin login = new HeldLogin("at-never-asked", 0);
+
+        final AgentLogin.Result result = login.signIn(dir);
+
+        assertThat(result.outcome()).isEqualTo(AgentLogin.Outcome.FAILED);
+        assertThat(result.detail()).contains("registry");
+        assertThat(login.executed).as("nothing ran on the terminal").isEmpty();
+    }
+
+    @Test
+    void aSignInCalledOffWhileItsBaseImageLoadsEndsWithAResult(@TempDir Path dir) {
+        runner.failing("image exists", 1, "").missing("podman");
+        final HeldLogin login = new HeldLogin("at-never-asked", 0);
+
+        assertThat(login.signIn(dir).outcome()).isEqualTo(AgentLogin.Outcome.FAILED);
+    }
+
+    @Test
     void theDetachKeyPressedAfterTheLoginExitedEndsNothingTheLoginFinished(@TempDir Path dir) {
         // Held after it exited, a finished login waits a moment for its last look; a detach key
         // pressed then is a person leaving, not a login cancelled.

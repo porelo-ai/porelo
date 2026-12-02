@@ -473,7 +473,13 @@ public class TaskRunner {
             image =
                     FileLocks.holding(
                             context.resolveSibling(context.getFileName() + ".build.lock"),
-                            () -> podman.buildImage(project, context, layers));
+                            () ->
+                                    podman.buildImage(
+                                            project,
+                                            context,
+                                            layers,
+                                            org.fuin.porelo.runtime.Podman.Rebuild.CACHED,
+                                            out::println));
         } catch (final java.io.IOException ex) {
             throw new java.io.UncheckedIOException(ex);
         }

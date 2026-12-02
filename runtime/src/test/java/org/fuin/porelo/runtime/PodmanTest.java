@@ -368,6 +368,26 @@ class PodmanTest {
     }
 
     @Test
+    void aBuildThatPassedSaysWhichMirrorItLeft(@TempDir Path context) {
+
+        // The runner collects the output, so a person saw nothing of it unless the build failed.
+        runner.answering(
+                "build",
+                "STEP 4/20: RUN\n",
+                "+ echo 'porelo: x'\n"
+                        + "porelo: a.test stalled in apt-get update after 180 s; trying the next"
+                        + " mirror, http://me:secret@b.test/ubuntu/\n");
+        final java.util.List<String> noted = new java.util.ArrayList<>();
+
+        podman.buildImage(PROJECT, context, ImageLayers.none(), Podman.Rebuild.CACHED, noted::add);
+
+        assertThat(noted)
+                .containsExactly(
+                        "porelo: a.test stalled in apt-get update after 180 s; trying the next"
+                                + " mirror, http://b.test/ubuntu/");
+    }
+
+    @Test
     void theImageTheGateAsksWithIsLoadedWithinTheLimitToo() {
 
         runner.failing("image exists", 1, "").timingOut("build");
