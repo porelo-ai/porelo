@@ -22,7 +22,7 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>Run after {@code -Pdist verify}, from the tree's root, with {@code ./mvnw -pl
  * dist/package-check compile exec:java@package-check}. Needs {@code dpkg-deb}, {@code dpkg} and
- * podman, and pulls the ubuntu and fedora images the pom pins.
+ * podman, with the images the pom pins already loaded by {@code porelo-image.sh}.
  */
 public final class Main {
 
@@ -86,7 +86,7 @@ public final class Main {
             throw new IllegalStateException(
                     "the " + name + " image is '" + image + "' - was images.properties filtered?");
         }
-        return image;
+        return Images.withoutTag(image);
     }
 
     /** Where the build writes the {@code .deb}: under the module that makes it, in this tree. */
@@ -235,9 +235,9 @@ public final class Main {
                 "version disagreement: deb says " + poreloVersion + ", rpm says " + rpmVersion);
         VersionOrder.check(poreloVersion, inCi, Main::dpkgGreater, report);
 
-        final Install install = new Install(deb, rpm, agentDeb);
+        final Install install = new Install(deb, rpm, agentDeb, Mirrors.read(root));
         install.checkUbuntu("Ubuntu 26.04", poreloVersion, report);
-        install.check("Debian 13", DEBIAN, install.debian(), poreloVersion, report);
+        install.checkDebian("Debian 13", poreloVersion, report);
         install.check("Fedora", FEDORA, install.fedora(), rpmVersion, report);
         install.check("Fedora 43", FEDORA_OLDEST, install.fedora(), rpmVersion, report);
 
@@ -367,17 +367,18 @@ public final class Main {
     }
 
     private static Commands.Result inFedora(Path rpm, String... command) {
-        final List<String> line =
-                new ArrayList<>(
-                        List.of(
-                                "podman",
-                                "run",
-                                "--rm",
-                                "-v",
-                                rpm.getParent() + ":/pkg:ro,Z",
-                                FEDORA));
+        final Commands.Result result = Commands.run(fedoraCommand(rpm, command));
+        if (!result.ok() && !Commands.run(List.of("podman", "image", "exists", FEDORA)).ok()) {
+            throw new IllegalStateException(Images.notLoaded(FEDORA));
+        }
+        return result;
+    }
+
+    /** The podman line that runs a command in the Fedora image, which is never pulled. */
+    static List<String> fedoraCommand(Path rpm, String... command) {
+        final List<String> line = Images.run("-v", rpm.getParent() + ":/pkg:ro,Z", FEDORA);
         line.addAll(Arrays.asList(command));
-        return Commands.run(line);
+        return line;
     }
 
     private static boolean dpkgGreater(String higher, String lower) {

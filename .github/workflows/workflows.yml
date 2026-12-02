@@ -15,7 +15,7 @@ jobs:
     check:
         name: Workflow check
         runs-on: ubuntu-26.04
-        timeout-minutes: 25
+        timeout-minutes: 40
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
@@ -26,6 +26,10 @@ jobs:
 
             - name: Every step pinned to a commit
               run: ./mvnw -B -q -s settings.xml -N exec:exec@check-actions
+
+            # Here too: a change to the workflows alone starts no Build.
+            - name: Every fetch through the shared scripts or named with its reason
+              run: ./mvnw -B -q -s settings.xml -N exec:exec@check-fetches
 
             # A file that does not load, or names no trigger or no job, is a workflow GitHub would not run.
             - name: Every workflow loads, with its triggers and jobs

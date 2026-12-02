@@ -1,0 +1,123 @@
+# Every outside host this repository's builds, tests and runners fetch from, and how each fetch is made.
+hosts:
+  # GraalVM comes from here too, through porelo-machines, which holds its pin.
+  - host: github.com
+    kind: file
+    mechanism: pinned_fetch
+    pins:
+      - file: pins/shfmt
+
+  - host: repo.maven.apache.org
+    kind: file
+    mechanism: pinned_fetch
+    pins:
+      - file: .mvn/wrapper/maven-wrapper.properties
+        url: distributionUrl
+        sha256: distributionSha256Sum
+
+  # The musl toolchain of the native build and the zlib built with it.
+  - host: musl.cc
+    kind: file
+    mechanism: pinned_fetch
+    reason: porelo-machines holds the pin and its second source.
+  - host: zlib.net
+    kind: file
+    mechanism: pinned_fetch
+    reason: porelo-machines holds the pin and its second source.
+
+  - host: repo.maven.apache.org
+    kind: registry
+    mechanism: none
+    reason: GitHub's cache holds what a build resolved; no second source exists.
+  - host: central.sonatype.com
+    kind: registry
+    mechanism: none
+    reason: GitHub's cache holds what a build resolved; no second source exists.
+
+  # The images the package check installs into.
+  - host: docker.io
+    kind: image
+    mechanism: porelo-image
+    pins:
+      - pom: dist/package-check/pom.xml
+        image: "${check.image.ubuntu}@${check.image.ubuntu.digest}"
+      - pom: dist/package-check/pom.xml
+        image: "${check.image.debian}@${check.image.debian.digest}"
+  - host: registry.fedoraproject.org
+    kind: image
+    mechanism: porelo-image
+    pins:
+      - pom: dist/package-check/pom.xml
+        image: "${check.image.fedora}@${check.image.fedora.digest}"
+      - pom: dist/package-check/pom.xml
+        image: "${check.image.fedora.oldest}@${check.image.fedora.oldest.digest}"
+
+  # The package check asks the shared lists' mirrors in order.
+  - host: azure.archive.ubuntu.com
+    kind: package
+    mechanism: porelo-packages
+  - host: archive.ubuntu.com
+    kind: package
+    mechanism: porelo-packages
+  - host: mirrors.edge.kernel.org
+    kind: package
+    mechanism: porelo-packages
+  - host: ftp.fau.de
+    kind: package
+    mechanism: porelo-packages
+  - host: deb.debian.org
+    kind: package
+    mechanism: porelo-packages
+  - host: cloudfront.debian.net
+    kind: package
+    mechanism: porelo-packages
+  - host: mirrors.fedoraproject.org
+    kind: package
+    mechanism: none
+    reason: dnf asks Fedora's own list of mirrors, which names many, and goes on to the next by itself.
+
+  # The packages porelo is installed from: the channel check, the kit's message filter and porelo-mcp, the setup script.
+  - host: fuinorg.jfrog.io
+    kind: package
+    mechanism: none
+    reason: Porelo's own packages have this one source and no second copy, by decision.
+  # The Publish job's uploads and its reads of the index.
+  - host: fuinorg.jfrog.io
+    kind: api
+    mechanism: pinned_retry
+
+  - host: api.github.com
+    kind: api
+    mechanism: none
+    reason: The forge's own runs and proofs, which no other host holds.
+  - host: api.hetzner.cloud
+    kind: api
+    mechanism: none
+    reason: The rented legs are this provider's, created and deleted through its own interface.
+  - host: hub.docker.com
+    kind: api
+    mechanism: none
+    reason: Asked by hand when the ubuntu image's pin is moved; a copy could not say what is newest.
+
+  # What a task reaches on purpose, as the thing under test.
+  - host: pypi.org
+    kind: api
+    mechanism: none
+    reason: A scenario checks that a task cannot reach it; nothing is taken from it.
+  - host: postman-echo.com
+    kind: api
+    mechanism: none
+    reason: A scenario checks which credentials a host outside receives; a copy would not be outside.
+
+check:
+  - .github/scripts
+
+exempt:
+  - file: porelo.yml
+    reason: Porelo builds the task image from a context of its own, not the checkout.
+  - file: runtime/src/main/java/org/fuin/porelo/runtime/Containerfile.java
+    reason: These lines run in the person's own task image build, whose context holds no shared script.
+  - file: runtime/src/test/resources/golden/Containerfile.uc
+    reason: The task image's lines as the product writes them; no test runs them.
+  - file: .github/scripts/artifactory.sh
+    reason: Its curl runs inside the functions pinned_retry is handed.

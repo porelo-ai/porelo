@@ -17,8 +17,8 @@ class ImagesTest {
         // A tag is rebuilt in place, and a short name is resolved by whatever registries a
         // machine's podman is configured to ask - so either would check the packages against
         // something nobody reviewed.
-        assertThat(Main.UBUNTU).matches(PINNED).startsWith("docker.io/library/ubuntu:26.04@");
-        assertThat(Main.FEDORA).matches(PINNED).startsWith("registry.fedoraproject.org/fedora:");
+        assertThat(Main.UBUNTU).matches(PINNED).startsWith("docker.io/library/ubuntu@");
+        assertThat(Main.FEDORA).matches(PINNED).startsWith("registry.fedoraproject.org/fedora@");
     }
 
     @Test
@@ -26,9 +26,26 @@ class ImagesTest {
         // The packages declare the C library their binaries need; only an install where it is
         // oldest shows the declaration holds, so Debian 13 (glibc 2.41) and Fedora 43 are checked
         // beside the newest.
-        assertThat(Main.DEBIAN).matches(PINNED).startsWith("docker.io/library/debian:13@");
+        assertThat(Main.DEBIAN).matches(PINNED).startsWith("docker.io/library/debian@");
         assertThat(Main.FEDORA_OLDEST)
                 .matches(PINNED)
-                .startsWith("registry.fedoraproject.org/fedora:43@");
+                .startsWith("registry.fedoraproject.org/fedora@");
+    }
+
+    @Test
+    void imagesAreGivenToPodmanByDigestAloneSinceTheLoaderKeepsThemThere() {
+        assertThat(Main.UBUNTU)
+                .as("a tag before the digest is only a second way to miss the loaded image")
+                .doesNotContain(":26.04")
+                .startsWith("docker.io/library/ubuntu@sha256:");
+        assertThat(Images.withoutTag("localhost:5000/a/b:1@sha256:" + "0".repeat(64)))
+                .as("a port is no tag")
+                .isEqualTo("localhost:5000/a/b@sha256:" + "0".repeat(64));
+    }
+
+    @Test
+    void theFedoraRunNeverPulls() {
+        assertThat(Main.fedoraCommand(java.nio.file.Path.of("/r/x.rpm"), "rpm"))
+                .startsWith("podman", "run", "--rm", "--pull=never");
     }
 }

@@ -19,7 +19,7 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class InstallCacheTest {
 
-    private static final String ARCHIVE = "http://archive.ubuntu.com/ubuntu/";
+    private static final String ARCHIVE = "http://archive.test/ubuntu/";
 
     @TempDir Path dir;
 
@@ -30,7 +30,7 @@ class InstallCacheTest {
             case "$1" in
                 update)
                     if [ -n "$FAIL_UPDATE" ]; then
-                        echo "E: Failed to fetch http://archive.ubuntu.com/ubuntu/dists/resolute/InRelease"
+                        echo "E: Failed to fetch http://archive.test/ubuntu/dists/resolute/InRelease"
                         exit 100
                     fi
                     mkdir -p "$LISTS/partial" && echo fresh > "$LISTS/fresh_InRelease"
@@ -54,7 +54,11 @@ class InstallCacheTest {
         final Path archives = Files.createDirectories(dir.resolve("archives"));
         Files.createDirectories(dir.resolve("conf"));
         final String script =
-                new Install(Path.of("/d/porelo.deb"), Path.of("/r/porelo.rpm"), Path.of("/a/s.deb"))
+                new Install(
+                                Path.of("/d/porelo.deb"),
+                                Path.of("/r/porelo.rpm"),
+                                Path.of("/a/s.deb"),
+                                Lists.SAMPLE)
                         .ubuntu(ARCHIVE);
         final String steps =
                 script.substring(0, script.indexOf("echo \"STEP: porelo --version\""))
@@ -142,6 +146,7 @@ class InstallCacheTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Lists.SAMPLE,
                         (command, limit) -> {
                             commands.add(command);
                             return new Commands.Result(0, "");
@@ -149,19 +154,19 @@ class InstallCacheTest {
                         cache);
 
         install.checkUbuntu("Ubuntu 26.04", "1", new Reports().report);
-        install.check("Debian 13", Main.DEBIAN, install.debian(), "1", new Reports().report);
+        install.checkDebian("Debian 13", "1", new Reports().report);
 
         assertThat(commands.get(0))
-                .containsSequence(
-                        "-v", cache.resolve("ubuntu-26.04-azure.archive.ubuntu.com") + ":/cache:Z");
+                .containsSequence("-v", cache.resolve("ubuntu-26.04-azure.test") + ":/cache:Z");
         assertThat(commands.get(1))
-                .containsSequence("-v", cache.resolve("debian-13") + ":/cache:Z");
-        assertThat(cache.resolve("debian-13")).isDirectory();
+                .containsSequence("-v", cache.resolve("debian-13-first.test") + ":/cache:Z");
+        assertThat(cache.resolve("debian-13-first.test")).isDirectory();
         assertThat(
                         new Install(
                                         Path.of("/d/porelo.deb"),
                                         Path.of("/r/porelo.rpm"),
                                         Path.of("/a/stub.deb"),
+                                        Lists.SAMPLE,
                                         (command, limit) -> {
                                             commands.add(command);
                                             return new Commands.Result(0, "");
@@ -192,7 +197,11 @@ class InstallCacheTest {
         Files.writeString(kept.resolve("dependency-1.0-1.fc44.x86_64.rpm"), "now\n");
         Files.writeString(kept.resolve("dependency-0.9-1.fc44.x86_64.rpm"), "old\n");
         final String script =
-                new Install(Path.of("/d/porelo.deb"), Path.of("/r/porelo.rpm"), Path.of("/a/s.deb"))
+                new Install(
+                                Path.of("/d/porelo.deb"),
+                                Path.of("/r/porelo.rpm"),
+                                Path.of("/a/s.deb"),
+                                Lists.SAMPLE)
                         .fedora();
         final String steps =
                 script.substring(0, script.indexOf("echo \"STEP: porelo --version\""))

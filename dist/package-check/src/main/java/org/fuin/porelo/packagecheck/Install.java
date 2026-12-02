@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BiFunction;
+import java.util.function.IntFunction;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -23,6 +24,7 @@ import org.jspecify.annotations.Nullable;
  * @param deb the porelo deb
  * @param rpm the porelo rpm
  * @param agentDeb the agent deb; the agent rpm is found beside it
+ * @param mirrors the package mirrors, from the lists this repository shares
  * @param run the command runner, keeping both output streams
  * @param cache where each image's package lists and packages are kept between checks, or {@code
  *     null} for none
@@ -31,44 +33,41 @@ record Install(
         Path deb,
         Path rpm,
         Path agentDeb,
+        Mirrors mirrors,
         BiFunction<List<String>, Duration, Commands.Result> run,
         @Nullable Path cache) {
 
     /** Names the directory a build keeps between its runs, as the build's cache restores it. */
     static final String CACHE_VARIABLE = "PORELO_PACKAGE_CHECK_CACHE";
 
-    Install(Path deb, Path rpm, Path agentDeb) {
-        this(deb, rpm, agentDeb, Commands::runMerged, cacheFrom(System.getenv(CACHE_VARIABLE)));
+    Install(Path deb, Path rpm, Path agentDeb, Mirrors mirrors) {
+        this(
+                deb,
+                rpm,
+                agentDeb,
+                mirrors,
+                Commands::runMerged,
+                cacheFrom(System.getenv(CACHE_VARIABLE)));
     }
 
     Install(
             Path deb,
             Path rpm,
             Path agentDeb,
+            Mirrors mirrors,
             BiFunction<List<String>, Duration, Commands.Result> run) {
-        this(deb, rpm, agentDeb, run, null);
+        this(deb, rpm, agentDeb, mirrors, run, null);
     }
 
     static @Nullable Path cacheFrom(final @Nullable String named) {
         return named == null || named.isBlank() ? null : Path.of(named).toAbsolutePath();
     }
 
-    // Bound a trickling mirror before trying the independent archive in a fresh container.
+    // Bound a trickling mirror before trying the next one in a fresh container.
     private static final Duration UBUNTU_LIMIT = Duration.ofMinutes(3);
 
-    // Debian has no mirror fallback, so retain its existing allowance for slow apt archives.
-    private static final Duration DEBIAN_LIMIT = Duration.ofMinutes(10);
-
-    private static final String AZURE = "http://azure.archive.ubuntu.com/ubuntu/";
-
-    private static final String ARCHIVE = "http://archive.ubuntu.com/ubuntu/";
-
-    /**
-     * TEMPORARY, for Canonical's outage of 2026-11-11 (its archive and DNS down): a public mirror
-     * outside Canonical's hosts, tried once after Canonical's own. apt still checks every
-     * signature. Removed by the issue that names this constant.
-     */
-    static final String OUTAGE_MIRROR = "http://mirrors.edge.kernel.org/ubuntu/";
+    // Debian's archives answer slower, so each attempt gets longer.
+    private static final Duration DEBIAN_LIMIT = Duration.ofMinutes(5);
 
     private static final String STEP = "STEP: ";
 
@@ -186,31 +185,59 @@ record Install(
      */
     private static final java.util.regex.Pattern MIRROR_MISSED =
             java.util.regex.Pattern.compile(
-                    "(?m)^FAILED: .*E: Failed to fetch \\S+\\s+(404\\s+Not Found|Hash Sum mismatch)");
+                    "(?m)^FAILED: .*E: Failed to fetch \\S+\\s+(404\\s+Not Found|Hash Sum mismatch"
+                            + "|5\\d\\d\\s|Could not connect|Cannot initiate the connection"
+                            + "|Connection (failed|timed out)|Temporary failure resolving)");
 
     /**
-     * Checks Ubuntu, retrying only an attempt the mirror failed - timed out, or missing a file it
-     * names - each in a fresh container: the other mirror, then the first again, since one slow or
-     * half-synced moment of a mirror failed a Build on its own.
+     * Checks Ubuntu on each mirror of the list in turn, moving on only when the mirror failed the
+     * attempt - timed out, or missing a file it names - each in a fresh container.
      */
     void checkUbuntu(String label, String version, Report report) {
         report.section("installs on " + label);
-        final List<String> mirrors = List.of(AZURE, ARCHIVE, AZURE, OUTAGE_MIRROR);
-        String mirror = mirrors.getFirst();
-        Commands.Result result = runIn(Main.UBUNTU, ubuntu(mirror), slug(label, mirror), report);
-        for (int next = 1; next < mirrors.size() && mirrorFailed(result); next++) {
-            final String host = " on " + URI.create(mirror).getHost();
+        final List<String> list = mirrors.ubuntu();
+        mirrored(label, Main.UBUNTU, list, index -> ubuntu(list.get(index)), version, report);
+    }
+
+    /**
+     * Checks Debian on each mirror of the list in turn, the way {@link #checkUbuntu} does, with the
+     * security mirror of the same position.
+     */
+    void checkDebian(String label, String version, Report report) {
+        report.section("installs on " + label);
+        final List<String> list = mirrors.debian();
+        mirrored(
+                label,
+                Main.DEBIAN,
+                list,
+                index -> debian(list.get(index), mirrors.security(index)),
+                version,
+                report);
+    }
+
+    private void mirrored(
+            String label,
+            String image,
+            List<String> list,
+            IntFunction<String> script,
+            String version,
+            Report report) {
+        int index = 0;
+        Commands.Result result =
+                runIn(image, script.apply(index), slug(label, list.get(index)), report);
+        while (index + 1 < list.size() && mirrorFailed(result)) {
+            final String host = " on " + URI.create(list.get(index)).getHost();
+            index++;
             report.info(
                     (result.exit() == Commands.TIMED_OUT
                                     ? atLimit(label, host, result)
                                     : label + host + " could not fetch a file its index names")
                             + "; tried again on "
-                            + URI.create(mirrors.get(next)).getHost());
+                            + URI.create(list.get(index)).getHost());
             lastOutput(result.output(), report);
-            mirror = mirrors.get(next);
-            result = runIn(Main.UBUNTU, ubuntu(mirror), slug(label, mirror), report);
+            result = runIn(image, script.apply(index), slug(label, list.get(index)), report);
         }
-        checked(label, " on " + URI.create(mirror).getHost(), result, version, report);
+        checked(label, " on " + URI.create(list.get(index)).getHost(), result, version, report);
     }
 
     private static boolean mirrorFailed(Commands.Result result) {
@@ -227,12 +254,34 @@ record Install(
             java.util.regex.Pattern.compile("(?m)^FAILED: apt-get update$");
 
     /**
-     * The install on Debian, from its own mirrors: Ubuntu's would serve it the wrong release.
+     * The install on Debian, from its own mirrors: Ubuntu's would serve it the wrong release. The
+     * stanza of the security archive takes the security mirror, the other the mirror.
      *
+     * @param mirror the Debian archive URL
+     * @param security the Debian security archive URL
      * @return the script
      */
-    String debian() {
-        return apt("");
+    String debian(String mirror, String security) {
+        return apt(
+                "echo \"STEP: selecting the Debian mirrors\"\n"
+                        + selectDebian(mirror, security)
+                        + " 2>/dev/null || true\n");
+    }
+
+    /**
+     * The command that points Debian's sources at a mirror: the stanza whose URI ends in {@code
+     * debian-security} takes the security mirror, the other the mirror.
+     *
+     * @param mirror the mirror, or a shell word that expands to it
+     * @param security the security mirror, or a shell word that expands to it
+     * @return the command, which reads its words inside double quotes
+     */
+    static String selectDebian(String mirror, String security) {
+        return """
+                sed -i -e "\\|^URIs:.*debian-security|s|^URIs:.*|URIs: %s|" \\
+                    -e "\\|^URIs:.*debian-security|!s|^URIs:.*|URIs: %s|" \\
+                    /etc/apt/sources.list.d/*.sources"""
+                .formatted(security, mirror);
     }
 
     /**
@@ -406,8 +455,8 @@ record Install(
     }
 
     /**
-     * The name of an image's cache: its label, and the mirror an Ubuntu attempt takes, since the
-     * lists apt keeps are named after the mirror they came from.
+     * The name of an image's cache: its label, and the mirror an Ubuntu or Debian attempt takes,
+     * since the lists apt keeps are named after the mirror they came from.
      */
     static String slug(final String label, final String mirror) {
         final String host = mirror.isEmpty() ? "" : "-" + URI.create(mirror).getHost();
@@ -440,22 +489,21 @@ record Install(
                         ? UBUNTU_LIMIT
                         : image.equals(Main.DEBIAN) ? DEBIAN_LIMIT : Commands.LIMIT;
         final List<String> command =
-                new java.util.ArrayList<>(
-                        List.of(
-                                "podman",
-                                "run",
-                                "--rm",
-                                "--name",
-                                name,
-                                "-v",
-                                deb.getParent() + ":/deb:ro,Z",
-                                "-v",
-                                rpm.getParent() + ":/rpm:ro,Z",
-                                "-v",
-                                agentDeb.getParent() + ":/agent:ro,Z"));
+                Images.run(
+                        "--name",
+                        name,
+                        "-v",
+                        deb.getParent() + ":/deb:ro,Z",
+                        "-v",
+                        rpm.getParent() + ":/rpm:ro,Z",
+                        "-v",
+                        agentDeb.getParent() + ":/agent:ro,Z");
         command.addAll(cacheMount(slug, report));
         command.addAll(List.of(image, "sh", "-c", script));
         final Commands.Result result = run.apply(List.copyOf(command), limit);
+        if (Images.missing(result.output())) {
+            report.fail(Images.notLoaded(image));
+        }
         if (result.exit() == Commands.TIMED_OUT) {
             remove(name, report);
         }

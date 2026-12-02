@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -45,9 +46,9 @@ class InstallTest {
 
     private final Reports out = new Reports();
 
-    private static final String AZURE = "http://azure.archive.ubuntu.com/ubuntu/";
-    private static final String ARCHIVE = "http://archive.ubuntu.com/ubuntu/";
-    private static final String KERNEL = "http://mirrors.edge.kernel.org/ubuntu/";
+    private static final String AZURE = Lists.AZURE;
+    private static final String ARCHIVE = Lists.ARCHIVE;
+    private static final String KERNEL = Lists.KERNEL;
 
     // A missing privileged-binary check must fail Debian installs without failing Fedora,
     // where this repository ships no host package.
@@ -77,9 +78,13 @@ class InstallTest {
     void installsTheHostAfterPoreloOnlyOnTheDebianSide() {
         final Install install =
                 new Install(
-                        Path.of("/d/porelo.deb"), Path.of("/r/porelo.rpm"), Path.of("/a/stub.deb"));
+                        Path.of("/d/porelo.deb"),
+                        Path.of("/r/porelo.rpm"),
+                        Path.of("/a/stub.deb"),
+                        Lists.SAMPLE);
 
-        for (final String script : List.of(install.debian(), install.ubuntu(AZURE))) {
+        for (final String script :
+                List.of(install.debian(Lists.DEBIAN, Lists.SECURITY), install.ubuntu(AZURE))) {
             assertThat(script)
                     .as("the separate host package is installed from the same directory")
                     .containsSubsequence(
@@ -99,6 +104,7 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Lists.SAMPLE,
                         (command, limit) -> {
                             if (command.get(1).equals("rm")) {
                                 return new Commands.Result(0, "");
@@ -131,7 +137,7 @@ class InstallTest {
         assertThat(out.text())
                 .as("recovery retains the first mirror and its stalled step")
                 .contains(
-                        "Ubuntu 26.04 ended at its limit on azure.archive.ubuntu.com during installing porelo; tried again on archive.ubuntu.com");
+                        "Ubuntu 26.04 ended at its limit on azure.test during installing porelo; tried again on archive.test");
     }
 
     @Test
@@ -143,6 +149,7 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Lists.SAMPLE,
                         (command, limit) -> {
                             commands.add(command);
                             if (command.get(1).equals("rm")) {
@@ -160,17 +167,14 @@ class InstallTest {
 
         assertThat(out.text())
                 .as("both exhausted mirrors retain their own step")
-                .contains("on azure.archive.ubuntu.com during apt-get update")
-                .contains("on archive.ubuntu.com during installing porelo");
-        assertThat(attempts)
-                .as("three bounded attempts on Canonical's mirrors, then the temporary one")
-                .hasSize(4);
+                .contains("on azure.test during apt-get update")
+                .contains("on archive.test during installing porelo");
+        assertThat(attempts).as("one bounded attempt per mirror of the list").hasSize(3);
         assertThat(attempts.get(2).getLast())
-                .as("the third goes back to the first mirror, in a fresh container")
-                .contains("URIs: " + AZURE);
-        assertThat(attempts.get(3).getLast()).contains("URIs: " + KERNEL);
-        assertThat(commands).as("each exhausted container is removed").hasSize(8);
-        for (final int attempt : List.of(0, 2, 4, 6)) {
+                .as("the third is the list's third, in a fresh container")
+                .contains("URIs: " + KERNEL);
+        assertThat(commands).as("each exhausted container is removed").hasSize(6);
+        for (final int attempt : List.of(0, 2, 4)) {
             final List<String> command = commands.get(attempt);
             assertThat(command).as("each exhausted install has a name").contains("--name");
             assertThat(commands.get(attempt + 1))
@@ -182,13 +186,14 @@ class InstallTest {
     }
 
     @Test
-    void aThirdAttemptOnTheFirstMirrorRecoversTheInstall() {
+    void aThirdMirrorRecoversTheInstall() {
         final var attempts = new java.util.ArrayList<List<String>>();
         final Install install =
                 new Install(
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Lists.SAMPLE,
                         (command, limit) -> {
                             if (command.get(1).equals("rm")) {
                                 return new Commands.Result(0, "");
@@ -207,8 +212,8 @@ class InstallTest {
         assertThat(attempts).hasSize(3);
         assertThat(out.text())
                 .contains(
-                        "on archive.ubuntu.com during installing porelo; tried again on"
-                                + " azure.archive.ubuntu.com");
+                        "on archive.test during installing porelo; tried again on"
+                                + " kernel.test");
     }
 
     @Test
@@ -218,6 +223,7 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Lists.SAMPLE,
                         (command, limit) -> new Commands.Result(0, ""));
 
         assertThat(install.ubuntu(AZURE)).contains("'Acquire::Retries \"5\";'");
@@ -226,8 +232,11 @@ class InstallTest {
     @ParameterizedTest
     @ValueSource(
             strings = {
-                "E: Failed to fetch http://azure.archive.ubuntu.com/ubuntu/pool/main/p/perl/perl-base_5.40.1-7ubuntu0.4_amd64.deb  404  Not Found [IP: 52.147.219.192 80]",
-                "E: Failed to fetch http://azure.archive.ubuntu.com/ubuntu/pool/main/p/perl/perl_5.40.1-7ubuntu0.4_amd64.deb  Hash Sum mismatch"
+                "E: Failed to fetch http://azure.test/ubuntu/pool/main/p/perl/perl-base_5.40.1-7ubuntu0.4_amd64.deb  404  Not Found [IP: 52.147.219.192 80]",
+                "E: Failed to fetch http://azure.test/ubuntu/pool/main/p/perl/perl_5.40.1-7ubuntu0.4_amd64.deb  Hash Sum mismatch",
+                "E: Failed to fetch http://azure.test/ubuntu/pool/main/p/perl/perl_5.40.1-7ubuntu0.4_amd64.deb  503  Service Unavailable [IP: 52.147.219.192 80]",
+                "E: Failed to fetch http://azure.test/ubuntu/pool/main/p/perl/perl_5.40.1-7ubuntu0.4_amd64.deb  Could not connect to azure.test:80 (52.147.219.192), connection timed out",
+                "E: Failed to fetch http://azure.test/ubuntu/pool/main/p/perl/perl_5.40.1-7ubuntu0.4_amd64.deb  Temporary failure resolving 'azure.test'"
             })
     void aMirrorCaughtMidSyncIsTriedAgainOnTheOther(String fetch) {
         // A mirror whose index names a file its pool does not hold yet is down for a moment, not
@@ -238,6 +247,7 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Lists.SAMPLE,
                         (command, limit) -> {
                             if (command.get(1).equals("rm")) {
                                 return new Commands.Result(0, "");
@@ -262,21 +272,19 @@ class InstallTest {
                 .contains("URIs: " + ARCHIVE);
         assertThat(out.text())
                 .as("the report names the mirror that missed the file")
-                .contains("on azure.archive.ubuntu.com could not fetch")
-                .contains("tried again on archive.ubuntu.com");
+                .contains("on azure.test could not fetch")
+                .contains("tried again on archive.test");
     }
 
-    /**
-     * Canonical's archive and its DNS were down on 2026-11-11: an update failed on each of them.
-     */
     @Test
-    void anUpdateNoCanonicalMirrorAnsweredIsTriedOnceOnTheTemporaryMirror() {
+    void anUpdateNoMirrorAnsweredIsTriedOnEveryMirrorOfTheListOnce() {
         final var attempts = new java.util.ArrayList<List<String>>();
         final Install install =
                 new Install(
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Lists.SAMPLE,
                         (command, limit) -> {
                             if (command.get(1).equals("rm")) {
                                 return new Commands.Result(0, "");
@@ -287,18 +295,18 @@ class InstallTest {
                                     : new Commands.Result(
                                             1,
                                             "FAILED: apt-get update\nFAILED:   Temporary failure"
-                                                    + " resolving 'azure.archive.ubuntu.com'\n");
+                                                    + " resolving 'azure.test'\n");
                         });
 
         install.checkUbuntu("Ubuntu 26.04", VERSION, out.report);
 
-        assertThat(attempts).as("Canonical's three attempts, then one on the temporary").hasSize(4);
+        assertThat(attempts).as("one attempt per mirror of the list").hasSize(3);
         assertThat(attempts.getLast().getLast())
-                .as("the sources point at the temporary mirror; nothing turns signatures off")
+                .as("the sources point at the last mirror; nothing turns signatures off")
                 .contains("URIs: " + KERNEL)
                 .doesNotContain("trusted=yes")
                 .doesNotContain("allow-unauthenticated");
-        assertThat(out.text()).contains("tried again on mirrors.edge.kernel.org");
+        assertThat(out.text()).contains("tried again on kernel.test");
         assertThat(out.report.failures()).as("its own failure stays red").isPositive();
     }
 
@@ -310,6 +318,7 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Lists.SAMPLE,
                         (command, limit) -> {
                             if (command.get(1).equals("rm")) {
                                 return new Commands.Result(0, "");
@@ -337,6 +346,7 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Lists.SAMPLE,
                         (command, limit) -> {
                             commands.add(command);
                             return new Commands.Result(0, EVERYTHING);
@@ -359,6 +369,7 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Lists.SAMPLE,
                         (command, limit) -> {
                             if (command.get(1).equals("rm")) {
                                 return new Commands.Result(0, "");
@@ -395,6 +406,7 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Lists.SAMPLE,
                         (command, limit) -> {
                             commands.add(command);
                             limits.add(limit);
@@ -447,7 +459,10 @@ class InstallTest {
     void ubuntuWritesTheSelectedMirror() {
         final Install install =
                 new Install(
-                        Path.of("/d/porelo.deb"), Path.of("/r/porelo.rpm"), Path.of("/a/stub.deb"));
+                        Path.of("/d/porelo.deb"),
+                        Path.of("/r/porelo.rpm"),
+                        Path.of("/a/stub.deb"),
+                        Lists.SAMPLE);
 
         assertThat(install.ubuntu(ARCHIVE))
                 .as("the retry must actually change apt's source")
@@ -462,6 +477,7 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Lists.SAMPLE,
                         (command, limit) ->
                                 new Commands.Result(
                                         Commands.TIMED_OUT,
@@ -482,6 +498,7 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Lists.SAMPLE,
                         (command, limit) -> {
                             if (command.get(1).equals("rm")) {
                                 return new Commands.Result(0, "");
@@ -495,7 +512,7 @@ class InstallTest {
 
         assertThat(limits)
                 .as("update and install share a three minute budget per attempt")
-                .hasSize(4)
+                .hasSize(3)
                 .containsOnly(Duration.ofMinutes(3));
     }
 
@@ -504,7 +521,10 @@ class InstallTest {
     void aptOutputIsTimestampedWithoutHidingItsExitStatus(int exit) throws java.io.IOException {
         final Install install =
                 new Install(
-                        Path.of("/d/porelo.deb"), Path.of("/r/porelo.rpm"), Path.of("/a/stub.deb"));
+                        Path.of("/d/porelo.deb"),
+                        Path.of("/r/porelo.rpm"),
+                        Path.of("/a/stub.deb"),
+                        Lists.SAMPLE);
         final String script = install.ubuntu(ARCHIVE);
         final Path logs =
                 java.nio.file.Files.createTempDirectory(Path.of("target"), "apt-output-")
@@ -557,7 +577,10 @@ class InstallTest {
     private String loggingWrapper(Path logs) {
         final Install install =
                 new Install(
-                        Path.of("/d/porelo.deb"), Path.of("/r/porelo.rpm"), Path.of("/a/stub.deb"));
+                        Path.of("/d/porelo.deb"),
+                        Path.of("/r/porelo.rpm"),
+                        Path.of("/a/stub.deb"),
+                        Lists.SAMPLE);
         final String script = install.ubuntu(ARCHIVE);
         return script.substring(0, script.indexOf("echo \"STEP: selecting noninteractive apt\""))
                 .replace("/tmp/step.", logs.resolve("step.").toString());
@@ -647,6 +670,7 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Lists.SAMPLE,
                         (command, limit) ->
                                 new Commands.Result(
                                         Commands.TIMED_OUT,
@@ -655,7 +679,7 @@ class InstallTest {
         install.check(
                 "Ubuntu",
                 Main.UBUNTU,
-                install.ubuntu("http://azure.archive.ubuntu.com/ubuntu/"),
+                install.ubuntu("http://azure.test/ubuntu/"),
                 VERSION,
                 out.report);
 
@@ -673,15 +697,14 @@ class InstallTest {
                         Path.of("/d/porelo.deb"),
                         Path.of("/r/porelo.rpm"),
                         Path.of("/a/stub.deb"),
+                        Lists.SAMPLE,
                         (command, limit) -> {
                             assertThat(limit)
                                     .as("%s install passes its own limit to Commands", distribution)
                                     .isEqualTo(
                                             distribution.equals("ubuntu")
                                                     ? Duration.ofMinutes(3)
-                                                    : apt
-                                                            ? Duration.ofMinutes(10)
-                                                            : Commands.LIMIT);
+                                                    : apt ? Duration.ofMinutes(5) : Commands.LIMIT);
                             return new Commands.Result(0, EVERYTHING);
                         });
         final String image =
@@ -693,8 +716,8 @@ class InstallTest {
                 };
         final String script =
                 switch (distribution) {
-                    case "ubuntu" -> install.ubuntu("http://azure.archive.ubuntu.com/ubuntu/");
-                    case "debian" -> install.debian();
+                    case "ubuntu" -> install.ubuntu("http://azure.test/ubuntu/");
+                    case "debian" -> install.debian(Lists.DEBIAN, Lists.SECURITY);
                     default -> install.fedora();
                 };
 
@@ -705,11 +728,12 @@ class InstallTest {
     @ValueSource(strings = {"ubuntu", "debian"})
     void aptInstallsCannotHideMissingDependenciesBehindRecommendations(String distribution) {
         // Recommendations can mask a package that cannot start a task on a minimal machine.
-        final Install install = new Install(Path.of("p.deb"), Path.of("p.rpm"), Path.of("a.deb"));
+        final Install install =
+                new Install(Path.of("p.deb"), Path.of("p.rpm"), Path.of("a.deb"), Lists.SAMPLE);
         final String script =
                 distribution.equals("ubuntu")
-                        ? install.ubuntu("http://archive.ubuntu.com/ubuntu/")
-                        : install.debian();
+                        ? install.ubuntu("http://archive.test/ubuntu/")
+                        : install.debian(Lists.DEBIAN, Lists.SECURITY);
         assertThat(script.lines().filter(line -> line.contains("logged apt-get install")))
                 .as("every package install must resolve only hard dependencies")
                 .isNotEmpty()
@@ -721,11 +745,14 @@ class InstallTest {
     void aptScriptsAnnounceEachStepBeforeRunningIt(String distribution) {
         final Install install =
                 new Install(
-                        Path.of("/d/porelo.deb"), Path.of("/r/porelo.rpm"), Path.of("/a/stub.deb"));
+                        Path.of("/d/porelo.deb"),
+                        Path.of("/r/porelo.rpm"),
+                        Path.of("/a/stub.deb"),
+                        Lists.SAMPLE);
         final String script =
                 distribution.equals("ubuntu")
-                        ? install.ubuntu("http://azure.archive.ubuntu.com/ubuntu/")
-                        : install.debian();
+                        ? install.ubuntu("http://azure.test/ubuntu/")
+                        : install.debian(Lists.DEBIAN, Lists.SECURITY);
 
         for (final String step :
                 List.of(
@@ -793,7 +820,7 @@ class InstallTest {
     @Test
     void saysWhichStepFailedAndWhyRatherThanOnlyThatNothingWasReported() {
         final String output =
-                "FAILED: apt-get update\nFAILED:   E: Failed to fetch http://azure.archive.ubuntu.com/ubuntu/"
+                "FAILED: apt-get update\nFAILED:   E: Failed to fetch http://azure.test/ubuntu/"
                         + "dists/noble/InRelease  Could not connect\nREPORTED:\n";
 
         Install.verdicts("Debian", output, VERSION, out.report);
@@ -808,9 +835,12 @@ class InstallTest {
     void everyInstallStepThatFailsSaysSo() {
         final Install install =
                 new Install(
-                        Path.of("/d/porelo.deb"), Path.of("/r/porelo.rpm"), Path.of("/a/stub.deb"));
+                        Path.of("/d/porelo.deb"),
+                        Path.of("/r/porelo.rpm"),
+                        Path.of("/a/stub.deb"),
+                        Lists.SAMPLE);
 
-        final String debian = install.debian();
+        final String debian = install.debian(Lists.DEBIAN, Lists.SECURITY);
         assertThat(debian.substring(0, debian.indexOf("echo \"STEP: porelo --version\"")))
                 .as("apt failures retain the command output")
                 .contains("else\n    failed \"apt-get update\"")
@@ -853,9 +883,12 @@ class InstallTest {
     void installsTheAgentAfterPoreloOnBothSides() {
         final Install install =
                 new Install(
-                        Path.of("/d/porelo.deb"), Path.of("/r/porelo.rpm"), Path.of("/a/stub.deb"));
+                        Path.of("/d/porelo.deb"),
+                        Path.of("/r/porelo.rpm"),
+                        Path.of("/a/stub.deb"),
+                        Lists.SAMPLE);
 
-        assertThat(install.debian())
+        assertThat(install.debian(Lists.DEBIAN, Lists.SECURITY))
                 .as("the agent dependency resolves only after porelo installs")
                 .containsSubsequence(
                         "/deb/porelo_*.deb", "/agent/porelo-agent-stub_*.deb", "porelo setup");
@@ -870,11 +903,14 @@ class InstallTest {
         // Ubuntu's mirror in Debian's sources would serve it another distribution's release.
         final Install install =
                 new Install(
-                        Path.of("/d/porelo.deb"), Path.of("/r/porelo.rpm"), Path.of("/a/stub.deb"));
+                        Path.of("/d/porelo.deb"),
+                        Path.of("/r/porelo.rpm"),
+                        Path.of("/a/stub.deb"),
+                        Lists.SAMPLE);
         assertThat(install.ubuntu(AZURE))
                 .as("Ubuntu uses the requested mirror")
-                .contains("azure.archive.ubuntu.com");
-        assertThat(install.debian())
+                .contains("azure.test");
+        assertThat(install.debian(Lists.DEBIAN, Lists.SECURITY))
                 .as("Debian retains its own distribution sources")
                 .doesNotContain("ubuntu.com")
                 .contains("apt-get update");
@@ -886,15 +922,18 @@ class InstallTest {
         // agents.d.
         final Install install =
                 new Install(
-                        Path.of("/d/porelo.deb"), Path.of("/r/porelo.rpm"), Path.of("/a/stub.deb"));
+                        Path.of("/d/porelo.deb"),
+                        Path.of("/r/porelo.rpm"),
+                        Path.of("/a/stub.deb"),
+                        Lists.SAMPLE);
 
         assertThat(Install.MARKERS)
                 .as("agent discovery and filename isolation remain required")
                 .containsKeys("DESCRIBED", "NO-PORELO-NAME");
         for (final String script :
                 java.util.List.of(
-                        install.debian(),
-                        install.ubuntu("http://azure.archive.ubuntu.com/ubuntu/"),
+                        install.debian(Lists.DEBIAN, Lists.SECURITY),
+                        install.ubuntu("http://azure.test/ubuntu/"),
                         install.fedora())) {
             assertThat(script)
                     .as("all distributions check agent discovery and filename isolation")
@@ -910,12 +949,15 @@ class InstallTest {
     void runsThePackagedSetupScriptAndAsksForTheInstalledVersion() {
         final Install install =
                 new Install(
-                        Path.of("/d/porelo.deb"), Path.of("/r/porelo.rpm"), Path.of("/a/stub.deb"));
+                        Path.of("/d/porelo.deb"),
+                        Path.of("/r/porelo.rpm"),
+                        Path.of("/a/stub.deb"),
+                        Lists.SAMPLE);
 
         for (final String script :
                 java.util.List.of(
-                        install.debian(),
-                        install.ubuntu("http://azure.archive.ubuntu.com/ubuntu/"),
+                        install.debian(Lists.DEBIAN, Lists.SECURITY),
+                        install.ubuntu("http://azure.test/ubuntu/"),
                         install.fedora())) {
             assertThat(script)
                     .as("the setup script must identify the installed channel")
@@ -942,5 +984,130 @@ class InstallTest {
         assertThat(out.text())
                 .as("a stray agent binary fails the package check")
                 .contains("FAIL  NO-PORELO-NAME on Fedora");
+    }
+
+    @Test
+    void debianTakesItsTwoMirrorsInTheTwoStanzas() throws Exception {
+        final Install install =
+                new Install(
+                        Path.of("/d/porelo.deb"),
+                        Path.of("/r/porelo.rpm"),
+                        Path.of("/a/stub.deb"),
+                        Lists.SAMPLE);
+        final Path dir = java.nio.file.Files.createTempDirectory("sources");
+        final Path sources =
+                java.nio.file.Files.writeString(
+                        dir.resolve("debian.sources"),
+                        "Types: deb\nURIs: http://old.test/debian\nSuites: trixie trixie-updates\n\n"
+                                + "Types: deb\nURIs: http://old.test/debian-security\n"
+                                + "Suites: trixie-security\n");
+        final String script =
+                install.debian("http://m.test/debian/", "http://s.test/debian-security/");
+        final String select =
+                script.substring(
+                        script.indexOf("sed -i -e"), script.indexOf(" 2>/dev/null || true"));
+
+        final Commands.Result result =
+                Commands.runMerged(
+                        List.of(
+                                "sh",
+                                "-c",
+                                select.replace(
+                                        "/etc/apt/sources.list.d/*.sources", sources.toString())));
+
+        assertThat(result.exit()).as(result.output()).isZero();
+        assertThat(java.nio.file.Files.readString(sources))
+                .as("each stanza takes its own mirror")
+                .isEqualTo(
+                        "Types: deb\nURIs: http://m.test/debian/\nSuites: trixie trixie-updates\n\n"
+                                + "Types: deb\nURIs: http://s.test/debian-security/\n"
+                                + "Suites: trixie-security\n");
+    }
+
+    @Test
+    void debianMovesToTheNextMirrorAndItsSecurityMirrorOnlyWhenTheMirrorFailed() {
+        final List<List<String>> attempts = new ArrayList<>();
+        final List<Duration> limits = new ArrayList<>();
+        final Install install =
+                new Install(
+                        Path.of("/d/porelo.deb"),
+                        Path.of("/r/porelo.rpm"),
+                        Path.of("/a/stub.deb"),
+                        Lists.SAMPLE,
+                        (command, limit) -> {
+                            if (command.get(1).equals("rm")) {
+                                return new Commands.Result(0, "");
+                            }
+                            attempts.add(command);
+                            limits.add(limit);
+                            return attempts.size() == 1
+                                    ? new Commands.Result(
+                                            Commands.TIMED_OUT, "STEP: apt-get update\n")
+                                    : new Commands.Result(0, EVERYTHING);
+                        });
+
+        install.checkDebian("Debian 13", VERSION, out.report);
+
+        assertThat(attempts).hasSize(2);
+        assertThat(attempts.get(0).getLast())
+                .contains("URIs: http://first.test/debian/")
+                .contains("URIs: http://first.test/debian-security/");
+        assertThat(attempts.get(1).getLast())
+                .contains("URIs: http://second.test/debian/")
+                .contains("URIs: http://second.test/debian-security/")
+                .doesNotContain("first.test");
+        assertThat(limits)
+                .as("each Debian attempt keeps five minutes")
+                .containsOnly(Duration.ofMinutes(5));
+        assertThat(out.report.failures()).as(out.text()).isZero();
+    }
+
+    @Test
+    void aPackageFailureOnDebianIsNotRetriedOnAnotherMirror() {
+        final List<List<String>> attempts = new ArrayList<>();
+        final Install install =
+                new Install(
+                        Path.of("/d/porelo.deb"),
+                        Path.of("/r/porelo.rpm"),
+                        Path.of("/a/stub.deb"),
+                        Lists.SAMPLE,
+                        (command, limit) -> {
+                            attempts.add(command);
+                            return new Commands.Result(
+                                    0,
+                                    "FAILED: installing porelo\nFAILED:   E: Unable to locate package\n");
+                        });
+
+        install.checkDebian("Debian 13", VERSION, out.report);
+
+        assertThat(attempts).as("the package, not the mirror, failed").hasSize(1);
+        assertThat(out.report.failures()).isPositive();
+    }
+
+    @Test
+    void everyPodmanRunNeverPullsAndAMissingImageIsNamed() {
+        final List<List<String>> attempts = new ArrayList<>();
+        final Install install =
+                new Install(
+                        Path.of("/d/porelo.deb"),
+                        Path.of("/r/porelo.rpm"),
+                        Path.of("/a/stub.deb"),
+                        Lists.SAMPLE,
+                        (command, limit) -> {
+                            attempts.add(command);
+                            return new Commands.Result(
+                                    125, "Error: " + Main.UBUNTU + ": image not known\n");
+                        });
+
+        install.checkUbuntu("Ubuntu 26.04", VERSION, out.report);
+        install.checkDebian("Debian 13", VERSION, out.report);
+        install.check("Fedora", Main.FEDORA, install.fedora(), VERSION, out.report);
+
+        assertThat(attempts)
+                .isNotEmpty()
+                .allSatisfy(command -> assertThat(command).contains("--pull=never"));
+        assertThat(out.text())
+                .contains("the image " + Main.UBUNTU + " is not loaded")
+                .contains("porelo-image.sh fetch and load");
     }
 }

@@ -98,23 +98,8 @@ class ChannelLineTest {
     }
 
     @Test
-    void anUpdateCanonicalCannotAnswerIsTriedOnceOnTheTemporaryMirror() {
-        final String script = ChannelLine.script("snapshots");
-        assertThat(script)
-                .as(
-                        "a failed fetch fails the first update, which then goes to the temporary mirror")
-                .contains("apt-get update -qq --error-on=any ||")
-                .contains("URIs: http://mirrors.edge.kernel.org/ubuntu/")
-                .doesNotContain("trusted=yes")
-                .doesNotContain("allow-unauthenticated");
-        assertThat(script.indexOf("mirrors.edge.kernel.org"))
-                .as("before the page's own steps go on")
-                .isLessThan(script.indexOf("apt-get install -y -qq ca-certificates"));
-    }
-
-    @Test
     void theScriptTypesTheLineAndChecksTheKeyAsThePageDoes() {
-        assertThat(ChannelLine.script("snapshots"))
+        assertThat(ChannelLine.script("snapshots", Lists.SAMPLE, false))
                 .as("the line itself, simulated, and the fingerprint before the key is used")
                 .contains("apt-get -s install 'porelo*' keepassxc")
                 .contains("BF27A2FA637F505CAFBE431768D19D175D904415")
@@ -122,10 +107,20 @@ class ChannelLineTest {
                 .doesNotContain("apt-get install -y -qq porelo");
     }
 
+    static void writeLists(final Path root) throws java.io.IOException {
+        final Path lists = Files.createDirectories(root.resolve(Mirrors.DIRECTORY));
+        Files.writeString(lists.resolve("ubuntu.list"), "http://u.test/ubuntu/\tpriority:1\n");
+        Files.writeString(lists.resolve("debian.list"), "http://d.test/debian/\tpriority:1\n");
+        Files.writeString(
+                lists.resolve("debian-security.list"),
+                "http://d.test/debian-security/\tpriority:1\n");
+    }
+
     @Test
     void everyChannelIsAskedOnEveryDistribution() throws Exception {
         Files.createDirectories(dir.resolve("agents/stub"));
         Files.writeString(dir.resolve("agents/stub/pom.xml"), "porelo-agent-stub");
+        writeLists(dir);
         final List<String> ran = new ArrayList<>();
 
         final boolean passed =
@@ -142,5 +137,135 @@ class ChannelLineTest {
                 .as("one of them, releases")
                 .filteredOn(script -> script.contains(" releases main"))
                 .hasSize(2);
+    }
+
+    @Test
+    void mirrorsAreTriedInOrderInsideOneContainerAndTheFirstThatUpdatesWins() throws Exception {
+        final String script = ChannelLine.script("releases", Lists.SAMPLE, false);
+
+        assertThat(script)
+                .as(
+                        "the list's entries in the list's order, in one loop that stops at the first update")
+                .containsSubsequence(Lists.AZURE, Lists.ARCHIVE, Lists.KERNEL)
+                .contains(
+                        "if timeout 90 apt-get update -qq --error-on=any; then updated=yes; break; fi")
+                .contains("[ -n \"$updated\" ] || { echo \"no mirror answered\" >&2; exit 1; }")
+                .doesNotContain("trusted=yes")
+                .doesNotContain("allow-unauthenticated");
+        final Path sources =
+                Files.writeString(dir.resolve("ubuntu.sources"), "URIs: x\nSuites: y\n");
+        final String trial =
+                script.substring(script.indexOf("for mirror"), script.indexOf("apt-get install"))
+                        .replace("/etc/apt/sources.list.d/ubuntu.sources", sources.toString())
+                        .replace("apt-get update", "false");
+        final Commands.Result result =
+                Commands.runMerged(List.of("sh", "-c", "updated=; " + trial + "echo END"));
+        assertThat(result.output())
+                .as("every update failed, so none wins and the run ends non-zero")
+                .contains("no mirror answered")
+                .doesNotContain("END");
+        assertThat(Files.readString(sources))
+                .as("the last entry was the last set")
+                .contains("URIs: " + Lists.KERNEL);
+    }
+
+    @Test
+    void debianContainersSetTheirTwoStanzasPerMirror() throws Exception {
+        final String script = ChannelLine.script("releases", Lists.SAMPLE, true);
+        final Path sources =
+                Files.writeString(
+                        dir.resolve("debian.sources"),
+                        "Types: deb\nURIs: http://old.test/debian\nSuites: trixie\n\n"
+                                + "Types: deb\nURIs: http://old.test/debian-security\nSuites: trixie-security\n");
+        final String trial =
+                script.substring(script.indexOf("for mirror"), script.indexOf("apt-get install"))
+                        .replace("/etc/apt/sources.list.d/*.sources", sources.toString())
+                        .replace("apt-get update", "true");
+
+        final Commands.Result result = Commands.runMerged(List.of("sh", "-c", trial));
+
+        assertThat(result.exit()).as(result.output()).isZero();
+        assertThat(Files.readString(sources))
+                .as("the first Debian pair: the mirror, and the security mirror for its stanza")
+                .contains("URIs: http://first.test/debian/\n")
+                .contains("URIs: http://first.test/debian-security/\n")
+                .doesNotContain("old.test");
+    }
+
+    @Test
+    void theKeyIsFetchedWithBoundsAndRetriedOnlyOnAServerFault() throws Exception {
+        final String script = ChannelLine.script("releases", Lists.SAMPLE, false);
+        assertThat(script)
+                .contains("--connect-timeout 30 --speed-limit 1024 --speed-time 60")
+                .contains("Acquire::http::Timeout \"20\"")
+                .contains("Acquire::Retries \"5\"");
+        final String loop =
+                script.substring(script.indexOf("for attempt"), script.indexOf("gpg --show-keys"));
+        final Path bin = Files.createDirectories(dir.resolve("bin"));
+        final Path count = dir.resolve("count");
+        final Path curl = bin.resolve("curl");
+        Files.writeString(curl, "#!/bin/sh\necho x >> " + count + "\nprintf '%s' \"$CODE\"\n");
+        curl.toFile().setExecutable(true);
+        final Path sleep = bin.resolve("sleep");
+        Files.writeString(sleep, "#!/bin/sh\nexit 0\n");
+        sleep.toFile().setExecutable(true);
+        final List<String> shell = List.of("env", "PATH=" + bin + ":/usr/bin:/bin");
+
+        final Commands.Result clientFault = fetch(shell, "404", loop);
+        assertThat(clientFault.ok()).as("a 4xx ends the run").isFalse();
+        assertThat(Files.readAllLines(count)).as("and is asked once").hasSize(1);
+
+        Files.delete(count);
+        final Commands.Result serverFault = fetch(shell, "503", loop);
+        assertThat(serverFault.ok()).as("a 5xx that stays ends the run").isFalse();
+        assertThat(Files.readAllLines(count)).as("after three attempts").hasSize(3);
+
+        Files.delete(count);
+        assertThat(fetch(shell, "200", loop).ok()).as("an answer passes").isTrue();
+        assertThat(Files.readAllLines(count)).hasSize(1);
+    }
+
+    private static Commands.Result fetch(
+            final List<String> shell, final String code, final String loop) {
+        final List<String> line = new ArrayList<>(shell);
+        line.addAll(List.of("CODE=" + code, "sh", "-c", "set -e\n" + loop + "echo DONE"));
+        return Commands.runMerged(line);
+    }
+
+    @Test
+    void everyPodmanRunNeverPulls() throws Exception {
+        writeLists(dir);
+        Files.createDirectories(dir.resolve("agents/stub"));
+        Files.writeString(dir.resolve("agents/stub/pom.xml"), "porelo-agent-stub");
+        final List<List<String>> ran = new ArrayList<>();
+
+        new ChannelLine(
+                        (command, limit) -> {
+                            ran.add(command);
+                            return asked(0, "Inst porelo (1 x)");
+                        })
+                .check(dir, new PrintStream(printed, true, StandardCharsets.UTF_8));
+
+        assertThat(ran)
+                .hasSize(4)
+                .allSatisfy(command -> assertThat(command).contains("--pull=never"));
+    }
+
+    @Test
+    void aMissingImageIsNamedWithWhatBringsIt() throws Exception {
+        writeLists(dir);
+        Files.createDirectories(dir.resolve("agents/stub"));
+        Files.writeString(dir.resolve("agents/stub/pom.xml"), "porelo-agent-stub");
+
+        final boolean passed =
+                new ChannelLine(
+                                (command, limit) ->
+                                        new Commands.Result(
+                                                125,
+                                                "Error: " + command.get(4) + ": image not known"))
+                        .check(dir, new PrintStream(printed, true, StandardCharsets.UTF_8));
+
+        assertThat(passed).isFalse();
+        assertThat(said()).contains("is not loaded", "porelo-image.sh fetch and load");
     }
 }

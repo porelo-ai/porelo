@@ -156,7 +156,7 @@ jobs:
     proven:
         name: Proven legs
         runs-on: ubuntu-26.04
-        timeout-minutes: 25
+        timeout-minutes: 40
         if: github.server_url == 'https://github.com' && github.event_name == 'push' && github.ref == 'refs/heads/main'
         permissions:
             contents: read
@@ -331,8 +331,8 @@ jobs:
         name: Publish
         # Pinned, not ubuntu-latest: the packages' C library floor is measured on what this builds.
         runs-on: ubuntu-24.04
-        # Allow two three-minute Ubuntu attempts and ten minutes for Debian when apt archives are slow.
-        timeout-minutes: 45
+        # Four mirrors of three minutes for Ubuntu, four of five for Debian, and a fetch that is tried again for 15.
+        timeout-minutes: 90
         needs: [build, native-tests, proven, legs, native]
         # With the legs passed, or taken from a proof and the binaries built on the runner.
         # A forge that publishes no packages deploys jars after the Build alone. A dispatch on main with publish_only
@@ -463,6 +463,44 @@ jobs:
                   key: package-check-${{ runner.os }}-${{ steps.packages-day.outputs.day }}
                   restore-keys: package-check-${{ runner.os }}-
 
+            # The check's images, by the digests its pom pins; podman then pulls none.
+            - name: The package check's images
+              id: check-images
+              if: vars.PORELO_PUBLISH != 'false'
+              run: |
+                  set -eu
+                  pin() { sed -n "s|^ *<check\\.image\\.$1>\\(.*\\)</check\\.image\\.$1>\$|\\1|p" dist/package-check/pom.xml; }
+                  {
+                      echo 'references<<END'
+                      for image in ubuntu debian fedora fedora.oldest; do
+                          name=$(pin "$image") digest=$(pin "$image.digest")
+                          case "$name@$digest" in
+                              *.*/*@sha256:*) echo "$name@$digest" ;;
+                              *) echo "::error::dist/package-check/pom.xml pins no image $image" >&2; exit 1 ;;
+                          esac
+                      done
+                      echo END
+                  } > "$RUNNER_TEMP/references"
+                  cat "$RUNNER_TEMP/references" >> "$GITHUB_OUTPUT"
+
+            - uses: ./.github/actions/porelo-fetch/image
+              if: vars.PORELO_PUBLISH != 'false'
+              with:
+                  references: ${{ steps.check-images.outputs.references }}
+                  # Installed only where the runner's image has none.
+                  skopeo-version: 1.13.3+ds1-2ubuntu0.24.04.3
+
+            - name: The package check's images loaded
+              if: vars.PORELO_PUBLISH != 'false'
+              env:
+                  REFERENCES: ${{ steps.check-images.outputs.references }}
+              run: |
+                  set -eu
+                  while read -r reference; do
+                      [ -n "$reference" ] || continue
+                      bash .github/actions/porelo-fetch/porelo-image.sh load "$reference" "$RUNNER_TEMP/porelo-images"
+                  done <<< "$REFERENCES"
+
             # Checks the two packages against each other and installs both in a clean Debian and a clean Fedora.
             # The check is a module of this tree, so the places it reads move with the modules that write them.
             - name: Check the packages
@@ -532,10 +570,19 @@ jobs:
                   set -eux
                   . .github/scripts/artifactory.sh
                   art_login
+                  INDEX="$RUNNER_TEMP/release-index"
+                  CODE=404
+                  if [ "$CHANNEL" = releases ]; then
+                      CODE=$(art_read "${JF_URL}/artifactory/porelo-dist-deb/dists/releases/main/binary-amd64/Packages" "$INDEX")
+                  fi
+                  case "$CODE" in
+                      200) ;;
+                      404) : > "$INDEX" ;;
+                      *) echo "::error::the release index answered HTTP $CODE"; exit 1 ;;
+                  esac
                   for f in dist/dist-deb/target/*.deb; do
                       PACKAGE="$(dpkg-deb -f "$f" Package)"
-                      if [ "$CHANNEL" = releases ] && curl -sfL "${JF_URL}/artifactory/porelo-dist-deb/dists/releases/main/binary-amd64/Packages" \
-                              | grep -qF "Filename: pool/main/p/$PACKAGE/$(basename "$f")"; then
+                      if grep -qF "Filename: pool/main/p/$PACKAGE/$(basename "$f")" "$INDEX"; then
                           echo "::error::$PACKAGE is published already"; exit 1
                       fi
                   done
@@ -582,7 +629,12 @@ jobs:
                   VERSION="$(dpkg-deb -f "$DEB" Version)"
                   [ -n "$VERSION" ] || { echo "::error::no version in $DEB"; exit 1; }
                   art_put dist/dist-setup/porelo-setup.sh "porelo-dist-deb/setup/porelo-setup-${VERSION}.sh"
-                  if [ "$CHANNEL" = releases ] || ! curl -sfI "${JF_URL}/artifactory/porelo-dist-deb/dists/releases/Release" >/dev/null; then
+                  CODE=$(art_read "${JF_URL}/artifactory/porelo-dist-deb/dists/releases/Release" /dev/null)
+                  case "$CODE" in
+                      200 | 404) ;;
+                      *) echo "::error::the release channel answered HTTP $CODE"; exit 1 ;;
+                  esac
+                  if [ "$CHANNEL" = releases ] || [ "$CODE" = 404 ]; then
                       art_put dist/dist-setup/porelo-setup.sh "porelo-dist-deb/setup/porelo-setup-latest.sh"
                   fi
 
@@ -594,12 +646,15 @@ jobs:
                   CHANNEL: ${{ steps.channel.outputs.channel }}
               run: |
                   set -eu
+                  . .github/scripts/artifactory.sh
                   # As an installer sees it: anonymously, following the redirect Artifactory answers a
                   # large file with. The Debian index grew past that size and came back as an empty 302.
                   await() {
                       label="$1" path="$2" needle="$3" tries=0
                       while [ "$tries" -lt 20 ]; do
-                          if curl -sfL "${JF_URL}/artifactory${path}" | grep -qF "$needle"; then
+                          # Called as a condition, so nothing but this ends it when the index cannot be read.
+                          code=$(art_read "${JF_URL}/artifactory${path}" "$RUNNER_TEMP/index") || return 1
+                          if [ "$code" = 200 ] && grep -qF "$needle" "$RUNNER_TEMP/index"; then
                               echo "  OK    $label lists '$needle'"
                               return 0
                           fi
@@ -622,3 +677,21 @@ jobs:
                       "/porelo-dist-rpm/${CHANNEL}/repodata/repomd.xml" \
                       "primary" || FAILED=1
                   exit "$FAILED"
+
+            # Resolved before the step that holds the token, so nothing is downloaded beside it.
+            - name: The mirror's tool
+              if: github.ref == 'refs/heads/main' && vars.PORELO_PUBLISH != 'false'
+              run: ./mvnw -B -q -s settings.xml -N -Pci-tools dependency:build-classpath -Dmdep.outputFile=target/tools-cp.txt
+
+            # What the mirrors already hold is left alone; anything else is fetched from its pinned address, checked against
+            # its digest and uploaded with it.
+            - name: The second copies of what is pinned
+              if: github.ref == 'refs/heads/main' && vars.PORELO_PUBLISH != 'false'
+              env:
+                  JF_URL: ${{ vars.JF_URL }}
+                  JF_ACCESS_TOKEN: ${{ secrets.JF_ACCESS_TOKEN }}
+              run: |
+                  set -eu
+                  [ -n "${JF_URL:-}" ] || { echo "::error::variable JF_URL is not set"; exit 1; }
+                  [ -n "${JF_ACCESS_TOKEN:+set}" ] || { echo "::error::secret JF_ACCESS_TOKEN is not set"; exit 1; }
+                  "$JAVA_HOME/bin/java" -cp "$(cat target/tools-cp.txt)" org.fuin.porelo.release.Main pinned-mirror

@@ -14,7 +14,7 @@ jobs:
         name: Reachable, authorized, writable
         if: vars.PORELO_PUBLISH != 'false'
         runs-on: ubuntu-26.04
-        timeout-minutes: 15
+        timeout-minutes: 40
 
         env:
             JF_URL: ${{ vars.JF_URL }}
@@ -138,7 +138,8 @@ jobs:
                   echo "  OK    $TEST_REPO accepts an upload"
                   FAILED=0
                   # No token here, on purpose: this is how a test reads it.
-                  if [ "$(curl -fsS "${JF_URL%/}/artifactory/$path")" = "porelo smoke ${GITHUB_RUN_ID}" ]; then
+                  code=$(art_read "${JF_URL%/}/artifactory/$path" "$RUNNER_TEMP/smoke")
+                  if [ "$code" = 200 ] && [ "$(cat "$RUNNER_TEMP/smoke")" = "porelo smoke ${GITHUB_RUN_ID}" ]; then
                       echo "  OK    $TEST_REPO is read without a token"
                   else
                       echo "::error::$TEST_REPO cannot be read without a token"

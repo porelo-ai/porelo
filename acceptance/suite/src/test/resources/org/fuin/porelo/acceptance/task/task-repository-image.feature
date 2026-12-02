@@ -63,9 +63,8 @@ Feature: A repository says what its tasks are built in
         When a script runs:
             """
             set -e
-            podman image exists ubuntu:24.04 || podman pull -q ubuntu:24.04 > /dev/null
-            pinned=$(podman image inspect ubuntu:24.04 --format '{{index .RepoDigests 0}}')
-            case "$pinned" in *@sha256:*) ;; *) echo "no digest for ubuntu:24.04: $pinned"; exit 1 ;; esac
+            pinned=docker.io/library/ubuntu@sha256:68ee22004a9109b44973313b02ff7b1de250f1de0f5ecb628d73f579aaff33ac
+            podman image exists "$pinned" || timeout 600 podman pull -q --retry 4 "$pinned" > /dev/null
             source=~/imaged/.git/pinned-source
             rm -rf "$source" && git init -q -b main "$source"
             printf '%s\n' 'image:' '  from: "ubuntu:24.04"' '  run: |' \

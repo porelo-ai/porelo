@@ -784,6 +784,24 @@
                             <commandlineArgs>-classpath %classpath org.fuin.porelo.release.Main check-actions ${maven.multiModuleProjectDirectory}/.github</commandlineArgs>
                         </configuration>
                     </execution>
+                    <!-- Every fetch through the shared scripts or named with its reason in downloads.yml. -->
+                    <execution>
+                        <id>check-fetches</id>
+                        <phase>validate</phase>
+                        <goals>
+                            <goal>exec</goal>
+                        </goals>
+                        <configuration>
+                            <executable>${java.home}/bin/java</executable>
+                            <includeProjectDependencies>false</includeProjectDependencies>
+                            <includePluginDependencies>true</includePluginDependencies>
+                            <executableDependency>
+                                <groupId>org.fuin.porelo</groupId>
+                                <artifactId>porelo-release</artifactId>
+                            </executableDependency>
+                            <commandlineArgs>-classpath %classpath org.fuin.porelo.release.Main check-fetches ${maven.multiModuleProjectDirectory}</commandlineArgs>
+                        </configuration>
+                    </execution>
                     <!-- The shared blocks of AGENTS.md carry the hash of their text, so a copy edited on its own fails here. -->
                     <execution>
                         <id>check-shared</id>

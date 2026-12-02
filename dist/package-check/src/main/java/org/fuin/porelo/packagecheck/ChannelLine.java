@@ -80,22 +80,21 @@ final class ChannelLine {
         final Report report = new Report(out);
         report.section("what the line must never offer");
         neverOfferedIsBuiltHere(root, report);
+        final Mirrors mirrors = Mirrors.read(root);
         for (final String channel : CHANNELS) {
             for (final String image : List.of(Main.UBUNTU, Main.DEBIAN)) {
                 report.section(channel + " on " + image);
-                verdict(
-                        channel,
-                        run.apply(
-                                List.of(
-                                        "podman",
-                                        "run",
-                                        "--rm",
-                                        image,
-                                        "sh",
-                                        "-c",
-                                        script(channel)),
-                                LIMIT),
-                        report);
+                final List<String> command =
+                        Images.run(
+                                image,
+                                "sh",
+                                "-c",
+                                script(channel, mirrors, image.equals(Main.DEBIAN)));
+                final Commands.Result result = run.apply(command, LIMIT);
+                if (Images.missing(result.output())) {
+                    report.fail(Images.notLoaded(image));
+                }
+                verdict(channel, result, report);
             }
         }
         return report.failures() == 0;
@@ -125,23 +124,37 @@ final class ChannelLine {
     /**
      * What is run on a clean machine: the page's own steps, then the line, simulated.
      *
+     * <p>The image's own sources are pointed at the list's mirrors in turn, in this one container;
+     * the first whose update works wins and none working ends the run. apt checks every signature.
+     *
      * @param channel the channel
+     * @param mirrors the mirrors to try
+     * @param debian whether the image is Debian rather than Ubuntu
      * @return the script
      */
-    static String script(final String channel) {
+    static String script(final String channel, final Mirrors mirrors, final boolean debian) {
         return """
                 set -e
                 export DEBIAN_FRONTEND=noninteractive
-                # TEMPORARY, for Canonical's outage of 2026-11-11: an Ubuntu image whose update
-                # fails tries once on a public mirror outside Canonical's hosts; signatures stay
-                # checked.
-                apt-get update -qq --error-on=any || {
-                    [ -f /etc/apt/sources.list.d/ubuntu.sources ] || exit 1
-                    sed -i 's|^URIs:.*|URIs: %s|' /etc/apt/sources.list.d/ubuntu.sources
-                    apt-get update -qq --error-on=any
-                }
+                printf '%%s\\n' 'Acquire::http::Timeout "20";' 'Acquire::Retries "5";' \\
+                    > /etc/apt/apt.conf.d/99-porelo-timeouts
+                # Bounded, so a mirror that hangs leaves time for the next within the container's limit.
+                updated=
+                for mirror in %s; do
+                    %s
+                    if timeout 90 apt-get update -qq --error-on=any; then updated=yes; break; fi
+                    echo "no package list from $mirror" >&2
+                done
+                [ -n "$updated" ] || { echo "no mirror answered" >&2; exit 1; }
                 apt-get install -y -qq ca-certificates curl gnupg >/dev/null
-                curl -fsSL %s -o /tmp/porelo.asc
+                for attempt in 1 2 3; do
+                    code=$(curl -sL --connect-timeout 30 --speed-limit 1024 --speed-time 60 \\
+                        -o /tmp/porelo.asc -w '%%{http_code}' %s) || code=000
+                    [ "$code" = 200 ] && break
+                    case "$code" in 4??) echo "the key answered $code" >&2; exit 1;; esac
+                    [ "$attempt" = 3 ] && { echo "the key answered $code" >&2; exit 1; }
+                    sleep $((attempt * 5))
+                done
                 gpg --show-keys --with-colons /tmp/porelo.asc | grep -q '^fpr:::::::::%s:'
                 gpg --dearmor -o /usr/share/keyrings/porelo.gpg < /tmp/porelo.asc
                 echo "deb [signed-by=/usr/share/keyrings/porelo.gpg] %s %s main" \\
@@ -150,7 +163,27 @@ final class ChannelLine {
                 echo %s
                 apt-get -s install 'porelo*' keepassxc
                 """
-                .formatted(Install.OUTAGE_MIRROR, KEY, FINGERPRINT, REPOSITORY, channel, ASKED);
+                .formatted(
+                        debian ? debianWords(mirrors) : String.join(" ", mirrors.ubuntu()),
+                        debian
+                                ? "set -- $mirror; " + Install.selectDebian("$1", "$2")
+                                : "sed -i \"s|^URIs:.*|URIs: $mirror|\" /etc/apt/sources.list.d/ubuntu.sources",
+                        KEY,
+                        FINGERPRINT,
+                        REPOSITORY,
+                        channel,
+                        ASKED);
+    }
+
+    /**
+     * Each Debian mirror with its security mirror, as one quoted word of {@code mirror security}.
+     */
+    private static String debianWords(final Mirrors mirrors) {
+        final List<String> words = new ArrayList<>();
+        for (int index = 0; index < mirrors.debian().size(); index++) {
+            words.add("'" + mirrors.debian().get(index) + " " + mirrors.security(index) + "'");
+        }
+        return String.join(" ", words);
     }
 
     /**

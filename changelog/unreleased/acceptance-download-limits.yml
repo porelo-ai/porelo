@@ -1,0 +1,2 @@
+title: The acceptance kit's download of the message filter and the MCP server ends when it stalls and is tried again a bounded number of times, instead of holding a run for good
+type: fixed

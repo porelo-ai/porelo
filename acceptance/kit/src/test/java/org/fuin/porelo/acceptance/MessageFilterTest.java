@@ -43,7 +43,7 @@ class MessageFilterTest {
      * fails when told to.
      */
     private static final String CURL =
-            "out=; url=; while [ $# -gt 0 ]; do [ \"$1\" = -o ] && out=$2; url=$1; shift; done;"
+            "printf '%s\\n' \"$@\" > \"$HOME/curl-args\"; out=; url=; while [ $# -gt 0 ]; do [ \"$1\" = -o ] && out=$2; url=$1; shift; done;"
                     + " [ -f \"$HOME/curl-fails\" ] && exit 22;"
                     + " case \"$url\" in *.rpm) printf 'the rpm' > \"$out\";;"
                     + " *) printf 'the package' > \"$out\";; esac";
@@ -385,6 +385,18 @@ class MessageFilterTest {
         assertThat(executables())
                 .as("a digest mismatch leaves no file executable, not even an older filter")
                 .isEmpty();
+    }
+
+    @Test
+    void aStalledDownloadIsEndedAndTriedAgainABoundedNumberOfTimes() throws Exception {
+        install(published(sha256("the package")), Unpacker.DEB);
+
+        assertThat(Files.readAllLines(home.resolve("curl-args")))
+                .as("without its limits a host that never answers would hold the suite for good")
+                .containsSubsequence("--connect-timeout", "30")
+                .containsSubsequence("--speed-limit", "1024", "--speed-time", "60")
+                .containsSubsequence("--max-time", "600")
+                .containsSubsequence("--retry", "4", "--retry-max-time", "900");
     }
 
     @Test
