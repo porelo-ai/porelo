@@ -133,6 +133,11 @@ jobs:
         # About twenty images in quick build mode.
         timeout-minutes: 60
         if: ${{ !(github.event_name == 'workflow_dispatch' && github.event.inputs.publish_only == 'true') }}
+        # The plugin fetches the native test launcher and its JUnit parts at run time, which no earlier job does, so
+        # the Build job's cache lacks them; Central answers 429 to a burst of downloads, so every throttled request
+        # is tried again after a pause rather than failing the run.
+        env:
+            MAVEN_ARGS: -Daether.connector.http.retryHandler.count=8 -Daether.connector.http.retryHandler.interval=15000
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
