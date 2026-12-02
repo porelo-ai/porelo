@@ -1,0 +1,339 @@
+{
+  "reflection": [
+    {
+      "type": "org.fuin.porelo.app.TalkAdmitCommand",
+      "fields": [
+        {
+          "name": "into"
+        },
+        {
+          "name": "machine"
+        },
+        {
+          "name": "projectName"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TalkCommand",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TalkDismissCommand",
+      "fields": [
+        {
+          "name": "machine"
+        },
+        {
+          "name": "projectName"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TalkHeldCommand",
+      "fields": [
+        {
+          "name": "container"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TalkHoldCommand",
+      "fields": [
+        {
+          "name": "container"
+        },
+        {
+          "name": "mode"
+        },
+        {
+          "name": "peer"
+        },
+        {
+          "name": "projectName"
+        },
+        {
+          "name": "release"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TalkJoinCommand",
+      "fields": [
+        {
+          "name": "display"
+        },
+        {
+          "name": "intoVault"
+        },
+        {
+          "name": "person"
+        },
+        {
+          "name": "projectName"
+        },
+        {
+          "name": "reset"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TalkLogCommand",
+      "fields": [
+        {
+          "name": "container"
+        },
+        {
+          "name": "json"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TalkMachineCommand",
+      "fields": [
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TalkMembersCommand",
+      "fields": [
+        {
+          "name": "projectName"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TalkPassCommand",
+      "fields": [
+        {
+          "name": "container"
+        },
+        {
+          "name": "projectName"
+        },
+        {
+          "name": "spec"
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TalkPeersCommand",
+      "fields": [
+        {
+          "name": "projectName"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TalkReadCommand",
+      "fields": [
+        {
+          "name": "container"
+        },
+        {
+          "name": "id"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TalkReleaseCommand",
+      "fields": [
+        {
+          "name": "container"
+        },
+        {
+          "name": "id"
+        },
+        {
+          "name": "reason"
+        },
+        {
+          "name": "refuse"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TalkRemoveCommand",
+      "fields": [
+        {
+          "name": "person"
+        },
+        {
+          "name": "projectName"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TalkSayCommand",
+      "fields": [
+        {
+          "name": "container"
+        },
+        {
+          "name": "contextId"
+        },
+        {
+          "name": "kind"
+        },
+        {
+          "name": "peer"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TalkTellCommand",
+      "fields": [
+        {
+          "name": "container"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TalkVerifyCommand",
+      "fields": [
+        {
+          "name": "container"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    }
+  ]
+}

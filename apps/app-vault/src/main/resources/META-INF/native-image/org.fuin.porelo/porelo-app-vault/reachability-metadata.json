@@ -1,0 +1,1183 @@
+{
+  "reflection": [
+    {
+      "type": "org.fuin.porelo.app.CardCommand",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.CardMakeHostCommand",
+      "fields": [
+        {
+          "name": "address"
+        },
+        {
+          "name": "agentKey"
+        },
+        {
+          "name": "forgeGitPort"
+        },
+        {
+          "name": "forgeWebPort"
+        },
+        {
+          "name": "host"
+        },
+        {
+          "name": "key"
+        },
+        {
+          "name": "matrixPort"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "sshHostKey"
+        },
+        {
+          "name": "sshPort"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.CardVerifyCommand",
+      "fields": [
+        {
+          "name": "card"
+        },
+        {
+          "name": "earlier"
+        },
+        {
+          "name": "json"
+        },
+        {
+          "name": "krl"
+        },
+        {
+          "name": "pinned"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.CardVerifyHostCommand",
+      "fields": [
+        {
+          "name": "card"
+        },
+        {
+          "name": "json"
+        },
+        {
+          "name": "signer"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.CredentialsCheckCommand",
+      "fields": [
+        {
+          "name": "noConnect"
+        },
+        {
+          "name": "purpose"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "url"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.CredentialsCommand",
+      "fields": [
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.CredentialsDeclareCommand",
+      "fields": [
+        {
+          "name": "agent"
+        },
+        {
+          "name": "agentKey"
+        },
+        {
+          "name": "file"
+        },
+        {
+          "name": "kind"
+        },
+        {
+          "name": "match"
+        },
+        {
+          "name": "purpose"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "user"
+        },
+        {
+          "name": "variable"
+        },
+        {
+          "name": "vaultEntry"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.CredentialsForgetCommand",
+      "fields": [
+        {
+          "name": "match"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.CredentialsKeysCommand",
+      "fields": [
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.CredentialsListCommand",
+      "fields": [
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.CredentialsTrustHostCommand",
+      "fields": [
+        {
+          "name": "fingerprint"
+        },
+        {
+          "name": "host"
+        },
+        {
+          "name": "json"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.CredentialsTryPushCommand",
+      "fields": [
+        {
+          "name": "agent"
+        },
+        {
+          "name": "file"
+        },
+        {
+          "name": "key"
+        },
+        {
+          "name": "refspec"
+        },
+        {
+          "name": "repository"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "url"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.HostCommand",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.HostFollowCommand",
+      "fields": [
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.HostForgeTokenCommand",
+      "fields": [
+        {
+          "name": "ifForge"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.HostGatherCommand",
+      "fields": [
+        {
+          "name": "project"
+        },
+        {
+          "name": "repositories"
+        },
+        {
+          "name": "spec"
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.HostGatherPullCommand",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.HostGatherPushCommand",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.HostStopSecretsCommand",
+      "fields": [
+        {
+          "name": "needs"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "stdin"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.HostUnlockCommand",
+      "fields": [
+        {
+          "name": "host"
+        },
+        {
+          "name": "hostKey"
+        },
+        {
+          "name": "json"
+        },
+        {
+          "name": "key"
+        },
+        {
+          "name": "login"
+        },
+        {
+          "name": "previousKey"
+        },
+        {
+          "name": "remotePorelo"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "yes"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.IdentityBackupKeyCommand",
+      "fields": [
+        {
+          "name": "base"
+        },
+        {
+          "name": "card"
+        },
+        {
+          "name": "id"
+        },
+        {
+          "name": "json"
+        },
+        {
+          "name": "out"
+        },
+        {
+          "name": "scope"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "use"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.IdentityBackupKeyCommand$Scope",
+      "fields": [
+        {
+          "name": "host"
+        },
+        {
+          "name": "organization"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.IdentityCommand",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.IdentityCreateCommand",
+      "fields": [
+        {
+          "name": "base"
+        },
+        {
+          "name": "email"
+        },
+        {
+          "name": "entry"
+        },
+        {
+          "name": "id"
+        },
+        {
+          "name": "json"
+        },
+        {
+          "name": "keepassxc"
+        },
+        {
+          "name": "key"
+        },
+        {
+          "name": "login"
+        },
+        {
+          "name": "name"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.IdentityKeysCommand",
+      "fields": [
+        {
+          "name": "json"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.IdentityProposeCommand",
+      "fields": [
+        {
+          "name": "forge"
+        },
+        {
+          "name": "json"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.IdentityRenewCommand",
+      "fields": [
+        {
+          "name": "base"
+        },
+        {
+          "name": "id"
+        },
+        {
+          "name": "json"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.IdentityRevokeCommand",
+      "fields": [
+        {
+          "name": "dryRun"
+        },
+        {
+          "name": "entry"
+        },
+        {
+          "name": "id"
+        },
+        {
+          "name": "json"
+        },
+        {
+          "name": "keepassxc"
+        },
+        {
+          "name": "key"
+        },
+        {
+          "name": "lost"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.IdentityRotateCommand",
+      "fields": [
+        {
+          "name": "base"
+        },
+        {
+          "name": "entry"
+        },
+        {
+          "name": "id"
+        },
+        {
+          "name": "json"
+        },
+        {
+          "name": "keepassxc"
+        },
+        {
+          "name": "key"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.IdentityShowCommand",
+      "fields": [
+        {
+          "name": "json"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.VaultAgentCommand",
+      "fields": [
+        {
+          "name": "ephemeral"
+        },
+        {
+          "name": "keyName"
+        },
+        {
+          "name": "passphraseCommand"
+        },
+        {
+          "name": "pidFile"
+        },
+        {
+          "name": "printPublicKey"
+        },
+        {
+          "name": "seconds"
+        },
+        {
+          "name": "socket"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "systemdCredential"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.VaultAuthorizeCommand",
+      "fields": [
+        {
+          "name": "agentName"
+        },
+        {
+          "name": "name"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.VaultCommand",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.VaultCredentialCommand",
+      "fields": [
+        {
+          "name": "address"
+        },
+        {
+          "name": "entry"
+        },
+        {
+          "name": "file"
+        },
+        {
+          "name": "operation"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "username"
+        },
+        {
+          "name": "variable"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.VaultDevicesCommand",
+      "fields": [
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.VaultImportCommand",
+      "fields": [
+        {
+          "name": "agentName"
+        },
+        {
+          "name": "configDirectory"
+        },
+        {
+          "name": "provider"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.VaultInitCommand",
+      "fields": [
+        {
+          "name": "json"
+        },
+        {
+          "name": "passphraseCommand"
+        },
+        {
+          "name": "passphraseStdin"
+        },
+        {
+          "name": "shareStdin"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.VaultListCommand",
+      "fields": [
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.VaultLockCommand",
+      "fields": [
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.VaultLoginCommand",
+      "fields": [
+        {
+          "name": "agentName"
+        },
+        {
+          "name": "credentialsFrom"
+        },
+        {
+          "name": "dryRun"
+        },
+        {
+          "name": "force"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "tokenUrl"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.VaultPassphraseCommand",
+      "fields": [
+        {
+          "name": "newPassphraseCommand"
+        },
+        {
+          "name": "passphraseCommand"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.VaultPutCommand",
+      "fields": [
+        {
+          "name": "fromFile"
+        },
+        {
+          "name": "json"
+        },
+        {
+          "name": "name"
+        },
+        {
+          "name": "settings"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "type"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.VaultRekeyCommand",
+      "fields": [
+        {
+          "name": "json"
+        },
+        {
+          "name": "shareStdin"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.VaultRelayCommand",
+      "fields": [
+        {
+          "name": "at"
+        },
+        {
+          "name": "bindIn"
+        },
+        {
+          "name": "listen"
+        },
+        {
+          "name": "pidFile"
+        },
+        {
+          "name": "socket"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.VaultRemoveCommand",
+      "fields": [
+        {
+          "name": "name"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "withoutRevoking"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.VaultRenewCommand",
+      "fields": [
+        {
+          "name": "name"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.VaultRepositoriesCommand",
+      "fields": [
+        {
+          "name": "pidFile"
+        },
+        {
+          "name": "repositories"
+        },
+        {
+          "name": "seconds"
+        },
+        {
+          "name": "socket"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.VaultRevokeCommand",
+      "fields": [
+        {
+          "name": "id"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.VaultServeCommand",
+      "fields": [
+        {
+          "name": "agent"
+        },
+        {
+          "name": "authHeader"
+        },
+        {
+          "name": "authPrefix"
+        },
+        {
+          "name": "authQuery"
+        },
+        {
+          "name": "credential"
+        },
+        {
+          "name": "credentialHeaders"
+        },
+        {
+          "name": "hours"
+        },
+        {
+          "name": "pidFile"
+        },
+        {
+          "name": "providerName"
+        },
+        {
+          "name": "providers"
+        },
+        {
+          "name": "reuseToken"
+        },
+        {
+          "name": "routeSpecs"
+        },
+        {
+          "name": "routeTokens"
+        },
+        {
+          "name": "seconds"
+        },
+        {
+          "name": "socket"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "task"
+        },
+        {
+          "name": "taskKeys"
+        },
+        {
+          "name": "tokenFile"
+        },
+        {
+          "name": "upstream"
+        },
+        {
+          "name": "usageFile"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.VaultStatusCommand",
+      "fields": [
+        {
+          "name": "json"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.VaultUnlockCommand",
+      "fields": [
+        {
+          "name": "forget"
+        },
+        {
+          "name": "json"
+        },
+        {
+          "name": "keepFor"
+        },
+        {
+          "name": "passphraseCommand"
+        },
+        {
+          "name": "passphraseStdin"
+        },
+        {
+          "name": "shareStdin"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "systemdCredential"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    }
+  ]
+}

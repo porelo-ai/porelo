@@ -24,6 +24,13 @@
             <artifactId>porelo-core</artifactId>
         </dependency>
 
+        <!-- compile: PicocliCommands builds the command models an app module's native test parses -->
+
+        <dependency>
+            <groupId>info.picocli</groupId>
+            <artifactId>picocli</artifactId>
+        </dependency>
+
     </dependencies>
 
     <build>

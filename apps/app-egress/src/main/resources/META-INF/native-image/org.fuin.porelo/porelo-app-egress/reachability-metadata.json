@@ -1,0 +1,202 @@
+{
+  "reflection": [
+    {
+      "type": "org.fuin.porelo.app.ShieldCommand",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.ShieldDnsCommand",
+      "fields": [
+        {
+          "name": "allowed"
+        },
+        {
+          "name": "configOnly"
+        },
+        {
+          "name": "containerPid"
+        },
+        {
+          "name": "projectName"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "upstream"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.ShieldEgressCommand",
+      "fields": [
+        {
+          "name": "addDomains"
+        },
+        {
+          "name": "addSets"
+        },
+        {
+          "name": "agentName"
+        },
+        {
+          "name": "alsoProject"
+        },
+        {
+          "name": "dryRun"
+        },
+        {
+          "name": "projectName"
+        },
+        {
+          "name": "removeDomains"
+        },
+        {
+          "name": "removeSets"
+        },
+        {
+          "name": "repository"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "task"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.ShieldReadCommand",
+      "fields": [
+        {
+          "name": "all"
+        },
+        {
+          "name": "count"
+        },
+        {
+          "name": "group"
+        },
+        {
+          "name": "reportTo"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.ShieldSetsCommand",
+      "fields": [
+        {
+          "name": "spec"
+        },
+        {
+          "name": "verbose"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.ShieldSubscribeCommand",
+      "fields": [
+        {
+          "name": "count"
+        },
+        {
+          "name": "socket"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.ShieldWatchCommand",
+      "fields": [
+        {
+          "name": "allowAll"
+        },
+        {
+          "name": "containerPid"
+        },
+        {
+          "name": "count"
+        },
+        {
+          "name": "denyAll"
+        },
+        {
+          "name": "events"
+        },
+        {
+          "name": "group"
+        },
+        {
+          "name": "hostAddress"
+        },
+        {
+          "name": "journal"
+        },
+        {
+          "name": "pidFile"
+        },
+        {
+          "name": "project"
+        },
+        {
+          "name": "socket"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "task"
+        },
+        {
+          "name": "timeoutSeconds"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    }
+  ]
+}

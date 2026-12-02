@@ -30,7 +30,8 @@ description: porelo (core) code rules: Java style, nullness. Use when changing J
   declared `@Nullable` here (`Json.parse`), never a JDK method.
 - **Only what is compiled is checked**: judge with `clean`, not after an incremental `-pl` build.
 - **The compiler's lists append** (`combine.children="append"`): every module with commands declares picocli's
-  processor, and `AreaModulesTest` fails when one does not.
+  processor for its checks, with its generated configuration off, and ships its commands' metadata in its own
+  `reachability-metadata.json`, which its native test proves; `AreaModulesTest` fails when one does not.
 - **An optional picocli option with no default is `@Nullable`**, and `OptionNullnessTest` walks the command tree.
 - **`.mvn/jvm.config` opens javac's internals for Error Prone on JDK 25**; a bare `mvn` from elsewhere misses it.
 - **No suppressions**: an invariant the checker cannot see is a `requireNonNull` whose message says it.

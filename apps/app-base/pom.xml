@@ -16,6 +16,12 @@
     <description>Porelo - the command line's and the daemon's base area. Its place among the areas is its dependencies:
         an area that is not one of them cannot be reached from here, and the build says so.</description>
 
+    <properties>
+        <!-- Its native test asks for the version in an image; picocli creates the provider on its behalf. -->
+        <porelo.native.test.skip>false</porelo.native.test.skip>
+        <porelo.native.test.exact>org.fuin.porelo,picocli</porelo.native.test.exact>
+    </properties>
+
     <dependencies>
 
         <dependency>
@@ -68,8 +74,7 @@
 
     <build>
         <plugins>
-            <!-- Each module with commands generates its own picocli reflection metadata; without it the JVM tests
-                 pass and only the native binary fails. -->
+            <!-- picocli's processor checks the annotations; the metadata is reachability-metadata.json, proved by the native test. -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
@@ -83,6 +88,9 @@
                     </annotationProcessorPaths>
                     <compilerArgs>
                         <arg>-Aproject=${project.groupId}/${project.artifactId}</arg>
+                        <arg>-Adisable.reflect.config</arg>
+                        <arg>-Adisable.proxy.config</arg>
+                        <arg>-Adisable.resource.config</arg>
                     </compilerArgs>
                 </configuration>
             </plugin>

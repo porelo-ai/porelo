@@ -1,0 +1,2 @@
+title: Each app library ships the picocli metadata of its own commands in its jar, recorded with the tracing agent and proved by a native test that parses every command, and porelo-app-base ships what picocli needs to build its version provider; no library names another module's command class any more
+type: changed

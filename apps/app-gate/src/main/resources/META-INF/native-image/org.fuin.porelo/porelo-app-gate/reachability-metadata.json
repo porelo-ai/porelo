@@ -1,0 +1,658 @@
+{
+  "reflection": [
+    {
+      "type": "org.fuin.porelo.app.ApproveCommand",
+      "fields": [
+        {
+          "name": "commit"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "task"
+        },
+        {
+          "name": "yes"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.CommitCommand",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.CommitVerifyCommand",
+      "fields": [
+        {
+          "name": "certificates"
+        },
+        {
+          "name": "certifiers"
+        },
+        {
+          "name": "json"
+        },
+        {
+          "name": "jsonLines"
+        },
+        {
+          "name": "krl"
+        },
+        {
+          "name": "repository"
+        },
+        {
+          "name": "signers"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.ForgeAddCommand",
+      "fields": [
+        {
+          "name": "adapter"
+        },
+        {
+          "name": "host"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.ForgeCommand",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.ForgeCommentsCommand",
+      "fields": [
+        {
+          "name": "host"
+        },
+        {
+          "name": "reading"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.ForgeListCommand",
+      "fields": [
+        {
+          "name": "json"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.GateApproveCommand",
+      "fields": [
+        {
+          "name": "branch"
+        },
+        {
+          "name": "commit"
+        },
+        {
+          "name": "name"
+        },
+        {
+          "name": "noInput"
+        },
+        {
+          "name": "projectName"
+        },
+        {
+          "name": "repository"
+        },
+        {
+          "name": "signed"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "upstream"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.GateBackupCommand",
+      "fields": [
+        {
+          "name": "bundle"
+        },
+        {
+          "name": "projectName"
+        },
+        {
+          "name": "repository"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.GateCheckCommand",
+      "fields": [
+        {
+          "name": "quiet"
+        },
+        {
+          "name": "remote"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.GateCheckoutCommand",
+      "fields": [
+        {
+          "name": "into"
+        },
+        {
+          "name": "name"
+        },
+        {
+          "name": "projectName"
+        },
+        {
+          "name": "repository"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.GateCommand",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.GateCommentCommand",
+      "fields": [
+        {
+          "name": "commit"
+        },
+        {
+          "name": "lines"
+        },
+        {
+          "name": "name"
+        },
+        {
+          "name": "path"
+        },
+        {
+          "name": "projectName"
+        },
+        {
+          "name": "replacementFile"
+        },
+        {
+          "name": "replyTo"
+        },
+        {
+          "name": "repository"
+        },
+        {
+          "name": "side"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "text"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.GateCommentsCommand",
+      "fields": [
+        {
+          "name": "cursor"
+        },
+        {
+          "name": "json"
+        },
+        {
+          "name": "name"
+        },
+        {
+          "name": "projectName"
+        },
+        {
+          "name": "repository"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.GateDecideCommand",
+      "fields": [
+        {
+          "name": "decision"
+        },
+        {
+          "name": "digest"
+        },
+        {
+          "name": "id"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "task"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.GateHeldCommand",
+      "fields": [
+        {
+          "name": "json"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "task"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.GatePendingCommand",
+      "fields": [
+        {
+          "name": "projectName"
+        },
+        {
+          "name": "repository"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "staleAfterHours"
+        },
+        {
+          "name": "upstream"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.GateProtectCommand",
+      "fields": [
+        {
+          "name": "remove"
+        },
+        {
+          "name": "repository"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.GateRejectCommand",
+      "fields": [
+        {
+          "name": "force"
+        },
+        {
+          "name": "name"
+        },
+        {
+          "name": "projectName"
+        },
+        {
+          "name": "reason"
+        },
+        {
+          "name": "repository"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "upstream"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.GateResolveCommand",
+      "fields": [
+        {
+          "name": "name"
+        },
+        {
+          "name": "projectName"
+        },
+        {
+          "name": "reopen"
+        },
+        {
+          "name": "repository"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "thread"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.GateRestoreCommand",
+      "fields": [
+        {
+          "name": "bundle"
+        },
+        {
+          "name": "projectName"
+        },
+        {
+          "name": "repository"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.GateReviewCommand",
+      "fields": [
+        {
+          "name": "against"
+        },
+        {
+          "name": "commit"
+        },
+        {
+          "name": "ignoreLineEndings"
+        },
+        {
+          "name": "name"
+        },
+        {
+          "name": "projectName"
+        },
+        {
+          "name": "repository"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "upstream"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.GateServeCommand",
+      "fields": [
+        {
+          "name": "address"
+        },
+        {
+          "name": "branchName"
+        },
+        {
+          "name": "buildsUnwatched"
+        },
+        {
+          "name": "hostPush"
+        },
+        {
+          "name": "issue"
+        },
+        {
+          "name": "noBuilds"
+        },
+        {
+          "name": "noPush"
+        },
+        {
+          "name": "passOn"
+        },
+        {
+          "name": "passOnWithin"
+        },
+        {
+          "name": "pidFile"
+        },
+        {
+          "name": "pinned"
+        },
+        {
+          "name": "pinnedRepository"
+        },
+        {
+          "name": "port"
+        },
+        {
+          "name": "principal"
+        },
+        {
+          "name": "projectName"
+        },
+        {
+          "name": "reads"
+        },
+        {
+          "name": "ref"
+        },
+        {
+          "name": "repository"
+        },
+        {
+          "name": "seconds"
+        },
+        {
+          "name": "signers"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "upstream"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.ReviewCommand",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.ReviewOpenCommand",
+      "fields": [
+        {
+          "name": "gatePush"
+        },
+        {
+          "name": "json"
+        },
+        {
+          "name": "ownPullRequest"
+        },
+        {
+          "name": "projectName"
+        },
+        {
+          "name": "pullRequest"
+        },
+        {
+          "name": "repository"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "task"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    }
+  ]
+}

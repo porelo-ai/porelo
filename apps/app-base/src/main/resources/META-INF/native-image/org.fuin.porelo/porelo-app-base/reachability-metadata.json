@@ -1,0 +1,18 @@
+{
+  "resources": [
+    {
+      "glob": "porelo-version.properties"
+    }
+  ],
+  "reflection": [
+    {
+      "type": "org.fuin.porelo.app.PoreloVersion",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    }
+  ]
+}

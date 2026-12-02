@@ -20,8 +20,8 @@ class AreaModulesTest {
     @Test
     void everyAreaWithCommandsCarriesTheirReflectionMetadata() throws IOException {
 
-        // Without picocli's processor a module builds and passes every test on the JVM, and only
-        // the native binary fails - at the first command of that area anybody runs.
+        // Without its metadata a module builds and passes every test on the JVM, and only the
+        // native binary fails - at the first command of that area anybody runs.
         final Path root = Path.of("").toAbsolutePath().getParent();
         assertThat(withCommands(root))
                 .as("area modules with commands under %s", root)
@@ -35,7 +35,29 @@ class AreaModulesTest {
         Files.createDirectories(source.getParent());
         Files.writeString(source, "@Command(name = \"x\") class XCommand {}");
 
-        assertThat(missingMetadata(root)).containsExactly("app-x");
+        assertThat(missingMetadata(root))
+                .containsExactly(
+                        "app-x: no reachability-metadata.json", "app-x: no native test of its own");
+    }
+
+    @Test
+    void aModuleThatLetsPicocliGenerateItsMetadataIsFound(@TempDir Path root) throws IOException {
+        final Path source = root.resolve("app-x/src/main/java/org/fuin/porelo/app/XCommand.java");
+        Files.createDirectories(source.getParent());
+        Files.writeString(source, "@Command(name = \"x\") class XCommand {}");
+        final Path metadata =
+                root.resolve(
+                        "app-x/src/main/resources/META-INF/native-image/org.fuin.porelo/porelo-app-x/reachability-metadata.json");
+        Files.createDirectories(metadata.getParent());
+        Files.writeString(metadata, "{}");
+        Files.writeString(
+                root.resolve("app-x/pom.xml"),
+                "<porelo.native.test.skip>false</porelo.native.test.skip>"
+                        + "<artifactId>picocli-codegen</artifactId>"
+                        + "<arg>-Adisable.reflect.config</arg>");
+
+        assertThat(missingMetadata(root))
+                .containsExactly("app-x: picocli's processor generates metadata beside it");
     }
 
     private static List<String> withCommands(Path root) throws IOException {
@@ -63,24 +85,28 @@ class AreaModulesTest {
     private static List<String> missingMetadata(Path root) throws IOException {
         final List<String> missing = new ArrayList<>();
         for (final String module : withCommands(root)) {
-            final Path generated =
+            // Each module ships its own commands' metadata and proves it with its native test;
+            // picocli's processor only checks, since what it generates follows subcommands into
+            // other modules and would cover a gap in the shipped file.
+            final Path shipped =
                     root.resolve(module)
-                            .resolve("target/classes/META-INF/native-image/picocli-generated");
-            final boolean found;
-            if (Files.isDirectory(generated)) {
-                try (Stream<Path> files = Files.walk(generated)) {
-                    found =
-                            files.anyMatch(
-                                    file ->
-                                            file.getFileName()
-                                                    .toString()
-                                                    .equals("reflect-config.json"));
-                }
-            } else {
-                found = false;
+                            .resolve(
+                                    "src/main/resources/META-INF/native-image/org.fuin.porelo/porelo-"
+                                            + module
+                                            + "/reachability-metadata.json");
+            if (!Files.isRegularFile(shipped)) {
+                missing.add(module + ": no reachability-metadata.json");
             }
-            if (!found) {
-                missing.add(module);
+            final Path pom = root.resolve(module).resolve("pom.xml");
+            final String build = Files.isRegularFile(pom) ? Files.readString(pom) : "";
+            if (!build.contains("<porelo.native.test.skip>false</porelo.native.test.skip>")) {
+                missing.add(module + ": no native test of its own");
+            }
+            if (build.contains("<artifactId>picocli-codegen</artifactId>")
+                    && !(build.contains("<arg>-Adisable.reflect.config</arg>")
+                            && build.contains("<arg>-Adisable.proxy.config</arg>")
+                            && build.contains("<arg>-Adisable.resource.config</arg>"))) {
+                missing.add(module + ": picocli's processor generates metadata beside it");
             }
         }
         return missing;

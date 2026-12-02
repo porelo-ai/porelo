@@ -1,0 +1,24 @@
+{
+  "reflection": [
+    {
+      "type": "org.fuin.porelo.app.HostCentralStateCommand",
+      "fields": [
+        {
+          "name": "json"
+        },
+        {
+          "name": "project"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    }
+  ]
+}

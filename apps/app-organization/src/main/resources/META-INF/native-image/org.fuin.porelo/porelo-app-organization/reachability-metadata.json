@@ -1,0 +1,1001 @@
+{
+  "reflection": [
+    {
+      "type": "org.fuin.porelo.app.EcosystemsCommand",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.HostGiveUpCommand",
+      "fields": [
+        {
+          "name": "host"
+        },
+        {
+          "name": "json"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgAddReadKeyCommand",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgAdminCommand",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgAdminCommand$Add",
+      "fields": [
+        {
+          "name": "login"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgAdminCommand$Remove",
+      "fields": [
+        {
+          "name": "login"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgCardCommand",
+      "fields": [
+        {
+          "name": "name"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgCommand",
+      "fields": [
+        {
+          "name": "refresh"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgCreateCommand",
+      "fields": [
+        {
+          "name": "address"
+        },
+        {
+          "name": "check"
+        },
+        {
+          "name": "id"
+        },
+        {
+          "name": "replace"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgFetchCommand",
+      "fields": [
+        {
+          "name": "host"
+        },
+        {
+          "name": "knownHosts"
+        },
+        {
+          "name": "pin"
+        },
+        {
+          "name": "settings"
+        },
+        {
+          "name": "since"
+        },
+        {
+          "name": "sshKey"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgHostCardCommand",
+      "fields": [
+        {
+          "name": "name"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgHostCommand",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgHostCommand$Add",
+      "fields": [
+        {
+          "name": "admin"
+        },
+        {
+          "name": "host"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgHostCommand$Admin",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgHostCommand$Admin$Add",
+      "fields": [
+        {
+          "name": "host"
+        },
+        {
+          "name": "login"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgHostCommand$Admin$Remove",
+      "fields": [
+        {
+          "name": "host"
+        },
+        {
+          "name": "login"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgHostCommand$Carry",
+      "fields": [
+        {
+          "name": "host"
+        },
+        {
+          "name": "project"
+        },
+        {
+          "name": "repositories"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgHostCommand$Change",
+      "fields": [
+        {
+          "name": "address"
+        },
+        {
+          "name": "forgeGitPort"
+        },
+        {
+          "name": "forgeWebPort"
+        },
+        {
+          "name": "host"
+        },
+        {
+          "name": "hostKey"
+        },
+        {
+          "name": "matrixPort"
+        },
+        {
+          "name": "sshPort"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgHostCommand$Remove",
+      "fields": [
+        {
+          "name": "host"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgHostCommand$Uncarry",
+      "fields": [
+        {
+          "name": "host"
+        },
+        {
+          "name": "project"
+        },
+        {
+          "name": "repositories"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgHostRefreshCommand",
+      "fields": [
+        {
+          "name": "host"
+        },
+        {
+          "name": "json"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgJoinCommand",
+      "fields": [
+        {
+          "name": "withdraw"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgLeaveCommand",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgOwnerCommand",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgOwnerCommand$Add",
+      "fields": [
+        {
+          "name": "login"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgOwnerCommand$Remove",
+      "fields": [
+        {
+          "name": "login"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgPersonCommand",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgPersonCommand$Accept",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgPersonCommand$Decision",
+      "fields": [
+        {
+          "name": "login"
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgPersonCommand$Decline",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgPersonCommand$Proposals",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgPersonCommand$Replace",
+      "fields": [
+        {
+          "name": "card"
+        },
+        {
+          "name": "login"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgPersonCommand$Revoke",
+      "fields": [
+        {
+          "name": "login"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgProjectCommand",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgProjectCommand$Add",
+      "fields": [
+        {
+          "name": "admin"
+        },
+        {
+          "name": "createRepository"
+        },
+        {
+          "name": "project"
+        },
+        {
+          "name": "review"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgProjectCommand$Admin",
+      "fields": [
+        {
+          "name": "login"
+        },
+        {
+          "name": "project"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgProjectCommand$Remove",
+      "fields": [
+        {
+          "name": "project"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgProposing"
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgReadKeyCommand",
+      "fields": [
+        {
+          "name": "key"
+        },
+        {
+          "name": "settings"
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgReading",
+      "fields": [
+        {
+          "name": "json"
+        },
+        {
+          "name": "spec"
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgRefreshCommand",
+      "fields": [
+        {
+          "name": "after"
+        },
+        {
+          "name": "repository"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgRemoveReadKeyCommand",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgSetup",
+      "fields": [
+        {
+          "name": "address"
+        },
+        {
+          "name": "json"
+        },
+        {
+          "name": "organizationCheckout"
+        },
+        {
+          "name": "projectCheckouts"
+        },
+        {
+          "name": "replace"
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgSignersCommand",
+      "fields": [
+        {
+          "name": "project"
+        },
+        {
+          "name": "state"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.OrgWriting",
+      "fields": [
+        {
+          "name": "base"
+        },
+        {
+          "name": "id"
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.ProjectAddressCommand",
+      "fields": [
+        {
+          "name": "address"
+        },
+        {
+          "name": "project"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.ProjectCreateRepositoryCommand",
+      "fields": [
+        {
+          "name": "project"
+        },
+        {
+          "name": "review"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.ProjectInitCommand",
+      "fields": [
+        {
+          "name": "central"
+        },
+        {
+          "name": "checkout"
+        },
+        {
+          "name": "name"
+        },
+        {
+          "name": "project"
+        },
+        {
+          "name": "review"
+        },
+        {
+          "name": "upstreamOption"
+        },
+        {
+          "name": "yes"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.ProjectListCommand",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.ProjectMemberCommand",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.ProjectMemberCommand$Add",
+      "fields": [
+        {
+          "name": "login"
+        },
+        {
+          "name": "project"
+        },
+        {
+          "name": "role"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.ProjectMemberCommand$Lock",
+      "fields": [
+        {
+          "name": "login"
+        },
+        {
+          "name": "project"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.ProjectMemberCommand$Remove",
+      "fields": [
+        {
+          "name": "login"
+        },
+        {
+          "name": "project"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.ProjectMemberCommand$Role",
+      "fields": [
+        {
+          "name": "login"
+        },
+        {
+          "name": "project"
+        },
+        {
+          "name": "role"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.ProjectMemberCommand$Unlock",
+      "fields": [
+        {
+          "name": "login"
+        },
+        {
+          "name": "project"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.ProjectOpenCommand",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.ProjectRepositoryCommand",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.ProjectRepositoryCommand$Add",
+      "fields": [
+        {
+          "name": "central"
+        },
+        {
+          "name": "name"
+        },
+        {
+          "name": "project"
+        },
+        {
+          "name": "review"
+        },
+        {
+          "name": "upstream"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.ProjectRepositoryCommand$ByHand"
+    },
+    {
+      "type": "org.fuin.porelo.app.ProjectRepositoryCommand$Change",
+      "fields": [
+        {
+          "name": "central"
+        },
+        {
+          "name": "name"
+        },
+        {
+          "name": "project"
+        },
+        {
+          "name": "review"
+        },
+        {
+          "name": "upstream"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.ProjectRepositoryCommand$Changing"
+    },
+    {
+      "type": "org.fuin.porelo.app.ProjectRepositoryCommand$Remove",
+      "fields": [
+        {
+          "name": "name"
+        },
+        {
+          "name": "project"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.ProjectReviewCommand",
+      "fields": [
+        {
+          "name": "words"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.ProjectShowCommand",
+      "fields": [
+        {
+          "name": "project"
+        },
+        {
+          "name": "refresh"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.ProjectSignCommand",
+      "fields": [
+        {
+          "name": "project"
+        },
+        {
+          "name": "yes"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.ProjectSignRepositoryFileCommand",
+      "fields": [
+        {
+          "name": "checkout"
+        },
+        {
+          "name": "project"
+        },
+        {
+          "name": "repository"
+        },
+        {
+          "name": "yes"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.ProjectVerifyCommand",
+      "fields": [
+        {
+          "name": "repository"
+        },
+        {
+          "name": "signers"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    }
+  ]
+}

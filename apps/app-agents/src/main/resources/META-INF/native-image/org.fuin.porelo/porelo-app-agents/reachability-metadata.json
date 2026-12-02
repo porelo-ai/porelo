@@ -1,0 +1,44 @@
+{
+  "reflection": [
+    {
+      "type": "org.fuin.porelo.app.AgentsCommand",
+      "fields": [
+        {
+          "name": "directory"
+        },
+        {
+          "name": "json"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "supplyChain"
+        },
+        {
+          "name": "verbose"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.ProvidersCommand",
+      "fields": [
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    }
+  ]
+}

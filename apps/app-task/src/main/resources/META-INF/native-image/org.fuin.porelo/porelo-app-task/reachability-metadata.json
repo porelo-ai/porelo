@@ -1,0 +1,817 @@
+{
+  "reflection": [
+    {
+      "type": "org.fuin.porelo.app.BuildCommand",
+      "fields": [
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.BuildStatusCommand",
+      "fields": [
+        {
+          "name": "json"
+        },
+        {
+          "name": "logs"
+        },
+        {
+          "name": "project"
+        },
+        {
+          "name": "repository"
+        },
+        {
+          "name": "revision"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.BuildStatusCommand$Revision",
+      "fields": [
+        {
+          "name": "branch"
+        },
+        {
+          "name": "commit"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.PanicCommand",
+      "fields": [
+        {
+          "name": "dryRun"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TaskAttachCommand",
+      "fields": [
+        {
+          "name": "container"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TaskCertificateCommand",
+      "fields": [
+        {
+          "name": "fingerprint"
+        },
+        {
+          "name": "json"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TaskCertifyCommand",
+      "fields": [
+        {
+          "name": "certifyStdin"
+        },
+        {
+          "name": "host"
+        },
+        {
+          "name": "projectOption"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "task"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TaskCheckCertificateCommand",
+      "fields": [
+        {
+          "name": "json"
+        },
+        {
+          "name": "keys"
+        },
+        {
+          "name": "krl"
+        },
+        {
+          "name": "login"
+        },
+        {
+          "name": "mostDays"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "task"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TaskClearanceCommand",
+      "fields": [
+        {
+          "name": "dryRun"
+        },
+        {
+          "name": "mode"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "task"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TaskCommand",
+      "fields": [
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TaskFilesCommand",
+      "fields": [
+        {
+          "name": "container"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TaskGiveCommand",
+      "fields": [
+        {
+          "name": "container"
+        },
+        {
+          "name": "file"
+        },
+        {
+          "name": "name"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TaskLabelCommand",
+      "fields": [
+        {
+          "name": "caption"
+        },
+        {
+          "name": "container"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TaskListCommand",
+      "fields": [
+        {
+          "name": "project"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "watch"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TaskLogsCommand",
+      "fields": [
+        {
+          "name": "container"
+        },
+        {
+          "name": "follow"
+        },
+        {
+          "name": "log"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "withAgentOutput"
+        },
+        {
+          "name": "zip"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TaskPortCommand",
+      "fields": [
+        {
+          "name": "container"
+        },
+        {
+          "name": "local"
+        },
+        {
+          "name": "port"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "stop"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TaskPortRelayCommand",
+      "fields": [
+        {
+          "name": "pidFile"
+        },
+        {
+          "name": "port"
+        },
+        {
+          "name": "socket"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TaskPrepareCommand",
+      "fields": [
+        {
+          "name": "agentName"
+        },
+        {
+          "name": "dryRun"
+        },
+        {
+          "name": "projectName"
+        },
+        {
+          "name": "rebuild"
+        },
+        {
+          "name": "repositoryName"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TaskRecordsCommand",
+      "fields": [
+        {
+          "name": "json"
+        },
+        {
+          "name": "project"
+        },
+        {
+          "name": "since"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TaskRefreshCommand",
+      "fields": [
+        {
+          "name": "container"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TaskRemoveCommand",
+      "fields": [
+        {
+          "name": "container"
+        },
+        {
+          "name": "force"
+        },
+        {
+          "name": "noInput"
+        },
+        {
+          "name": "rescue"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "yes"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TaskReportsCommand",
+      "fields": [
+        {
+          "name": "after"
+        },
+        {
+          "name": "json"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "task"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TaskResumeCommand",
+      "fields": [
+        {
+          "name": "container"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TaskRunCommand",
+      "fields": [
+        {
+          "name": "agentName"
+        },
+        {
+          "name": "allRepositories"
+        },
+        {
+          "name": "attach"
+        },
+        {
+          "name": "branch"
+        },
+        {
+          "name": "callerKey"
+        },
+        {
+          "name": "certifyStdin"
+        },
+        {
+          "name": "clearance"
+        },
+        {
+          "name": "credentialType"
+        },
+        {
+          "name": "credentials"
+        },
+        {
+          "name": "detach"
+        },
+        {
+          "name": "dryRun"
+        },
+        {
+          "name": "effort"
+        },
+        {
+          "name": "endWithAgent"
+        },
+        {
+          "name": "from"
+        },
+        {
+          "name": "givenFiles"
+        },
+        {
+          "name": "host"
+        },
+        {
+          "name": "json"
+        },
+        {
+          "name": "maxTurns"
+        },
+        {
+          "name": "minutesGiven"
+        },
+        {
+          "name": "model"
+        },
+        {
+          "name": "noAgent"
+        },
+        {
+          "name": "noGate"
+        },
+        {
+          "name": "noInput"
+        },
+        {
+          "name": "notes"
+        },
+        {
+          "name": "place"
+        },
+        {
+          "name": "projectName"
+        },
+        {
+          "name": "prompt"
+        },
+        {
+          "name": "providerName"
+        },
+        {
+          "name": "raw"
+        },
+        {
+          "name": "readLanded"
+        },
+        {
+          "name": "readOnly"
+        },
+        {
+          "name": "repository"
+        },
+        {
+          "name": "restarted"
+        },
+        {
+          "name": "result"
+        },
+        {
+          "name": "rights"
+        },
+        {
+          "name": "rm"
+        },
+        {
+          "name": "setEnv"
+        },
+        {
+          "name": "setFiles"
+        },
+        {
+          "name": "sets"
+        },
+        {
+          "name": "shell"
+        },
+        {
+          "name": "shortName"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "stopOnExit"
+        },
+        {
+          "name": "subagents"
+        },
+        {
+          "name": "task"
+        },
+        {
+          "name": "tokenHours"
+        },
+        {
+          "name": "upstream"
+        },
+        {
+          "name": "work"
+        },
+        {
+          "name": "writeAs"
+        },
+        {
+          "name": "yes"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TaskShownCommand",
+      "fields": [
+        {
+          "name": "json"
+        },
+        {
+          "name": "save"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "task"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TaskStatusCommand",
+      "fields": [
+        {
+          "name": "container"
+        },
+        {
+          "name": "json"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TaskStopCommand",
+      "fields": [
+        {
+          "name": "all"
+        },
+        {
+          "name": "container"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TaskTakeBackCommand",
+      "fields": [
+        {
+          "name": "container"
+        },
+        {
+          "name": "name"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TaskVerifySignatureCommand",
+      "fields": [
+        {
+          "name": "namespace"
+        },
+        {
+          "name": "project"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TaskWatchBuildsCommand",
+      "fields": [
+        {
+          "name": "api"
+        },
+        {
+          "name": "branch"
+        },
+        {
+          "name": "buildsOnly"
+        },
+        {
+          "name": "container"
+        },
+        {
+          "name": "credential"
+        },
+        {
+          "name": "forge"
+        },
+        {
+          "name": "fromHost"
+        },
+        {
+          "name": "logs"
+        },
+        {
+          "name": "pidFile"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "upstream"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,197 @@
+{
+  "reflection": [
+    {
+      "type": "org.fuin.porelo.app.ClearCommand",
+      "fields": [
+        {
+          "name": "dryRun"
+        },
+        {
+          "name": "force"
+        },
+        {
+          "name": "noInput"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "yes"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.ProjectClearCommand",
+      "fields": [
+        {
+          "name": "dryRun"
+        },
+        {
+          "name": "force"
+        },
+        {
+          "name": "name"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "yes"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.ProjectDefaultCommand",
+      "fields": [
+        {
+          "name": "action"
+        },
+        {
+          "name": "argument"
+        },
+        {
+          "name": "name"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.ProjectRemoveCommand",
+      "fields": [
+        {
+          "name": "dryRun"
+        },
+        {
+          "name": "force"
+        },
+        {
+          "name": "json"
+        },
+        {
+          "name": "name"
+        },
+        {
+          "name": "noInput"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.ProjectSecretKnownCommand",
+      "fields": [
+        {
+          "name": "from"
+        },
+        {
+          "name": "name"
+        },
+        {
+          "name": "place"
+        },
+        {
+          "name": "repository"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.ProjectsCommand",
+      "fields": [
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.PruneCommand",
+      "fields": [
+        {
+          "name": "includingWork"
+        },
+        {
+          "name": "noInput"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "yes"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.VaultClearCommand",
+      "fields": [
+        {
+          "name": "dryRun"
+        },
+        {
+          "name": "force"
+        },
+        {
+          "name": "json"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "yes"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    }
+  ]
+}
