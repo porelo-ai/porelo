@@ -64,6 +64,10 @@ jobs:
               id: pinned-jdk
               uses: ./.github/actions/pinned-jdk
 
+            # Here and in no Maven phase: it reads what git tracks, which only a checkout answers.
+            - name: Every fetch through the shared scripts or named with its reason
+              run: ./mvnw -B -q -s settings.xml -N exec:exec@check-fetches
+
             # -s settings.xml so a developer's own ~/.m2/settings.xml cannot be what makes a build work here; -Pwhole runs the
             # tests tagged slow too.
             - name: Build and unit tests

@@ -784,10 +784,9 @@
                             <commandlineArgs>-classpath %classpath org.fuin.porelo.release.Main check-actions ${maven.multiModuleProjectDirectory}/.github</commandlineArgs>
                         </configuration>
                     </execution>
-                    <!-- Every fetch through the shared scripts or named with its reason in downloads.yml. -->
+                    <!-- Every fetch through the shared scripts or named with its reason in downloads.yml. Bound to no phase: it reads what git tracks, and a rented machine builds an archive without git; the workflows run it. -->
                     <execution>
                         <id>check-fetches</id>
-                        <phase>validate</phase>
                         <goals>
                             <goal>exec</goal>
                         </goals>
