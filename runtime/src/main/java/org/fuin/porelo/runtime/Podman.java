@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.fuin.porelo.core.process.Command;
+import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.project.Project;
@@ -590,12 +591,13 @@ public class Podman {
      * <p>It has to be a throwaway container rather than a query: the name is written into a
      * container's {@code /etc/hosts}, and podman fills that in only once the container starts -
      * after {@code create} there is not even a file. The image is one the caller already needs, so
-     * nothing extra is pulled.
+     * nothing extra is pulled; one that is not there is loaded first, within its limit.
      *
-     * @param image Image to ask with, which must already be present.
+     * @param image Image to ask with.
      * @return The address, or empty when it cannot be determined.
      */
     public Optional<String> hostAddressFromContainer(String image) {
+        load(image);
         final CommandResult result = runner.run(podman("run", "--rm", image, "cat", "/etc/hosts"));
         if (!result.successful()) {
             return Optional.empty();
@@ -693,10 +695,102 @@ public class Podman {
      */
     public String buildImage(
             Project project, Path contextDirectory, ImageLayers layers, Rebuild rebuild) {
+        loadImages(project, layers);
         runner.runOrFail(
                 Command.of(buildArguments(project, contextDirectory, layers, rebuild))
                         .withLimitInstead(buildLimit(limits.get())));
         return project.imageName();
+    }
+
+    /** How long loading one image a recipe names may take. */
+    static final java.time.Duration LOAD_LIMIT = java.time.Duration.ofMinutes(10);
+
+    private static final java.util.regex.Pattern COPIED_IMAGE =
+            java.util.regex.Pattern.compile(
+                    "COPY\\s.*?--from=([a-z0-9][a-z0-9._/:-]*@sha256:[0-9a-f]{64})(?:\\s.*)?");
+
+    /**
+     * Loads the images a task image is built from that are not on this machine, each within a limit
+     * of its own, so a registry that stalls ends the wait and is named.
+     *
+     * <p>podman alone waits on a silent registry without an end. A mirror it is configured with
+     * ({@code registries.conf}) is its second source when one refuses; it leaves none that stalls.
+     *
+     * @param project The project.
+     * @param layers What the agent and the project contribute.
+     */
+    public void loadImages(Project project, ImageLayers layers) {
+        final java.util.Set<String> images = new java.util.LinkedHashSet<>();
+        images.add(project.baseImage());
+        for (final List<String> part : List.of(layers.asRoot(), layers.asAgent())) {
+            for (final String line : part) {
+                line.lines()
+                        .map(String::strip)
+                        .map(COPIED_IMAGE::matcher)
+                        .filter(java.util.regex.Matcher::matches)
+                        .forEach(found -> images.add(found.group(1)));
+            }
+        }
+        images.forEach(this::load);
+    }
+
+    // A build of FROM alone, not 'podman pull': that one reads its argument as a transport too, and
+    // would take a file of this machine for an image. It leaves no image of its own.
+    private void load(String image) {
+        if (hasImage(image)) {
+            return;
+        }
+        final java.time.Duration limit = limits.get().services(LOAD_LIMIT);
+        Path empty = null;
+        try {
+            empty = Files.createTempDirectory("porelo-load-");
+            runner.runOrFail(
+                    podman("build", "--quiet", "--file", "-", empty.toString())
+                            .withInput("FROM " + image + "\n")
+                            .withLimitInstead(limit));
+        } catch (final IOException ex) {
+            throw new ContainerException("Cannot make a directory to load " + image + " with", ex);
+        } catch (final CommandException ex) {
+            if (ex.cancelled()) {
+                throw ex;
+            }
+            throw new ContainerException(
+                    "the image "
+                            + image
+                            + (ex.timedOut()
+                                    ? " was not loaded: its registry, or a mirror registries.conf"
+                                            + " names, did not deliver it within "
+                                            + minutes(limit)
+                                    : " could not be loaded: " + said(ex.standardError())),
+                    ex);
+        } finally {
+            if (empty != null) {
+                empty.toFile().delete();
+            }
+        }
+    }
+
+    private static String minutes(java.time.Duration limit) {
+        return limit.toSeconds() % 60 == 0
+                ? limit.toMinutes() + (limit.toMinutes() == 1 ? " minute" : " minutes")
+                : limit.toSeconds() + " seconds";
+    }
+
+    /**
+     * What podman said last, for a person: no control character, no user or query of an address.
+     */
+    private static String said(String standardError) {
+        final List<String> lines =
+                standardError.lines().map(String::strip).filter(line -> !line.isEmpty()).toList();
+        if (lines.isEmpty()) {
+            return "podman said nothing";
+        }
+        final String last =
+                lines.getLast()
+                        .replaceAll("\\p{C}", " ")
+                        .replaceAll("://[^/@\\s]*@", "://")
+                        .replaceAll("\\?[^\\s\"]*", "?...");
+        return last.length() > 400 ? last.substring(0, 400) + "..." : last;
     }
 
     /** How long building an image may take. */

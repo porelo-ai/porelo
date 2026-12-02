@@ -897,6 +897,16 @@ public final class AgentLogin {
         final org.fuin.porelo.agent.api.ImageLayer own = agent.definition().imageLayer();
         layers = layers.and(own.asRoot(), own.asAgent());
 
+        try {
+            if (!podman.hasImage(project.baseImage())) {
+                out.println("loading   " + project.baseImage());
+                out.flush();
+            }
+            // The build below runs on the terminal without a limit, so what it needs is here first.
+            podman.loadImages(project, layers);
+        } catch (final org.fuin.porelo.runtime.ContainerException ex) {
+            return failed(Outcome.FAILED, String.valueOf(ex.getMessage()));
+        }
         out.println("building  the login image - minutes the first time, seconds afterwards");
         out.println();
         out.flush();

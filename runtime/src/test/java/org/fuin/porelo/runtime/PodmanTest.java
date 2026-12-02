@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.SecurityClass;
@@ -288,6 +289,92 @@ class PodmanTest {
         assertThatThrownBy(() -> podman.buildImage(PROJECT, context))
                 .isInstanceOf(CommandException.class)
                 .hasMessageContaining("short-name resolution");
+    }
+
+    private static final String COPIED =
+            "registry.test/tool@sha256:" + "0123456789abcdef".repeat(4);
+
+    private static ImageLayers copying() {
+        return new ImageLayers(
+                java.util.List.of("COPY --from=" + COPIED + " /tool /usr/bin/tool"),
+                java.util.List.of());
+    }
+
+    @Test
+    void anImageThatIsNotThereIsLoadedWithinALimitBeforeTheBuild(@TempDir Path context) {
+
+        runner.failing("image exists", 1, "");
+
+        podman.buildImage(PROJECT, context, copying());
+
+        final java.util.List<Command> builds =
+                runner.invocations().stream()
+                        .filter(command -> command.arguments().contains("build"))
+                        .toList();
+        assertThat(builds).as("the base, the copied image, the task image").hasSize(3);
+        assertThat(builds.get(0).input()).isEqualTo("FROM ubuntu:24.04\n");
+        assertThat(builds.get(1).input()).isEqualTo("FROM " + COPIED + "\n");
+        assertThat(builds.subList(0, 2))
+                .as("each ends within its own limit")
+                .allSatisfy(
+                        load -> {
+                            assertThat(load.timeout()).isEqualTo(java.time.Duration.ofMinutes(10));
+                            assertThat(load.limitInstead()).isTrue();
+                        });
+        assertThat(builds.get(2).describe()).contains("--tag porelo/uc");
+    }
+
+    @Test
+    void anImageThatIsThereIsNotLoaded(@TempDir Path context) {
+
+        podman.buildImage(PROJECT, context, copying());
+
+        assertThat(runner.lines().stream().filter(line -> line.startsWith("podman build")))
+                .as("the task image alone")
+                .hasSize(1);
+    }
+
+    @Test
+    void aRegistryThatStallsEndsTheBuildNamingTheImageAndTheTime(@TempDir Path context) {
+
+        runner.failing("image exists", 1, "").timingOut("build");
+
+        assertThatThrownBy(() -> podman.buildImage(PROJECT, context, copying()))
+                .isInstanceOf(ContainerException.class)
+                .hasMessageContaining("ubuntu:24.04")
+                .hasMessageContaining("registry")
+                .hasMessageContaining("10 minutes")
+                .hasMessageContaining("registries.conf");
+        assertThat(runner.lines()).noneMatch(line -> line.contains("--tag"));
+    }
+
+    @Test
+    void aRegistryThatRefusesIsQuotedWithoutControlsOrSecrets(@TempDir Path context) {
+
+        runner.failing("image exists", 1, "")
+                .failing(
+                        "build",
+                        125,
+                        "Trying to pull ubuntu:24.04...\nError: \u001b[31mpinging"
+                                + " https://me:secret@registry.test/v2/?token=secret: 503\n");
+
+        assertThatThrownBy(() -> podman.buildImage(PROJECT, context))
+                .isInstanceOf(ContainerException.class)
+                .hasMessageContaining("ubuntu:24.04")
+                .hasMessageContaining("registry.test/v2/")
+                .hasMessageContaining("503")
+                .hasMessageNotContaining("secret")
+                .hasMessageNotContaining("\u001b");
+    }
+
+    @Test
+    void theImageTheGateAsksWithIsLoadedWithinTheLimitToo() {
+
+        runner.failing("image exists", 1, "").timingOut("build");
+
+        assertThatThrownBy(() -> podman.hostAddressFromContainer("ubuntu:24.04"))
+                .as("a stalled registry is not taken for a container without an answer")
+                .isInstanceOf(ContainerException.class);
     }
 
     @Test

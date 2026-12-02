@@ -1,0 +1,2 @@
+title: A task image's base image, and an image it copies from, is loaded before the build and within 10 minutes under the factor `services`; a registry that stalls or refuses is said with the image, and a mirror configured in podman's `registries.conf` takes over from one that refuses
+type: added

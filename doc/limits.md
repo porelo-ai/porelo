@@ -21,6 +21,9 @@ machine is handled by one setting instead of a new build. Each factor is 1.0 unl
 - **Task image builds**: a task image's apt download timeout, its bound on a slow mirror and its retries follow
   `services` and `retries`, so an image built under different factors reads as stale. The whole build may take
   10 minutes under the larger of `services` and `machines`.
+- **Loading an image**: an image a task image is built from that is not on the machine may take 10 minutes to
+  load, under `services`. Podman's `registries.conf` names its mirrors: one takes over from a source that refuses,
+  never from one that stalls, and the message then names the image, not the mirror.
 - **Local program startup**: a local program becoming ready uses `machines`, not `services`. This applies to
   an agent, a build reader, an ecosystem adapter, the task's MCP program, and the `git log` used to read a
   review's makers.
