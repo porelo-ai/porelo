@@ -1,480 +1,248 @@
 {
+  "comment": [
+    "Only this module's own: its commands, recorded with the tracing agent in NativeAppCommandsTest,",
+    "and the completion scripts CompletionCommand reads. Every other module and the forge clients ship",
+    "their own metadata; NativeAppCommandsTest and ForgeClientMetadataTest hold this file to that."
+  ],
+  "reflection": [
+    {
+      "type": "org.fuin.porelo.app.CompleteCommand",
+      "fields": [
+        {
+          "name": "spec"
+        },
+        {
+          "name": "words"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.CompletionCommand",
+      "fields": [
+        {
+          "name": "shell"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.DaemonCommand",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.DaemonConnectCommand",
+      "fields": [
+        {
+          "name": "socket"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.DoctorCommand",
+      "fields": [
+        {
+          "name": "color"
+        },
+        {
+          "name": "json"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.EventsCommand",
+      "fields": [
+        {
+          "name": "since"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "verify"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.HostWhoamiCommand",
+      "fields": [
+        {
+          "name": "json"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.KeepCommand",
+      "fields": [
+        {
+          "name": "directory"
+        },
+        {
+          "name": "restore"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.LimitsCommand",
+      "fields": [
+        {
+          "name": "line"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.PoreloCli",
+      "fields": [
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.ServiceCommand",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.ServiceConnectCommand",
+      "fields": [
+        {
+          "name": "role"
+        },
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.SetupCommand",
+      "fields": [
+        {
+          "name": "hooksOnly"
+        },
+        {
+          "name": "organization"
+        },
+        {
+          "name": "spec"
+        },
+        {
+          "name": "uninstall"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.TightenCommand",
+      "fields": [
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    }
+  ],
   "resources": [
     {
       "glob": "completion/porelo"
     },
     {
       "glob": "completion/_porelo"
-    }
-  ],
-  "reflection": [
-    {
-      "type": "org.fuin.porelo.forge.forgejo.model.CreatePullRequestOption",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.forgejo.model.CreateRepoOption",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.forgejo.model.CreateRepoOption$ObjectFormatNameEnum",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.forgejo.model.CreateRepoOption$TrustModelEnum",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.forgejo.model.ExternalTracker",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.forgejo.model.ExternalWiki",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.forgejo.model.InternalTracker",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.forgejo.model.Label",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.forgejo.model.Milestone",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.forgejo.model.Organization",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.forgejo.model.PRBranchInfo",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.forgejo.model.Permission",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.forgejo.model.PullRequest",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.forgejo.model.RepoTransfer",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.forgejo.model.Repository",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.forgejo.model.Repository$ObjectFormatNameEnum",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.forgejo.model.Team",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.forgejo.model.Team$PermissionEnum",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.forgejo.model.User",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.AuthorAssociation",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.AutoMerge",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.AutoMerge$MergeMethodEnum",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.CodeOfConductSimple",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.FullRepository",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.FullRepository$MergeCommitMessageEnum",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.FullRepository$MergeCommitTitleEnum",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.FullRepository$PullRequestCreationPolicyEnum",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.FullRepository$SquashMergeCommitMessageEnum",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.FullRepository$SquashMergeCommitTitleEnum",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.LicenseSimple",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.Link",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.Milestone",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.Milestone$StateEnum",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.PullRequest",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.PullRequest$StateEnum",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.PullRequestBase",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.PullRequestSimple",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.PullRequestSimpleBase",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.PullRequestSimpleHead",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.PullRequestSimpleLabelsInner",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.PullRequestSimpleLinks",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.PullRequestStack",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.PullRequestStackBase",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.PullsCreateRequest",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.ReposCreateInOrgRequest",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.ReposCreateInOrgRequest$MergeCommitMessageEnum",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.ReposCreateInOrgRequest$MergeCommitTitleEnum",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.ReposCreateInOrgRequest$SquashMergeCommitMessageEnum",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.ReposCreateInOrgRequest$SquashMergeCommitTitleEnum",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.ReposCreateInOrgRequest$VisibilityEnum",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.Repository",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.Repository$MergeCommitMessageEnum",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.Repository$MergeCommitTitleEnum",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.Repository$PullRequestCreationPolicyEnum",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.Repository$SquashMergeCommitMessageEnum",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.Repository$SquashMergeCommitTitleEnum",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.RepositoryCodeSearchIndexStatus",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.RepositoryPermissions",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.SecurityAndAnalysis",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.SecurityAndAnalysisAdvancedSecurity",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.SecurityAndAnalysisAdvancedSecurity$StatusEnum",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.SecurityAndAnalysisCodeSecurity",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.SecurityAndAnalysisCodeSecurity$StatusEnum",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.SecurityAndAnalysisDependabotSecurityUpdates",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.SecurityAndAnalysisDependabotSecurityUpdates$StatusEnum",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.SecurityAndAnalysisSecretScanningDelegatedBypassOptions",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.SecurityAndAnalysisSecretScanningDelegatedBypassOptionsReviewersInner",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.SecurityAndAnalysisSecretScanningDelegatedBypassOptionsReviewersInner$ModeEnum",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.SecurityAndAnalysisSecretScanningDelegatedBypassOptionsReviewersInner$ReviewerTypeEnum",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.SecurityAndAnalysisSecretScanningValidityChecks",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.SecurityAndAnalysisSecretScanningValidityChecks$StatusEnum",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.SimpleUser",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.Team",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.Team$AccessSourceEnum",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.Team$TypeEnum",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.TeamPermissions",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.TeamSimple",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
-    },
-    {
-      "type": "org.fuin.porelo.forge.github.model.TeamSimple$TypeEnum",
-      "allDeclaredFields": true,
-      "allDeclaredMethods": true,
-      "allDeclaredConstructors": true
     }
   ]
 }

@@ -15,6 +15,12 @@
     <name>Porelo App</name>
     <description>Porelo - Orchestration and CLI (APP)</description>
 
+    <properties>
+        <!-- Its native test parses its own commands in an image; picocli reads the commands on its behalf. -->
+        <porelo.native.test.skip>false</porelo.native.test.skip>
+        <porelo.native.test.exact>org.fuin.porelo,picocli</porelo.native.test.exact>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>org.fuin.porelo</groupId>
@@ -95,8 +101,7 @@
             <scope>test</scope>
         </dependency>
 
-        <!-- provided: generates the picocli reflection metadata at compile time, so the native
-             image needs no hand-written configuration for the command tree. -->
+        <!-- provided: picocli's processor checks the command annotations; the metadata is reachability-metadata.json. -->
 
         <dependency>
             <groupId>info.picocli</groupId>
@@ -198,6 +203,9 @@
                     </annotationProcessorPaths>
                     <compilerArgs>
                         <arg>-Aproject=${project.groupId}/${project.artifactId}</arg>
+                        <arg>-Adisable.reflect.config</arg>
+                        <arg>-Adisable.proxy.config</arg>
+                        <arg>-Adisable.resource.config</arg>
                     </compilerArgs>
                 </configuration>
             </plugin>

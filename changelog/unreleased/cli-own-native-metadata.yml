@@ -1,0 +1,2 @@
+title: The porelo binary's module ships only the metadata of its own commands and completion scripts; the 78 forge client types it declared come from the forge clients' own jars, and picocli's generated configuration, which named every module's commands, is turned off
+type: changed
