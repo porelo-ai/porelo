@@ -18,8 +18,9 @@ machine is handled by one setting instead of a new build. Each factor is 1.0 unl
 - **`polling`**: each interval is its default times the factor (2.0 polls half as often).
 - **`retries`**: the try count is the default times the factor, rounded up and never less than one; each pause
   is the default pause times the factor.
-- **Task image builds**: a task image's apt download timeout and retries follow `services` and `retries`, so
-  an image built under different factors reads as stale.
+- **Task image builds**: a task image's apt download timeout, its bound on a slow mirror and its retries follow
+  `services` and `retries`, so an image built under different factors reads as stale. The whole build may take
+  10 minutes under the larger of `services` and `machines`.
 - **Local program startup**: a local program becoming ready uses `machines`, not `services`. This applies to
   an agent, a build reader, an ecosystem adapter, the task's MCP program, and the `git log` used to read a
   review's makers.

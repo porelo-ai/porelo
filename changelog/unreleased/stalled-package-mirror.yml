@@ -1,0 +1,2 @@
+title: A task image is built past a package mirror that delivers too slowly, or whose package download fails; the build names the mirror and the step, goes on with the next one, and the next package step stays on the mirror that worked; existing task images count as stale once
+type: added

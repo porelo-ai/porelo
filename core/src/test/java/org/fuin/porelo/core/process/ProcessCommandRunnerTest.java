@@ -244,6 +244,21 @@ class ProcessCommandRunnerTest {
     }
 
     @Test
+    void aCommandWithALimitInPlaceOfTheRunnersMayOutliveTheRunners() {
+
+        final CommandRunner impatient = new ProcessCommandRunner(Duration.ofMillis(200));
+
+        assertThat(
+                        impatient
+                                .run(
+                                        Command.of("sleep", "1")
+                                                .withLimitInstead(Duration.ofSeconds(20)))
+                                .successful())
+                .as("its own limit holds alone")
+                .isTrue();
+    }
+
+    @Test
     void theRunnersOwnLimitStillHoldsForACommandWithALongerOne() {
 
         final CommandRunner impatient = new ProcessCommandRunner(Duration.ofMillis(200));

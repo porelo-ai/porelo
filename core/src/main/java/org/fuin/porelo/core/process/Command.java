@@ -16,6 +16,8 @@ import org.jspecify.annotations.Nullable;
  * @param input Text written to standard input, or {@code null} to write nothing.
  * @param timeout How long this command may run, or {@code null} for the runner's own limit; the
  *     shorter of the two holds.
+ * @param limitInstead Whether {@code timeout} holds in place of the runner's own limit, so it may
+ *     be longer.
  */
 public record Command(
         List<String> arguments,
@@ -24,7 +26,8 @@ public record Command(
         @Nullable String input,
         boolean inheritsEnvironment,
         byte @Nullable [] binaryInput,
-        @Nullable Duration timeout) {
+        @Nullable Duration timeout,
+        boolean limitInstead) {
 
     /**
      * Constructor with all data.
@@ -37,6 +40,7 @@ public record Command(
      * @param inheritsEnvironment Whether the caller's environment is inherited at all.
      * @param binaryInput Bytes borrowed until the runner returns; the caller clears them, or null.
      * @param timeout How long this command may run, or {@code null} for the runner's own limit.
+     * @param limitInstead Whether {@code timeout} holds in place of the runner's own limit.
      */
     public Command {
         if (arguments.isEmpty()) {
@@ -47,6 +51,9 @@ public record Command(
         }
         if (timeout != null && (timeout.isNegative() || timeout.isZero())) {
             throw new IllegalArgumentException("A command's limit must be more than nothing");
+        }
+        if (limitInstead && timeout == null) {
+            throw new IllegalArgumentException("A limit in place of the runner's must be named");
         }
         arguments = List.copyOf(arguments);
         environment = Map.copyOf(environment);
@@ -77,7 +84,8 @@ public record Command(
                 input,
                 inheritsEnvironment,
                 binaryInput,
-                null);
+                null,
+                false);
     }
 
     /** Creates a command with text input and the chosen inheritance policy. */
@@ -117,7 +125,15 @@ public record Command(
     public Command withChosenEnvironment(Map<String, String> base) {
         final Map<String, String> chosen = new java.util.LinkedHashMap<>(base);
         chosen.putAll(environment);
-        return new Command(arguments, workingDirectory, chosen, input, false, binaryInput, timeout);
+        return new Command(
+                arguments,
+                workingDirectory,
+                chosen,
+                input,
+                false,
+                binaryInput,
+                timeout,
+                limitInstead);
     }
 
     /**
@@ -155,7 +171,27 @@ public record Command(
                 input,
                 inheritsEnvironment,
                 binaryInput,
-                limit);
+                limit,
+                false);
+    }
+
+    /**
+     * Returns a copy of this command that may run this long in place of the runner's own limit,
+     * longer or shorter.
+     *
+     * @param limit How long it may run.
+     * @return New command.
+     */
+    public Command withLimitInstead(Duration limit) {
+        return new Command(
+                arguments,
+                workingDirectory,
+                environment,
+                input,
+                inheritsEnvironment,
+                binaryInput,
+                limit,
+                true);
     }
 
     /** Returns a copy that writes bytes without text encoding. */
@@ -167,7 +203,8 @@ public record Command(
                 null,
                 inheritsEnvironment,
                 bytes,
-                timeout);
+                timeout,
+                limitInstead);
     }
 
     /**
@@ -178,7 +215,14 @@ public record Command(
      */
     public Command withInput(String text) {
         return new Command(
-                arguments, workingDirectory, environment, text, inheritsEnvironment, null, timeout);
+                arguments,
+                workingDirectory,
+                environment,
+                text,
+                inheritsEnvironment,
+                null,
+                timeout,
+                limitInstead);
     }
 
     /**
@@ -200,7 +244,8 @@ public record Command(
                 input,
                 inheritsEnvironment,
                 binaryInput,
-                timeout);
+                timeout,
+                limitInstead);
     }
 
     /**
@@ -217,7 +262,8 @@ public record Command(
                 input,
                 inheritsEnvironment,
                 binaryInput,
-                timeout);
+                timeout,
+                limitInstead);
     }
 
     /**

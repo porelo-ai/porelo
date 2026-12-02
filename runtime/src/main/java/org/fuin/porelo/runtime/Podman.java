@@ -693,8 +693,26 @@ public class Podman {
      */
     public String buildImage(
             Project project, Path contextDirectory, ImageLayers layers, Rebuild rebuild) {
-        runner.runOrFail(Command.of(buildArguments(project, contextDirectory, layers, rebuild)));
+        runner.runOrFail(
+                Command.of(buildArguments(project, contextDirectory, layers, rebuild))
+                        .withLimitInstead(buildLimit(limits.get())));
         return project.imageName();
+    }
+
+    /** How long building an image may take. */
+    static final java.time.Duration BUILD_LIMIT = java.time.Duration.ofMinutes(10);
+
+    /**
+     * Returns how long building an image may take: under {@code machines}, since it runs a program,
+     * or under {@code services} where that is longer, since the downloads inside it follow that.
+     *
+     * @param limits The factors.
+     * @return {@link #BUILD_LIMIT} under the larger of the two.
+     */
+    static java.time.Duration buildLimit(final org.fuin.porelo.wire.LimitFactors limits) {
+        final java.time.Duration machines = limits.machines(BUILD_LIMIT);
+        final java.time.Duration services = limits.services(BUILD_LIMIT);
+        return machines.compareTo(services) < 0 ? services : machines;
     }
 
     /**

@@ -2,11 +2,14 @@ package org.fuin.porelo.runtime;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.file.Path;
+import java.time.Duration;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.SecurityClass;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** The runtime's time limits, and a task image's apt settings, under the account's factors. */
 class RuntimeTimeFactorsTest {
@@ -39,6 +42,32 @@ class RuntimeTimeFactorsTest {
                 .contains("'Acquire::Retries \"5\";'");
         assertThat(Containerfile.render(PROJECT, ImageLayers.none(), LimitFactors.DEFAULT))
                 .contains("'Acquire::Retries \"2\";'");
+    }
+
+    @Test
+    void anAptAttemptsBoundFollowsTheServicesFactor() {
+        assertThat(Containerfile.aptBound(LimitFactors.parse("services=2"))).isEqualTo(360);
+        assertThat(Containerfile.aptBound(LimitFactors.DEFAULT)).isEqualTo(180);
+    }
+
+    @Test
+    void anImageBuildMayLastAsLongAsTheLargerFactorSays() {
+        // The apt bound follows services; a build that did not would end before it.
+        assertThat(Podman.buildLimit(LimitFactors.DEFAULT)).isEqualTo(Duration.ofMinutes(10));
+        assertThat(Podman.buildLimit(LimitFactors.parse("services=4")))
+                .isEqualTo(Duration.ofMinutes(40));
+        assertThat(Podman.buildLimit(LimitFactors.parse("machines=2")))
+                .isEqualTo(Duration.ofMinutes(20));
+    }
+
+    @Test
+    void anImageBuildRunsUnderItsOwnLimitInPlaceOfTheRunners(@TempDir Path context) {
+        final FakeCommandRunner runner = new FakeCommandRunner();
+
+        new Podman(runner).limitedBy(LimitFactors.parse("services=4")).buildImage(PROJECT, context);
+
+        assertThat(runner.only("build").timeout()).isEqualTo(Duration.ofMinutes(40));
+        assertThat(runner.only("build").limitInstead()).isTrue();
     }
 
     @Test

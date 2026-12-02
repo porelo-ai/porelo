@@ -54,28 +54,48 @@ RUN --mount=type=cache,id=porelo-apt-ubuntu-24.04,target=/var/cache/apt/archives
         && command -v ssh >/dev/null 2>&1 && command -v tmux >/dev/null 2>&1 \
         && command -v setpriv >/dev/null 2>&1 && split --version >/dev/null 2>&1; then :; \
     elif command -v apt-get >/dev/null 2>&1; then \
-        porelo_update() { code=0; out=$(apt-get update 2>&1) || code=$?; printf '%s\n' "$out"; \
-            [ "$code" = 0 ] || return 1; \
-            printf '%s\n' "$out" | grep -q 'index files failed to download' || return 0; \
-            [ -d /var/tmp/porelo-apt-warned ] || { mkdir -p /var/tmp/porelo-apt-warned; \
-                cp /etc/apt/sources.list.d/*.sources /var/tmp/porelo-apt-warned/ 2>/dev/null || :; }; \
-            return 1; }; \
-        porelo_next() { before=$(cat /etc/apt/sources.list.d/*.sources 2>/dev/null | cksum); \
-            for f in /etc/apt/sources.list.d/*.sources; do [ -e "$f" ] || continue; \
-                sed -E -i "s|$2|URIs: $1|" "$f"; done; \
-            [ "$(cat /etc/apt/sources.list.d/*.sources 2>/dev/null | cksum)" != "$before" ] || return 1; \
-            echo "porelo: apt-get update failed; trying the next mirror, $1" >&2; porelo_update; }; \
+        porelo_bound=180; porelo_log=/var/tmp/porelo-apt-log; mkdir -p /var/tmp; \
+        porelo_changes() { for f in /etc/apt/sources.list.d/*.sources; do [ -e "$f" ] || continue; \
+                [ "$(sed -E "s|$2|URIs: $1|" "$f" | cksum)" = "$(cksum < "$f")" ] || return 0; done; return 1; }; \
+        porelo_usable() { ! grep -qxF "${1%/}" /var/tmp/porelo-apt-stalled 2>/dev/null && porelo_changes "$1" "$2"; }; \
+        porelo_left() { while [ $# -gt 1 ]; do ! porelo_usable "$1" "$2" || return 0; shift 2; done; return 1; }; \
+        porelo_run() { code=0; if [ "$limit" = 0 ]; then "$@" || code=$?; return 0; fi; \
+            left=$((limit + began - $(date +%s))); [ "$left" -gt 0 ] || left=1; \
+            timeout -k 10 "$left" "$@" || code=$?; }; \
+        porelo_failed() { if [ "$limit" != 0 ] && { [ "$code" = 124 ] || [ "$code" = 137 ]; }; then \
+                hosts=$(sed -n -E 's#^URIs:[[:space:]]*https?://([^/@]*@)?([^/[:space:]]+).*#\2#p' /etc/apt/sources.list.d/*.sources | sort -u | paste -s -d, -); \
+                sed -n -E 's#^URIs:[[:space:]]*([^[:space:]]*[^/[:space:]])/*[[:space:]]*$#\1#p' /etc/apt/sources.list.d/*.sources >> /var/tmp/porelo-apt-stalled; \
+                why="$hosts stalled in $1 after $limit s"; else why="$1 failed"; fi; \
+            rm -rf /var/cache/apt/archives/partial/* /var/lib/apt/lists/partial/*; return 1; }; \
+        porelo_attempt() { limit=0; began=$(date +%s); \
+            if [ ! -s /var/tmp/porelo-apt-stalled ] && command -v timeout >/dev/null 2>&1 && porelo_left "$@"; then limit=$porelo_bound; fi; \
+            porelo_run apt-get update > "$porelo_log" 2>&1; cat "$porelo_log"; \
+            [ "$code" = 0 ] || { porelo_failed 'apt-get update'; return 1; }; \
+            if grep -q 'index files failed to download' "$porelo_log"; then \
+                [ -d /var/tmp/porelo-apt-warned ] || { mkdir -p /var/tmp/porelo-apt-warned; \
+                    cp /etc/apt/sources.list.d/*.sources /var/tmp/porelo-apt-warned/ 2>/dev/null || :; }; \
+                porelo_failed 'apt-get update'; return 1; fi; \
+            porelo_run apt-get install -y --no-install-recommends --download-only curl ca-certificates git openssh-client tmux util-linux; \
+            [ "$code" = 0 ] || { porelo_failed 'the package download'; return 1; }; }; \
         porelo_warned() { [ -d /var/tmp/porelo-apt-warned ] \
-            || { echo 'porelo: apt-get update failed on every mirror' >&2; return 1; }; \
+            || { echo "porelo: $why; no mirror is left" >&2; echo 'porelo: apt-get update failed on every mirror' >&2; return 1; }; \
             echo 'porelo: every mirror warned; installing with the lists of the first that answered' >&2; \
             cp /var/tmp/porelo-apt-warned/*.sources /etc/apt/sources.list.d/ 2>/dev/null || :; apt-get update || :; }; \
-        porelo_update \
-            || porelo_next 'http://azure.archive.ubuntu.com/ubuntu/' '^URIs:.*[[:space:]]https?://[^/[:space:]]+(/[^/[:space:]]+)*/(ubuntu)/*([[:space:]].*)?$' \
-            || porelo_next 'http://archive.ubuntu.com/ubuntu/' '^URIs:.*[[:space:]]https?://[^/[:space:]]+(/[^/[:space:]]+)*/(ubuntu)/*([[:space:]].*)?$' \
-            || porelo_next 'http://mirrors.edge.kernel.org/ubuntu/' '^URIs:.*[[:space:]]https?://[^/[:space:]]+(/[^/[:space:]]+)*/(ubuntu)/*([[:space:]].*)?$' \
-            || porelo_next 'http://deb.debian.org/debian' '^URIs:.*[[:space:]]https?://[^/[:space:]]+(/[^/[:space:]]+)*/(debian)/*([[:space:]].*)?$' \
-            || porelo_warned; \
-        rm -rf /var/tmp/porelo-apt-warned; \
+        porelo_fetch() { ! porelo_attempt "$@" || return 0; \
+            while [ $# -gt 1 ]; do mirror=$1; pattern=$2; shift 2; \
+                porelo_usable "$mirror" "$pattern" || continue; \
+                for f in /etc/apt/sources.list.d/*.sources; do [ -e "$f" ] || continue; \
+                    sed -E -i "s|$pattern|URIs: $mirror|" "$f"; done; \
+                echo "porelo: $why; trying the next mirror, $mirror" >&2; \
+                ! porelo_attempt "$@" || return 0; done; \
+            porelo_warned; }; \
+        porelo_fetch \
+            'http://azure.archive.ubuntu.com/ubuntu/' '^URIs:.*[[:space:]]https?://[^/[:space:]]+(/[^/[:space:]]+)*/(ubuntu)/*([[:space:]].*)?$' \
+            'http://archive.ubuntu.com/ubuntu/' '^URIs:.*[[:space:]]https?://[^/[:space:]]+(/[^/[:space:]]+)*/(ubuntu)/*([[:space:]].*)?$' \
+            'http://mirrors.edge.kernel.org/ubuntu/' '^URIs:.*[[:space:]]https?://[^/[:space:]]+(/[^/[:space:]]+)*/(ubuntu)/*([[:space:]].*)?$' \
+            'http://deb.debian.org/debian' '^URIs:.*[[:space:]]https?://[^/[:space:]]+(/[^/[:space:]]+)*/(debian)/*([[:space:]].*)?$' \
+            ; \
+        rm -rf /var/tmp/porelo-apt-warned "$porelo_log"; \
         apt-get install -y --no-install-recommends curl ca-certificates git openssh-client tmux util-linux \
         && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin; \
     elif command -v apk >/dev/null 2>&1; then apk add --no-cache curl ca-certificates git openssh-client tmux setpriv coreutils; \
@@ -88,34 +108,54 @@ RUN --mount=type=cache,id=porelo-apt-ubuntu-24.04,target=/var/cache/apt/archives
 RUN --mount=type=cache,id=porelo-apt-ubuntu-24.04,target=/var/cache/apt/archives,sharing=locked set -eux; \
     if command -v python3 >/dev/null 2>&1; then :; \
     elif command -v apt-get >/dev/null 2>&1; then \
-        porelo_update() { code=0; out=$(apt-get update 2>&1) || code=$?; printf '%s\n' "$out"; \
-            [ "$code" = 0 ] || return 1; \
-            printf '%s\n' "$out" | grep -q 'index files failed to download' || return 0; \
-            [ -d /var/tmp/porelo-apt-warned ] || { mkdir -p /var/tmp/porelo-apt-warned; \
-                cp /etc/apt/sources.list.d/*.sources /var/tmp/porelo-apt-warned/ 2>/dev/null || :; }; \
-            return 1; }; \
-        porelo_next() { before=$(cat /etc/apt/sources.list.d/*.sources 2>/dev/null | cksum); \
-            for f in /etc/apt/sources.list.d/*.sources; do [ -e "$f" ] || continue; \
-                sed -E -i "s|$2|URIs: $1|" "$f"; done; \
-            [ "$(cat /etc/apt/sources.list.d/*.sources 2>/dev/null | cksum)" != "$before" ] || return 1; \
-            echo "porelo: apt-get update failed; trying the next mirror, $1" >&2; porelo_update; }; \
+        porelo_bound=180; porelo_log=/var/tmp/porelo-apt-log; mkdir -p /var/tmp; \
+        porelo_changes() { for f in /etc/apt/sources.list.d/*.sources; do [ -e "$f" ] || continue; \
+                [ "$(sed -E "s|$2|URIs: $1|" "$f" | cksum)" = "$(cksum < "$f")" ] || return 0; done; return 1; }; \
+        porelo_usable() { ! grep -qxF "${1%/}" /var/tmp/porelo-apt-stalled 2>/dev/null && porelo_changes "$1" "$2"; }; \
+        porelo_left() { while [ $# -gt 1 ]; do ! porelo_usable "$1" "$2" || return 0; shift 2; done; return 1; }; \
+        porelo_run() { code=0; if [ "$limit" = 0 ]; then "$@" || code=$?; return 0; fi; \
+            left=$((limit + began - $(date +%s))); [ "$left" -gt 0 ] || left=1; \
+            timeout -k 10 "$left" "$@" || code=$?; }; \
+        porelo_failed() { if [ "$limit" != 0 ] && { [ "$code" = 124 ] || [ "$code" = 137 ]; }; then \
+                hosts=$(sed -n -E 's#^URIs:[[:space:]]*https?://([^/@]*@)?([^/[:space:]]+).*#\2#p' /etc/apt/sources.list.d/*.sources | sort -u | paste -s -d, -); \
+                sed -n -E 's#^URIs:[[:space:]]*([^[:space:]]*[^/[:space:]])/*[[:space:]]*$#\1#p' /etc/apt/sources.list.d/*.sources >> /var/tmp/porelo-apt-stalled; \
+                why="$hosts stalled in $1 after $limit s"; else why="$1 failed"; fi; \
+            rm -rf /var/cache/apt/archives/partial/* /var/lib/apt/lists/partial/*; return 1; }; \
+        porelo_attempt() { limit=0; began=$(date +%s); \
+            if [ ! -s /var/tmp/porelo-apt-stalled ] && command -v timeout >/dev/null 2>&1 && porelo_left "$@"; then limit=$porelo_bound; fi; \
+            porelo_run apt-get update > "$porelo_log" 2>&1; cat "$porelo_log"; \
+            [ "$code" = 0 ] || { porelo_failed 'apt-get update'; return 1; }; \
+            if grep -q 'index files failed to download' "$porelo_log"; then \
+                [ -d /var/tmp/porelo-apt-warned ] || { mkdir -p /var/tmp/porelo-apt-warned; \
+                    cp /etc/apt/sources.list.d/*.sources /var/tmp/porelo-apt-warned/ 2>/dev/null || :; }; \
+                porelo_failed 'apt-get update'; return 1; fi; \
+            porelo_run apt-get install -y --no-install-recommends --download-only python3; \
+            [ "$code" = 0 ] || { porelo_failed 'the package download'; return 1; }; }; \
         porelo_warned() { [ -d /var/tmp/porelo-apt-warned ] \
-            || { echo 'porelo: apt-get update failed on every mirror' >&2; return 1; }; \
+            || { echo "porelo: $why; no mirror is left" >&2; echo 'porelo: apt-get update failed on every mirror' >&2; return 1; }; \
             echo 'porelo: every mirror warned; installing with the lists of the first that answered' >&2; \
             cp /var/tmp/porelo-apt-warned/*.sources /etc/apt/sources.list.d/ 2>/dev/null || :; apt-get update || :; }; \
-        porelo_update \
-            || porelo_next 'http://azure.archive.ubuntu.com/ubuntu/' '^URIs:.*[[:space:]]https?://[^/[:space:]]+(/[^/[:space:]]+)*/(ubuntu)/*([[:space:]].*)?$' \
-            || porelo_next 'http://archive.ubuntu.com/ubuntu/' '^URIs:.*[[:space:]]https?://[^/[:space:]]+(/[^/[:space:]]+)*/(ubuntu)/*([[:space:]].*)?$' \
-            || porelo_next 'http://mirrors.edge.kernel.org/ubuntu/' '^URIs:.*[[:space:]]https?://[^/[:space:]]+(/[^/[:space:]]+)*/(ubuntu)/*([[:space:]].*)?$' \
-            || porelo_next 'http://deb.debian.org/debian' '^URIs:.*[[:space:]]https?://[^/[:space:]]+(/[^/[:space:]]+)*/(debian)/*([[:space:]].*)?$' \
-            || porelo_warned; \
-        rm -rf /var/tmp/porelo-apt-warned; \
+        porelo_fetch() { ! porelo_attempt "$@" || return 0; \
+            while [ $# -gt 1 ]; do mirror=$1; pattern=$2; shift 2; \
+                porelo_usable "$mirror" "$pattern" || continue; \
+                for f in /etc/apt/sources.list.d/*.sources; do [ -e "$f" ] || continue; \
+                    sed -E -i "s|$pattern|URIs: $mirror|" "$f"; done; \
+                echo "porelo: $why; trying the next mirror, $mirror" >&2; \
+                ! porelo_attempt "$@" || return 0; done; \
+            porelo_warned; }; \
+        porelo_fetch \
+            'http://azure.archive.ubuntu.com/ubuntu/' '^URIs:.*[[:space:]]https?://[^/[:space:]]+(/[^/[:space:]]+)*/(ubuntu)/*([[:space:]].*)?$' \
+            'http://archive.ubuntu.com/ubuntu/' '^URIs:.*[[:space:]]https?://[^/[:space:]]+(/[^/[:space:]]+)*/(ubuntu)/*([[:space:]].*)?$' \
+            'http://mirrors.edge.kernel.org/ubuntu/' '^URIs:.*[[:space:]]https?://[^/[:space:]]+(/[^/[:space:]]+)*/(ubuntu)/*([[:space:]].*)?$' \
+            'http://deb.debian.org/debian' '^URIs:.*[[:space:]]https?://[^/[:space:]]+(/[^/[:space:]]+)*/(debian)/*([[:space:]].*)?$' \
+            ; \
+        rm -rf /var/tmp/porelo-apt-warned "$porelo_log"; \
         apt-get install -y --no-install-recommends python3 \
         && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin; \
     elif command -v apk >/dev/null 2>&1; then apk add --no-cache python3; \
     elif command -v dnf >/dev/null 2>&1; then dnf install -y python3 && dnf clean all; \
     else echo 'no python3 in ubuntu:24.04 and no package manager to add it' >&2; \
-    fi
+    fi; rm -f /var/tmp/porelo-apt-stalled
 
 
 # How much a session remembers, pinned rather than inherited. What 'porelo task
@@ -241,6 +281,6 @@ ENV PATH=/usr/local/bin:/usr/bin:/bin:/home/agent/.local/bin
 ENV LANG=C.UTF-8
 
 LABEL org.fuin.porelo.project="uc"
-LABEL org.fuin.porelo.recipe="af99cf23526796e7"
+LABEL org.fuin.porelo.recipe="faacb1c3be8b02c1"
 LABEL org.fuin.porelo.security-class="guarded"
 LABEL org.fuin.porelo.settings=""

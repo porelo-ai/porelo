@@ -166,6 +166,9 @@ public final class Containerfile {
     /** Where the sources step's per-source commands go, replaced once the lines are listed. */
     private static final String POINTING = "\u0000pointing";
 
+    /** Where the apt steps keep the mirrors that stalled, until the last of them. */
+    private static final String STALLED = "/var/tmp/porelo-apt-stalled";
+
     /** Where an apt step keeps the sources of the first mirror that only warned. */
     private static final String WARNED = "/var/tmp/porelo-apt-warned";
 
@@ -364,11 +367,19 @@ public final class Containerfile {
     }
 
     /**
-     * An apt-get update that goes on to the next mirror when one fails, one at a time.
+     * An apt-get update and the download of the step's packages, going on to the next mirror when
+     * one fails, warns or delivers too slowly, one at a time. The install after it finds the
+     * packages in the cache.
      *
      * <p>apt answers a mirror that refuses with a warning and exit 0 (measured with podman 5.7 on
-     * debian:trixie-slim, 2026-11-11), so the output is read too, and a warning moves on as a
-     * failure does. A mirror that would change no stanza is skipped rather than asked again.
+     * debian:trixie-slim), so the output is read too, and a warning moves on as a failure does,
+     * before anything is downloaded. A mirror that would change no stanza is skipped rather than
+     * asked again.
+     *
+     * <p>apt's own timeout ends a download only when no byte arrives, so an attempt has a bound of
+     * its own, as long as another mirror is left and none has stalled yet: a slow network still
+     * builds on its last mirror. A mirror that stalled is written down for the next apt step, which
+     * never goes back to it; what an ended attempt left half is removed from the shared cache.
      *
      * <p>When every mirror only warned, the step does not fail: it points the sources back at the
      * first that warned, updates again for its lists, and installs, as the recipe did before the
@@ -376,49 +387,106 @@ public final class Containerfile {
      * honest answer where they are not enough. Only when every mirror failed outright does the step
      * fail.
      */
-    private static List<String> aptUpdate(Project project) {
+    private static List<String> aptFetch(
+            Project project, String packages, org.fuin.porelo.wire.LimitFactors limits) {
         final List<String> lines = new ArrayList<>();
         lines.add(
-                "        porelo_update() { code=0; out=$(apt-get update 2>&1) || code=$?; printf '%s\\n' \"$out\"; \\");
-        lines.add("            [ \"$code\" = 0 ] || return 1; \\");
+                "        porelo_bound="
+                        + aptBound(limits)
+                        + "; porelo_log=/var/tmp/porelo-apt-log; mkdir -p /var/tmp; \\");
         lines.add(
-                "            printf '%s\\n' \"$out\" | grep -q 'index files failed to download' || return 0; \\");
-        lines.add("            [ -d " + WARNED + " ] || { mkdir -p " + WARNED + "; \\");
+                "        porelo_changes() { for f in /etc/apt/sources.list.d/*.sources; do [ -e \"$f\" ] || continue; \\");
         lines.add(
-                "                cp /etc/apt/sources.list.d/*.sources "
+                "                [ \"$(sed -E \"s|$2|URIs: $1|\" \"$f\" | cksum)\" = \"$(cksum < \"$f\")\" ] || return 0; done; return 1; }; \\");
+        lines.add(
+                "        porelo_usable() { ! grep -qxF \"${1%/}\" "
+                        + STALLED
+                        + " 2>/dev/null && porelo_changes \"$1\" \"$2\"; }; \\");
+        lines.add(
+                "        porelo_left() { while [ $# -gt 1 ]; do ! porelo_usable \"$1\" \"$2\" || return 0; shift 2; done; return 1; }; \\");
+        lines.add(
+                "        porelo_run() { code=0; if [ \"$limit\" = 0 ]; then \"$@\" || code=$?; return 0; fi; \\");
+        lines.add(
+                "            left=$((limit + began - $(date +%s))); [ \"$left\" -gt 0 ] || left=1; \\");
+        lines.add("            timeout -k 10 \"$left\" \"$@\" || code=$?; }; \\");
+        lines.add(
+                "        porelo_failed() { if [ \"$limit\" != 0 ] && { [ \"$code\" = 124 ] || [ \"$code\" = 137 ]; }; then \\");
+        lines.add(
+                "                hosts=$(sed -n -E 's#^URIs:[[:space:]]*https?://([^/@]*@)?([^/[:space:]]+).*#\\2#p' /etc/apt/sources.list.d/*.sources | sort -u | paste -s -d, -); \\");
+        lines.add(
+                "                sed -n -E 's#^URIs:[[:space:]]*([^[:space:]]*[^/[:space:]])/*[[:space:]]*$#\\1#p' /etc/apt/sources.list.d/*.sources >> "
+                        + STALLED
+                        + "; \\");
+        lines.add(
+                "                why=\"$hosts stalled in $1 after $limit s\"; else why=\"$1 failed\"; fi; \\");
+        lines.add(
+                "            rm -rf /var/cache/apt/archives/partial/* /var/lib/apt/lists/partial/*; return 1; }; \\");
+        lines.add("        porelo_attempt() { limit=0; began=$(date +%s); \\");
+        lines.add(
+                "            if [ ! -s "
+                        + STALLED
+                        + " ] && command -v timeout >/dev/null 2>&1 && porelo_left \"$@\"; then limit=$porelo_bound; fi; \\");
+        lines.add(
+                "            porelo_run apt-get update > \"$porelo_log\" 2>&1; cat \"$porelo_log\"; \\");
+        lines.add(
+                "            [ \"$code\" = 0 ] || { porelo_failed 'apt-get update'; return 1; }; \\");
+        lines.add(
+                "            if grep -q 'index files failed to download' \"$porelo_log\"; then \\");
+        lines.add("                [ -d " + WARNED + " ] || { mkdir -p " + WARNED + "; \\");
+        lines.add(
+                "                    cp /etc/apt/sources.list.d/*.sources "
                         + WARNED
                         + "/ 2>/dev/null || :; }; \\");
-        lines.add("            return 1; }; \\");
+        lines.add("                porelo_failed 'apt-get update'; return 1; fi; \\");
         lines.add(
-                "        porelo_next() { before=$(cat /etc/apt/sources.list.d/*.sources 2>/dev/null | cksum); \\");
+                "            porelo_run apt-get install -y --no-install-recommends --download-only "
+                        + packages
+                        + "; \\");
         lines.add(
-                "            for f in /etc/apt/sources.list.d/*.sources; do [ -e \"$f\" ] || continue; \\");
-        lines.add("                sed -E -i \"s|$2|URIs: $1|\" \"$f\"; done; \\");
-        lines.add(
-                "            [ \"$(cat /etc/apt/sources.list.d/*.sources 2>/dev/null | cksum)\" != \"$before\" ] || return 1; \\");
-        lines.add(
-                "            echo \"porelo: apt-get update failed; trying the next mirror, $1\" >&2; porelo_update; }; \\");
+                "            [ \"$code\" = 0 ] || { porelo_failed 'the package download'; return 1; }; }; \\");
         lines.add("        porelo_warned() { [ -d " + WARNED + " ] \\");
         lines.add(
-                "            || { echo 'porelo: apt-get update failed on every mirror' >&2; return 1; }; \\");
+                "            || { echo \"porelo: $why; no mirror is left\" >&2; echo 'porelo: apt-get update failed on every mirror' >&2; return 1; }; \\");
         lines.add(
                 "            echo 'porelo: every mirror warned; installing with the lists of the first that answered' >&2; \\");
         lines.add(
                 "            cp "
                         + WARNED
                         + "/*.sources /etc/apt/sources.list.d/ 2>/dev/null || :; apt-get update || :; }; \\");
-        lines.add("        porelo_update \\");
+        lines.add("        porelo_fetch() { ! porelo_attempt \"$@\" || return 0; \\");
+        lines.add("            while [ $# -gt 1 ]; do mirror=$1; pattern=$2; shift 2; \\");
+        lines.add("                porelo_usable \"$mirror\" \"$pattern\" || continue; \\");
+        lines.add(
+                "                for f in /etc/apt/sources.list.d/*.sources; do [ -e \"$f\" ] || continue; \\");
+        lines.add("                    sed -E -i \"s|$pattern|URIs: $mirror|\" \"$f\"; done; \\");
+        lines.add("                echo \"porelo: $why; trying the next mirror, $mirror\" >&2; \\");
+        lines.add("                ! porelo_attempt \"$@\" || return 0; done; \\");
+        lines.add("            porelo_warned; }; \\");
+        lines.add("        porelo_fetch \\");
         for (final String mirror : mirrors(project)) {
             lines.add(
-                    "            || porelo_next '"
+                    "            '"
                             + mirror
                             + "' '"
                             + packageSourcePattern(List.of(mirror))
                             + "' \\");
         }
-        lines.add("            || porelo_warned; \\");
-        lines.add("        rm -rf " + WARNED + "; \\");
+        lines.add("            ; \\");
+        lines.add("        rm -rf " + WARNED + " \"$porelo_log\"; \\");
         return lines;
+    }
+
+    /** How long the first attempt of an apt step may take while another mirror is left. */
+    static final java.time.Duration APT_BOUND = java.time.Duration.ofMinutes(3);
+
+    /**
+     * Returns how long an apt step's attempt may take, in whole seconds, rounded up.
+     *
+     * @param limits The factors.
+     * @return {@link #APT_BOUND} under {@code services}.
+     */
+    static long aptBound(final org.fuin.porelo.wire.LimitFactors limits) {
+        return (limits.services(APT_BOUND).toMillis() + 999) / 1000;
     }
 
     /** How long apt waits for a download before it gives up on it. */
@@ -530,7 +598,7 @@ public final class Containerfile {
                                 "        && command -v ssh >/dev/null 2>&1 && command -v tmux >/dev/null 2>&1 \\",
                                 "        && command -v setpriv >/dev/null 2>&1 && split --version >/dev/null 2>&1; then :; \\",
                                 "    elif command -v apt-get >/dev/null 2>&1; then \\",
-                                UPDATE,
+                                UPDATE + "curl ca-certificates git openssh-client tmux util-linux",
                                 "        apt-get install -y --no-install-recommends curl ca-certificates git openssh-client tmux util-linux \\",
                                 "        && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin; \\",
                                 "    elif command -v apk >/dev/null 2>&1; then apk add --no-cache curl ca-certificates git openssh-client tmux setpriv coreutils; \\",
@@ -545,7 +613,7 @@ public final class Containerfile {
                                 aptRun(project),
                                 "    if command -v python3 >/dev/null 2>&1; then :; \\",
                                 "    elif command -v apt-get >/dev/null 2>&1; then \\",
-                                UPDATE,
+                                UPDATE + "python3",
                                 "        apt-get install -y --no-install-recommends python3 \\",
                                 "        && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin; \\",
                                 "    elif command -v apk >/dev/null 2>&1; then apk add --no-cache python3; \\",
@@ -553,7 +621,7 @@ public final class Containerfile {
                                 "    else echo 'no python3 in "
                                         + project.baseImage()
                                         + " and no package manager to add it' >&2; \\",
-                                "    fi",
+                                "    fi; rm -f " + STALLED,
                                 "",
                                 "",
                                 "# How much a session remembers, pinned rather than inherited. What 'porelo task",
@@ -697,9 +765,11 @@ public final class Containerfile {
         final int at = lines.indexOf(POINTING);
         lines.remove(at);
         lines.addAll(at, pointing);
-        for (int index = lines.indexOf(UPDATE); index >= 0; index = lines.indexOf(UPDATE)) {
-            lines.remove(index);
-            lines.addAll(index, aptUpdate(project));
+        for (int index = lines.size() - 1; index >= 0; index--) {
+            if (lines.get(index).startsWith(UPDATE)) {
+                final String packages = lines.remove(index).substring(UPDATE.length());
+                lines.addAll(index, aptFetch(project, packages, limits));
+            }
         }
         lines.add("");
         // Keep the packages cached when the CPU limit changes; ARG reaches RUN, not Config.Env.

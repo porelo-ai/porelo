@@ -357,9 +357,115 @@ class ContainerfileTest {
                 .doesNotContain("target=/var/lib/apt/lists");
         assertThat(rendered.lines().filter(line -> line.contains("rm -rf /var/lib/apt/lists/*")))
                 .hasSize(2);
-        assertThat(rendered.lines().filter(line -> line.strip().equals("porelo_update \\")))
+        assertThat(rendered.lines().filter(line -> line.strip().equals("porelo_fetch \\")))
                 .as("both apt steps go on to the next mirror")
                 .hasSize(2);
+    }
+
+    @Test
+    void aMirrorThatTricklesIsLeftWithinTheBoundAndNamed(@TempDir Path directory) throws Exception {
+        final Project project = projectWithSources(List.of("http://slow.example.test/ubuntu/"));
+        Files.writeString(directory.resolve("ubuntu.sources"), ubuntuSources());
+        rewriteSources(project, directory);
+
+        final Run run = runSlowStep(project, directory, "update", "slow.example.test", "tmux");
+
+        assertThat(run.code()).as("the build goes on: %s", run.output()).isZero();
+        assertThat(run.updates())
+                .as("the project's own source first, then the next")
+                .containsExactly(
+                        "http://slow.example.test/ubuntu/",
+                        Project.DEFAULT_PACKAGE_SOURCES.getFirst());
+        assertThat(run.output())
+                .contains(
+                        "porelo: slow.example.test stalled in apt-get update after 1 s;"
+                                + " trying the next mirror, "
+                                + Project.DEFAULT_PACKAGE_SOURCES.getFirst());
+    }
+
+    @Test
+    void aMirrorThatTricklesInThePackageDownloadIsLeftToo(@TempDir Path directory)
+            throws Exception {
+        final Project project = projectWithSources(List.of("http://slow.example.test/ubuntu/"));
+        Files.writeString(directory.resolve("ubuntu.sources"), ubuntuSources());
+        rewriteSources(project, directory);
+
+        final Run run = runSlowStep(project, directory, "install", "slow.example.test", "tmux");
+
+        assertThat(run.code()).as("the build goes on: %s", run.output()).isZero();
+        assertThat(run.output())
+                .contains("porelo: slow.example.test stalled in the package download after 1 s;");
+        assertThat(run.log()).contains("--download-only");
+    }
+
+    @Test
+    void theOnlyMirrorLeftIsNotCut(@TempDir Path directory) throws Exception {
+
+        // Debian's own mirror on a Debian base: no other entry would change a stanza, so cutting it
+        // would end a build that only is slow.
+        final Project project =
+                new Project("uc", "", SecurityClass.GUARDED, "python:3.13-slim", null);
+        Files.writeString(directory.resolve("debian.sources"), debianSources());
+        rewriteSources(project, directory);
+
+        final Run run = runSlowStep(project, directory, "update", "deb.debian.org", "tmux");
+
+        assertThat(run.code()).as("the slow build passes: %s", run.output()).isZero();
+        assertThat(run.output()).doesNotContain(" stalled in ");
+    }
+
+    @Test
+    void afterAStallTheNextStepStaysOnTheMirrorThatWorkedAndIsNotCut(@TempDir Path directory)
+            throws Exception {
+        final Project project = projectWithSources(List.of("http://slow.example.test/ubuntu/"));
+        Files.writeString(directory.resolve("ubuntu.sources"), ubuntuSources());
+        rewriteSources(project, directory);
+        runSlowStep(project, directory, "update", "slow.example.test", "tmux");
+        Files.delete(directory.resolve("updates.log"));
+
+        final Run run = runSlowStep(project, directory, "update", "example.test|azure", "python3");
+
+        assertThat(run.code()).as("a slow settled mirror passes: %s", run.output()).isZero();
+        assertThat(run.updates())
+                .as("the stalled mirror is not asked again")
+                .containsExactly(Project.DEFAULT_PACKAGE_SOURCES.getFirst());
+        assertThat(directory.resolve("var/tmp")).as("nothing is left behind").isEmptyDirectory();
+    }
+
+    @Test
+    void aMirrorWhoseDownloadFailsGivesWayToo(@TempDir Path directory) throws Exception {
+        final Project project = projectWithSources(List.of("http://slow.example.test/ubuntu/"));
+        Files.writeString(directory.resolve("ubuntu.sources"), ubuntuSources());
+        rewriteSources(project, directory);
+
+        final Run run = runSlowStep(project, directory, "fails", "slow.example.test", "tmux");
+
+        assertThat(run.code()).as("the build goes on: %s", run.output()).isZero();
+        assertThat(run.output())
+                .contains("porelo: the package download failed; trying the next mirror, ");
+    }
+
+    /**
+     * Runs an apt step with a stand-in apt-get that takes three seconds, or fails, in one of its
+     * two parts while a URIs line matches the pattern; the bound is cut to one second.
+     */
+    private static Run runSlowStep(
+            Project project, Path directory, String part, String slow, String step)
+            throws Exception {
+        final String act = part.equals("fails") ? "exit 100" : "sleep 3";
+        return runStep(
+                project,
+                directory,
+                step,
+                """
+                #!/bin/sh
+                echo "$*" >> "$PWD/apt.log"
+                case "$*" in update*) part=update ;; *--download-only*) part=install ;; *) exit 0 ;; esac
+                [ $part = update ] && sed -n 's/^URIs: //p' ./*.sources | head -1 >> "$PWD/updates.log"
+                if [ $part = %s ] && grep -Eq '^URIs:.*(%s)' ./*.sources; then %s; fi
+                exit 0
+                """
+                        .formatted(part.equals("fails") ? "install" : part, slow, act));
     }
 
     private record Run(int code, String output, String log, List<String> updates) {}
@@ -371,14 +477,10 @@ class ContainerfileTest {
      */
     private static Run runAptStep(Project project, Path directory, String failing, boolean refuses)
             throws Exception {
-        final String rendered = Containerfile.render(project);
-        final int tools = rendered.indexOf("command -v tmux >/dev/null 2>&1; then :;");
-        final int start = rendered.indexOf("    elif command -v apt-get", tools);
-        final String step =
-                rendered.substring(start, rendered.indexOf("    elif command -v apk", start));
-        final Path bin = Files.createDirectories(directory.resolve("bin"));
-        Files.writeString(
-                bin.resolve("apt-get"),
+        return runStep(
+                project,
+                directory,
+                "tmux",
                 """
                 #!/bin/sh
                 echo "$*" >> "$PWD/apt.log"
@@ -393,6 +495,20 @@ class ContainerfileTest {
                 exit 0
                 """
                         .formatted(failing, refuses ? "exit 100" : ":"));
+    }
+
+    /** Runs the apt step whose first line looks for the tool, with a stand-in apt-get. */
+    private static Run runStep(Project project, Path directory, String tool, String aptGet)
+            throws Exception {
+        final String rendered = Containerfile.render(project);
+        final int run = rendered.indexOf("command -v " + tool + " >/dev/null 2>&1");
+        final int start = rendered.indexOf("    elif command -v apt-get", run);
+        final String step =
+                rendered.substring(start, rendered.indexOf("    elif command -v apk", start));
+        final int end = rendered.indexOf("\n    fi", start);
+        final String after = rendered.substring(end + 1, rendered.indexOf("\n\n", end));
+        final Path bin = Files.createDirectories(directory.resolve("bin"));
+        Files.writeString(bin.resolve("apt-get"), aptGet);
         bin.resolve("apt-get").toFile().setExecutable(true);
         final Path script =
                 Files.writeString(
@@ -400,7 +516,9 @@ class ContainerfileTest {
                         "set -eux;\nif false; then :; \\\n"
                                 + step.replace("/etc/apt/sources.list.d/", "./")
                                         .replace("/var/", "./var/")
-                                + "fi\n");
+                                        .replace("porelo_bound=180", "porelo_bound=1")
+                                + after.strip().replace("/var/", "./var/")
+                                + "\n");
         final ProcessBuilder builder =
                 new ProcessBuilder("/bin/sh", script.toAbsolutePath().toString())
                         .directory(directory.toFile())
