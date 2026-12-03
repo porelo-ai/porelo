@@ -64,6 +64,12 @@ brings it back. Only `porelo task remove` destroys anything, and it refuses whil
 reached the gate unless you say what to do with it. `--rm` at start throws the container away when
 you leave.
 
+An unattended run goes on, and keeps writing its log, when the process waiting for it ends: the command
+that started it, or a restarted `porelod`. Within a minute of the run's end, or at its own start if the run
+has ended by then, `porelod` records the end, takes the task's result and session, and cleans up as the start
+asked. The run's tool calls are then recorded as `CANNOT_SAY`. A run that a restart of the machine interrupted
+keeps its record open.
+
 After a reboot nothing comes back by itself: `porelo task start --restarted` brings back
 what went down, except a run nobody watches, which stays stopped until it is started again. Where its agent can name the session, a task that comes back continues the
 conversation it was having, not only the files; `porelo task remove` forgets it with everything else the

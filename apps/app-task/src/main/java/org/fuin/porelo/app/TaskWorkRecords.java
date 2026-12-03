@@ -235,6 +235,30 @@ public record TaskWorkRecords(PoreloContext context) {
                 });
     }
 
+    /**
+     * Completes a task's record at the end of a run whose waiter is gone, unless something
+     * completed it already. The run's tool calls are not read: what masks the run's secrets in them
+     * was that process's, and nothing is recorded unmasked.
+     *
+     * @param container Its container name.
+     * @param exitCode The run's exit code.
+     * @throws IOException If it cannot be written.
+     */
+    public void runSettled(final String container, final int exitCode) throws IOException {
+        update(
+                container,
+                record -> {
+                    if (record.get("end") != null) {
+                        return;
+                    }
+                    record.put("runs", Long.valueOf(count(record.get("runs")) + 1));
+                    record.put("toolCallsAsked", ToolCalls.CANNOT_SAY);
+                    record.put("endedAt", Instant.now().toString());
+                    record.put("end", exitCode == 0 ? DONE : FAILED);
+                    record.put("totals", totals(container));
+                });
+    }
+
     /** A count a record keeps, 0 for one an older record does not; held where no sum overflows. */
     private static long count(final @Nullable Object value) {
         return value instanceof Number number

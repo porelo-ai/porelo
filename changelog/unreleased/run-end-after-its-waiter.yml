@@ -1,0 +1,2 @@
+title: A run goes on and keeps writing its log when the process waiting for it ends, a restart of porelod included, and its task's record gets its end, its result and its session are taken and its task is cleaned up as after a wait; a run that a restart of the machine interrupted keeps its record open
+type: fixed

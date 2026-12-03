@@ -29,9 +29,9 @@ import org.jspecify.annotations.Nullable;
  * own way); this asks it about the last lines of the task's log, and adds what the workspace holds
  * that never reached the gate - an agent can finish its report and end before it pushes.
  *
- * <p><strong>Asked only of a quiet log, and once per size.</strong> A log still growing is a run
- * still going, and asking on every pass would start every agent twice a second for every running
- * task.
+ * <p><strong>Asked only of a quiet log, and once per size and write.</strong> A log still growing
+ * is a run still going, and asking on every pass would start every agent twice a second for every
+ * running task.
  *
  * <p><strong>What it answered, from the same lines.</strong> The record the agent's definition
  * declares as its last message is taken from the lines read for its end, so a person or a client
@@ -133,7 +133,7 @@ public final class AgentEnding {
         }
     }
 
-    private record Seen(long size, @Nullable Ended ended) {}
+    private record Seen(long size, java.time.Instant written, @Nullable Ended ended) {}
 
     private final Podman podman;
 
@@ -299,7 +299,7 @@ public final class AgentEnding {
             return null;
         }
         final Seen known = seen.get(container);
-        if (known != null && known.size() == size) {
+        if (known != null && known.size() == size && known.written().equals(written)) {
             return known.ended();
         }
         final List<String> lines = wholeLines(log, size);
@@ -317,7 +317,7 @@ public final class AgentEnding {
                                 unpushed(container, running, state),
                                 answer.text(),
                                 answer.cut());
-        seen.put(container, new Seen(size, ended));
+        seen.put(container, new Seen(size, written, ended));
         return ended;
     }
 

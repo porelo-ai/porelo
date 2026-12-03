@@ -154,10 +154,10 @@ old definition.
 ### A task outlives the daemon
 
 - Stopping a unit stops every process in its control group. So everything a task leaves running - the
-  container's monitor (`conmon`), its network, its resolver, its helpers - is started in a scope of its own
+  container's monitor (`conmon`), its network, its resolver, its helpers, the client of an unattended run - is started in a scope of its own
   under `porelo.slice`, by the daemon and by the CLI alike.
 - Stopping, restarting or losing the daemon does not end a task. `systemctl --user status porelo.slice` shows
-  one scope per helper and one for the container's monitor, each named after its task. A scope ends by itself
+  one scope per helper, one for the container's monitor and one for a run, each named after its task. A scope ends by itself
   once nothing in it runs, so removing a task leaves none behind. On a machine without a user manager the
   processes are started as they are.
 

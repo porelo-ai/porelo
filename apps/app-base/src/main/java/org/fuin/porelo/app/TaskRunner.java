@@ -793,7 +793,8 @@ public class TaskRunner {
             java.util.Map<String, String> environment,
             Path logFile,
             java.time.Duration timeout) {
-        return runAgent(agent, binary, container, request, null, environment, logFile, timeout);
+        return runAgent(
+                agent, binary, container, request, null, environment, logFile, timeout, null);
     }
 
     /**
@@ -810,6 +811,7 @@ public class TaskRunner {
      * @param environment Variables for the run; phantom tokens only.
      * @param logFile Where the agent's raw output goes.
      * @param timeout How long the agent may run.
+     * @param client What its client leaves for whoever settles the run, or {@code null}.
      * @return Exit code of the agent.
      * @throws AgentBinary.Refusal If the agent's command starts with another program.
      */
@@ -821,7 +823,8 @@ public class TaskRunner {
             @Nullable String effort,
             java.util.Map<String, String> environment,
             Path logFile,
-            java.time.Duration timeout) {
+            java.time.Duration timeout,
+            Podman.@Nullable Client client) {
         // Told what Porelo gives it as an attended start is: the agent builds its command, and
         // Porelo adds the effort and the guide, both behind its sandboxed prefix.
         return podman.execute(
@@ -834,7 +837,8 @@ public class TaskRunner {
                                         agent.definition()
                                                 .efforted(agent.buildCommand(request), effort))),
                 logFile,
-                timeout);
+                timeout,
+                client);
     }
 
     /**

@@ -21,6 +21,15 @@ public final class RunLimit {
     /** Written when porelo ended the run because its limit passed. */
     static final String ENDED = "ended-by-limit.json";
 
+    /** Begins the name of the file that names a run's client; the run's id ends it. */
+    private static final String CLIENT = "run-client-";
+
+    /** Begins the name of the file a run's client writes its exit code to; the run's id ends it. */
+    private static final String EXIT = "run-exit-";
+
+    private static final java.util.regex.Pattern RUN =
+            java.util.regex.Pattern.compile("[0-9a-f-]{1,64}");
+
     /**
      * A run ended by its limit.
      *
@@ -30,13 +39,13 @@ public final class RunLimit {
     public record Ended(int minutes, String at) {}
 
     /**
-     * The runs this process waits on, by their state directory. The waiter is a process, and a
-     * daemon outlives each run it waited on: by its pid alone, a run whose wait ended without
-     * closing its limit - a stop at the limit that failed - looked waited on until the daemon
-     * restarted.
+     * The runs this process waits on, by their state directory, each with its id, or empty. The
+     * waiter is a process, and a daemon outlives each run it waited on: by its pid alone, a run
+     * whose wait ended without closing its limit - a stop at the limit that failed - looked waited
+     * on until the daemon restarted.
      */
-    private static final java.util.Set<Path> WAITING =
-            java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private static final java.util.Map<Path, String> WAITING =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     /** The longest limit a run may be given: the largest number the command line takes. */
     public static final int MOST = Integer.MAX_VALUE;
@@ -87,7 +96,7 @@ public final class RunLimit {
      * @throws IOException If it cannot be written.
      */
     public static void started(Path state, int minutes) throws IOException {
-        WAITING.add(key(state));
+        WAITING.put(key(state), "");
         started(state, minutes, Instant.now(), Waiter.current());
     }
 
@@ -99,6 +108,44 @@ public final class RunLimit {
      */
     public static void released(Path state) {
         WAITING.remove(key(state));
+    }
+
+    /**
+     * Records that this process no longer waits on a run, unless it waits on a later one of its
+     * task by now.
+     *
+     * @param state The task's state directory.
+     * @param run The run.
+     */
+    public static void released(Path state, String run) {
+        WAITING.remove(key(state), run);
+    }
+
+    /**
+     * Says whether the task was started again after a run.
+     *
+     * @param state The task's state directory.
+     * @param run The run.
+     * @return {@code true} when the record there is another run's.
+     */
+    public static boolean superseded(Path state, String run) {
+        return read(state.resolve(GIVEN)) instanceof Map<?, ?> map
+                && map.get("run") instanceof String found
+                && !run.equals(found);
+    }
+
+    /**
+     * Records that a run ended, unless its task was started again: the later run keeps its limit.
+     *
+     * @param state The task's state directory.
+     * @param run The run.
+     * @throws IOException If it cannot be written.
+     */
+    public static void closed(Path state, String run) throws IOException {
+        released(state, run);
+        if (!superseded(state, run)) {
+            close(state);
+        }
     }
 
     private static Path key(Path state) {
@@ -116,15 +163,187 @@ public final class RunLimit {
      * @throws IOException If it cannot be written.
      */
     static void started(Path state, int minutes, Instant now, Waiter waiter) throws IOException {
+        started(state, minutes, now, waiter, null);
+    }
+
+    /**
+     * Records a run as it starts, before its client does, so that a later process can settle it
+     * when this one is gone.
+     *
+     * @param state The task's state directory.
+     * @param minutes The limit.
+     * @param run What it is settled by.
+     * @throws IOException If it cannot be written.
+     */
+    public static void started(Path state, int minutes, Run run) throws IOException {
+        WAITING.put(key(state), run.id());
+        started(state, minutes, Instant.now(), Waiter.current(), run);
+    }
+
+    static void started(Path state, int minutes, Instant now, Waiter waiter, @Nullable Run run)
+            throws IOException {
         Files.deleteIfExists(state.resolve(ENDED));
+        forgetExits(state);
         final Map<String, Object> record = new java.util.LinkedHashMap<>();
         record.put("minutes", minutes);
         record.put("until", now.plus(java.time.Duration.ofMinutes(minutes)).toString());
-        record.put("waiterPid", waiter.pid());
-        if (waiter.started() != null) {
-            record.put("waiterStarted", waiter.started());
+        waiter.putInto(record, "waiter");
+        if (run != null) {
+            record.put("run", run.id());
+            record.put("keep", run.kept());
+            if (run.boot() != null) {
+                record.put("boot", run.boot());
+            }
         }
         write(state.resolve(GIVEN), record);
+    }
+
+    /**
+     * Records the process that runs a run's client, once it is there.
+     *
+     * @param state The task's state directory.
+     * @param run The run; another run's record is left as it is.
+     * @param client The process.
+     * @throws IOException If it cannot be written.
+     */
+    public static void client(Path state, String run, Waiter client) throws IOException {
+        if (!(read(state.resolve(GIVEN)) instanceof Map<?, ?> map) || !run.equals(map.get("run"))) {
+            return;
+        }
+        // A file of its own: written into the run's record, it undid a close made meanwhile.
+        final Map<String, Object> record = new java.util.LinkedHashMap<>();
+        client.putInto(record, "client");
+        try {
+            replace(state.resolve(CLIENT + run), record);
+        } catch (java.nio.file.NoSuchFileException ex) {
+            // Removed between the read and the write: no run is left to settle.
+        }
+    }
+
+    /**
+     * What a run is settled by when the process that waited on it is gone.
+     *
+     * @param id Its id, which no other run of the task has.
+     * @param boot The machine's boot it starts in, or {@code null} when that cannot be read.
+     * @param kept Whether its task is kept at its end.
+     */
+    public record Run(String id, @Nullable String boot, boolean kept) {
+
+        /** Refuses an id that cannot be part of a file name. */
+        public Run {
+            if (!RUN.matcher(id).matches()) {
+                throw new IllegalArgumentException("no run's id");
+            }
+        }
+    }
+
+    /**
+     * A run that is recorded as not ended.
+     *
+     * @param run What it is settled by.
+     * @param until When its limit passes.
+     * @param waiter The process that waits on it.
+     * @param client The process that runs its client, or {@code null} while none is recorded.
+     */
+    public record Open(Run run, Instant until, Waiter waiter, @Nullable Waiter client) {
+
+        /**
+         * Says whether something still waits on this run.
+         *
+         * @param state The task's state directory.
+         * @param alive Whether a process still runs.
+         * @return {@code true} while its waiter runs and has not let it go.
+         */
+        public boolean waited(Path state, java.util.function.Predicate<Waiter> alive) {
+            // This process knows which runs it still waits on; any other is asked whether it runs.
+            return waiter.same(Waiter.current())
+                    ? WAITING.containsKey(key(state))
+                    : alive.test(waiter);
+        }
+    }
+
+    /**
+     * Returns the task's run that is recorded as not ended, with what settles it.
+     *
+     * @param state The task's state directory.
+     * @return It, or {@code null} when the last run is closed, or its record is missing, cannot be
+     *     read or does not say what settles it.
+     */
+    public static @Nullable Open open(Path state) {
+        if (!(read(state.resolve(GIVEN)) instanceof Map<?, ?> map)
+                || Boolean.TRUE.equals(map.get("closed"))
+                || !(map.get("run") instanceof String id)
+                || !RUN.matcher(id).matches()
+                || !(map.get("keep") instanceof Boolean kept)
+                || !(map.get("until") instanceof String until)) {
+            return null;
+        }
+        final Waiter waiter = Waiter.from(map, "waiter");
+        if (waiter == null) {
+            return null;
+        }
+        try {
+            return new Open(
+                    new Run(id, map.get("boot") instanceof String boot ? boot : null, kept),
+                    Instant.parse(until),
+                    waiter,
+                    read(state.resolve(CLIENT + id)) instanceof Map<?, ?> named
+                            ? known(Waiter.from(named, "client"))
+                            : null);
+        } catch (java.time.format.DateTimeParseException ex) {
+            return null;
+        }
+    }
+
+    /** A process read after it ended says no start: another of its pid would be taken for it. */
+    private static @Nullable Waiter known(@Nullable Waiter client) {
+        return client == null || (client.started() == null && client.ticks() == null)
+                ? null
+                : client;
+    }
+
+    /**
+     * Returns the file a run's client writes its exit code to as it ends.
+     *
+     * @param state The task's state directory.
+     * @param run The run's id.
+     * @return The file, the run's own: a client that ends late never answers for a later run.
+     */
+    public static Path exitFile(Path state, String run) {
+        return state.resolve(EXIT + run);
+    }
+
+    /**
+     * Returns the exit code a run's client wrote.
+     *
+     * @param state The task's state directory.
+     * @param run The run's id.
+     * @return The code, or {@code null} when none is there or what is there is none.
+     */
+    public static @Nullable Integer exitCode(Path state, String run) {
+        final Path file = exitFile(state, run);
+        try {
+            if (!Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                    || Files.size(file) > 8) {
+                return null;
+            }
+            final String text = Files.readString(file, StandardCharsets.UTF_8).strip();
+            return text.matches("[0-9]{1,3}") ? Integer.valueOf(text) : null;
+        } catch (IOException ex) {
+            return null;
+        }
+    }
+
+    private static void forgetExits(Path state) throws IOException {
+        if (!Files.isDirectory(state)) {
+            return;
+        }
+        try (java.nio.file.DirectoryStream<Path> exits =
+                Files.newDirectoryStream(state, "{" + EXIT + "," + CLIENT + "}*")) {
+            for (final Path exit : exits) {
+                Files.deleteIfExists(exit);
+            }
+        }
     }
 
     /**
@@ -140,6 +359,10 @@ public final class RunLimit {
      */
     public static void closed(Path state) throws IOException {
         released(state);
+        close(state);
+    }
+
+    private static void close(Path state) throws IOException {
         if (!(read(state.resolve(GIVEN)) instanceof Map<?, ?> map)) {
             return;
         }
@@ -170,7 +393,7 @@ public final class RunLimit {
                 || Boolean.TRUE.equals(map.get("closed"))
                 || !(map.get("minutes") instanceof Number minutes)
                 || !(map.get("until") instanceof String until)
-                || !(map.get("waiterPid") instanceof Number pid)) {
+                || !(Waiter.from(map, "waiter") instanceof Waiter waiter)) {
             return null;
         }
         final Instant deadline;
@@ -182,13 +405,11 @@ public final class RunLimit {
         if (now.isBefore(deadline)) {
             return null;
         }
-        final Waiter waiter =
-                new Waiter(
-                        pid.longValue(),
-                        map.get("waiterStarted") instanceof String started ? started : null);
         // This process knows which runs it still waits on; any other is asked whether it runs.
         final boolean waited =
-                waiter.equals(Waiter.current()) ? WAITING.contains(key(state)) : alive.test(waiter);
+                waiter.same(Waiter.current())
+                        ? WAITING.containsKey(key(state))
+                        : alive.test(waiter);
         return waited ? null : Integer.valueOf(minutes.intValue());
     }
 
@@ -212,25 +433,29 @@ public final class RunLimit {
         if (Boolean.TRUE.equals(map.get("closed"))) {
             return false;
         }
-        if (!(map.get("waiterPid") instanceof Number pid)) {
+        if (!(Waiter.from(map, "waiter") instanceof Waiter waiter)) {
             return true;
         }
-        final Waiter waiter =
-                new Waiter(
-                        pid.longValue(),
-                        map.get("waiterStarted") instanceof String started ? started : null);
         // This process knows which runs it still waits on; any other is asked whether it runs.
-        return waiter.equals(Waiter.current()) ? WAITING.contains(key(state)) : alive.test(waiter);
+        return waiter.same(Waiter.current()) ? WAITING.containsKey(key(state)) : alive.test(waiter);
     }
 
     /**
-     * The process waiting on a run: its pid, and when it started, so a pid used again is not taken
-     * for it.
+     * The process waiting on a run, or running its client: its pid, and when it started, so a pid
+     * used again is not taken for it.
      *
      * @param pid The process id.
      * @param started When it started, ISO 8601, or {@code null} when the system does not say.
+     * @param ticks When it started, in clock ticks since the machine's boot, or {@code null} when
+     *     the system does not say. It goes before {@code started}, which another process reads
+     *     otherwise once the clock was set.
      */
-    public record Waiter(long pid, @Nullable String started) {
+    public record Waiter(long pid, @Nullable String started, @Nullable Long ticks) {
+
+        /** A process whose start is known by the clock alone. */
+        public Waiter(long pid, @Nullable String started) {
+            this(pid, started, null);
+        }
 
         /**
          * Returns this process.
@@ -241,10 +466,56 @@ public final class RunLimit {
             return of(ProcessHandle.current());
         }
 
-        private static Waiter of(ProcessHandle process) {
+        /**
+         * Returns a process.
+         *
+         * @param process Its handle.
+         * @return It.
+         */
+        public static Waiter of(ProcessHandle process) {
             return new Waiter(
                     process.pid(),
-                    process.info().startInstant().map(Instant::toString).orElse(null));
+                    process.info().startInstant().map(Instant::toString).orElse(null),
+                    ticksOf(process.pid()));
+        }
+
+        private static @Nullable Waiter from(Map<?, ?> record, String name) {
+            if (!(record.get(name + "Pid") instanceof Number pid)) {
+                return null;
+            }
+            return new Waiter(
+                    pid.longValue(),
+                    record.get(name + "Started") instanceof String started ? started : null,
+                    record.get(name + "Ticks") instanceof String ticks
+                                    && ticks.matches("[0-9]{1,18}")
+                            ? Long.valueOf(ticks)
+                            : null);
+        }
+
+        private void putInto(Map<String, Object> record, String name) {
+            record.put(name + "Pid", pid);
+            if (started != null) {
+                record.put(name + "Started", started);
+            }
+            if (ticks != null) {
+                record.put(name + "Ticks", ticks.toString());
+            }
+        }
+
+        /** Field 22 of the process's stat file; a stream, since it reports no size. */
+        private static @Nullable Long ticksOf(long pid) {
+            final String stat;
+            try (java.io.InputStream in = Files.newInputStream(Path.of("/proc/" + pid + "/stat"))) {
+                stat = new String(in.readNBytes(4096), StandardCharsets.UTF_8);
+            } catch (IOException ex) {
+                return null;
+            }
+            final int name = stat.lastIndexOf(')');
+            final String[] fields =
+                    name < 0 ? new String[0] : stat.substring(name + 1).strip().split("\\s+");
+            return fields.length > 19 && fields[19].matches("[0-9]{1,18}")
+                    ? Long.valueOf(fields[19])
+                    : null;
         }
 
         /**
@@ -257,12 +528,19 @@ public final class RunLimit {
             return ProcessHandle.of(pid)
                     .filter(ProcessHandle::isAlive)
                     .map(Waiter::of)
-                    .filter(
-                            found ->
-                                    started == null
-                                            || found.started() == null
-                                            || started.equals(found.started()))
+                    .filter(this::startedAs)
                     .isPresent();
+        }
+
+        private boolean same(Waiter other) {
+            return pid == other.pid() && startedAs(other);
+        }
+
+        private boolean startedAs(Waiter found) {
+            if (ticks != null && found.ticks() != null) {
+                return ticks.equals(found.ticks());
+            }
+            return started == null || found.started() == null || started.equals(found.started());
         }
     }
 
@@ -312,13 +590,19 @@ public final class RunLimit {
     }
 
     private static void replace(Path file, Map<String, Object> record) throws IOException {
-        final Path written = file.resolveSibling(file.getFileName() + ".new");
-        Files.writeString(written, Json.write(record), StandardCharsets.UTF_8);
-        Files.move(
-                written,
-                file,
-                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+        final Path written =
+                file.resolveSibling(
+                        file.getFileName() + "." + java.util.UUID.randomUUID() + ".new");
+        try {
+            Files.writeString(written, Json.write(record), StandardCharsets.UTF_8);
+            Files.move(
+                    written,
+                    file,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+        } finally {
+            Files.deleteIfExists(written);
+        }
     }
 
     private static @Nullable Object read(Path file) {

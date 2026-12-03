@@ -69,3 +69,81 @@ Feature: A task outlives the daemon that started it
             true
             """
         Then its output does not contain "left:"
+
+    Scenario: a run's end is recorded when the daemon that waited for it was restarted or its command was killed
+        When a script runs:
+            """
+            # Records of an earlier run of this scenario are kept, so only what ends from now on counts.
+            echo "since=$(date -u +%Y-%m-%dT%H:%M:%SZ)" > ~/outlived-runs.sh
+            cat >> ~/outlived-runs.sh <<'SH'
+            start() {
+                # Asked in the background: the run waits in the daemon, and its connection ends with it.
+                (printf '%s\0' '{"method":"org.fuin.porelo.Tasks1.Start","parameters":{"task":"'"$1"'","project":"outlived","agent":"stub","repository":"outlived","clearance":"deny","keep":true,"prompt":"stub sleeps '"$2"'"}}' \
+                    | timeout 600 porelo daemon connect >/dev/null 2>&1 &)
+            }
+            # The client of the run, up once the agent was started.
+            client() {
+                for i in $(seq 120); do
+                    pid=$(pgrep -f "[p]orelo-outlived_$1/run-exit-" | head -1)
+                    [ -n "$pid" ] && { sleep 2; echo "$pid"; return; }
+                    sleep 2
+                done
+            }
+            # The record's end, waited for longer than a pass of the watch.
+            end() {
+                for i in $(seq 90); do
+                    said=$(porelo task records --project outlived --since "$since" --json | python3 -c '
+            import json, sys
+            found = json.load(sys.stdin)
+            rows = found["records"] if isinstance(found, dict) else found
+            for row in rows:
+                if row["task"] == "porelo-outlived_" + sys.argv[1] and row.get("endedAt"):
+                    print(row["end"], row["toolCallsAsked"])' "$1")
+                    [ -n "$said" ] && { echo "$1 ended: $said"; return; }
+                    sleep 2
+                done
+                echo "$1 has no end"
+            }
+            SH
+            . ~/outlived-runs.sh
+            start before 30
+            pid=$(client before)
+            grep -q '/porelo.slice/' "/proc/$pid/cgroup" && echo "the client is in porelo.slice"
+            grep -q 'porelo-acceptance-porelod.service' "/proc/$pid/cgroup" && echo "the client is in the daemon's group"
+            true
+            """
+        Then its output contains "the client is in porelo.slice"
+        And its output does not contain "the client is in the daemon's group"
+        When the daemon's unit is stopped
+        # The agent ends while no daemon is there.
+        And a script runs "sleep 45"
+        And the daemon is started again
+        And a script runs:
+            """
+            . ~/outlived-runs.sh
+            end before
+            start after 60
+            client after >/dev/null
+            """
+        Then its output contains "before ended: done CANNOT_SAY"
+        # The agent ends after the daemon is up again.
+        When the daemon crashes and systemd restarts it
+        And a script runs:
+            """
+            . ~/outlived-runs.sh
+            end after
+            # What the agent wrote after the restart is in the log.
+            grep -o 'stub: finished' "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/porelo/porelo-outlived_after/task.log" | sed 's/^/kept: /'
+            porelo task start killed --project outlived --repository outlived --agent stub -P 'stub sleeps 30' --clearance deny \
+                >/dev/null 2>&1 &
+            waiting=$!
+            client killed >/dev/null
+            kill -9 "$waiting"
+            end killed
+            rm -f ~/outlived-runs.sh
+            for task in before after killed; do porelo task remove "porelo-outlived_$task" --force >/dev/null 2>&1; done
+            true
+            """
+        Then its output contains "after ended: done CANNOT_SAY"
+        And its output contains "kept: stub: finished"
+        And its output contains "killed ended: done CANNOT_SAY"

@@ -1839,6 +1839,19 @@ public final class PoreloDaemon {
                                             }
                                         },
                                         "porelod-shutdown"));
+                // A run started here waits here, and its agent outlives a restart of this daemon:
+                // at this start and once a minute, a run that ended while nothing waited on it is
+                // settled, and one whose limit passed is ended as its own wait would have ended
+                // it. Settled before anything reads which tasks a restart interrupted.
+                final org.fuin.porelo.app.RunLimitWatch runs =
+                        new org.fuin.porelo.app.RunLimitWatch(
+                                owned,
+                                owned.limits().polling(org.fuin.porelo.app.RunLimitWatch.INTERVAL),
+                                line -> {
+                                    System.out.println("porelod: " + line);
+                                    System.out.flush();
+                                });
+                runs.settleOnce();
                 upstream.start();
                 mail.start();
                 // A task whose container ended without a stop leaves its room as a stopped one
@@ -1854,17 +1867,7 @@ public final class PoreloDaemon {
                                     System.out.flush();
                                 });
                 rooms.start();
-                // A run started here waits here, and its agent outlives a restart of this daemon:
-                // at this start and once a minute, a run whose limit passed while nothing waited
-                // on it is ended as its own wait would have ended it.
-                new org.fuin.porelo.app.RunLimitWatch(
-                                owned,
-                                owned.limits().polling(org.fuin.porelo.app.RunLimitWatch.INTERVAL),
-                                line -> {
-                                    System.out.println("porelod: " + line);
-                                    System.out.flush();
-                                })
-                        .start();
+                runs.start();
                 // Both: the watch answers at once where a message is already on this machine, and
                 // the
                 // timer still goes and asks, because a watch can miss things and a transport that

@@ -1358,6 +1358,9 @@ public final class TaskLaunch {
 
     private boolean runBegun;
 
+    /** Whether the last run was left open because the machine goes down: nothing ends it here. */
+    private boolean leftOpen;
+
     private long runLinesDropped;
 
     private final PoreloContext context;
@@ -1963,7 +1966,7 @@ public final class TaskLaunch {
      * started by a run or by a person in the session alike, or the container's processes or the
      * agent's binary cannot be read.
      */
-    private boolean agentMayRunIn(final String container, final String agent) {
+    boolean agentMayRunIn(final String container, final String agent) {
         final String binary = agentBinaryName(agent);
         if (binary == null) {
             return true;
@@ -5414,14 +5417,14 @@ public final class TaskLaunch {
         }
     }
 
-    private void settleLimit(String container, boolean settled, PrintWriter err) {
+    private void settleLimit(String container, String run, boolean settled, PrintWriter err) {
         final java.nio.file.Path state = context.paths().tasks().containerState(container);
         if (!settled) {
-            RunLimit.released(state);
+            RunLimit.released(state, run);
             return;
         }
         try {
-            RunLimit.closed(state);
+            RunLimit.closed(state, run);
         } catch (java.io.IOException ex) {
             err.println("porelo: could not close this run's time limit: " + ex.getMessage());
             err.flush();
@@ -5451,6 +5454,7 @@ public final class TaskLaunch {
         // What a run of this call says, never what an earlier call's did.
         runResult = null;
         runBegun = false;
+        leftOpen = false;
         runLinesDropped = 0;
         if (selected == null) {
             err.println("porelo: a prompt needs an agent, and none is installed");
@@ -5511,8 +5515,13 @@ public final class TaskLaunch {
         out.flush();
 
         final java.util.function.Consumer<String> following = runLines;
+        final Path state = context.paths().tasks().containerState(container);
+        final String run = java.util.UUID.randomUUID().toString();
         try {
-            RunLimit.started(context.paths().tasks().containerState(container), request.minutes());
+            RunLimit.started(
+                    state,
+                    request.minutes(),
+                    new RunLimit.Run(run, MachineBoot.current(), request.keep()));
         } catch (java.io.IOException ex) {
             err.println("porelo: could not record this run's time limit: " + ex.getMessage());
             err.flush();
@@ -5564,13 +5573,15 @@ public final class TaskLaunch {
                         following == null ? line -> {} : following,
                         context.limits().polling(java.time.Duration.ofMillis(250)),
                         context.limits().machines(RunFollower.LAST_WAIT));
+        // Closed at the run's end however it ended, but where the agent may still run: a wait that
+        // was interrupted, and a stop at the limit that did not go through; and where the machine
+        // is going down, which ends the run as no run ends. Those are left to what ends or settles
+        // a run nothing waits on.
+        boolean settled = true;
+        boolean unended = false;
         try {
             int code;
             org.fuin.porelo.runtime.ContainerException killed = null;
-            // Closed at the run's end however it ended, but where the agent may still run: a wait
-            // that was interrupted, and a stop at the limit that did not go through. Those are
-            // left to what ends a run nothing waits on.
-            boolean settled = true;
             try {
                 code =
                         runner.runAgent(
@@ -5581,7 +5592,15 @@ public final class TaskLaunch {
                                 runEffort,
                                 environment,
                                 log,
-                                java.time.Duration.ofMinutes(request.minutes()));
+                                java.time.Duration.ofMinutes(request.minutes()),
+                                new org.fuin.porelo.runtime.Podman.Client(
+                                        RunLimit.exitFile(state, run),
+                                        process -> recordClient(state, run, process, err)));
+                leftOpen =
+                        MachineBoot.endedByShutdown(
+                                context.runner(), state, code, RunLimit.exitCode(state, run));
+                unended = leftOpen;
+                settled = !leftOpen;
             } catch (org.fuin.porelo.runtime.RunTimedOut ex) {
                 killed = ex;
                 code = TIMED_OUT;
@@ -5591,7 +5610,10 @@ public final class TaskLaunch {
             } catch (org.fuin.porelo.runtime.ContainerException ex) {
                 killed = ex;
                 code = TIMED_OUT;
-                settled = !(ex.getCause() instanceof InterruptedException);
+                // The agent goes on: what follows a run follows when it is settled.
+                leftOpen = ex.getCause() instanceof InterruptedException;
+                unended = leftOpen;
+                settled = !unended;
             } finally {
                 // Before anything else is written to the caller: while it runs, the follower is
                 // the only one writing there.
@@ -5599,11 +5621,19 @@ public final class TaskLaunch {
                 if (following != null) {
                     runLinesDropped = follower.dropped();
                 }
-                settleLimit(container, settled, err);
             }
             try {
-                records.runEnded(container, calls, code);
+                if (RunLimit.superseded(state, run)) {
+                    // The task was started again meanwhile: what is there is the later run's.
+                    leftOpen = true;
+                    unended = true;
+                }
+                if (!unended) {
+                    records.runEnded(container, calls, code);
+                }
             } catch (java.io.IOException ex) {
+                // Left to what settles a run nothing waits on.
+                settled = false;
                 err.println(
                         "porelo: could not complete this task's work record: " + ex.getMessage());
                 err.flush();
@@ -5617,27 +5647,114 @@ public final class TaskLaunch {
             }
             return code;
         } finally {
-            final org.fuin.porelo.agent.api.Waiting waiting = selected.definition().waiting();
-            runResult =
-                    RunResult.of(
-                            log, waiting == null ? null : waiting.lastMessage(), selected::format);
-            // Whatever the run named, even one that was killed: the transcript up to there is worth
-            // going on from.
-            final org.fuin.porelo.agent.api.SessionIds ids = selected.definition().sessionIds();
-            if (ids != null && selected.definition().supportsResume()) {
-                TaskSession.fromRun(log, ids).ifPresent(id -> sessions.record(container, id));
-            }
-            // The run is the task's end as far as it goes: its file is taken now, before whatever
-            // follows removes the container.
+            // Closed last: until then a process that takes over where this one ended settles it.
             try {
-                new TaskResult(context.paths()).take(container);
-            } catch (java.io.IOException ex) {
-                err.println(
-                        "porelo: the file this task hands back could not be kept: "
-                                + ex.getMessage());
+                final org.fuin.porelo.agent.api.Waiting waiting = selected.definition().waiting();
+                runResult =
+                        RunResult.of(
+                                log,
+                                waiting == null ? null : waiting.lastMessage(),
+                                selected::format);
+                if (!unended) {
+                    keepOutcome(container, selected.definition(), err);
+                }
+            } finally {
+                settleLimit(container, run, settled, err);
+            }
+        }
+    }
+
+    private static void recordClient(
+            Path state, String run, ProcessHandle client, PrintWriter err) {
+        try {
+            RunLimit.client(state, run, RunLimit.Waiter.of(client));
+        } catch (java.io.IOException ex) {
+            err.println("porelo: could not record this run's client: " + ex.getMessage());
+            err.flush();
+        }
+    }
+
+    /** Keeps what a run that ended leaves: its session, and the file it hands back. */
+    private void keepOutcome(
+            String container,
+            org.fuin.porelo.agent.api.AgentDefinition definition,
+            PrintWriter err) {
+        final Path log = context.paths().tasks().containerState(container).resolve("task.log");
+        // Whatever the run named, even one that was killed: the transcript up to there is worth
+        // going on from.
+        final org.fuin.porelo.agent.api.SessionIds ids = definition.sessionIds();
+        if (ids != null && definition.supportsResume()) {
+            TaskSession.fromRun(log, ids)
+                    .ifPresent(id -> new TaskSession(context).record(container, id));
+        }
+        takeResult(container, err);
+    }
+
+    /**
+     * Takes the file a run hands back. The run is the task's end as far as it goes: its file is
+     * taken now, before whatever follows removes the container.
+     */
+    private void takeResult(String container, PrintWriter err) {
+        try {
+            new TaskResult(context.paths()).take(container);
+        } catch (java.io.IOException ex) {
+            err.println(
+                    "porelo: the file this task hands back could not be kept: " + ex.getMessage());
+            err.flush();
+        }
+    }
+
+    /**
+     * Asks an agent for its definition.
+     *
+     * @param agent Its name, or {@code null}.
+     * @param err Where a failure is reported.
+     * @return The definition, or {@code null}.
+     */
+    org.fuin.porelo.agent.api.@Nullable AgentDefinition definitionOf(
+            @Nullable String agent, PrintWriter err) {
+        if (agent != null) {
+            try (org.fuin.porelo.agent.api.InstalledAgents agents = context.agents()) {
+                return agents.find(agent).map(InstalledAgent::definition).orElse(null);
+            } catch (RuntimeException ex) {
+                err.println("porelo: the run's session could not be read: " + ex.getMessage());
                 err.flush();
             }
         }
+        return null;
+    }
+
+    /**
+     * Keeps what a run leaves whose waiter is gone, as the wait for it would have.
+     *
+     * @param container The task.
+     * @param definition Its agent's, or {@code null}.
+     * @param err Where a failure is reported.
+     */
+    void settledOutcome(
+            String container,
+            org.fuin.porelo.agent.api.@Nullable AgentDefinition definition,
+            PrintWriter err) {
+        if (definition == null) {
+            takeResult(container, err);
+        } else {
+            keepOutcome(container, definition, err);
+        }
+    }
+
+    /**
+     * Ends a run whose waiter is gone as {@link #promptEnded} ends one that was waited on.
+     *
+     * @param container The task.
+     * @param code The run's exit code.
+     * @param out Where the removal is said.
+     * @param err Where what survived it is said.
+     */
+    void settledRunEnded(
+            final String container, final int code, final PrintWriter out, final PrintWriter err) {
+        // Its start handed it over long ago.
+        handedOver = true;
+        promptEnded(container, code, out, err);
     }
 
     /**
@@ -7712,7 +7829,7 @@ public final class TaskLaunch {
      */
     public int promptEnded(
             final String container, final int code, final PrintWriter out, final PrintWriter err) {
-        if (!reads(container)) {
+        if (leftOpen || !reads(container)) {
             return code;
         }
         return cleanUp(context.tasks(), container, code, request.keep(), out, err);

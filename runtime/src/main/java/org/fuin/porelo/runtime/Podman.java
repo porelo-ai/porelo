@@ -1643,6 +1643,75 @@ public class Podman {
             List<String> command,
             Path output,
             Duration timeout) {
+        return execute(container, environment, command, output, timeout, null);
+    }
+
+    /**
+     * What a run's client leaves for whoever settles the run when the process waiting for it is
+     * gone.
+     *
+     * @param exit The file it writes its exit code to as it ends, replaced whole.
+     * @param started Told the client's process once it is started.
+     */
+    public record Client(Path exit, java.util.function.Consumer<ProcessHandle> started) {}
+
+    /**
+     * Writes the exit code of the command it is given to the file it is named after, whole, and
+     * ends with that code. It writes nothing beside it: its output is the run's log.
+     */
+    private static final String KEEPING_EXIT =
+            "\"$@\"; code=$?;"
+                    + " { printf '%s\\n' \"$code\" >\"$0.new\" && mv -f \"$0.new\" \"$0\"; } 2>/dev/null;"
+                    + " exit \"$code\"";
+
+    /** A name the shell hands on to what it starts; it drops a variable of any other name. */
+    private static final java.util.regex.Pattern SHELL_NAME =
+            java.util.regex.Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
+
+    /**
+     * Returns what starts a run's client: in a scope of its own, so that its starter's end does not
+     * end it, and through a shell that keeps its exit code.
+     *
+     * @param container The task, which the scope is named after.
+     * @param environment The run's variables; one the shell would drop has the client started
+     *     without it, and its exit code is then not kept.
+     * @param client What the client leaves.
+     * @param arguments The client's own command.
+     * @return The command.
+     */
+    static List<String> clientArguments(
+            String container,
+            Map<String, String> environment,
+            Client client,
+            List<String> arguments) {
+        final List<String> kept = new ArrayList<>();
+        if (environment.keySet().stream().allMatch(SHELL_NAME.asMatchPredicate())) {
+            kept.addAll(List.of("/bin/sh", "-c", KEEPING_EXIT, client.exit().toString()));
+        }
+        kept.addAll(arguments);
+        return org.fuin.porelo.core.process.Scope.around("porelo " + container + " run", kept);
+    }
+
+    /**
+     * Runs a command inside a running container as {@link #execute(String, Map, List, Path,
+     * Duration)} does, with a client that goes on when the process waiting for it ends.
+     *
+     * @param container Container name or id.
+     * @param environment Extra variables for this command only.
+     * @param command Program and arguments.
+     * @param output File to write standard output and error into.
+     * @param timeout How long the command may run.
+     * @param client What the client leaves, or {@code null} for one that is its starter's alone.
+     * @return Exit code of the command.
+     * @throws ContainerException If the command cannot be started.
+     */
+    public int execute(
+            String container,
+            Map<String, String> environment,
+            List<String> command,
+            Path output,
+            Duration timeout,
+            @Nullable Client client) {
 
         // NO --interactive, and that is load-bearing rather than an omission. Measured on
         // 2026-09-12: pi and omp block at startup when stdin is an open pipe - omp sat in
@@ -1660,15 +1729,26 @@ public class Podman {
 
         try {
             final ProcessBuilder builder =
-                    new ProcessBuilder(arguments)
+                    new ProcessBuilder(
+                                    client == null
+                                            ? arguments
+                                            : clientArguments(
+                                                    container, environment, client, arguments))
                             .redirectErrorStream(true)
                             .redirectOutput(output.toFile());
             // Where the values go, since the arguments above carry only the names.
             builder.environment().putAll(environment);
             final Process process = builder.start();
+            if (client != null) {
+                client.started().accept(process.toHandle());
+            }
             if (!process.waitFor(timeout.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS)) {
                 // Only the client: the agent in the container goes on until the caller stops it.
+                // The shell goes first, so it keeps no exit code of a client ended here; what it
+                // started would go on without it.
+                final List<ProcessHandle> started = process.children().toList();
                 process.destroyForcibly();
+                started.forEach(ProcessHandle::destroyForcibly);
                 throw new RunTimedOut(timeout);
             }
             return process.exitValue();

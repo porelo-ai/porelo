@@ -2146,7 +2146,8 @@ type TaskRecord (
   modelFrom: string,
   # The reasoning effort, as Task.effort; absent when the start named none.
   effort: ?string,
-  # ISO-8601. endedAt and end are absent while it works.
+  # ISO-8601. endedAt and end are absent while it works. A run whose waiting process is gone, a restarted porelod's
+  # too, gets them within a minute of its end; one a restart of the machine interrupted keeps them absent.
   startedAt: string,
   # ISO-8601 time of the record's last write, preserved by keep and restore; absent in older records.
   updatedAt: ?string,
@@ -2158,7 +2159,8 @@ type TaskRecord (
   # The usage record's totals, as Usage answers them: live while the task is there, as kept at its removal after.
   totals: UsageTotals,
   # ASKED when its agent read its runs' tool calls, CANNOT_SAY when it could not (never read as no tool having run),
-  # DID_NOT_ASK when no unattended run was read: an attended session is not measured.
+  # DID_NOT_ASK when no unattended run was read: an attended session is not measured. A run that ended after the
+  # process waiting for it is CANNOT_SAY.
   toolCallsAsked: Asked,
   # Every call of all its runs, in their order; only the first of them when toolCallsNext is present.
   toolCalls: []ToolCall,

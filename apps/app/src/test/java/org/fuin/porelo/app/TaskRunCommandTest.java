@@ -3565,6 +3565,144 @@ class TaskRunCommandTest {
         assertRefusedAsRunning(context, dir, "ended\n");
     }
 
+    @Test
+    void aRunThatEndsIsClosedWithItsEnd(@TempDir Path dir) throws IOException {
+        final PoreloContext context = endedRunContext(dir, true);
+        final Path state = context.paths().tasks().containerState("porelo-uc-shell");
+        new TaskWorkRecords(context)
+                .started("porelo-uc-shell", "uc", null, null, "preview", null, "default");
+        runner.answering("systemctl is-system-running", "running\n");
+
+        assertThat(runAgain(context, dir)).as("said: %s", err).isZero();
+
+        assertThat(workRecord(context)).containsEntry("end", "done");
+        assertThat(RunLimit.open(state)).as("closed").isNull();
+        assertThat(RunLimit.mayBeWaitedOn(state, waiter -> true)).isFalse();
+    }
+
+    @Test
+    void aRunThatEndsAsTheMachineGoesDownIsLeftOpen(@TempDir Path dir) throws IOException {
+        // A shutdown ends the client and the agent while the waiter still waits: it recorded the
+        // run as failed, though nothing but the restart interrupted it.
+        final PoreloContext context = endedRunContext(dir, true);
+        final Path state = context.paths().tasks().containerState("porelo-uc-shell");
+        new TaskWorkRecords(context)
+                .started("porelo-uc-shell", "uc", null, null, "preview", null, "default");
+        Files.createDirectories(
+                new TaskRepositories(context.paths(), "porelo-uc-shell").directory(true));
+        runner.answering("systemctl is-system-running", "stopping\n");
+
+        assertThat(runAgain(context, dir)).as("said: %s", err).isZero();
+        assertThat(taskLog(context)).as("it ran").contains("go on");
+
+        assertThat(workRecord(context).get("endedAt")).as("said: %s", err).isNull();
+        final RunLimit.Open open = RunLimit.open(state);
+        assertThat(open).isNotNull();
+        assertThat(open.waited(state, waiter -> true)).as("let go").isFalse();
+        assertThat(runner.invocations().stream().map(command -> command.describe()))
+                .as("its task is neither stopped nor removed")
+                .noneMatch(
+                        line -> line.startsWith("podman rm ") || line.startsWith("podman stop "));
+    }
+
+    @Test
+    void aRunWhoseWaitIsInterruptedIsLeftOpenWithItsTask(@TempDir Path dir) throws Exception {
+        // The agent goes on: its task was stopped under it, and a half-written result kept.
+        final PoreloContext context = endedRunContext(dir, true);
+        final Path state = context.paths().tasks().containerState("porelo-uc-shell");
+        new TaskWorkRecords(context)
+                .started("porelo-uc-shell", "uc", null, null, "preview", null, "default");
+        Files.createDirectories(
+                new TaskRepositories(context.paths(), "porelo-uc-shell").directory(true));
+        runner.answering("systemctl is-system-running", "running\n");
+        final Thread waiting = Thread.currentThread();
+        final Thread interrupting =
+                Thread.ofPlatform()
+                        .daemon()
+                        .start(
+                                () -> {
+                                    while (RunLimit.open(state) == null
+                                            || RunLimit.open(state).client() == null) {
+                                        Thread.onSpinWait();
+                                    }
+                                    waiting.interrupt();
+                                });
+
+        existing(RUNNING_SHELL);
+        final String project = projectFile(dir, MINIMAL);
+        final int code =
+                withPodman(
+                        dir,
+                        "sleep 5",
+                        () ->
+                                startAt(
+                                        context,
+                                        false,
+                                        "-p",
+                                        project,
+                                        "--detach",
+                                        "--prompt",
+                                        "go on"));
+        interrupting.join();
+        Thread.interrupted();
+
+        assertThat(code).as("said: %s", err).isNotZero();
+        assertThat(err.toString())
+                .as("its task's end is not even begun")
+                .doesNotContain("cleaning up after it");
+        assertThat(workRecord(context).get("endedAt")).as("said: %s", err).isNull();
+        assertThat(RunLimit.open(state)).isNotNull();
+        assertThat(runner.invocations().stream().map(command -> command.describe()))
+                .as("its task is neither stopped nor removed")
+                .noneMatch(
+                        line -> line.startsWith("podman rm ") || line.startsWith("podman stop "));
+    }
+
+    @Test
+    void aRunWhoseClientIsGoneIsSettledOnceItsAgentRunsNoMore(@TempDir Path dir)
+            throws IOException {
+        final PoreloContext context = endedRunContext(dir, true);
+        final String container = "porelo-uc-shell";
+        final Path state = context.paths().tasks().containerState(container);
+        new TaskWorkRecords(context).started(container, "uc", null, null, "preview", null, "");
+        RunLimit.started(
+                state,
+                30,
+                java.time.Instant.now().minusSeconds(60),
+                GONE_WAITER,
+                new RunLimit.Run("aaaa", MachineBoot.current(), true));
+        RunLimit.client(state, "aaaa", GONE_WAITER);
+        final RunSettling settling =
+                new RunSettling(
+                        context,
+                        line -> {},
+                        java.time.Instant::now,
+                        RunLimit.Waiter::alive,
+                        MachineBoot::current,
+                        new AgentEnding(
+                                runner, java.time.Clock.systemUTC(), (agent, lines) -> null));
+
+        runner.answering(" top ", NO_AGENT_RUNS + "/usr/local/bin/preview -p do the work\n");
+        assertThat(settling.settle(container, true)).as("its agent goes on").isFalse();
+
+        runner.answering(" top ", NO_AGENT_RUNS);
+        assertThat(settling.settle(container, true)).as("nothing of it runs").isTrue();
+        assertThat(workRecord(context)).containsEntry("end", "failed");
+    }
+
+    private static java.util.Map<String, Object> workRecord(PoreloContext context)
+            throws IOException {
+        return new TaskWorkRecords(context).since("uc", java.time.Instant.EPOCH).getFirst();
+    }
+
+    /** Runs the up task's agent again, with a client that ends at once. */
+    private int runAgain(PoreloContext context, Path dir) throws IOException {
+        existing(RUNNING_SHELL);
+        final String project = projectFile(dir, MINIMAL);
+        return withEchoingPodman(
+                dir, () -> startAt(context, false, "-p", project, "--detach", "--prompt", "go on"));
+    }
+
     /** A waiter that is gone: no process has this pid. */
     private static final RunLimit.Waiter GONE_WAITER =
             new RunLimit.Waiter(Integer.MAX_VALUE, "2026-11-14T08:59:00Z");
@@ -3596,8 +3734,13 @@ class TaskRunCommandTest {
     /** Runs a start with a podman that writes what it was asked to run into the task's log. */
     private static int withEchoingPodman(Path dir, java.util.function.IntSupplier start)
             throws IOException {
+        return withPodman(dir, "echo \"$@\"", start);
+    }
+
+    private static int withPodman(Path dir, String script, java.util.function.IntSupplier start)
+            throws IOException {
         final Path podman = dir.resolve("echoing-podman");
-        Files.writeString(podman, "#!/bin/sh\necho \"$@\"\n");
+        Files.writeString(podman, "#!/bin/sh\n" + script + "\n");
         Files.setPosixFilePermissions(
                 podman, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
         final String standIn = System.getProperty(org.fuin.porelo.runtime.Podman.NAMED);

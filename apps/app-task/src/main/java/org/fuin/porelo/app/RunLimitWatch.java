@@ -12,7 +12,8 @@ import java.util.function.Supplier;
 import org.fuin.porelo.runtime.ContainerSummary;
 
 /**
- * Ends an unattended run at its time limit when nothing waits on it any more.
+ * Ends an unattended run at its time limit when nothing waits on it any more, and settles one that
+ * ended meanwhile.
  *
  * <p><strong>The limit was only the wait in the process that started the run.</strong> A run
  * started through {@code porelod} waits in the daemon, and the agent goes on running in its
@@ -21,6 +22,10 @@ import org.fuin.porelo.runtime.ContainerSummary;
  * reads them, at the daemon's start and once a minute: a run whose deadline passed, that is not
  * closed and whose waiter is gone is ended as its own wait would have ended it. A run whose waiter
  * still runs is left to it, so a limit is never ended twice.
+ *
+ * <p><strong>A run that ended meanwhile is settled first</strong> ({@link RunSettling}), a stopped
+ * container's too: ended at its limit instead, it was recorded as stopped though its agent had
+ * finished.
  *
  * <p>Only the confirmed stop closes the run ({@link TaskControl} closes it as it stops a running
  * task): one closed before it, whose stop then failed, was never tried again and ran on unbounded.
@@ -56,10 +61,15 @@ public final class RunLimitWatch implements AutoCloseable {
 
     private final Ending ending;
 
+    private final RunSettling settling;
+
     private volatile boolean running = true;
 
     /** The tasks whose stop failed, said once until it goes through. */
     private final java.util.Set<String> failing = new java.util.HashSet<>();
+
+    /** The tasks whose run could not be settled, said once until it is. */
+    private final java.util.Set<String> unsettled = new java.util.HashSet<>();
 
     /**
      * Constructor.
@@ -70,7 +80,15 @@ public final class RunLimitWatch implements AutoCloseable {
      */
     public RunLimitWatch(
             final PoreloContext context, final Duration every, final Consumer<String> log) {
-        this(context, every, log, Instant::now, RunLimit.Waiter::alive, null);
+        this(
+                context,
+                every,
+                log,
+                Instant::now,
+                RunLimit.Waiter::alive,
+                null,
+                MachineBoot::current,
+                AgentEnding.of(context));
     }
 
     RunLimitWatch(
@@ -79,7 +97,10 @@ public final class RunLimitWatch implements AutoCloseable {
             final Consumer<String> log,
             final Supplier<Instant> clock,
             final Predicate<RunLimit.Waiter> alive,
-            final @org.jspecify.annotations.Nullable Ending ending) {
+            final @org.jspecify.annotations.Nullable Ending ending,
+            final Supplier<@org.jspecify.annotations.Nullable String> boot,
+            final AgentEnding agentEnding) {
+        this.settling = new RunSettling(context, log, clock, alive, boot, agentEnding);
         this.context = context;
         this.every = every;
         this.log = log;
@@ -89,22 +110,47 @@ public final class RunLimitWatch implements AutoCloseable {
     }
 
     /**
-     * Looks once at every running task.
+     * Settles once every run that ended while nothing waited on it: what the daemon's start does
+     * before anything reads which tasks a restart interrupted.
+     */
+    public void settleOnce() {
+        for (final ContainerSummary task : tasks()) {
+            settle(task);
+        }
+    }
+
+    /** Whether the task's run is settled now. */
+    private boolean settle(final ContainerSummary task) {
+        try {
+            final boolean settled = settling.settle(task.name(), task.running());
+            if (settled) {
+                unsettled.remove(task.name());
+            }
+            return settled;
+        } catch (final java.io.IOException | RuntimeException ex) {
+            if (unsettled.add(task.name())) {
+                log.accept(
+                        task.name()
+                                + ": could not settle its run, tried again each pass: "
+                                + ex.getMessage());
+            }
+            return false;
+        }
+    }
+
+    /**
+     * Looks once at every task.
      *
-     * @return The tasks whose run it ended.
+     * @return The running tasks whose run it ended at its limit.
      */
     List<String> passOnce() {
         final List<String> ended = new ArrayList<>();
-        final List<String> tasks;
-        try {
-            tasks = runningTasks();
-        } catch (RuntimeException ex) {
-            log.accept(
-                    "could not list the running tasks for their time limits: " + ex.getMessage());
-            return ended;
-        }
         final Instant now = clock.get();
-        for (final String container : tasks) {
+        for (final ContainerSummary task : tasks()) {
+            if (settle(task) || !task.running()) {
+                continue;
+            }
+            final String container = task.name();
             final java.nio.file.Path state = context.paths().tasks().containerState(container);
             final Integer minutes = RunLimit.due(state, now, alive);
             if (minutes == null) {
@@ -174,13 +220,12 @@ public final class RunLimitWatch implements AutoCloseable {
         running = false;
     }
 
-    private List<String> runningTasks() {
-        final List<String> names = new ArrayList<>();
-        for (final ContainerSummary summary : context.podman().taskCandidates()) {
-            if (summary.running()) {
-                names.add(summary.name());
-            }
+    private List<ContainerSummary> tasks() {
+        try {
+            return context.podman().taskCandidates();
+        } catch (RuntimeException ex) {
+            log.accept("could not list the tasks for their runs: " + ex.getMessage());
+            return List.of();
         }
-        return names;
     }
 }

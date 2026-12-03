@@ -84,7 +84,9 @@ class RunLimitWatchTest {
                         }
                     }
                     return stops;
-                });
+                },
+                () -> "12345678-1234-1234-1234-123456789abc",
+                new AgentEnding(runner, java.time.Clock.systemUTC(), (agent, lines) -> null));
     }
 
     @Test
@@ -170,6 +172,18 @@ class RunLimitWatchTest {
     }
 
     @Test
+    void aRunLetGoIsDueAlsoOnceTheClockWasSet() throws Exception {
+        final RunLimit.Waiter current = RunLimit.Waiter.current();
+        RunLimit.started(
+                state(),
+                1,
+                START,
+                new RunLimit.Waiter(current.pid(), "2026-01-01T00:00:00Z", current.ticks()));
+
+        assertThat(RunLimit.due(state(), START.plusSeconds(61), waiter -> true)).isEqualTo(1);
+    }
+
+    @Test
     void closingTheRunOfARemovedTaskMakesNoStateAgain() throws Exception {
         // Made again, a removed task's state refused every later start of its name.
         RunLimit.started(state(), 1, START, GONE);
@@ -189,6 +203,12 @@ class RunLimitWatchTest {
         final RunLimit.Waiter self = RunLimit.Waiter.current();
 
         assertThat(self.alive()).as("this process").isTrue();
+        assertThat(new RunLimit.Waiter(self.pid(), "1970-01-01T00:00:00Z", self.ticks()).alive())
+                .as("read after the clock was set")
+                .isTrue();
+        assertThat(new RunLimit.Waiter(self.pid(), self.started(), 1L).alive())
+                .as("its pid, started at another tick")
+                .isFalse();
         assertThat(new RunLimit.Waiter(self.pid(), "1970-01-01T00:00:00Z").alive())
                 .as("its pid, started at another time")
                 .isFalse();

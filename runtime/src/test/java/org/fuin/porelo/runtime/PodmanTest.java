@@ -1295,6 +1295,97 @@ class PodmanTest {
         }
     }
 
+    @Test
+    void aRunsClientKeepsItsExitCodeAndStillEndsWithIt(@TempDir Path directory) throws Exception {
+        // Whoever settles the run once its waiter is gone has nothing else to read its end from.
+        final Path podman = directory.resolve("podman");
+        Files.writeString(podman, "#!/bin/sh\necho \"ran $TOKEN\"\nexit 7\n");
+        podman.toFile().setExecutable(true);
+        final Path exit = directory.resolve("it's $(here).exit");
+        final List<ProcessHandle> clients = new java.util.ArrayList<>();
+        System.setProperty(Podman.NAMED, podman.toString());
+        try {
+            final int code =
+                    new Podman(runner)
+                            .execute(
+                                    "porelo-p-fake",
+                                    Map.of("TOKEN", "handed on"),
+                                    List.of("agent"),
+                                    directory.resolve("task.log"),
+                                    java.time.Duration.ofSeconds(30),
+                                    new Podman.Client(exit, clients::add));
+
+            assertThat(code).as("the waiter's code").isEqualTo(7);
+        } finally {
+            System.clearProperty(Podman.NAMED);
+        }
+        assertThat(exit).content().isEqualTo("7\n");
+        assertThat(directory.resolve("task.log")).content().isEqualTo("ran handed on\n");
+        assertThat(clients).hasSize(1);
+    }
+
+    @Test
+    void aRunsCommandLineHoldsNoValueOfItsEnvironment(@TempDir Path directory) {
+        assertThat(
+                        Podman.clientArguments(
+                                "porelo-p-fake",
+                                Map.of("TOKEN", "s3cret"),
+                                new Podman.Client(directory.resolve("exit"), process -> {}),
+                                podman.executeArguments(
+                                        "porelo-p-fake",
+                                        Map.of("TOKEN", "s3cret"),
+                                        List.of("agent"))))
+                .noneMatch(argument -> argument.contains("s3cret"))
+                .contains("TOKEN");
+    }
+
+    @Test
+    void aVariableTheShellWouldDropStartsTheClientWithoutIt(@TempDir Path directory) {
+        // Dropped, the name on the command line would hand the container nothing.
+        assertThat(
+                        Podman.clientArguments(
+                                "porelo-p-fake",
+                                Map.of("A.B", "x"),
+                                new Podman.Client(directory.resolve("exit"), process -> {}),
+                                List.of("podman", "exec")))
+                .containsExactly("podman", "exec");
+    }
+
+    @Test
+    void aRunPastItsTimeEndsItsClientBehindTheShellAndKeepsNoExitCode(@TempDir Path directory)
+            throws Exception {
+        final Path podman = directory.resolve("podman");
+        Files.writeString(podman, "#!/bin/sh\necho $$ >\"$0.pid\"\nexec sleep 30\n");
+        podman.toFile().setExecutable(true);
+        final Path exit = directory.resolve("exit");
+        System.setProperty(Podman.NAMED, podman.toString());
+        try {
+            assertThatThrownBy(
+                            () ->
+                                    new Podman(runner)
+                                            .execute(
+                                                    "porelo-p-fake",
+                                                    Map.of(),
+                                                    List.of("agent"),
+                                                    directory.resolve("task.log"),
+                                                    java.time.Duration.ofSeconds(2),
+                                                    new Podman.Client(exit, process -> {})))
+                    .isInstanceOf(RunTimedOut.class);
+        } finally {
+            System.clearProperty(Podman.NAMED);
+        }
+        final long pid = Long.parseLong(Files.readString(directory.resolve("podman.pid")).strip());
+        final java.util.Optional<ProcessHandle> client = ProcessHandle.of(pid);
+        if (client.isPresent()) {
+            try {
+                client.get().onExit().get(10, java.util.concurrent.TimeUnit.SECONDS);
+            } finally {
+                client.get().destroyForcibly();
+            }
+        }
+        assertThat(exit).as("its limit ended it, not itself").doesNotExist();
+    }
+
     /** What an agent's start is wrapped in where the task profile holds, after the container. */
     private static List<String> entering(List<String> command) {
         final List<String> wrapped =
