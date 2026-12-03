@@ -750,26 +750,6 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TaskVerifySignatureCommand",
-      "fields": [
-        {
-          "name": "namespace"
-        },
-        {
-          "name": "project"
-        },
-        {
-          "name": "spec"
-        }
-      ],
-      "methods": [
-        {
-          "name": "<init>",
-          "parameterTypes": []
-        }
-      ]
-    },
-    {
       "type": "org.fuin.porelo.app.TaskWatchBuildsCommand",
       "fields": [
         {

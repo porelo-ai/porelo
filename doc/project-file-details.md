@@ -258,7 +258,8 @@ agent or model not allowed with `AgentNotAllowed`.
 `planner`, false unless the file says `true`, lets a task's endpoint offer the planner's tools. The task's own
 socket then carries `SignForPlanner`, which `porelod` answers with an SSH signature over the request porelo-mcp
 builds, made with the task's key in the namespace `porelo-planner` and naming the task's certificate; the
-planner checks it with `porelo task verify-signature` and so knows which task of which project wrote. The method is
+planner checks it with `porelod`'s `VerifySignature`, on the person's own socket alone, and so knows which task of
+which project wrote; where that check cannot run it answers `CheckImpossible`, never a task. `SignForPlanner` is
 marked `x-mcp: false`: it is porelo-mcp's own call, never a tool the agent sees, and `methods` cannot name it.
 Without `planner: true` the socket answers `MethodNotFound`, and a task without a certificate is refused with
 `TaskUncertified`.

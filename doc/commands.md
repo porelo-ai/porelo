@@ -131,7 +131,7 @@ Every program of your own account still reaches it, a page served there shares t
 of every other site on `127.0.0.1` and `localhost`, and a page elsewhere can read it through DNS
 rebinding. See [security](security.md#a-page-opened-from-a-task).
 
-The `watch-builds`, `check-certificate` and `verify-signature` commands in the table are helpers run by Porelo, the host or the planner.
+The `watch-builds` and `check-certificate` commands in the table are helpers run by Porelo or the host.
 
 | Command | What you get |
 |---|---|
@@ -158,7 +158,6 @@ The `watch-builds`, `check-certificate` and `verify-signature` commands in the t
 | `porelo task certify TASK [--host LOGIN@HOST --project PROJECT]` | Renews the certificate for a task’s signing key. |
 | `porelo task certificate FINGERPRINT [--json]` | Shows which task a certificate belongs to. |
 | `porelo task check-certificate --task TASK --login LOGIN --keys FILE [--krl FILE] [--most-days DAYS] [--json]` | Host helper: checks a task certificate. |
-| `porelo task verify-signature --namespace NAMESPACE --project PROJECT` | Planner helper: verifies a task's signed request. |
 
 [Options and behavior](commands-details.md#task).
 

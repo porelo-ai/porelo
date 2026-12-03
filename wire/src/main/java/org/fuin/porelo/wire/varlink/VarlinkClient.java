@@ -80,6 +80,23 @@ public class VarlinkClient implements AutoCloseable {
         this(socket, verify, DEFAULT_DEADLINE, DEFAULT_DEADLINE);
     }
 
+    /**
+     * Connects and verifies the kernel peer before any request bytes can be sent, waiting for the
+     * connection and for a reply as long as {@link #DEFAULT_DEADLINE} under the {@code services}
+     * factor.
+     *
+     * @param socket Path of the socket.
+     * @param verify Throws when the peer is not the one expected.
+     * @param limits The factors.
+     * @throws VarlinkException If the socket cannot be reached, or not in time.
+     */
+    public VarlinkClient(
+            Path socket,
+            java.util.function.Consumer<SocketChannel> verify,
+            org.fuin.porelo.wire.LimitFactors limits) {
+        this(socket, verify, deadline(limits), deadline(limits));
+    }
+
     private VarlinkClient(
             Path socket,
             java.util.function.Consumer<SocketChannel> verify,

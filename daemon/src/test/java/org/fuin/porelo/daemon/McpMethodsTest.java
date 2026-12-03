@@ -226,6 +226,16 @@ class McpMethodsTest {
     }
 
     @Test
+    void aTasksSocketIsNeverOfferedTheCheckOfATasksSignature() {
+        // A task that could ask would try out, as a service, whose signature is taken for whose.
+        assertThat(McpMethods.NEVER).as("never offered").contains("VerifySignature");
+        assertThat(McpTaskSockets.refusals(List.of("VerifySignature")))
+                .as("a task's section naming it is refused")
+                .singleElement()
+                .satisfies(refusal -> assertThat(refusal).contains("is never offered to MCP"));
+    }
+
+    @Test
     void aTasksSocketIsNeverOfferedTheReviewsCommentMethods() {
         // A task answers a thread through its mailbox; through these it would write as the owner
         // account, in any push's review, resolve its own threads, or read what is still open in

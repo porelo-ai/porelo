@@ -75,6 +75,66 @@ final class TaskMethods {
     }
 
     /**
+     * Answers whose task signed a service's request, judged by {@link
+     * org.fuin.porelo.app.TaskSignatureCheck}.
+     *
+     * @param context The machine.
+     * @param parameters The call's parameters.
+     * @return The principal, its project and its task.
+     */
+    static Map<String, Object> verifySignature(
+            final PoreloContext context, final Map<String, Object> parameters) {
+        final String project = text(parameters, "project");
+        if (!org.fuin.porelo.app.TaskSignatureCheck.SERVICE.equals(text(parameters, "service"))) {
+            throw new VarlinkException(
+                    "org.varlink.service.InvalidParameter", Map.of("parameter", "service"));
+        }
+        if (!org.fuin.porelo.app.TaskSignatureCheck.isProject(project)) {
+            throw new VarlinkException(
+                    "org.varlink.service.InvalidParameter", Map.of("parameter", "project"));
+        }
+        try {
+            final org.fuin.porelo.app.TaskSignatureCheck.Answer signed =
+                    org.fuin.porelo.app.TaskSignatureCheck.check(
+                            context,
+                            project,
+                            base64(parameters, "bytes"),
+                            base64(parameters, "signature"));
+            return Map.of(
+                    "principal", signed.principal(),
+                    "project", signed.project(),
+                    "task", signed.task());
+        } catch (org.fuin.porelo.app.TaskSignatureCheck.Refused refused) {
+            throw new VarlinkException(
+                    INTERFACE + ".SignatureRefused",
+                    Map.of(
+                            "reason",
+                            refused.reason().word(),
+                            "detail",
+                            Objects.requireNonNull(refused.getMessage())));
+        } catch (org.fuin.porelo.app.TaskSignatureCheck.Impossible impossible) {
+            throw new VarlinkException(
+                    INTERFACE + ".CheckImpossible",
+                    Map.of(
+                            "reason",
+                            impossible.reason().word(),
+                            "detail",
+                            Objects.requireNonNull(impossible.getMessage())));
+        }
+    }
+
+    /** A parameter's bytes, in base64 or base64url, with its padding or without. */
+    private static byte[] base64(final Map<String, Object> parameters, final String name) {
+        try {
+            return java.util.Base64.getUrlDecoder()
+                    .decode(text(parameters, name).replace('+', '-').replace('/', '_'));
+        } catch (IllegalArgumentException notBase64) {
+            throw new VarlinkException(
+                    "org.varlink.service.InvalidParameter", Map.of("parameter", name));
+        }
+    }
+
+    /**
      * Signs a planner request as a task: the task is its socket's, never a parameter, and its key
      * and certificate are read from the vault at this call and dropped after it.
      *
@@ -965,6 +1025,10 @@ final class TaskMethods {
                                                 ex)));
                     }
                 });
+
+        server.method(
+                "VerifySignature",
+                (parameters, replies) -> replies.last(verifySignature(context, parameters)));
 
         server.method(
                 "Reports",

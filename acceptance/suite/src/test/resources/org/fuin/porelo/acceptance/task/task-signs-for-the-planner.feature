@@ -2,7 +2,7 @@
 Feature: A project that says mcp.planner has its tasks' requests to the planner signed as the task
 
     A task's porelo-mcp asks the task's own daemon socket to sign each request it sends the project's planner, and
-    the planner verifies who wrote with porelo task verify-signature. porelod signs with the task's key through the
+    the planner verifies who wrote with porelod's VerifySignature on the person's socket. porelod signs with the task's key through the
     certificate the person's computer issued, in the namespace porelo-planner alone, so the signature is never a
     commit's or a message's. Only a project whose file says mcp.planner: true has the method on its tasks' sockets.
 
@@ -140,9 +140,34 @@ Feature: A project that says mcp.planner has its tasks' requests to the planner 
                 ssh-keygen -Y verify -f "$work/allowed" -I task:planned:signed -n "$ns" -s "$work/form.sig" \
                     < "$work/form" >/dev/null 2>&1 && echo "verified in $ns" || echo "refused in $ns"
             done
-            { base64 -w0 "$work/form"; echo; grep -v -- '-----' "$work/form.sig" | tr -d '\n'; echo; } \
-                | porelo task verify-signature --namespace porelo-planner --project planned
-            echo "verifier exit $?"
+            cat > "$work/verify.py" <<'PY'
+            import base64, json, os, subprocess, sys
+            work = sys.argv[1]
+            form = open(work + "/form", "rb").read()
+            signature = "".join(l for l in open(work + "/form.sig").read().splitlines() if "-----" not in l)
+            def ask(method, parameters):
+                connection = subprocess.run(["porelo", "daemon", "connect"], stdout=subprocess.PIPE,
+                                            stderr=subprocess.DEVNULL,
+                                            input=json.dumps({"method": "org.fuin.porelo.Tasks1." + method,
+                                                              "parameters": parameters}).encode() + b"\0")
+                return json.loads(connection.stdout.split(b"\0")[0])
+            def verify(what, bytes, project):
+                answer = ask("VerifySignature", {"service": "planner", "project": project, "signature": signature,
+                                                 "bytes": base64.b64encode(bytes).decode()})
+                said = answer.get("parameters", {})
+                print(what + ":", answer.get("error", "").split(".")[-1], said.get("reason", ""), said.get("task", ""))
+            verify("its own", form, "planned")
+            verify("another project", form, "unplanned")
+            verify("a changed byte", form[:-1] + bytes([form[-1] ^ 1]), "planned")
+            print("never offered:", "VerifySignature" in ask("McpMethods", {})["parameters"]["never"])
+            place = os.path.join(os.environ.get("XDG_STATE_HOME", os.path.expanduser("~/.local/state")),
+                                 "porelo/organization-projects/planned.json")
+            kept = open(place).read()
+            open(place, "w").write("{ not a listing")
+            verify("an unreadable listing", form, "planned")
+            open(place, "w").write(kept)
+            PY
+            timeout 60 python3 "$work/verify.py" "$work"
             """
         Then its output contains "sockets: 1"
         And its output contains "described: True"
@@ -151,8 +176,11 @@ Feature: A project that says mcp.planner has its tasks' requests to the planner 
         And its output contains "refused in git"
         And its output contains "refused in porelo-message"
         And its output contains "other bytes: org.varlink.service.InvalidParameter"
-        And its output contains '"task":"signed"'
-        And its output contains "verifier exit 0"
+        And its output contains "its own:   signed"
+        And its output contains "another project: SignatureRefused wrongPrincipal"
+        And its output contains "a changed byte: SignatureRefused notVerified"
+        And its output contains "never offered: True"
+        And its output contains "an unreadable listing: CheckImpossible listingUnreadable"
         And its output does not contain "BEGIN OPENSSH PRIVATE KEY"
         When a script runs:
             """

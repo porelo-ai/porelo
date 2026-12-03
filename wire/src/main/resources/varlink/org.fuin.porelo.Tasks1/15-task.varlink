@@ -720,6 +720,21 @@ method ShownContent(task: string, number: int, offset: ?int) -> (data: string, m
 # x-mcp: false what any task handed back, another project's too, for the person to read
 method Result(task: string) -> (name: string, state: string, bytes: int, content: ?string)
 
+# Whose task signed a request to a service, for that service to know who wrote it: the signature verifies in the
+# service's own namespace, through a certificate naming exactly one task of the project, issued by a person the
+# organization lists for the project today, and valid now. service is "planner"; it names the namespace, and a caller
+# never gives one. bytes is the request form, its label and a zero byte first and at most 4096 bytes; signature is the
+# SSH signature over it, not armored. Both are base64, base64url taken too. A service not known, a name that is no
+# project's, or a text that is no base64 answers InvalidParameter. Answered on the person's own socket alone.
+# x-mcp: false a service's check of who signed a request to it, never an agent's tool
+method VerifySignature(service: string, project: string, bytes: string, signature: string) -> (
+  # task:<project>:<task>, the certificate's one principal.
+  principal: string,
+  project: string,
+  # The task's name within the project.
+  task: string
+)
+
 # The same answer, again whenever it changes.
 #
 # Called without "more" this answers once, exactly as List does, so a client that cannot
@@ -1984,6 +1999,21 @@ error NotTheTasksPush(head: string)
 # rejectOverOwnWork, pushWithoutOwnWork, or exceedsParent (a start through a task's endpoint asking more
 # than the starting task holds); 'detail' names the part that breaks it.
 error StartRuleBroken(rule: string, detail: string)
+# VerifySignature judged and refused: nothing was verified. 'detail' is for a person.
+# notARequest: the bytes are no request form. notASignature: no SSH signature. notCertified: not made through a
+# certificate. wrongPrincipal: the certificate names not exactly one task of the project. notValidNow: the certificate
+# has ended or not begun. certifierNotListed: its signer is not listed for the project today. projectNotListed: the
+# organization lists no such project. noPersonListed: it lists no person's key for it. notVerified: ssh-keygen does not
+# verify it.
+error SignatureRefused(
+  reason: (notARequest, notASignature, notCertified, wrongPrincipal, notValidNow, certifierNotListed, projectNotListed,
+    noPersonListed, notVerified),
+  detail: string
+)
+# VerifySignature could not judge, so nothing is known of the signature: never read as a refusal of it, nor as an
+# answer. listingUnreadable: the organization's listing cannot be read. verifierFailed: ssh-keygen did not run or did
+# not answer in time.
+error CheckImpossible(reason: (listingUnreadable, verifierFailed), detail: string)
 # A start or run asked an agent of a task started without one (Start.noAgent); nothing was started.
 error NoAgent(task: string)
 # No method answers a missing right: no caller of this interface can lack one. A task meets it as the rule

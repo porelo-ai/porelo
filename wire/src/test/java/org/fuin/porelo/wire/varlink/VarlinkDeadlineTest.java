@@ -142,6 +142,42 @@ class VarlinkDeadlineTest {
     }
 
     @Test
+    @Timeout(10)
+    void aVerifiedPeersCallEndsUnderTheServicesFactorAndAnotherPeerIsSentNothing(@TempDir Path dir)
+            throws Exception {
+
+        // A caller that checks who serves a socket must not lose its own time limits for it, nor
+        // send a request before the check.
+        final org.fuin.porelo.wire.LimitFactors limits =
+                org.fuin.porelo.wire.LimitFactors.parse("services=0.1");
+        final CountDownLatch released = new CountDownLatch(1);
+        try (var service = peer(dir.resolve("mute.sock"), client -> released.await());
+                VarlinkClient client =
+                        new VarlinkClient(dir.resolve("mute.sock"), channel -> {}, limits)) {
+            final long started = System.nanoTime();
+            assertThatThrownBy(() -> client.call(INTERFACE + ".Mute", Map.of()))
+                    .isInstanceOf(VarlinkTimeoutException.class);
+            assertThat(Duration.ofNanos(System.nanoTime() - started))
+                    .as("3 s, not 30")
+                    .isLessThan(Duration.ofSeconds(8));
+        } finally {
+            released.countDown();
+        }
+        try (var service = peer(dir.resolve("other.sock"), client -> {})) {
+            assertThatThrownBy(
+                            () ->
+                                    new VarlinkClient(
+                                            dir.resolve("other.sock"),
+                                            channel -> {
+                                                throw new IllegalStateException("another peer");
+                                            },
+                                            limits))
+                    .as("the check's own refusal")
+                    .hasMessageContaining("another peer");
+        }
+    }
+
+    @Test
     @Timeout(20)
     void aFrameOfFourMebibytesAndOneByteEndingInTheLastReadIsRefused(@TempDir Path dir)
             throws Exception {

@@ -44,7 +44,6 @@ class NativeTaskCommandsTest {
                     TaskStatusCommand.class,
                     TaskStopCommand.class,
                     TaskTakeBackCommand.class,
-                    TaskVerifySignatureCommand.class,
                     TaskWatchBuildsCommand.class);
 
     private static final Path METADATA =
