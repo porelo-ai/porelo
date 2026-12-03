@@ -891,6 +891,11 @@ public final class MachineReadiness {
      */
     private Probe podmanVersion() {
         final String name = "podman";
+        final java.util.Optional<org.fuin.porelo.runtime.StalePause> stale =
+                context.podman().stalePause();
+        if (stale.isPresent()) {
+            return Probe.missing(name, stale.get().problem(), stale.get().action());
+        }
         final java.util.Optional<String> tooOld = context.podman().unsupportedVersion();
         return tooOld.isPresent()
                 ? Probe.missing(

@@ -165,6 +165,10 @@ old definition.
   signal and left no exit code keeps its record open until the daemon settles it or the task's next start does. Without
   a daemon the record stays open until that start. A start refuses with exit 75 while a run that ended within the last
   ten seconds cannot be read yet; started again after that, it settles it first.
+- The daemon's first podman call, made before it starts anything that could call podman beside it, has a scope of
+  its own too, so that stopping the daemon while podman starts its pause process does not leave podman unusable.
+  Without a user manager that call is made as it is; a scope that cannot be made is said in the daemon's log, and
+  the calls after it are made as they are.
 
 ### The socket
 

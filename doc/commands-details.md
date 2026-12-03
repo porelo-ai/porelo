@@ -2441,6 +2441,12 @@ usable executable as `not taken <file>` with the reason.
 The `projects` line is `DEGRADED` for a project whose file exists but does not read, and names the file's error on one line
 and the file to correct.
 
+The `podman` line is `MISSING` when podman fails with `cannot re-exec process to join the existing user namespace`
+and `libpod/tmp/pause.pid` in the runtime directory names a process that does not run: a podman call was ended while
+it started podman's pause process, and every call fails while that file is there. The line names the file to remove,
+as a failed task listing does. Porelo removes nothing of podman's, and a file that is a link, is not a process id or
+names a running process is not reported.
+
 ### Message checks
 
 The `messages` line says whether this machine can carry its projects' messages. For each project that names a

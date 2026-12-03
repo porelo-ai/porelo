@@ -372,6 +372,23 @@ public final class PoreloDaemon {
     }
 
     /**
+     * Makes the daemon's first podman call in a scope of its own, so that stopping the daemon's
+     * unit while it runs does not end the pause process podman starts in it. One that fails is said
+     * and stops nothing: what the daemon calls next is made as it is.
+     *
+     * @param context The machine.
+     * @param log Where a failure is said.
+     */
+    static void firstPodmanCall(final PoreloContext context, final java.io.PrintStream log) {
+        try {
+            context.podman().startNamespace();
+        } catch (RuntimeException ex) {
+            log.println("porelod: podman's first call failed: " + ex.getMessage());
+            log.flush();
+        }
+    }
+
+    /**
      * Opens again the per-task socket of every task whose porelo-mcp still runs, which the daemon
      * before this one closed and unlinked when it ended. One task that cannot have its socket back
      * is said here and keeps nothing else from starting.
@@ -1815,6 +1832,8 @@ public final class PoreloDaemon {
                             new McpTaskSockets(owned, signIns, watches.reviews())) {
                 // A task's start asks for its MCP socket through this; nothing else installs one.
                 org.fuin.porelo.app.McpDaemonSockets.install(taskSockets);
+                // On this thread, before anything that could call podman beside it is started.
+                firstPodmanCall(owned, System.out);
                 // A task still running keeps its porelo-mcp, pointed at a socket the daemon before
                 // this one unlinked: each gets it back at the same path, or is ended.
                 reopenTaskSockets(taskSockets, System.out);

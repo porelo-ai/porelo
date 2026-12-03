@@ -516,6 +516,71 @@ public class Podman {
                 + (first.length() > 200 ? first.substring(0, 200) + "..." : first);
     }
 
+    /**
+     * Makes a call that lists and changes nothing in a scope of its own, where this machine can
+     * give it one. A process's first podman call after a boot starts podman's pause process, which
+     * stays in its starter's control group until that call ends; ended with that group, it leaves
+     * every later call failing (see {@link StalePause}). Made before any other call of the process,
+     * so none runs beside it.
+     *
+     * @throws CommandException If it fails, whether the scope or podman did.
+     */
+    public void startNamespace() {
+        startNamespace(
+                command ->
+                        org.fuin.porelo.core.process.Scope.around(
+                                "porelo podman namespace", command));
+    }
+
+    void startNamespace(final java.util.function.UnaryOperator<List<String>> scope) {
+        listing(Command.of(scope.apply(podman("ps", "--quiet").arguments())));
+    }
+
+    /**
+     * Asks podman for a listing and tells whether it fails because its pause process is gone.
+     *
+     * @return The file that names it, or empty for any other answer.
+     */
+    public Optional<StalePause> stalePause() {
+        try {
+            return stalePause(runner.run(podman("ps", "--quiet")));
+        } catch (CommandException ex) {
+            return Optional.empty();
+        }
+    }
+
+    private Optional<StalePause> stalePause(final CommandResult result) {
+        if (result.successful()) {
+            return Optional.empty();
+        }
+        final String runtime = environment.apply("XDG_RUNTIME_DIR");
+        return StalePause.in(
+                result.standardError(),
+                runtime == null || runtime.isBlank()
+                        ? "/run/user/" + org.fuin.porelo.core.process.SocketPeer.ownUid()
+                        : runtime,
+                Path.of("/proc"));
+    }
+
+    private CommandResult listing(final Command command) {
+        final CommandResult result = runner.run(command);
+        final Optional<StalePause> stale = stalePause(result);
+        if (stale.isEmpty()) {
+            return result.orFail();
+        }
+        throw new CommandException(
+                command,
+                new CommandResult(
+                        command,
+                        result.exitCode(),
+                        result.standardOutput(),
+                        result.standardError().strip()
+                                + "\n"
+                                + stale.get().problem()
+                                + "; "
+                                + stale.get().action()));
+    }
+
     /** Oldest podman Porelo runs on. */
     public static final int MINIMUM_MAJOR = 5;
 
@@ -1078,8 +1143,7 @@ public class Podman {
      */
     public List<IdentityState> containerStates() {
         // State is the state word; Status is a display phrase such as "Up 4 minutes".
-        return runner.runOrFail(
-                        podman("ps", "--all", "--no-trunc", "--format", "{{.ID}}\t{{.State}}"))
+        return listing(podman("ps", "--all", "--no-trunc", "--format", "{{.ID}}\t{{.State}}"))
                 .standardOutput()
                 .lines()
                 .filter(line -> !line.isBlank())
@@ -1243,7 +1307,7 @@ public class Podman {
      * @return Container names, running or not.
      */
     public List<String> poreloContainers() {
-        return runner.runOrFail(podman("ps", "--all", "--format", "{{.Names}}"))
+        return listing(podman("ps", "--all", "--format", "{{.Names}}"))
                 .standardOutput()
                 .lines()
                 .map(String::strip)
@@ -1261,7 +1325,7 @@ public class Podman {
     public java.util.Map<String, String> loginContainers(final String label) {
         // A tab, and the label asked for by name: 'index' answers "" for a container without it.
         final java.util.Map<String, String> logins = new java.util.LinkedHashMap<>();
-        runner.runOrFail(
+        listing(
                         podman(
                                 "ps",
                                 "--all",
@@ -1510,7 +1574,7 @@ public class Podman {
         // no project: the parser and the test agreed with each other and with nothing else. 'index'
         // answers the one value, and empty when the container carries no such label, so there is no
         // format to get wrong.
-        return runner.runOrFail(
+        return listing(
                         podman(
                                 "ps",
                                 "--all",

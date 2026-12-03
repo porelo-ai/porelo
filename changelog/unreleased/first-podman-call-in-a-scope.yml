@@ -1,0 +1,2 @@
+title: "A restart of porelod during podman's first call after a boot leaves podman usable, and 'porelo doctor' and a failed task list name the pid file to remove where a dead process in it makes podman fail"
+type: fixed
