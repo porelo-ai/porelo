@@ -1,6 +1,7 @@
 package org.fuin.porelo.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -16,6 +17,7 @@ import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.agent.api.AgentEnd;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.wire.TaskMode;
 import org.fuin.porelo.wire.TaskProfile;
 import org.junit.jupiter.api.Test;
@@ -59,6 +61,9 @@ class RunSettlingTest {
 
     private String boot = BOOT;
 
+    /** Whether the process dies as it stops or removes the task. */
+    private boolean dying;
+
     private PoreloContext context() {
         final XdgPaths xdg =
                 XdgPaths.of(
@@ -71,7 +76,17 @@ class RunSettlingTest {
                                     default -> null;
                                 },
                         dir);
-        return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0);
+        final CommandRunner commands =
+                command -> {
+                    final String line = command.describe();
+                    if (dying
+                            && (line.startsWith("podman stop ") || line.startsWith("podman rm "))) {
+                        throw new Died();
+                    }
+                    return runner.run(command);
+                };
+        return new PoreloContext(
+                commands, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0);
     }
 
     private Path state() {
@@ -490,6 +505,114 @@ class RunSettlingTest {
         assertThat(record())
                 .as("the run's end, not its stop's or removal's")
                 .containsEntry("end", "done");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aCleanUpItsProcessDiedInIsDoneAtTheNextPass(final boolean kept) throws IOException {
+        // Left undone, a task that read its project ran on with nobody watching.
+        task(new RunLimit.Run("aaaa", BOOT, kept), true);
+        Files.createDirectories(new TaskRepositories(context().paths(), TASK).directory(false));
+        exit(0);
+        dying = true;
+        assertThatThrownBy(() -> watch().passOnce()).isInstanceOf(Died.class);
+        assertThat(open()).as("closed before it died").isFalse();
+        dying = false;
+
+        watch().passOnce();
+
+        assertThat(runner.invocations().stream().map(command -> command.describe()))
+                .as("said: %s", said)
+                .anyMatch(line -> line.startsWith(kept ? "podman stop " : "podman rm "));
+        assertThat(record()).containsEntry("end", "done");
+        final int asked = cleanUps();
+        watch().passOnce();
+        assertThat(cleanUps()).as("once").isEqualTo(asked);
+    }
+
+    @Test
+    void aCleanUpWhoseStopFailedIsTriedAgain() throws IOException {
+        task(RUN, true);
+        Files.createDirectories(new TaskRepositories(context().paths(), TASK).directory(false));
+        exit(0);
+        runner.afterStop("running");
+        watch().passOnce();
+        final int asked = cleanUps();
+        runner.afterStop(null);
+
+        watch().passOnce();
+
+        assertThat(cleanUps()).as("said: %s", said).isGreaterThan(asked);
+    }
+
+    @Test
+    void aCleanUpStillToComeIsNotDoneToATaskBroughtBackOrStartedAgain() throws IOException {
+        task(RUN, true);
+        Files.createDirectories(new TaskRepositories(context().paths(), TASK).directory(false));
+        exit(0);
+        dying = true;
+        assertThatThrownBy(() -> watch().passOnce()).isInstanceOf(Died.class);
+        dying = false;
+        final int asked = cleanUps();
+        RunLimit.started(state(), 30, now, GONE, new RunLimit.Run("bbbb", BOOT, true));
+        RunLimit.client(state(), "bbbb", CLIENT);
+        alive.add(CLIENT);
+
+        watch().passOnce();
+
+        assertThat(cleanUps()).as("the later run's task is left").isEqualTo(asked);
+    }
+
+    @Test
+    void aKnownEndThatCannotBeKeptIsLeftToTheNextPassNotToTheLimit() throws IOException {
+        final RunLimitWatch watch = task(RUN, true);
+        exit(0);
+        now = now.plusSeconds(7200);
+        final Path record = context().paths().tasks().workRecord(TASK);
+        final String kept = Files.readString(record);
+        Files.writeString(record, "{");
+
+        watch.passOnce();
+
+        assertThat(ended).as("said: %s", said).isEmpty();
+        assertThat(open()).isTrue();
+        assertThat(said).anyMatch(line -> line.contains("could not settle its run"));
+        Files.writeString(record, kept);
+
+        watch.passOnce();
+
+        assertThat(record()).containsEntry("end", "done");
+        assertThat(ended).isEmpty();
+    }
+
+    @Test
+    void aPersonGoingInTakesTheCleanUpBackAndLeavesARunThatGoesOnItsLimit() throws IOException {
+        task(RUN, true);
+        RunLimit.goneInto(state());
+        assertThat(open()).as("the run that goes on").isTrue();
+        RunLimit.closing(state(), RUN.id(), 0);
+
+        RunLimit.goneInto(state());
+        watch().passOnce();
+
+        assertThat(cleanUps()).isZero();
+        assertThat(RunLimit.cleanUp(state())).isNull();
+    }
+
+    private int cleanUps() {
+        return (int)
+                runner.invocations().stream()
+                        .map(command -> command.describe())
+                        .filter(
+                                line ->
+                                        line.startsWith("podman stop ")
+                                                || line.startsWith("podman rm "))
+                        .count();
+    }
+
+    /** The process ends here: nothing catches it. */
+    private static final class Died extends Error {
+        private static final long serialVersionUID = 1L;
     }
 
     @Test

@@ -27,6 +27,9 @@ public final class RunLimit {
     /** Begins the name of the file a run's client writes its exit code to; the run's id ends it. */
     private static final String EXIT = "run-exit-";
 
+    /** In a closed run's record, while its clean-up is still to come. */
+    private static final String CLEAN_UP = "cleanUp";
+
     private static final java.util.regex.Pattern RUN =
             java.util.regex.Pattern.compile("[0-9a-f-]{1,64}");
 
@@ -146,6 +149,87 @@ public final class RunLimit {
         if (!superseded(state, run)) {
             close(state);
         }
+    }
+
+    /**
+     * Records that a run ended and that its clean-up is still to come, unless its task was started
+     * again. This process goes on waiting on it, if it did, until it cleaned up.
+     *
+     * @param state The task's state directory.
+     * @param run The run.
+     * @param code The exit code its clean-up follows.
+     * @throws IOException If it cannot be written.
+     */
+    public static void closing(Path state, String run, int code) throws IOException {
+        if (superseded(state, run)) {
+            released(state, run);
+            return;
+        }
+        close(state, record -> record.put(CLEAN_UP, code));
+    }
+
+    /**
+     * Records that a run's clean-up went through, unless its task was started again.
+     *
+     * @param state The task's state directory.
+     * @param run The run.
+     * @throws IOException If it cannot be written.
+     */
+    public static void cleanedUp(Path state, String run) throws IOException {
+        if (!superseded(state, run)) {
+            close(state, record -> record.remove(CLEAN_UP));
+        }
+        // Last: let go with the mark still there, it would be cleaned up a second time.
+        released(state, run);
+    }
+
+    /**
+     * Records that a task is in use again: its last run is ended, and the clean-up that was still
+     * to come is not done to it.
+     *
+     * @param state The task's state directory.
+     * @throws IOException If it cannot be written.
+     */
+    public static void usedAgain(Path state) throws IOException {
+        released(state);
+        close(state, record -> record.remove(CLEAN_UP));
+    }
+
+    /**
+     * Records that somebody goes into the task: a clean-up that was still to come is not done to
+     * it. A run that still goes on keeps its limit.
+     *
+     * @param state The task's state directory.
+     * @throws IOException If it cannot be written.
+     */
+    public static void goneInto(Path state) throws IOException {
+        if (cleanUp(state) != null) {
+            usedAgain(state);
+        }
+    }
+
+    /**
+     * A run that ended and whose clean-up is still to come.
+     *
+     * @param run The run.
+     * @param code The exit code its clean-up follows.
+     */
+    public record CleanUp(Open run, int code) {}
+
+    /**
+     * Returns the task's run whose clean-up is still to come.
+     *
+     * @param state The task's state directory.
+     * @return It, or {@code null} when there is none.
+     */
+    public static @Nullable CleanUp cleanUp(Path state) {
+        if (!(read(state.resolve(GIVEN)) instanceof Map<?, ?> map)
+                || !Boolean.TRUE.equals(map.get("closed"))
+                || !(map.get(CLEAN_UP) instanceof Number code)) {
+            return null;
+        }
+        final Open run = recorded(state, map);
+        return run == null ? null : new CleanUp(run, code.intValue());
     }
 
     private static Path key(Path state) {
@@ -271,8 +355,27 @@ public final class RunLimit {
      */
     public static @Nullable Open open(Path state) {
         if (!(read(state.resolve(GIVEN)) instanceof Map<?, ?> map)
-                || Boolean.TRUE.equals(map.get("closed"))
-                || !(map.get("run") instanceof String id)
+                || Boolean.TRUE.equals(map.get("closed"))) {
+            return null;
+        }
+        return recorded(state, map);
+    }
+
+    /**
+     * Says whether a run's record is closed and still the run's own.
+     *
+     * @param state The task's state directory.
+     * @param run The run.
+     * @return {@code true} when it is.
+     */
+    public static boolean endedRun(Path state, String run) {
+        return read(state.resolve(GIVEN)) instanceof Map<?, ?> map
+                && run.equals(map.get("run"))
+                && Boolean.TRUE.equals(map.get("closed"));
+    }
+
+    private static @Nullable Open recorded(Path state, Map<?, ?> map) {
+        if (!(map.get("run") instanceof String id)
                 || !RUN.matcher(id).matches()
                 || !(map.get("keep") instanceof Boolean kept)
                 || !(map.get("until") instanceof String until)) {
@@ -363,12 +466,18 @@ public final class RunLimit {
     }
 
     private static void close(Path state) throws IOException {
+        close(state, record -> {});
+    }
+
+    private static void close(Path state, java.util.function.Consumer<Map<String, Object>> change)
+            throws IOException {
         if (!(read(state.resolve(GIVEN)) instanceof Map<?, ?> map)) {
             return;
         }
         final Map<String, Object> record = new java.util.LinkedHashMap<>();
         map.forEach((key, value) -> record.put(String.valueOf(key), value));
         record.put("closed", true);
+        change.accept(record);
         try {
             replace(state.resolve(GIVEN), record);
         } catch (java.nio.file.NoSuchFileException ex) {

@@ -69,6 +69,17 @@ final class RunSettling {
         this.ending = ending;
     }
 
+    /** Settles on this machine, as it is. */
+    static RunSettling of(final PoreloContext context) {
+        return new RunSettling(
+                context,
+                line -> {},
+                Instant::now,
+                RunLimit.Waiter::alive,
+                MachineBoot::current,
+                AgentEnding.of(context));
+    }
+
     /**
      * Settles a task's run, when it ended and nothing waits on it.
      *
@@ -80,13 +91,36 @@ final class RunSettling {
     boolean settle(final String container, final boolean running) throws IOException {
         final Path state = context.paths().tasks().containerState(container);
         final RunLimit.Open open = RunLimit.open(state);
-        if (open == null || open.waited(state, alive)) {
+        if (open == null) {
+            return cleanUp(container, state);
+        }
+        if (open.waited(state, alive)) {
             return false;
         }
         final Integer code = endOf(container, running, state, open);
         if (code == null || Boolean.TRUE.equals(MachineBoot.goingDown(context.runner()))) {
             return false;
         }
+        try {
+            return settleKnown(container, state, open, code);
+        } catch (final IOException | RuntimeException ex) {
+            throw new NotKept(ex);
+        }
+    }
+
+    /** Thrown where a run's end was known and could not be kept: it is left to a next pass. */
+    static final class NotKept extends IOException {
+
+        private static final long serialVersionUID = 1L;
+
+        NotKept(final Exception cause) {
+            super(cause.getMessage(), cause);
+        }
+    }
+
+    private boolean settleKnown(
+            final String container, final Path state, final RunLimit.Open open, final int code)
+            throws IOException {
         final StringWriter said = new StringWriter();
         // Asked before the lock, which every start on the account waits for.
         final org.fuin.porelo.agent.api.AgentDefinition definition =
@@ -106,6 +140,134 @@ final class RunSettling {
                             settled(container, state, now, code, definition, said);
                             return Boolean.TRUE;
                         });
+    }
+
+    /** What a start on a task found of its last run. */
+    enum Before {
+        /** No ended run of it is unsettled. */
+        NOTHING,
+        /** Its end, session and result are kept now; the start cleans nothing up. */
+        KEPT,
+        /** It ended, and how cannot be read yet. */
+        TOO_SOON
+    }
+
+    /**
+     * Keeps what the task's last run left, when it ended and nothing settled it, for a start that
+     * is about to run the task again.
+     *
+     * @param container The task, which the start reserved.
+     * @param running Whether its container runs.
+     * @return What it found.
+     * @throws IOException If it cannot be kept; the run stays open.
+     */
+    Before keepBeforeStart(final String container, final boolean running) throws IOException {
+        final Path state = context.paths().tasks().containerState(container);
+        final RunLimit.Open open = RunLimit.open(state);
+        if (open == null || open.waited(state, alive)) {
+            return Before.NOTHING;
+        }
+        final Integer code = endOf(container, running, state, open);
+        if (code == null) {
+            return endedJustNow(running, state, open) ? Before.TOO_SOON : Before.NOTHING;
+        }
+        if (Boolean.TRUE.equals(MachineBoot.goingDown(context.runner()))) {
+            return Before.TOO_SOON;
+        }
+        final StringWriter said = new StringWriter();
+        final org.fuin.porelo.agent.api.AgentDefinition definition =
+                launch(false).definitionOf(agent(state), new PrintWriter(said, true));
+        return new TaskReservations(context)
+                .mutate(
+                        container,
+                        () -> {
+                            final RunLimit.Open now = RunLimit.open(state);
+                            if (now == null
+                                    || !now.run().id().equals(open.run().id())
+                                    || now.waited(state, alive)) {
+                                return Before.NOTHING;
+                            }
+                            kept(container, code, launch(false), definition, said);
+                            // Marked until the start runs it again: one that is refused leaves it.
+                            RunLimit.closing(state, now.run().id(), code);
+                            return Before.KEPT;
+                        });
+    }
+
+    /** Whether the run ended in this boot, so lately that its log may still be written. */
+    private boolean endedJustNow(
+            final boolean running, final Path state, final RunLimit.Open open) {
+        final String now = boot.get();
+        final RunLimit.Waiter client = open.client();
+        return now != null
+                && now.equals(open.run().boot())
+                && RunLimit.endedBy(state) == null
+                && RunLimit.exitCode(state, open.run().id()) == null
+                && (client == null ? !running : !alive.test(client))
+                && !quiet(state);
+    }
+
+    private void kept(
+            final String container,
+            final int code,
+            final TaskLaunch launch,
+            final org.fuin.porelo.agent.api.@Nullable AgentDefinition definition,
+            final StringWriter said)
+            throws IOException {
+        new TaskWorkRecords(context).runSettled(container, code);
+        launch.settledOutcome(container, definition, new PrintWriter(said, true));
+    }
+
+    /** Does the clean-up of a run that was closed by a process that is gone before it did it. */
+    private boolean cleanUp(final String container, final Path state) throws IOException {
+        final RunLimit.CleanUp found = RunLimit.cleanUp(state);
+        if (found == null
+                || found.run().waited(state, alive)
+                || Boolean.TRUE.equals(MachineBoot.goingDown(context.runner()))) {
+            return false;
+        }
+        final StringWriter said = new StringWriter();
+        final Boolean done =
+                new TaskReservations(context)
+                        .mutate(
+                                container,
+                                () -> {
+                                    final RunLimit.CleanUp now = RunLimit.cleanUp(state);
+                                    if (now == null
+                                            || !now.run().run().id().equals(found.run().run().id())
+                                            || now.run().waited(state, alive)) {
+                                        return Boolean.FALSE;
+                                    }
+                                    try (PrintWriter err = new PrintWriter(said)) {
+                                        if (!cleanedUp(
+                                                container, state, now.run(), now.code(), err)) {
+                                            throw new IOException(
+                                                    "its clean-up did not go through: "
+                                                            + said.toString().strip());
+                                        }
+                                    }
+                                    return Boolean.TRUE;
+                                });
+        if (done) {
+            log.accept(container + ": cleaned up after its run, which was left to do");
+            said.toString().lines().forEach(line -> log.accept(container + ": " + line));
+        }
+        return done;
+    }
+
+    /** Whether the clean-up went through; its mark is taken away only then. */
+    private boolean cleanedUp(
+            final String container,
+            final Path state,
+            final RunLimit.Open run,
+            final int code,
+            final PrintWriter err)
+            throws IOException {
+        if (!launch(run.run().kept()).settledRunEnded(container, code, err, err)) {
+            return false;
+        }
+        RunLimit.cleanedUp(state, run.run().id());
+        return true;
     }
 
     /** The exit code the run is settled with, or {@code null} when it is left open. */
@@ -201,12 +363,11 @@ final class RunSettling {
             final org.fuin.porelo.agent.api.@Nullable AgentDefinition definition,
             final StringWriter said)
             throws IOException {
-        new TaskWorkRecords(context).runSettled(container, code);
-        final TaskLaunch launch = launch(open.run().kept());
+        kept(container, code, launch(open.run().kept()), definition, said);
         try (PrintWriter err = new PrintWriter(said)) {
-            launch.settledOutcome(container, definition, err);
-            RunLimit.closed(state, open.run().id());
-            launch.settledRunEnded(container, code, err, err);
+            // Marked: this process may die before the clean-up went through.
+            RunLimit.closing(state, open.run().id(), code);
+            cleanedUp(container, state, open, code, err);
         }
         log.accept(
                 container

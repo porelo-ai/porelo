@@ -1366,9 +1366,13 @@ public final class TaskControl {
         final List<String> problems = new java.util.ArrayList<>();
         try {
             // Brought back, it runs nothing until a run gives it a limit of its own: an earlier
-            // run's deadline ended it soon after.
-            RunLimit.closed(state);
+            // run's deadline ended it soon after, and its clean-up stopped it.
+            RunLimit.usedAgain(state);
         } catch (IOException ex) {
+            if (RunLimit.cleanUp(state) != null) {
+                // Brought back with it, the task would be stopped or removed for its last run.
+                throw new java.io.UncheckedIOException(ex);
+            }
             problems.add("could not close the time limit of its last run: " + ex.getMessage());
         }
         try {

@@ -1,0 +1,2 @@
+title: "A task that reads its whole project is stopped or removed at its run's end also when the process that does it dies on the way or its stop fails"
+type: fixed

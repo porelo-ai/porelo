@@ -1,0 +1,2 @@
+title: "A run whose known end could not be recorded is left to the next pass instead of being ended at its time limit"
+type: fixed

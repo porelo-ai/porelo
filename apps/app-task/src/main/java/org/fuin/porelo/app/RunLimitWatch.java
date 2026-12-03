@@ -119,7 +119,7 @@ public final class RunLimitWatch implements AutoCloseable {
         }
     }
 
-    /** Whether the task's run is settled now. */
+    /** Whether the task's run is settled now, or its known end is left to the next pass. */
     private boolean settle(final ContainerSummary task) {
         try {
             final boolean settled = settling.settle(task.name(), task.running());
@@ -134,7 +134,8 @@ public final class RunLimitWatch implements AutoCloseable {
                                 + ": could not settle its run, tried again each pass: "
                                 + ex.getMessage());
             }
-            return false;
+            // A run whose end is not known keeps its limit.
+            return ex instanceof RunSettling.NotKept;
         }
     }
 

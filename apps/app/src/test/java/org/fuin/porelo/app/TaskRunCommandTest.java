@@ -3389,6 +3389,60 @@ class TaskRunCommandTest {
         assertThat(err.toString()).contains("porelo-uc-shell is already running");
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aStartKeepsTheEndOfARunNothingSettledYet(final boolean up, @TempDir Path dir)
+            throws IOException {
+        // The next run's record took its place: that run was never counted.
+        final PoreloContext context = endedRunContext(dir, true);
+        existing(up ? RUNNING_SHELL : STOPPED_SHELL);
+        projectFile(dir, MINIMAL);
+        recordedTasks(context);
+        unsettled(context);
+        Files.writeString(
+                RunLimit.exitFile(
+                        context.paths().tasks().containerState("porelo-uc-shell"), "aaaa"),
+                "0\n");
+
+        rerunLaunch(context, dir).startExisting(new PrintWriter(out), new PrintWriter(err));
+
+        assertThat(new TaskWorkRecords(context).since("uc", java.time.Instant.EPOCH).getFirst())
+                .as("said: %s", err)
+                .containsEntry("end", "done")
+                .containsEntry("runs", 1L);
+        assertThat(RunLimit.cleanUp(context.paths().tasks().containerState("porelo-uc-shell")))
+                .as("not begun again, its clean-up is still to come")
+                .isNotNull();
+    }
+
+    @Test
+    void aStartWhileARunsEndCannotBeReadYetIsRefused(@TempDir Path dir) throws IOException {
+        final PoreloContext context = endedRunContext(dir, false);
+        existing(STOPPED_SHELL);
+        projectFile(dir, MINIMAL);
+        recordedTasks(context);
+        unsettled(context);
+
+        final TaskLaunch.Existing refused =
+                rerunLaunch(context, dir).startExisting(new PrintWriter(out), new PrintWriter(err));
+
+        assertThat(refused).isNotNull();
+        assertThat(refused.code()).as("said: %s", err).isEqualTo(75);
+        assertThat(err.toString()).contains("ended just now");
+        assertThat(runner.lines()).noneMatch(line -> line.startsWith("podman start "));
+    }
+
+    private static void unsettled(final PoreloContext context) throws IOException {
+        new TaskWorkRecords(context)
+                .started("porelo-uc-shell", "uc", null, null, "preview", null, "default");
+        RunLimit.started(
+                context.paths().tasks().containerState("porelo-uc-shell"),
+                30,
+                java.time.Instant.now().minusSeconds(60),
+                GONE_WAITER,
+                new RunLimit.Run("aaaa", MachineBoot.current(), true));
+    }
+
     /** A start of the task with a prompt, as the command line or the daemon makes one. */
     private static TaskLaunch rerunLaunch(PoreloContext context, Path dir) {
         return new TaskLaunch(
@@ -8054,6 +8108,82 @@ class TaskRunCommandTest {
                         step ->
                                 assertThat(step.asMap())
                                         .containsEntry("container", "porelo-uc-shell"));
+    }
+
+    @Test
+    void aWaiterGoneBeforeItsCleanUpLeavesItMarkedAndOneThatDidItDoesNot(@TempDir Path dir)
+            throws IOException {
+        // Closed without a word of it, nothing stopped a task that read its project any more.
+        final PoreloContext context = previewContext(dir);
+        previewAgent(context, "preview", "subagents: count\n");
+        recordSubagents(context, "preview", 2);
+        Files.createDirectories(
+                new TaskRepositories(context.paths(), "porelo-uc-shell").directory(false));
+        final Path given =
+                context.paths().tasks().containerState("porelo-uc-shell").resolve(RunLimit.GIVEN);
+        final Path podman = dir.resolve("echoing-podman");
+        Files.writeString(podman, "#!/bin/sh\necho \"$@\"\n");
+        Files.setPosixFilePermissions(
+                podman, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        final String standIn = System.getProperty(org.fuin.porelo.runtime.Podman.NAMED);
+        System.setProperty(org.fuin.porelo.runtime.Podman.NAMED, podman.toString());
+        try {
+            assertThatThrownBy(
+                            () ->
+                                    unattended(context, dir)
+                                            .runAgentInExisting(
+                                                    "porelo-uc-shell",
+                                                    (agent, task) -> {
+                                                        throw new AssertionError("it died");
+                                                    },
+                                                    new PrintWriter(out),
+                                                    new PrintWriter(err)))
+                    .hasMessage("it died");
+            assertThat(Files.readString(given)).contains("\"closed\":true", "\"cleanUp\":0");
+            assertThat(
+                            RunLimit.cleanUp(given.getParent())
+                                    .run()
+                                    .waited(given.getParent(), waiter -> true))
+                    .as("the next pass does it, this process waits on it no more")
+                    .isFalse();
+
+            unattended(context, dir)
+                    .runAgentInExisting(
+                            "porelo-uc-shell", null, new PrintWriter(out), new PrintWriter(err));
+            assertThat(Files.readString(given))
+                    .as("%s", err)
+                    .contains("\"closed\":true")
+                    .doesNotContain("cleanUp");
+        } finally {
+            System.setProperty(org.fuin.porelo.runtime.Podman.NAMED, standIn);
+        }
+    }
+
+    private static TaskLaunch unattended(final PoreloContext context, final Path dir) {
+        return new TaskLaunch(
+                context,
+                new TaskLaunch.Request(
+                        "shell",
+                        dir.resolve("project.yml"),
+                        null,
+                        null,
+                        null,
+                        8,
+                        null,
+                        true,
+                        false,
+                        "deny",
+                        true,
+                        org.fuin.porelo.wire.TaskMode.UNATTENDED,
+                        "go on",
+                        null,
+                        null,
+                        1,
+                        "uc",
+                        java.util.Map.of(),
+                        java.util.Map.of(),
+                        null,
+                        null));
     }
 
     /** The minimal project, naming the model its preview provider's tasks run on. */

@@ -246,6 +246,19 @@ public class TaskAttachCommand implements Callable<Integer>, PoreloFactory.Conte
             final PrintWriter out,
             final PrintWriter err) {
         final org.fuin.porelo.runtime.Podman podman = context.podman();
+        try {
+            // Somebody is in it: an earlier run's late clean-up would end this session.
+            RunLimit.goneInto(context.paths().tasks().containerState(container));
+        } catch (java.io.IOException ex) {
+            err.println(
+                    "porelo: "
+                            + container
+                            + " is still to be cleaned up after its run, and that could not be"
+                            + " taken back: "
+                            + ex.getMessage());
+            err.flush();
+            return 70;
+        }
         // An agent task whose session is gone starts its agent again, continuing where it can;
         // otherwise the session that is there, or a shell.
         final String agent;

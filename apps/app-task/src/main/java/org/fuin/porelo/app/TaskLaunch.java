@@ -1361,6 +1361,12 @@ public final class TaskLaunch {
     /** Whether the last run was left open because the machine goes down: nothing ends it here. */
     private boolean leftOpen;
 
+    /** Whether the last clean-up left something running, or failed. */
+    private boolean cleanUpFailed;
+
+    /** The last run whose clean-up is still to come, or {@code null}. */
+    private @Nullable String uncleaned;
+
     private long runLinesDropped;
 
     private final PoreloContext context;
@@ -2400,6 +2406,32 @@ public final class TaskLaunch {
             return new Existing(container, project.name(), 64);
         }
 
+        if (!(summary.get().running() && goingIn && request.prompt() == null)) {
+            // Its last run's record, session and result, which this start replaces.
+            final RunSettling.Before before;
+            try {
+                before =
+                        RunSettling.of(context).keepBeforeStart(container, summary.get().running());
+            } catch (java.io.IOException ex) {
+                err.println(
+                        "porelo: what the last run of "
+                                + container
+                                + " left could not be kept, so it was not started: "
+                                + ex.getMessage());
+                err.flush();
+                return new Existing(container, project.name(), 70);
+            }
+            if (before == RunSettling.Before.TOO_SOON) {
+                err.println(
+                        "porelo: the last run of "
+                                + container
+                                + " ended just now and how cannot be read yet; start it again in"
+                                + " about ten seconds");
+                err.flush();
+                return new Existing(container, project.name(), 75);
+            }
+        }
+
         if (summary.get().running()) {
             // Its live helpers need current stop hooks even when no new task is being started.
             if (!hooksReady(out, err)) {
@@ -2407,6 +2439,7 @@ public final class TaskLaunch {
             }
             // A person at a terminal who gave no prompt goes into it, whatever its agent does.
             if (goingIn && request.prompt() == null) {
+                RunLimit.goneInto(context.paths().tasks().containerState(container));
                 return new Existing(container, project.name(), 0, "RUNNING");
             }
             // Up is not running: an agent whose run ended in a container still up is started
@@ -5417,15 +5450,35 @@ public final class TaskLaunch {
         }
     }
 
-    private void settleLimit(String container, String run, boolean settled, PrintWriter err) {
+    private void settleLimit(
+            String container,
+            String run,
+            boolean settled,
+            int code,
+            boolean answered,
+            PrintWriter err) {
         final java.nio.file.Path state = context.paths().tasks().containerState(container);
-        if (!settled) {
+        // A stop at the limit that went through closed it; what it left behind is cleaned up too.
+        final boolean stoppedAtLimit =
+                !settled && !leftOpen && code == TIMED_OUT && RunLimit.endedRun(state, run);
+        if (!settled && !stoppedAtLimit) {
             RunLimit.released(state, run);
             return;
         }
         try {
-            RunLimit.closed(state, run);
+            if (!reads(container)) {
+                RunLimit.closed(state, run);
+                return;
+            }
+            // Its clean-up comes once the run was shown, or is left to what settles a run.
+            RunLimit.closing(state, run, code);
+            if (answered && !leftOpen) {
+                uncleaned = run;
+            } else {
+                RunLimit.released(state, run);
+            }
         } catch (java.io.IOException ex) {
+            RunLimit.released(state, run);
             err.println("porelo: could not close this run's time limit: " + ex.getMessage());
             err.flush();
         }
@@ -5455,6 +5508,7 @@ public final class TaskLaunch {
         runResult = null;
         runBegun = false;
         leftOpen = false;
+        uncleaned = null;
         runLinesDropped = 0;
         if (selected == null) {
             err.println("porelo: a prompt needs an agent, and none is installed");
@@ -5580,6 +5634,9 @@ public final class TaskLaunch {
         // a run nothing waits on.
         boolean settled = true;
         boolean unended = false;
+        boolean answered = false;
+        // Where the run failed without a code, its clean-up follows a failure.
+        int ending = 1;
         try {
             int code;
             org.fuin.porelo.runtime.ContainerException killed = null;
@@ -5623,6 +5680,7 @@ public final class TaskLaunch {
                     runLinesDropped = follower.dropped();
                 }
             }
+            ending = code;
             try {
                 if (RunLimit.superseded(state, run)) {
                     // The task was started again meanwhile: what is there is the later run's.
@@ -5659,8 +5717,9 @@ public final class TaskLaunch {
                 if (!unended) {
                     keepOutcome(container, selected.definition(), err);
                 }
+                answered = true;
             } finally {
-                settleLimit(container, run, settled, err);
+                settleLimit(container, run, settled, ending, answered, err);
             }
         }
     }
@@ -5750,12 +5809,14 @@ public final class TaskLaunch {
      * @param code The run's exit code.
      * @param out Where the removal is said.
      * @param err Where what survived it is said.
+     * @return Whether its clean-up went through, or none was to do.
      */
-    void settledRunEnded(
+    boolean settledRunEnded(
             final String container, final int code, final PrintWriter out, final PrintWriter err) {
         // Its start handed it over long ago.
         handedOver = true;
         promptEnded(container, code, out, err);
+        return !cleanUpFailed;
     }
 
     /**
@@ -5831,6 +5892,12 @@ public final class TaskLaunch {
         try {
             return runAgentInExistingSteps(container, rendered, prompt, out, err);
         } finally {
+            final String abandoned = uncleaned;
+            uncleaned = null;
+            if (abandoned != null) {
+                // Failed before its clean-up, which is left to what settles a run.
+                RunLimit.released(context.paths().tasks().containerState(container), abandoned);
+            }
             // A run that never began, refused or failed before it, frees the task it held.
             releaseReservation();
         }
@@ -7680,6 +7747,7 @@ public final class TaskLaunch {
             // Said, never in its place: what failed while cleaning up replaced the refusal that
             // caused the clean-up, and a start refused for its agent answered over the socket that
             // its container was no task Porelo made.
+            cleanUpFailed = true;
             err.println("porelo: cleaning up after it failed: " + ex.getMessage());
             err.flush();
             return code == 0 ? 70 : code;
@@ -7747,6 +7815,13 @@ public final class TaskLaunch {
                 UnhandedWork.note(where, nothing);
             }
         }
+    }
+
+    /** Says what a clean-up's stop left running, and keeps that it did not go through. */
+    private boolean cleanedBy(TaskControl.Stopped stopped, PrintWriter err) {
+        final boolean clean = reportStop(stopped, err);
+        cleanUpFailed |= !clean;
+        return clean;
     }
 
     private static boolean reportStop(TaskControl.Stopped stopped, PrintWriter err) {
@@ -7830,10 +7905,52 @@ public final class TaskLaunch {
      */
     public int promptEnded(
             final String container, final int code, final PrintWriter out, final PrintWriter err) {
+        final String run = uncleaned;
+        uncleaned = null;
+        cleanUpFailed = false;
         if (leftOpen || !reads(container)) {
             return code;
         }
-        return cleanUp(context.tasks(), container, code, request.keep(), out, err);
+        final Path state = context.paths().tasks().containerState(container);
+        try {
+            if (run == null) {
+                return cleanUp(context.tasks(), container, code, request.keep(), out, err);
+            }
+            // Under the task's lock, as a start takes it: never a later run's task.
+            return new TaskReservations(context)
+                    .mutate(
+                            container,
+                            () -> {
+                                final RunLimit.CleanUp due = RunLimit.cleanUp(state);
+                                if (due == null || !due.run().run().id().equals(run)) {
+                                    return code;
+                                }
+                                final int ended =
+                                        cleanUp(
+                                                context.tasks(),
+                                                container,
+                                                code,
+                                                request.keep(),
+                                                out,
+                                                err);
+                                if (!cleanUpFailed) {
+                                    RunLimit.cleanedUp(state, run);
+                                }
+                                return ended;
+                            });
+        } catch (final TaskReservations.ContainerNameTaken ex) {
+            // A start has it: its task is in use again.
+            return code;
+        } catch (final java.io.IOException ex) {
+            err.println("porelo: could not record this run's clean-up: " + ex.getMessage());
+            err.flush();
+            return code;
+        } finally {
+            if (run != null) {
+                // One that did not go through is tried again by what settles a run.
+                RunLimit.released(state, run);
+            }
+        }
     }
 
     private int cleanUpOrFail(
@@ -7988,7 +8105,7 @@ public final class TaskLaunch {
             heldNothing(container);
             final TaskControl.Stopped removed =
                     new TaskControl(context).remove(container, false, true);
-            if (!reportStop(removed, err)) return code;
+            if (!cleanedBy(removed, err)) return code;
             out.println("removed   " + container + " - it was refused before it was handed on");
             out.flush();
         } else if (code != 0 && exists && !kept && (!reading || limited)) {
@@ -8002,7 +8119,7 @@ public final class TaskLaunch {
                 new TaskState(context).save(container);
             }
             final TaskControl.Stopped held = new TaskControl(context).stop(container);
-            if (!reportStop(held, err)) return code == 0 ? 70 : code;
+            if (!cleanedBy(held, err)) return code == 0 ? 70 : code;
             if (!handedOver) {
                 heldNothing(container);
             }
@@ -8042,7 +8159,7 @@ public final class TaskLaunch {
                 if (recorded != null) {
                     final TaskControl.Stopped removed =
                             new TaskControl(context).remove(container, false, true);
-                    if (!reportStop(removed, err)) return code == 0 ? 70 : code;
+                    if (!cleanedBy(removed, err)) return code == 0 ? 70 : code;
                 } else {
                     unmade = true;
                 }
@@ -8051,7 +8168,7 @@ public final class TaskLaunch {
                 // is watching that still holds a firewall, a gate and a credential proxy is not
                 // kept, it is abandoned.
                 final TaskControl.Stopped stopped = new TaskControl(context).stop(container);
-                if (!reportStop(stopped, err)) return code == 0 ? 70 : code;
+                if (!cleanedBy(stopped, err)) return code == 0 ? 70 : code;
                 out.println(
                         "kept      "
                                 + container
@@ -8079,7 +8196,7 @@ public final class TaskLaunch {
             // Stopped, never left running: one left up after its session held its project's trees
             // with nobody watching.
             final TaskControl.Stopped stopped = new TaskControl(context).stop(container);
-            if (!reportStop(stopped, err)) return code == 0 ? 70 : code;
+            if (!cleanedBy(stopped, err)) return code == 0 ? 70 : code;
             out.println("kept      " + container + " - it only read, and is stopped");
             out.println("          remove it with 'porelo task remove " + container + "'");
             out.flush();

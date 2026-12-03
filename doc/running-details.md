@@ -160,6 +160,11 @@ old definition.
   one scope per helper, one for the container's monitor and one for a run, each named after its task. A scope ends by itself
   once nothing in it runs, so removing a task leaves none behind. On a machine without a user manager the
   processes are started as they are.
+- A run whose waiter is gone gets its end from the daemon within a pass, about a minute, unless the machine is known
+  to go down. Where `systemctl` does not answer, the machine may be going down, so a run whose client was ended by a
+  signal and left no exit code keeps its record open until the daemon settles it or the task's next start does. Without
+  a daemon the record stays open until that start. A start refuses with exit 75 while a run that ended within the last
+  ten seconds cannot be read yet; started again after that, it settles it first.
 
 ### The socket
 

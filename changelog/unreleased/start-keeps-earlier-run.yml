@@ -1,0 +1,2 @@
+title: "A start on a task whose ended run is not settled yet keeps that run's end, session and result first, and refuses with exit 75 while its end cannot be read"
+type: fixed
