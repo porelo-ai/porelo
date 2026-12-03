@@ -30,6 +30,14 @@ final class ProjectMethods {
                 throws org.fuin.porelo.app.ProjectTaking.Refused;
     }
 
+    /** Every project's row, the placements read once for them all. */
+    static List<Map<String, Object>> projectRows(final PoreloContext context) {
+        final org.fuin.porelo.app.ProjectHosts hosts =
+                org.fuin.porelo.app.ProjectHosts.read(context);
+        return new ProjectInventory(context)
+                .projects().stream().map(summary -> projectRow(context, summary, hosts)).toList();
+    }
+
     /** Asks the installed ecosystem adapters; a test installs stub ones. */
     private static org.fuin.porelo.app.DefaultProposal proposals(final PoreloContext context) {
         return new org.fuin.porelo.app.DefaultProposal(
@@ -149,25 +157,12 @@ final class ProjectMethods {
                     if (!replies.streaming()) {
                         // Same shape as Watch: asked without 'more' it answers once, so one method
                         // serves a client that streams and one that cannot.
-                        replies.last(
-                                Map.of(
-                                        "projects",
-                                        new ProjectInventory(context)
-                                                .projects().stream()
-                                                        .map(
-                                                                summary ->
-                                                                        projectRow(
-                                                                                context, summary))
-                                                        .toList()));
+                        replies.last(Map.of("projects", projectRows(context)));
                         return;
                     }
                     List<Map<String, Object>> previous = null;
                     while (replies.open()) {
-                        final List<Map<String, Object>> projects =
-                                new ProjectInventory(context)
-                                        .projects().stream()
-                                                .map(summary -> projectRow(context, summary))
-                                                .toList();
+                        final List<Map<String, Object>> projects = projectRows(context);
                         // The whole answer, unlike Watch, which has to strip an age first. Nothing
                         // here is derived from a clock: the counts are counts, and 'behindMeasured'
                         // moves only when the timer that measures it runs - which is a change worth
@@ -187,13 +182,7 @@ final class ProjectMethods {
                     // The path in each answer is the one thing a client cannot work out: over a
                     // forwarded socket there is no filesystem on this side to look in, and every
                     // gate method takes one.
-                    replies.last(
-                            Map.of(
-                                    "projects",
-                                    new ProjectInventory(context)
-                                            .projects().stream()
-                                                    .map(summary -> projectRow(context, summary))
-                                                    .toList()));
+                    replies.last(Map.of("projects", projectRows(context)));
                 });
 
         server.method(

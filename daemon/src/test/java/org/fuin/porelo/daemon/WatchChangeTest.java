@@ -191,4 +191,39 @@ class WatchChangeTest {
                 .as("a handed-in file")
                 .isNotEqualTo(before);
     }
+
+    // A stop writes the record's end after the container stopped: without its own change, a reader
+    // that looks when the row changes finds the task still working and never looks again.
+    @Test
+    void aRecordWrittenAfterTheRowChangedChangesTheRowAgain(@TempDir Path dir) throws IOException {
+        final var context = context(dir);
+        final var inventory = new TaskInventory(context);
+        final var task = inventory.tasks().getFirst();
+        assertThat(inventory.row(task)).as("no record").doesNotContainKey("recordUpdatedAt");
+        final var records = new org.fuin.porelo.app.TaskWorkRecords(context);
+        records.started("porelo-uc-shell-2", "uc", null, null, null, null, "agent");
+        final var before = inventory.row(task);
+        assertThat(before.get("recordUpdatedAt"))
+                .as("the record's own write time")
+                .isEqualTo(stored(records).get("updatedAt"));
+        records.stopped("porelo-uc-shell-2");
+        final var after = inventory.row(task);
+
+        assertThat(after.get("recordUpdatedAt"))
+                .as("the time of the write that holds the end")
+                .isEqualTo(stored(records).get("updatedAt"));
+        assertThat(stored(records).get("end")).as("read then, it has its end").isEqualTo("stopped");
+        assertThat(PoreloDaemon.withoutAge(after))
+                .as("Watch sends the row again")
+                .isNotEqualTo(PoreloDaemon.withoutAge(before));
+        Files.writeString(context.paths().tasks().workRecord("porelo-uc-shell-2"), "{");
+        assertThat(inventory.row(task))
+                .as("one that cannot be read has no time")
+                .doesNotContainKey("recordUpdatedAt");
+    }
+
+    private static Map<String, Object> stored(final org.fuin.porelo.app.TaskWorkRecords records)
+            throws IOException {
+        return records.since("uc", Instant.EPOCH).getFirst();
+    }
 }

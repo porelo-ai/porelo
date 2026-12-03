@@ -17,6 +17,10 @@ type Project (
   # it to say so. TakeProject brings the file, when the person acts on this row; false everywhere
   # else, and once the file is here.
   carried: bool,
+  # The host the organization places it on, as this machine last read the organization; "" where it is placed on
+  # none. Absent where that is not known: no reading kept, one that cannot be read or that waits
+  # and does not name it, or a host that carries it and does not say its own name. Never read as none.
+  host: ?string,
   # The host's published project progress: pending, carried, taking, waiting-for-token, held or refused.
   # cannot-say when the checked publication is unavailable or refused. Absent off a host and
   # for a valid older publication without progress. A state other than carried withholds carrying.

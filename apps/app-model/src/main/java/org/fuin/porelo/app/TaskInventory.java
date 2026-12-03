@@ -1590,6 +1590,13 @@ public final class TaskInventory {
 
     private final @Nullable AgentEnding ending;
 
+    /** The record write time last read per task: a record holds every tool call, a list polls. */
+    private final Map<String, RecordRead> recordReads =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** A record's write time, and what its file was when it was read. */
+    private record RecordRead(Object stamp, String updatedAt) {}
+
     /**
      * Constructor for a listing that derives nothing about waiting for a person.
      *
@@ -1843,6 +1850,10 @@ public final class TaskInventory {
         row.put("landed", found.stream().map(landed -> landed(within, landed)).toList());
         row.put("minutes", RunLimit.minutes(context.paths().tasks().containerState(task.name())));
         row.put("callerKey", callerKey(task.name()));
+        final String recordUpdatedAt = recordUpdatedAt(task.name());
+        if (recordUpdatedAt != null) {
+            row.put("recordUpdatedAt", recordUpdatedAt);
+        }
         // The parts its start recorded, each written out; a task with a gate also its place.
         row.putAll(parts(task.name()).document());
         final RunPlace place = runPlace(task.name());
@@ -1859,6 +1870,47 @@ public final class TaskInventory {
         // reports themselves are read with Reports.
         row.put("reports", reports);
         return row;
+    }
+
+    /**
+     * Returns when a task's work record was last written, the file read only when it is another
+     * than last time.
+     *
+     * @param container The task's container.
+     * @return The time, or {@code null} without a record and for one that cannot be read.
+     */
+    private @Nullable String recordUpdatedAt(final String container) {
+        final Path file = context.paths().tasks().workRecord(container);
+        try {
+            final var found =
+                    Files.readAttributes(
+                            file,
+                            java.nio.file.attribute.BasicFileAttributes.class,
+                            java.nio.file.LinkOption.NOFOLLOW_LINKS);
+            if (!found.isRegularFile()) {
+                return null;
+            }
+            // Each write is a new file moved into place, so its key and time tell it from the last.
+            final Object stamp =
+                    List.of(
+                            String.valueOf(found.fileKey()),
+                            found.lastModifiedTime(),
+                            found.size());
+            final RecordRead before = recordReads.get(container);
+            if (before != null && before.stamp().equals(stamp)) {
+                return before.updatedAt();
+            }
+            if (org.fuin.porelo.wire.Json.parseExact(Files.readString(file))
+                            instanceof Map<?, ?> record
+                    && record.get("updatedAt") instanceof String updatedAt) {
+                recordReads.put(container, new RecordRead(stamp, updatedAt));
+                return updatedAt;
+            }
+            return null;
+        } catch (final java.io.IOException | RuntimeException ex) {
+            recordReads.remove(container);
+            return null;
+        }
     }
 
     /**

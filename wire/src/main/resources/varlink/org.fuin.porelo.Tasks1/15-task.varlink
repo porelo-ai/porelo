@@ -321,6 +321,9 @@ type Task (
   # resume and through a restart of the caller, the daemon and the machine, and carried by a task
   # whose start failed once its container was made.
   callerKey: string,
+  # When its work record was last written, as TaskRecord.updatedAt, so Watch sends the row again once a run's end, a
+  # stop or a removal is in the record. Absent without a record, and where the record cannot be read.
+  recordUpdatedAt: ?string,
   # Whether this task's own work is on the gate's waiting list, using its recorded class.
   # 1 when its recorded ref waits for review, 0 otherwise. An online task's ordinary push passes
   # on at once. Rescued refs remain in the gate's queue; a name suffix alone does not link a task.
@@ -2117,6 +2120,8 @@ type TaskRecord (
   startedAt: string,
   # ISO-8601 time of the record's last write, preserved by keep and restore; absent in older records.
   updatedAt: ?string,
+  # As Task.callerKey; absent when its start was given none.
+  callerKey: ?string,
   endedAt: ?string,
   # done or failed for a run's exit code, else stopped or removed, whichever came first since its last run.
   end: ?string,

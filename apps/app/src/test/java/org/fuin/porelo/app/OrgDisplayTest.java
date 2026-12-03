@@ -322,30 +322,7 @@ class OrgDisplayTest {
         keep();
         final Path record = machine.paths.xdg().state().resolve("organization/trust-record.json");
         final Object before = ((Map<?, ?>) Json.parse(Files.readString(record))).get("checked_at");
-        final Path waiting = Files.createDirectories(organization.repo.resolve("projects/waiting"));
-        Files.writeString(waiting.resolve("card"), "name: waiting\nadmin: alice\n");
-        organization.git("add", "projects/waiting/card");
-        organization.git(
-                "-c",
-                "user.signingkey=" + machine.keyFiles.get("michael"),
-                "commit",
-                "-q",
-                "-S",
-                "-m",
-                "file project");
-        organization.filed("alice");
-        machine.forge.keys.remove("alice");
-        Files.writeString(
-                waiting.resolve("members.yml"), "members:\n  - login: alice\n    role: admin\n");
-        organization.git("add", "projects/waiting/members.yml");
-        organization.git(
-                "-c",
-                "user.signingkey=" + machine.keyFiles.get("alice"),
-                "commit",
-                "-q",
-                "-S",
-                "-m",
-                "file members");
+        unjudgedMembers();
         assertThat(run("org", "--refresh", "--json"))
                 .as("the partial result can still be displayed")
                 .isZero();
@@ -948,5 +925,52 @@ class OrgDisplayTest {
                 .as("the fallback has no fresh authority")
                 .isTrue();
         assertThat(fetches.get()).as("identity inspection checks now").isEqualTo(1);
+    }
+
+    // A project filed after the state last trusted would be offered as one no host carries.
+    @Test
+    void aReadThatWaitsSaysNothingOfAProjectItDoesNotName() throws Exception {
+        keep();
+        final Path files = dir.resolve("no-host-files");
+        assertThat(ProjectHosts.read(context, this::opened, files).of("later"))
+                .as("a whole read places it on none")
+                .isEmpty();
+        unjudgedMembers();
+        store.read(machine.forge);
+
+        assertThat(ProjectHosts.read(context, this::opened, files).of("later"))
+                .as("a read that waits cannot say")
+                .isNull();
+        assertThat(ProjectHosts.read(context, this::opened, files).of("demo"))
+                .as("what it trusts it still answers")
+                .isEmpty();
+    }
+
+    /** Files a project whose members no forge can judge, so a read stops before them. */
+    private void unjudgedMembers() throws Exception {
+        final Path waiting = Files.createDirectories(organization.repo.resolve("projects/waiting"));
+        Files.writeString(waiting.resolve("card"), "name: waiting\nadmin: alice\n");
+        organization.git("add", "projects/waiting/card");
+        organization.git(
+                "-c",
+                "user.signingkey=" + machine.keyFiles.get("michael"),
+                "commit",
+                "-q",
+                "-S",
+                "-m",
+                "file project");
+        organization.filed("alice");
+        machine.forge.keys.remove("alice");
+        Files.writeString(
+                waiting.resolve("members.yml"), "members:\n  - login: alice\n    role: admin\n");
+        organization.git("add", "projects/waiting/members.yml");
+        organization.git(
+                "-c",
+                "user.signingkey=" + machine.keyFiles.get("alice"),
+                "commit",
+                "-q",
+                "-S",
+                "-m",
+                "file members");
     }
 }

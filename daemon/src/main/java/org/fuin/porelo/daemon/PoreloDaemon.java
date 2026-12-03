@@ -1554,8 +1554,16 @@ public final class PoreloDaemon {
      * @param summary The project.
      * @return The row.
      */
-    static Map<String, Object> projectRow(PoreloContext context, ProjectInventory.Summary summary) {
+    static Map<String, Object> projectRow(
+            PoreloContext context,
+            ProjectInventory.Summary summary,
+            org.fuin.porelo.app.ProjectHosts hosts) {
         final Map<String, Object> row = summary.asMap();
+        // Left out where this machine cannot say, never "" for unknown.
+        final String host = hosts.of(summary.name());
+        if (host != null) {
+            row.put("host", host);
+        }
         // A carried project not taken here has the host's room; a file that does not read says so.
         final Map<String, Object> messages =
                 org.fuin.porelo.app.Conversations.ofProject(

@@ -243,17 +243,7 @@ class OrgReadingCommandsTest {
 
     private void wire(final CommandLine line) {
         if (line.getCommand() instanceof OrgReading reading) {
-            reading.opener =
-                    (machine, ignored) ->
-                            new OrgAccess.Opened(
-                                    GitTreeStore.at(
-                                            runner,
-                                            address,
-                                            "acme",
-                                            "github.com",
-                                            FetchAccess.NONE,
-                                            machine.paths().xdg().state().resolve("organization")),
-                                    forge);
+            reading.opener = this::opened;
         }
         if (line.getCommand() instanceof ProjectShowCommand show) {
             show.files = (machine, at, keys) -> projectFile;
@@ -1687,5 +1677,54 @@ class OrgReadingCommandsTest {
         assertThat(ownCardFile())
                 .as("guessing could make this machine act as the other person")
                 .doesNotExist();
+    }
+
+    // A planner that read "none" for unknown would offer a hosted project's work to the wrong
+    // place.
+    @Test
+    void aProjectsHostIsTheOneTheListAnswersAndUnknownIsNeverNone() throws Exception {
+        organizationYml(ORGANIZATION_YML);
+        host();
+        iAm("alice");
+        assertThat(hosts().of("demo")).as("no reading kept yet").isNull();
+        assertThat(hosts().of("other")).as("nothing says it is on none").isNull();
+
+        assertThat(run("project", "list", "--json")).as("what it said: %s", err).isZero();
+
+        assertThat(hosts().of("demo"))
+                .as("as the list answers it")
+                .isEqualTo("build")
+                .isEqualTo(field(((List<?>) answer().get("projects")).getFirst(), "host"));
+        assertThat(hosts().of("other")).as("the organization places it on none").isEmpty();
+        organizationYml("nothing that is settings");
+        assertThat(hosts().of("other")).as("settings that do not read").isNull();
+    }
+
+    @Test
+    void aProjectIsOnNoHostWhereThereIsNoOrganizationAndOnTheOneAHostFileNames() throws Exception {
+        assertThat(hosts().of("mine")).as("a project of this machine alone").isEmpty();
+        hostFile("demo", "build");
+        hostFile("broken", "build");
+        Files.writeString(hostFiles().resolve("broken.json"), "{");
+        assertThat(hosts().of("demo")).as("as its host file names it").isEqualTo("build");
+        hostFile("unnamed", null);
+        assertThat(hosts().of("unnamed")).as("carried by a host it does not name").isNull();
+        assertThat(hosts().of("broken")).as("a host file that does not read").isNull();
+    }
+
+    private OrgAccess.Opened opened(final PoreloContext machine, final String ignored) {
+        return new OrgAccess.Opened(
+                GitTreeStore.at(
+                        runner,
+                        address,
+                        "acme",
+                        "github.com",
+                        FetchAccess.NONE,
+                        machine.paths().xdg().state().resolve("organization")),
+                forge);
+    }
+
+    private ProjectHosts hosts() {
+        return ProjectHosts.read(context(), this::opened, dir.resolve("host-files"));
     }
 }
