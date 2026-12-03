@@ -281,6 +281,44 @@ class PullRequestReviewTest {
                 .isEqualTo(key);
     }
 
+    // Harm: a project left placed is refused by the kit's removal, so its mirror and waiting work
+    // stay on the account and the next run of the scenario meets them.
+    @Test
+    void thePlacesOfTheScenariosProjectsAreTakenBackAndNothingElse() throws Exception {
+        final Path checkout = Files.createDirectories(home.resolve("authored"));
+        Files.writeString(checkout.resolve("kept"), "the project's own");
+        final ProcessBuilder builder =
+                new ProcessBuilder(
+                                "sh",
+                                "-c",
+                                "("
+                                        + PullRequestReviewSteps.certified(
+                                                PullRequestReviewSteps.placed("authored")
+                                                        + PullRequestReviewSteps.placed("opened")
+                                                        + PullRequestReviewSteps.placed("other")
+                                                        + "true")
+                                        + ") && "
+                                        + PullRequestReviewSteps.unplaced(
+                                                List.of("authored", "opened", "neverplaced")))
+                        .redirectErrorStream(true);
+        builder.environment().put("HOME", home.toString());
+        builder.environment().remove("XDG_STATE_HOME");
+        builder.environment().remove("SSH_AUTH_SOCK");
+        final Process process = builder.start();
+        final String said =
+                new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).strip();
+        assertThat(process.waitFor(30, TimeUnit.SECONDS)).as("ran").isTrue();
+        assertThat(process.exitValue()).as("exit, having said:%n%s", said).isZero();
+
+        final Path places = home.resolve(".local/state/porelo/organization-projects");
+        try (var left = Files.list(places)) {
+            assertThat(left.map(path -> path.getFileName().toString()))
+                    .as("the places left: only those of a project not taken back")
+                    .containsExactlyInAnyOrder("other.git", "other.json");
+        }
+        assertThat(checkout.resolve("kept")).as("the project's own files").isRegularFile();
+    }
+
     @Test
     void aStartRunsUnderAnAgentOfItsOwnHoldingTheScenariosKeySoItsTaskIsCertified()
             throws Exception {

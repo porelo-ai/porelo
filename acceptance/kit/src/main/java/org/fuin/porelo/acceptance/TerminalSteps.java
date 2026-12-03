@@ -207,7 +207,19 @@ public class TerminalSteps {
             try {
                 final Machine machine = Machine.forAccount(made.getKey());
                 for (final String name : made.getValue()) {
-                    machine.run("porelo project remove " + Shell.quote(name) + " --force");
+                    final Ssh.Output removed =
+                            machine.run("porelo project remove " + Shell.quote(name) + " --force");
+                    if (removed.status() != 0) {
+                        System.err.println(
+                                "could not remove the project "
+                                        + name
+                                        + " as "
+                                        + made.getKey()
+                                        + ": exit "
+                                        + removed.status()
+                                        + ": "
+                                        + removed.all().strip());
+                    }
                     machine.run("rm -rf -- ~/" + Shell.quote(name));
                 }
             } catch (final IOException | RuntimeException ex) {

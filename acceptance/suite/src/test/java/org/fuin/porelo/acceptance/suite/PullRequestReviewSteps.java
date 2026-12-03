@@ -45,6 +45,9 @@ public final class PullRequestReviewSteps {
 
     private final AnothersPushSteps waitingPush;
 
+    /** The projects the scenario placed as their organization does. */
+    private final List<String> placedProjects = new ArrayList<>();
+
     /** The project the scenario's reviewers start in, or {@code null} for the default one. */
     private @Nullable String project;
 
@@ -560,6 +563,22 @@ public final class PullRequestReviewSteps {
     }
 
     /**
+     * Takes back what {@link #placed} made for each project, and nothing of the project itself.
+     *
+     * @param projects The projects.
+     * @return The command, which fails when an entry could not be removed.
+     */
+    static String unplaced(List<String> projects) {
+        final StringBuilder entries = new StringBuilder();
+        for (final String project : projects) {
+            entries.append(" \"$s\"/").append(quote(project + ".json"));
+            entries.append(" \"$s\"/").append(quote(project + ".git"));
+        }
+        return "s=\"${XDG_STATE_HOME:-$HOME/.local/state}/porelo/organization-projects\"; rm -f --"
+                + entries;
+    }
+
+    /**
      * Starts a task in a project and leaves it running, certified by the scenario's own key as
      * {@link #certified} gives it, and makes it the scenario's task.
      *
@@ -568,6 +587,7 @@ public final class PullRequestReviewSteps {
      */
     @When("a certified task is started in {string} for the stub agent and left running")
     public void aCertifiedTask(String project) throws IOException {
+        placedProjects.add(project);
         final Ssh.Output output =
                 world.run(
                         certified(
@@ -1126,6 +1146,24 @@ public final class PullRequestReviewSteps {
         final Ssh.Output removed = world.run("rm -rf -- \"$HOME/" + REPOSITORIES + "\"");
         assertThat(removed.status())
                 .as("the pull requests' repositories could not be removed:%n%s", removed.all())
+                .isZero();
+    }
+
+    /**
+     * Takes back the places of the scenario's projects, passed or failed, since Porelo refuses to
+     * remove a placed project at the run's end. After the tasks of a failed scenario are removed,
+     * as their removal may read the place.
+     *
+     * @throws IOException If the machine cannot be reached.
+     */
+    @After(order = 8900)
+    public void takeBackThePlaces() throws IOException {
+        if (placedProjects.isEmpty()) {
+            return;
+        }
+        final Ssh.Output removed = world.run(unplaced(placedProjects));
+        assertThat(removed.status())
+                .as("the projects' places could not be removed:%n%s", world.redact(removed.all()))
                 .isZero();
     }
 
