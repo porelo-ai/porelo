@@ -259,6 +259,17 @@ final class FileLocks {
         }
     }
 
+    /**
+     * Says whether the calling thread holds a lock file now.
+     *
+     * @param lock The lock file.
+     * @return Whether it does; a thread it waits for, or another process, is not it.
+     */
+    static boolean heldHere(final Path lock) {
+        final ReentrantLock here = HELD.get(lock.toAbsolutePath().normalize());
+        return here != null && here.isHeldByCurrentThread();
+    }
+
     private static Object fileKey(final Path lock) throws IOException {
         return java.util.Objects.requireNonNull(
                 Files.readAttributes(lock, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS)

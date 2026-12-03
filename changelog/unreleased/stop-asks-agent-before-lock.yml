@@ -1,0 +1,2 @@
+title: "A stop asks an attended task's agent before it takes the account's task lock, and 'porelo panic' asks none, so no start waits on an agent's program"
+type: fixed

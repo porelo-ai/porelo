@@ -512,8 +512,16 @@ public final class TaskControl {
             @Nullable Runnable first) {
         try {
             final var reservations = new TaskReservations(context);
+            // Before the lock, which every start, stop and removal of the account waits for. Not
+            // for a removal, which has no next start, and not in a bulk stop: a panic waits on no
+            // agent. Nor where the caller holds the lock already. Without it the stop records no
+            // session, and the next start reads the files the agent kept.
+            final TaskSession.Asked answer =
+                    !purge && before == null && !reservations.holdsLock()
+                            ? new TaskSession(context).askAttached(container)
+                            : null;
             final TaskReservations.Operation<Stopped> stop =
-                    () -> stopClaimed(container, purge, rescue, force, before, first);
+                    () -> stopClaimed(container, purge, rescue, force, before, first, answer);
             return before == null
                     ? reservations.mutate(container, stop)
                     : reservations.mutateRecorded(container, stop);
@@ -528,7 +536,8 @@ public final class TaskControl {
             boolean rescue,
             boolean force,
             @Nullable ContainerState before,
-            @Nullable Runnable first)
+            @Nullable Runnable first,
+            TaskSession.@Nullable Asked asked)
             throws IOException {
 
         // A bulk stop has already matched these records to its runtime snapshot by id.
@@ -635,8 +644,8 @@ public final class TaskControl {
         // The session an attached agent was keeping, read while there is still a container to ask -
         // so starting the task again continues the conversation. A removal has no next start to
         // continue.
-        if (running && !purge) {
-            new TaskSession(context).rememberAttached(container);
+        if (running && !purge && asked != null) {
+            new TaskSession(context).rememberAttached(container, recorded, asked);
         }
 
         // Counted first: stopping the container fires the poststop hook, which reaps the helpers

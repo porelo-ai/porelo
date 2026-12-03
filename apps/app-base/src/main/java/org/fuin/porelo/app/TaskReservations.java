@@ -1039,6 +1039,16 @@ public final class TaskReservations {
         return FileLocks.holding(lockPath(), action::run);
     }
 
+    /**
+     * Says whether the calling thread holds the account's task lock, so nothing it does next may
+     * wait on another's program.
+     *
+     * @return Whether it does.
+     */
+    boolean holdsLock() {
+        return FileLocks.heldHere(lockPath());
+    }
+
     private Path claimKey(String container) {
         return claim(container).toAbsolutePath().normalize();
     }

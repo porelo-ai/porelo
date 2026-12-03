@@ -5497,6 +5497,7 @@ public final class TaskLaunch {
         // only where the agent says how to name one: nothing is guessed, and a fresh session says
         // it is one.
         final TaskSession sessions = new TaskSession(context);
+        sessions.rememberFiles(container, selected.definition());
         final String continuing =
                 sessions.toContinue(container, selected.definition()).orElse(null);
         final org.fuin.porelo.agent.api.RunRequest agentRequest =

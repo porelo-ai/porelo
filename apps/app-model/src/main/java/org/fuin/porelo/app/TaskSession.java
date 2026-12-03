@@ -227,6 +227,25 @@ public final class TaskSession {
     }
 
     /**
+     * Records the session an attended task's agent kept, from its files, before a run continues it:
+     * a stop that could not ask its agent, as a panic's, recorded none, or an earlier one is there.
+     *
+     * @param container The task's container, running.
+     * @param definition The task's agent.
+     */
+    void rememberFiles(String container, AgentDefinition definition) {
+        final org.fuin.porelo.wire.TaskProfile profile =
+                org.fuin.porelo.wire.TaskProfile.readFrom(
+                        context.paths().tasks().containerState(container));
+        final SessionIds ids = definition.supportsResume() ? definition.sessionIds() : null;
+        if (ids != null
+                && profile != null
+                && profile.mode() == org.fuin.porelo.wire.TaskMode.AGENT) {
+            fromFiles(container, ids).ifPresent(id -> record(container, id));
+        }
+    }
+
+    /**
      * Returns the session to continue, when the agent can continue one and one is recorded.
      *
      * @param container The task's container.
@@ -242,33 +261,75 @@ public final class TaskSession {
     }
 
     /**
-     * Records the session an attached agent is keeping, read from its files while the container
-     * still runs.
+     * What an attended task's agent said about its session files, asked before the task lock is
+     * taken and used under it.
      *
-     * <p>What stopping a task does before it stops the container: afterwards there is nothing
-     * running to ask. Never fails the stop - a session that could not be read is one the next start
-     * does not continue, and says so.
-     *
-     * @param container The task's container, running.
+     * @param id The container recorded for the task when its agent was asked, or {@code null}.
+     * @param sessions Where the agent keeps its session files.
      */
-    void rememberAttached(String container) {
+    record Asked(@Nullable String id, SessionIds sessions) {}
+
+    /**
+     * Asks a running attended task's agent where it keeps its session files, which starts the
+     * installed agents' programs: never called while the task lock is held.
+     *
+     * <p>Never fails the stop it is asked for: an agent that cannot be asked is one whose session
+     * the stop does not record.
+     *
+     * @param container The task's container.
+     * @return What it said, or {@code null} when the task does not run, is not attended, or its
+     *     agent says nothing.
+     */
+    @Nullable Asked askAttached(String container) {
         try {
+            // Read before the profile: a task made anew in between is then another id, not asked.
+            final String id = context.recordedId(container);
             final org.fuin.porelo.wire.TaskProfile profile =
                     org.fuin.porelo.wire.TaskProfile.readFrom(
                             context.paths().tasks().containerState(container));
             if (profile == null
                     || profile.agent() == null
                     || profile.mode() != org.fuin.porelo.wire.TaskMode.AGENT) {
-                return;
+                return null;
+            }
+            if (context.recognizesTasks() && id == null
+                    || context.podman().stateOf(id == null ? container : id)
+                            != org.fuin.porelo.runtime.Podman.ContainerState.UNCONFIRMED) {
+                return null;
             }
             try (org.fuin.porelo.agent.api.InstalledAgents agents = context.agents()) {
-                agents.find(profile.agent())
+                return agents.find(profile.agent())
                         .map(org.fuin.porelo.agent.api.InstalledAgent::definition)
                         .filter(AgentDefinition::supportsResume)
                         .map(AgentDefinition::sessionIds)
-                        .flatMap(ids -> fromFiles(container, ids))
-                        .ifPresent(id -> record(container, id));
+                        .map(sessions -> new Asked(id, sessions))
+                        .orElse(null);
             }
+        } catch (RuntimeException ex) {
+            // Reported by the start that cannot continue, not by the stop that could not ask.
+            return null;
+        }
+    }
+
+    /**
+     * Records the session an attached agent is keeping, read from its files while the container
+     * still runs. Starts no agent's program, so it may be called while the task lock is held.
+     *
+     * <p>What stopping a task does before it stops the container: afterwards there is nothing
+     * running to ask. Never fails the stop - a session that could not be read is one the next start
+     * does not continue, and says so.
+     *
+     * @param container The task's container, running.
+     * @param recorded The container recorded for the task now, or {@code null}.
+     * @param asked What its agent said; nothing is recorded when it was asked about another
+     *     container than the recorded one.
+     */
+    void rememberAttached(String container, @Nullable String recorded, Asked asked) {
+        if (!java.util.Objects.equals(recorded, asked.id())) {
+            return;
+        }
+        try {
+            fromFiles(container, asked.sessions()).ifPresent(id -> record(container, id));
         } catch (RuntimeException ex) {
             // Reported by the start that cannot continue, not by the stop that could not read.
         }
