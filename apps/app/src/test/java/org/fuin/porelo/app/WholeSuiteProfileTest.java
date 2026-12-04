@@ -44,6 +44,12 @@ class WholeSuiteProfileTest {
      */
     private static final String SECOND_ACCOUNT = "second-account";
 
+    /**
+     * The tag of the tests that drive a process into its memory limit: left out by the profile too,
+     * and taken in only where a run sets the property to none.
+     */
+    private static final String MEMORY_LIMIT = "memory-limit";
+
     private static final String PROFILE = "whole";
 
     private static final Pattern PROPERTY = Pattern.compile("\\$\\{([^}]+)}");
@@ -208,7 +214,7 @@ class WholeSuiteProfileTest {
                         "ReviewTimingTest.java");
         assertThat(excluded(surefire, plain))
                 .as("the tags a build without -P%s leaves out", PROFILE)
-                .containsExactlyInAnyOrder(SLOW, SECOND_ACCOUNT);
+                .containsExactlyInAnyOrder(SLOW, SECOND_ACCOUNT, MEMORY_LIMIT);
 
         final Element whole =
                 profile(pom, PROFILE)
@@ -218,7 +224,7 @@ class WholeSuiteProfileTest {
         withWhole.putAll(properties(whole));
         assertThat(excluded(surefire, withWhole))
                 .as("the tags a build with -P%s leaves out", PROFILE)
-                .containsExactly(SECOND_ACCOUNT);
+                .containsExactlyInAnyOrder(SECOND_ACCOUNT, MEMORY_LIMIT);
         assertThat(
                         testSources().stream()
                                 .filter(path -> SECOND_ACCOUNT_TAG.matcher(read(path)).find())
