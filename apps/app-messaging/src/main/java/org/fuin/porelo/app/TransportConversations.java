@@ -193,7 +193,7 @@ final class TransportConversations {
                 (task, account) -> {
                     final String logical = TaskRecipients.task(context, task, project);
                     if (logical != null
-                            && new TaskIdentities(context).lookup(logical, project)
+                            && TaskRecipients.lookup(context, logical, project)
                                     instanceof TaskIdentities.Found found
                             && task.equals(found.identity().container())) {
                         aliases.putIfAbsent(logical, account);
@@ -1060,7 +1060,7 @@ final class TransportConversations {
             String project,
             Map<String, String> tasks,
             Map<String, String> people) {
-        final var selected = new TaskIdentities(context).lookup(to, project);
+        final var selected = TaskRecipients.lookup(context, to, project);
         if (selected instanceof TaskIdentities.Found found) {
             final String address = tasks.get(found.identity().container());
             if (address != null) return address;

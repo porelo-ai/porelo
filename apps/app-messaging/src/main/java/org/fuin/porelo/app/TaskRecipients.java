@@ -17,10 +17,50 @@ final class TaskRecipients {
         return !to.isEmpty() && (to.equals(container) || to.equals(task) || displays.contains(to));
     }
 
+    /** The runtime's task containers as the pass on this thread read them once. */
+    private static final ThreadLocal<List<org.fuin.porelo.runtime.ContainerSummary>> LISTED =
+            new ThreadLocal<>();
+
+    /**
+     * Runs work with the task containers read once for every lookup in it: a pass looked each
+     * mailbox's task up with a podman call of its own, several times a mailbox.
+     *
+     * @param listed The containers, as {@code taskCandidates} lists them.
+     * @param work The work.
+     * @return What it returns.
+     */
+    static <T> T within(
+            final List<org.fuin.porelo.runtime.ContainerSummary> listed,
+            final java.util.function.Supplier<T> work) {
+        LISTED.set(listed);
+        try {
+            return work.get();
+        } finally {
+            LISTED.remove();
+        }
+    }
+
+    /**
+     * Looks a task up as {@link TaskIdentities#lookup(String, String)} does, against the containers
+     * the pass on this thread read, when one did.
+     *
+     * @param context The machine.
+     * @param given The container's or the task's name.
+     * @param project The project, or {@code null}.
+     * @return What was found.
+     */
+    static TaskIdentities.Result lookup(
+            PoreloContext context, String given, @Nullable String project) {
+        final List<org.fuin.porelo.runtime.ContainerSummary> listed = LISTED.get();
+        final TaskIdentities identities = new TaskIdentities(context);
+        return listed == null
+                ? identities.lookup(given, project)
+                : identities.lookup(given, project, listed);
+    }
+
     static @Nullable TaskIdentity identity(
             PoreloContext context, String container, @Nullable String project) {
-        return new TaskIdentities(context).lookup(container, project)
-                        instanceof TaskIdentities.Found found
+        return lookup(context, container, project) instanceof TaskIdentities.Found found
                 ? found.identity()
                 : null;
     }

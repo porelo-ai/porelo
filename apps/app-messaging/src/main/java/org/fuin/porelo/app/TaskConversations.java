@@ -240,7 +240,7 @@ final class TaskConversations {
      * @param project The task's project as its records name it, or {@code null} when they are gone.
      */
     void retire(PoreloContext context, String container, @Nullable String project) {
-        final var selected = new TaskIdentities(context).lookup(container, project);
+        final var selected = TaskRecipients.lookup(context, container, project);
         String owner =
                 selected instanceof TaskIdentities.Found found ? found.identity().project() : null;
         if (selected instanceof TaskIdentities.Refused refused) {

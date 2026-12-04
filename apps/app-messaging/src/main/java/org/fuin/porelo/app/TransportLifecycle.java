@@ -1606,7 +1606,7 @@ final class TransportLifecycle {
 
     private boolean owns(String project, String container) {
         if (!container.matches(ContainerName.NAME_PATTERN)) return false;
-        final var identity = new TaskIdentities(context).lookup(container, null);
+        final var identity = TaskRecipients.lookup(context, container, null);
         if (identity instanceof TaskIdentities.Found found) {
             return project.equals(found.identity().project());
         }

@@ -1,0 +1,2 @@
+title: porelod's message pass reads the projects and the task list once per pass instead of once per mailbox, so an idle pass no longer starts hundreds of podman calls and takes a large share of a core
+type: fixed

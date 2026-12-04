@@ -18,6 +18,10 @@ import org.junit.jupiter.api.io.TempDir;
 class MessageWatchTest {
 
     private PoreloContext context(final Path dir) {
+        return context(dir, new TransportTestRunner());
+    }
+
+    private PoreloContext context(final Path dir, final TransportTestRunner runner) {
         final XdgPaths xdg =
                 XdgPaths.of(
                         name ->
@@ -29,10 +33,7 @@ class MessageWatchTest {
                                     default -> null;
                                 },
                         dir);
-        return new PoreloContext(
-                new TransportTestRunner(),
-                new PoreloPaths(xdg, dir.resolve("bin")),
-                arguments -> 0);
+        return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0);
     }
 
     @Test
@@ -156,5 +157,36 @@ class MessageWatchTest {
                     .as("nothing staged in its root")
                     .noneMatch(name -> name.startsWith(".guide"));
         }
+    }
+
+    // Harm: each podman call costs a VM up to a second of CPU; asked again for every mailbox, an
+    // idle pass over eight mailboxes took half a core and 28 s, and acts waiting on a pass timed
+    // out.
+    @Test
+    void a_pass_asks_podman_as_often_for_eight_mailboxes_as_for_one(@TempDir final Path dir)
+            throws IOException {
+        assertThat(podmanCallsOfAPass(dir.resolve("eight"), 8))
+                .as("podman calls of a pass over eight mailboxes, against one")
+                .isEqualTo(podmanCallsOfAPass(dir.resolve("one"), 1));
+    }
+
+    private long podmanCallsOfAPass(final Path dir, final int mailboxes) throws IOException {
+        final TransportTestRunner runner = new TransportTestRunner();
+        final PoreloContext context = context(dir, runner);
+        for (int i = 1; i <= mailboxes; i++) {
+            new Mailbox(context.paths().messaging().mailbox("porelo-web-t" + i)).create();
+        }
+
+        assertThat(new MessageWatch(context, Duration.ofSeconds(60)).passOnce())
+                .isEqualTo(mailboxes);
+
+        final long calls =
+                runner.invocations().stream()
+                        .filter(command -> command.arguments().getFirst().endsWith("podman"))
+                        .count();
+        // One read each of the images, the labels, the tasks and the task candidates; the image
+        // of each project is asked too, of which there are none here.
+        assertThat(calls).as("a pass reads projects and tasks once").isBetween(1L, 5L);
+        return calls;
     }
 }

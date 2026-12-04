@@ -280,7 +280,8 @@ public final class MessageWatch implements AutoCloseable {
     /**
      * Runs one pass over every mailbox on this machine.
      *
-     * <p>Never throws: what one mailbox cannot do must not stop the rest.
+     * <p>What one mailbox cannot do does not stop the rest. Projects and tasks that cannot be read
+     * stop the whole pass, which the caller's loop says and tries again.
      *
      * @return How many mailboxes were moved along.
      */
@@ -295,18 +296,22 @@ public final class MessageWatch implements AutoCloseable {
             }
             final Moving prepared = prepared(mailboxes);
             final long started = System.nanoTime();
-            say(conversations(prepared.pass(), mailboxes));
-            final long conversed = System.nanoTime();
-            synchronized (moving) {
-                final int moved = move(prepared, mailboxes);
-                timed(
-                        "the timed pass, its conversation step "
-                                + millis(started, conversed)
-                                + " ms",
-                        conversed,
-                        moved);
-                return moved;
-            }
+            // One read for both steps: what the conversations step found is what the move acts on.
+            return readOnce(
+                    () -> {
+                        say(conversations(prepared.pass(), mailboxes));
+                        final long conversed = System.nanoTime();
+                        synchronized (moving) {
+                            final int moved = move(prepared, mailboxes);
+                            timed(
+                                    "the timed pass, its conversation step "
+                                            + millis(started, conversed)
+                                            + " ms",
+                                    conversed,
+                                    moved);
+                            return moved;
+                        }
+                    });
         }
     }
 
@@ -344,23 +349,7 @@ public final class MessageWatch implements AutoCloseable {
                 return 0;
             }
             final Moving prepared = prepared(mailboxes);
-            final TransportConversations conversations =
-                    new TransportConversations(context, prepared.pass().transports());
-            final java.util.Map<String, String> projects = new java.util.LinkedHashMap<>();
-            for (final Path mailbox : mailboxes) {
-                final String project = projectOf(mailbox.getFileName().toString());
-                if (project != null) {
-                    projects.put(mailbox.getFileName().toString(), project);
-                }
-            }
-            prepared.pass()
-                    .acting(
-                            (transport, container) ->
-                                    projects.get(container) == null
-                                            ? null
-                                            : conversations.acting(
-                                                    transport, projects.get(container), container));
-            final int moved = move(prepared, mailboxes);
+            final int moved = readOnce(() -> actingThenMove(prepared, mailboxes));
             timed(
                     why
                             + (started - asked > 50_000_000L
@@ -483,13 +472,29 @@ public final class MessageWatch implements AutoCloseable {
         return new Moving(pass);
     }
 
-    private int move(final Moving prepared, final List<Path> mailboxes) {
-        READ.set(new ProjectInventory(context).projects());
-        try {
-            return moveEach(prepared, mailboxes);
-        } finally {
-            READ.remove();
+    /** Lets the pass act in each mailbox's conversation, then moves; within one read. */
+    private int actingThenMove(final Moving prepared, final List<Path> mailboxes) {
+        final TransportConversations conversations =
+                new TransportConversations(context, prepared.pass().transports());
+        final java.util.Map<String, String> projects = new java.util.LinkedHashMap<>();
+        for (final Path mailbox : mailboxes) {
+            final String project = projectOf(mailbox.getFileName().toString());
+            if (project != null) {
+                projects.put(mailbox.getFileName().toString(), project);
+            }
         }
+        prepared.pass()
+                .acting(
+                        (transport, container) ->
+                                projects.get(container) == null
+                                        ? null
+                                        : conversations.acting(
+                                                transport, projects.get(container), container));
+        return move(prepared, mailboxes);
+    }
+
+    private int move(final Moving prepared, final List<Path> mailboxes) {
+        return readOnce(() -> moveEach(prepared, mailboxes));
     }
 
     private int moveEach(final Moving prepared, final List<Path> mailboxes) {
@@ -1252,10 +1257,49 @@ public final class MessageWatch implements AutoCloseable {
     }
 
     /**
-     * The projects as the move on this thread read them once, so each of its mailboxes does not
-     * read them again.
+     * The projects as the pass or move on this thread read them once, so each of its mailboxes does
+     * not read them again: each read asks podman for every image and every task.
      */
     private static final ThreadLocal<List<ProjectInventory.Summary>> READ = new ThreadLocal<>();
+
+    /** The runtime's labels as the pass or move on this thread read them once. */
+    private static final ThreadLocal<ProjectNames.Read> LABELS = new ThreadLocal<>();
+
+    /** The runtime's Porelo tasks as the pass or move on this thread read them once. */
+    private static final ThreadLocal<List<org.fuin.porelo.runtime.ContainerSummary>> TASKS =
+            new ThreadLocal<>();
+
+    /**
+     * Runs a pass or a move with the projects, the runtime's labels and its task containers read
+     * once for all of it. Read again for every mailbox and every mailbox directory, an idle pass
+     * over eight mailboxes started about 230 podman calls and took half a core. Within work that
+     * read them already, it reads nothing again.
+     *
+     * @param work The work.
+     * @return What it returns.
+     */
+    private <T> T readOnce(final java.util.function.Supplier<T> work) {
+        if (READ.get() != null) {
+            return work.get();
+        }
+        // All read before any is kept: one that fails leaves nothing on a thread that lives as
+        // long as the daemon, which would take it for a read in progress for good.
+        final List<ProjectInventory.Summary> projects = new ProjectInventory(context).projects();
+        final ProjectNames.Read labels = ProjectNames.read(context);
+        final List<org.fuin.porelo.runtime.ContainerSummary> tasks = context.podman().poreloTasks();
+        final List<org.fuin.porelo.runtime.ContainerSummary> listed =
+                context.podman().taskCandidates();
+        READ.set(projects);
+        LABELS.set(labels);
+        TASKS.set(tasks);
+        try {
+            return TaskRecipients.within(listed, work);
+        } finally {
+            READ.remove();
+            LABELS.remove();
+            TASKS.remove();
+        }
+    }
 
     /**
      * Returns this machine's projects: as the running move read them, else read now. A move asked
@@ -1289,6 +1333,10 @@ public final class MessageWatch implements AutoCloseable {
     }
 
     private ProjectNames.Read read() {
+        final ProjectNames.Read once = LABELS.get();
+        if (once != null) {
+            return once;
+        }
         final long now = System.currentTimeMillis();
         if (now - labelsAt
                 > context.limits().polling(Duration.ofMillis(LABELS_KEPT_MILLIS)).toMillis()) {
@@ -1461,7 +1509,9 @@ public final class MessageWatch implements AutoCloseable {
         }
         final List<String> written =
                 peers.stream().map(org.fuin.porelo.core.project.Mail.Peer::name).toList();
-        for (final org.fuin.porelo.runtime.ContainerSummary task : context.podman().poreloTasks()) {
+        final List<org.fuin.porelo.runtime.ContainerSummary> listed = TASKS.get();
+        for (final org.fuin.porelo.runtime.ContainerSummary task :
+                listed != null ? listed : context.podman().poreloTasks()) {
             final String name = task.name();
             final TaskIdentities.Result selected = new TaskIdentities(context).read(task);
             if (name.equals(container)
