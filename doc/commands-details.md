@@ -339,12 +339,13 @@ A reapproval keeps what you put beside the copy, such as `projects/NAME/<reposit
 `--right NAME` (repeatable), `--read-landed TASK` (repeatable), `--write-as author|review` and
 `--place URL|own|push:NAME`: the run's parts and place, checked as the daemon's `Start` checks its `rights`,
 `readLanded`, `writeAs` and `place` ([Running](running.md#the-parts-and-place-of-a-tasks-run)), before anything is
-made. Any `--right` replaces the default rights, `push` and `reply`; `--write-as` is taken only at a pull request,
-`author` when absent. `URL` is a pull request's https address, `own` the pull request from the task's own branch,
-`push:NAME` a gate push, the task's own by default and another task's waiting one, which names its rights, by its
-name. `push:NAME@COMMIT` takes another task's waiting push only while its head is that full commit (40 or 64
-lower-case hex digits), and is refused as `PlaceUnreadable: MovedSinceReview` (exit 69, nothing made) once it has
-moved: what is started is what was reviewed.
+made. Any `--right` replaces the default rights, `push` and `reply`; `--write-as` is taken only at a pull request:
+at the task's own `author` when absent, at any other `review` when absent, and `author` is refused there (64).
+`URL` is a pull request's https address, `own` the pull request from the task's own branch, `push:NAME` a gate push,
+the task's own by default and another task's waiting one, which names its rights, by its name. `push:NAME@COMMIT`
+takes another task's waiting push only while its head is that full commit (40 or 64 lower-case hex digits), and is
+refused as `PlaceUnreadable: MovedSinceReview` (exit 69, nothing made) once it has moved: what is started is what
+was reviewed.
 
 #### Trying waiting work without an agent
 

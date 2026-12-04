@@ -414,9 +414,10 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             names = "--write-as",
             paramLabel = "author|review",
             description =
-                    "At a pull request, its own or another task's, the account its items are"
-                            + " written as: author, the one that opened it, or review, the forge"
-                            + " instance's; author when absent.")
+                    "At a pull request, the account its items are written as: author, the one"
+                            + " that opened it, or review, the forge instance's, your own. At the"
+                            + " task's own pull request author when absent; at any other review"
+                            + " when absent, and author is refused there.")
     private @Nullable String writeAs;
 
     @Option(

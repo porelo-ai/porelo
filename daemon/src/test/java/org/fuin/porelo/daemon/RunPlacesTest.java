@@ -610,19 +610,33 @@ class RunPlacesTest {
     }
 
     @Test
-    void eitherAccountIsTakenAtEachKindOfPullRequestAndAbsentIsAuthorAtBoth() {
+    void anotherTasksPullRequestTakesReviewAndRefusesAuthorWhileItsOwnTakesEither() {
+        assertThat(
+                        takenAt(
+                                        Map.of(
+                                                "rights",
+                                                List.of("reply"),
+                                                "writeAs",
+                                                "review",
+                                                "place",
+                                                Map.of("pullRequest", PULL_REQUEST)))
+                                .parts()
+                                .document())
+                .as("review at another task's pull request")
+                .containsEntry("writeAs", "review");
+        assertThat(
+                        refusedAt(
+                                        Map.of(
+                                                "rights",
+                                                List.of("reply"),
+                                                "writeAs",
+                                                "author",
+                                                "place",
+                                                Map.of("pullRequest", PULL_REQUEST)))
+                                .getParameters())
+                .as("author at another task's pull request")
+                .isEqualTo(Map.of("parameter", "writeAs"));
         for (final String named : List.of("author", "review")) {
-            final Map<String, Object> atAnothers =
-                    Map.of(
-                            "rights",
-                            List.of("reply"),
-                            "writeAs",
-                            named,
-                            "place",
-                            Map.of("pullRequest", PULL_REQUEST));
-            assertThat(takenAt(atAnothers).parts().document())
-                    .as("%s at another task's pull request", named)
-                    .containsEntry("writeAs", named);
             assertThat(
                             ownAt(
                                             Map.of(
@@ -637,7 +651,7 @@ class RunPlacesTest {
         }
         assertThat(takenAt(pullRequest()).parts().document())
                 .as("absent at another task's pull request")
-                .containsEntry("writeAs", "author");
+                .containsEntry("writeAs", "review");
         assertThat(ownAt(Map.of("place", Map.of("pullRequest", PULL_REQUEST))).parts().document())
                 .as("absent at its own pull request")
                 .containsEntry("writeAs", "author");
@@ -743,18 +757,15 @@ class RunPlacesTest {
     }
 
     @Test
-    void aTaskAtAnotherTasksWorkWritingAsAuthorIsHeldToTheAuthorEntryAsAnyAuthor() {
+    void aTaskAtAnotherTasksWorkNamingNoAccountNeedsNoAuthorEntry() {
         forges.lacking.add(AUTHOR_ENTRY);
 
-        final VarlinkException refused = refusedAt(pullRequest());
-
-        assertThat(refused.getParameters())
-                .as("absent is author: the account is checked by the account, not the workspace")
-                .containsEntry("reason", "MissingForgeToken");
-        assertThat(String.valueOf(refused.getParameters().get("detail")))
-                .as("the entry to store")
-                .contains(AUTHOR_ENTRY);
-        assertThat(started).as("nothing is started").isEmpty();
+        assertThat(takenAt(pullRequest()).parts().writesAsOpener())
+                .as("absent is the starting person's own account there")
+                .isFalse();
+        assertThat(forges.asked)
+                .as("the author's entry is not asked for")
+                .doesNotContain(AUTHOR_ENTRY);
     }
 
     @Test
@@ -1040,6 +1051,12 @@ class RunPlacesTest {
         assertThat(canStartRefused(asked).getErrorName())
                 .as("a pull request at a forge this machine was never told of")
                 .isEqualTo(PoreloDaemon.INTERFACE + ".UnknownForge");
+
+        asked.put("writeAs", "author");
+        assertThat(canStartRefused(asked).getParameters())
+                .as("the author named at another task's pull request, before its forge is asked")
+                .isEqualTo(Map.of("parameter", "writeAs"));
+        asked.remove("writeAs");
 
         asked.remove("rights");
         asked.put("place", Map.of());

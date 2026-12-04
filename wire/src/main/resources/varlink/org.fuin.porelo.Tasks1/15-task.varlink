@@ -435,7 +435,8 @@ type Task (
   rights: []Right,
   # The tasks whose landed work it reads, as its start recorded them; [] for none.
   readLanded: []string,
-  # The account its start recorded for a pull request; author for a start that named none.
+  # The account its start recorded for a pull request; for a start that named none, author at its own
+  # work and review at another task's.
   writeAs: (author, review),
   # Whether it has the project's services, as its start recorded it.
   projectServices: bool,
@@ -1016,7 +1017,9 @@ method Start(
   # The account the run's released items are written as at a pull request: author, the account that
   # opened it, or review, the forge instance's account. Taken only where the place is a pull request;
   # at a gate push or without a place it is refused as org.varlink.service.InvalidParameter("writeAs"),
-  # never ignored. Absent at a pull request it is author.
+  # never ignored. At the pull request open from the task's own branch, absent is author. At any other
+  # pull request, absent is review, the starting person's own account, and author is refused as
+  # org.varlink.service.InvalidParameter("writeAs") before anything is made.
   writeAs: ?(author, review),
   # Whether the task gets the project's services: its credentials, package repositories, host services
   # and egress, as one switch. Absent is true for own work, read only and no workspace. At another

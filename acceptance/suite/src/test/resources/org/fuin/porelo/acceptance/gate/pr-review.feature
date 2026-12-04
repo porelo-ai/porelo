@@ -146,6 +146,36 @@ Feature: A task's runs at a pull request on a forge, each answer released before
         When a script runs "porelo task list; podman ps -a --format '{{.Names}}'"
         Then its output does not contain "nowhere"
 
+    # At a pull request not open from the task's branch the task writes under the starting person's own account; the author's entry is held, and still not taken.
+    Scenario: a reviewer at a colleague's pull request writes under their own account, and a start asking to write as the colleague is refused
+        Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
+        And a vault of this scenario's own, unlocked with the passphrase "acceptance"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "git.token.127.0.0.1" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "git.author.127.0.0.1" of kind "api-key"
+        And the stub git forge serves pull requests to the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL"
+        And a daemon of this scenario's own
+        And the scenario's vault is open to its daemon
+        When a script runs "porelo forge add 127.0.0.1 --adapter stub-forge"
+        Then it exits zero
+        Given a guarded project called "colleague" whose upstream is "{forge}/shop/app"
+        And the stub forge has the pull request "{forge}/shop/app/pull/47", opened by "octocat"
+        And at the stub forge the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is the token of "porelo-reviewer"
+        When the task "as-colleague" is run by the stub agent as author with the rights "reply, openThreads" at "{forge}/shop/app/pull/47"
+        Then the start exits 64
+        And its output contains "--write-as"
+        And its output does not contain the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL"
+        When a script runs "porelo task list; podman ps -a --format '{{.Names}}'"
+        Then its output does not contain "as-colleague"
+        Given in its next run the stub agent submits "submitted-comment.sarif.json"
+        When the task "reviewer" is run by the stub agent with the rights "reply, openThreads" at "{forge}/shop/app/pull/47"
+        Then it exits zero
+        And the task "reviewer" holds 1 outgoing item
+        When the owner account releases what the task "reviewer" holds
+        Then the stub forge's write log for "{forge}/shop/app/pull/47" shows "comment"
+        And every write in the stub forge's log for "{forge}/shop/app/pull/47" went out under "porelo-reviewer"
+        And a script runs "porelo task remove {task} --force" about the task
+
     # Comments wait only toward a pull request of a guarded project: in an online project the stub forge has the comment at once.
     Scenario: an author answers a forge account on its own pull request, under the account that opened it
         Given the suite runs as an unprivileged user

@@ -97,12 +97,12 @@ class TaskPartsAskedTest {
     }
 
     @Test
-    void aStartAtAnothersWorkHasNoServicesAndWritesAsTheOpenerByDefault() {
+    void aStartAtAnothersWorkHasNoServicesAndWritesAsTheStartingPersonByDefault() {
         final TaskParts parts = asked(Set.of(Right.REPLY), null, null).atAnothersWork();
 
         assertThat(parts.readsAnothersWork()).as("another task's work").isTrue();
         assertThat(parts.projectServices()).as("no services").isFalse();
-        assertThat(parts.writesAsOpener()).as("absent is author").isTrue();
+        assertThat(parts.writesAsOpener()).as("absent is review").isFalse();
         assertThat(parts.broken()).as("breaks no rule").isEmpty();
     }
 
@@ -147,11 +147,11 @@ class TaskPartsAskedTest {
         assertThat(asked(Set.of(Right.REPLY, Right.REJECT), null, null).changes(recorded))
                 .as("other rights")
                 .isTrue();
-        assertThat(asked(null, "review", null).changes(recorded)).as("another account").isTrue();
+        assertThat(asked(null, "author", null).changes(recorded)).as("another account").isTrue();
     }
 
     @Test
-    void eitherAccountIsTakenAtEachWorkAndAbsentIsAuthorAtBoth() {
+    void eitherAccountIsTakenAtEachWorkAndAbsentIsReviewAtAnothersAndAuthorAtItsOwn() {
         for (final String named : List.of("author", "review")) {
             final boolean opener = "author".equals(named);
             assertThat(asked(Set.of(Right.REPLY), named, null).atAnothersWork().writesAsOpener())
@@ -163,7 +163,7 @@ class TaskPartsAskedTest {
         }
         assertThat(asked(Set.of(Right.REPLY), null, null).atAnothersWork().document())
                 .as("absent at another task's work")
-                .containsEntry("writeAs", "author");
+                .containsEntry("writeAs", "review");
         assertThat(TaskParts.Asked.nothing().atOwnWork().document())
                 .as("absent at its own work")
                 .containsEntry("writeAs", "author");

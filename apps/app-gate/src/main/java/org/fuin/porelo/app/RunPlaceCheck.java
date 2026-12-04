@@ -311,6 +311,10 @@ public final class RunPlaceCheck {
      * the gate of the task's own project. Porelo's own start rules are held against the parts that
      * follow, before the forge of the place is asked and before anything is made.
      *
+     * <p>At another task's pull request a task writes under the starting person's own account:
+     * {@code author} there, named or kept by a task brought back, is refused as {@code
+     * InvalidParameter} naming {@code writeAs}.
+     *
      * <p>Every refusal stands whether the task runs or not: a task that stops before its launch
      * looks would otherwise start with parts or at a place it was refused.
      *
@@ -356,6 +360,14 @@ public final class RunPlaceCheck {
             final boolean anothers =
                     !ownPullRequestIs(projectFile, repository, ref, branch, recorded);
             final TaskParts parts = anothers ? anothersWork(asked, recorded) : asked.atOwnWork();
+            if (anothers && parts.writesAsOpener()) {
+                // Named, or kept by a task brought back: before any entry is asked or lent for it.
+                throw new Refused(
+                        Refusal.invalid(
+                                "writeAs",
+                                "at a pull request not open from the task's branch, a task writes"
+                                        + " under the starting person's own account, review"));
+            }
             keeps(parts, addedCredentials, clearance);
             final RunPlace at = RunPlace.atPullRequest(parts, task, url);
             forge(ref.url(), ref.forge());

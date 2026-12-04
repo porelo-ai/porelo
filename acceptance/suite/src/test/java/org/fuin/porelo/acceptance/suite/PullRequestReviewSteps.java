@@ -445,6 +445,31 @@ public final class PullRequestReviewSteps {
     }
 
     /**
+     * Runs a task at a pull request with the stub agent, naming no account to write as.
+     *
+     * @param task The task's name.
+     * @param rights The rights it names, separated by commas, such as {@code reply, openThreads}.
+     * @param url The pull request.
+     * @throws IOException If the machine cannot be reached.
+     */
+    @When("the task {string} is run by the stub agent with the rights {string} at {string}")
+    public void aRunNamingNoAccount(String task, String rights, String url) throws IOException {
+        run(task, null, ScenarioTasks.words(rights), url);
+    }
+
+    /**
+     * Asserts the exit status of the last start: 64 for what was typed, 69 for what is unavailable.
+     *
+     * @param status The status.
+     */
+    @Then("the start exits {int}")
+    public void theStartExits(int status) {
+        assertThat(world.output().status())
+                .as("output was:%n%s", world.redact(world.output().all()))
+                .isEqualTo(status);
+    }
+
+    /**
      * Runs a task at a pull request with the stub agent, naming the rights given.
      *
      * @param task The task's name.
@@ -486,7 +511,8 @@ public final class PullRequestReviewSteps {
      * @param task The task's name.
      * @param project The project the scenario gave its reviewers, or {@code null} for none.
      * @param account The account its items are written as, {@code author} or {@code review}, or
-     *     {@code null} to name none, which a start takes as {@code author}.
+     *     {@code null} to name none, which a start takes as {@code author} at its own pull request
+     *     and as {@code review} at any other.
      * @param rights The rights it names, each as one {@code --right}; none named takes the default.
      * @param url The place.
      * @return The command.

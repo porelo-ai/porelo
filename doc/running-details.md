@@ -442,8 +442,11 @@ what the start claims:
 
 ### Start validation
 
-`writeAs` is taken only at a pull request, its own or another task's alike, and absent there is `author`; named at
-a gate push or with no place it is refused as `InvalidParameter`, never ignored. `role` and `reads`, which no start
+`writeAs` is taken only at a pull request. At the task's own pull request, open from its branch, absent is `author`
+and either account is taken. At any other pull request, absent is `review`, the starting person's own account, and
+`author`, named or recorded by a task brought back, is refused as `InvalidParameter` naming `writeAs` before anything
+is made, a pull request the person opened by hand from another branch included. Named at a gate push or with no
+place it is refused as `InvalidParameter`, never ignored. `role` and `reads`, which no start
 takes, are refused as `InvalidParameter` too.
 
 A start is refused before anything is made, whether the task runs or not. Porelo's own start rules refuse it as
@@ -475,10 +478,10 @@ without a gate).
   read (`ForgeFileUnreadable`), its forge adapter is not installed (`ForgeAdapterMissing`), or the vault does
   not hold its forge's token or is shut (`MissingForgeToken`); the vault is asked only whether it holds the
   token.
-- A task writing as `author` at a pull request writes its items as the account that opened it: under the
+- A task writing as `author` at its own pull request writes its items as the account that opened it: under the
   project's `builds` credential, on a host under the task's own account, and otherwise under the vault entry
   `git.author.<forge host>`, such as `git.author.github.com`, which holds that account's token and is never
-  the forge's own `git.token.<host>`; without it the start there, its own pull request included, and
+  the forge's own `git.token.<host>`; without it the start there and
   `porelo review open` for it are refused as `PlaceUnreadable` (`MissingForgeToken`), naming the entry to
   store with `porelo vault put`.
 

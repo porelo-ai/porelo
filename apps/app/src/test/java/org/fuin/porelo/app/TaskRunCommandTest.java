@@ -5558,10 +5558,9 @@ class TaskRunCommandTest {
 
     @ParameterizedTest(name = "writeAs: {0}")
     @ValueSource(strings = {"", "review"})
-    void aReaderAtAnotherTasksPullRequestRecordsTheAccountItsStartNamedAndTheOpenersWhenNone(
+    void aReaderAtAnotherTasksPullRequestRecordsTheReviewAccountNamedOrNot(
             final String named, @TempDir Path dir) throws Exception {
-        // Built as the start builds it, from what was named: the factory a test reaches for
-        // writes as the forge's own account, which is not what a start naming none gets.
+        // Built as the start builds it, from what was named.
         final TaskParts parts =
                 new TaskParts.Asked(
                                 java.util.Set.of(org.fuin.porelo.gate.review.Right.REPLY),
@@ -5601,28 +5600,7 @@ class TaskRunCommandTest {
         assertThat(recorded.parts().readsAnothersWork()).as("another task's work").isTrue();
         assertThat(recorded.parts().document())
                 .as("the account it writes as")
-                .containsEntry("writeAs", named.isEmpty() ? "author" : named);
-    }
-
-    @Test
-    void theHelpOfWriteAsSaysEitherAccountIsTakenAtAnyPullRequestAndAuthorWhenAbsent(
-            @TempDir Path dir) throws IOException {
-        final String help =
-                String.join(
-                        " ",
-                        PoreloCli.commandLine(context(dir, true))
-                                .getSubcommands()
-                                .get("task")
-                                .getSubcommands()
-                                .get("start")
-                                .getCommandSpec()
-                                .findOption("--write-as")
-                                .description());
-
-        assertThat(help)
-                .as("the account is a free choice at any pull request")
-                .contains("author when absent")
-                .doesNotContain("refused");
+                .containsEntry("writeAs", "review");
     }
 
     @Test

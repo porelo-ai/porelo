@@ -25,7 +25,7 @@ A start records four parts: workspace, landed work, equipment, and rights.
 
 - **`readLanded`:** lists other tasks whose landed work this task also reads, read only.
 - **`projectServices`:** one switch granting the project's credentials, package repositories, host services, and egress.
-- **`writeAs`:** the account used at a pull request (taken only at a pull request): `author` (the account that opened it, the default) or `review` (the forge instance's own).
+- **`writeAs`:** the account used at a pull request (taken only at a pull request): `author` (the account that opened it) or `review` (the forge instance's own, the starting person's). At the task's own pull request, open from its branch, absent is `author`; at any other pull request absent is `review`, and `author` is refused.
 
 ### Rights
 

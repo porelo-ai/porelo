@@ -233,8 +233,8 @@ public record TaskParts(
         /**
          * Returns the parts of a start at another task's work, for a start that names its rights:
          * services default on only without an agent or any right. Its items are written as the
-         * account it names, the one that opened the pull request when it names none: the account is
-         * the choice of an identity, never a right.
+         * account it names, the starting person's own when it names none: the account is the choice
+         * of an identity, never a right.
          *
          * @return The parts.
          * @throws IllegalStateException When the start names no rights: that start is refused
@@ -244,7 +244,7 @@ public record TaskParts(
             if (rights == null) {
                 throw new IllegalStateException("a start at another task's work names its rights");
             }
-            return parts(Workspace.FOREIGN, Set.of(), noAgent && rights.isEmpty(), Account.AUTHOR);
+            return parts(Workspace.FOREIGN, Set.of(), noAgent && rights.isEmpty(), Account.REVIEW);
         }
 
         /**
