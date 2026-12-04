@@ -98,6 +98,9 @@
         <!-- The tests too slow for a run of the touched modules; the whole suite turns the profile 'whole' on, which runs them.
              And those that take a second account on the machine, which no run takes unless asked for. -->
         <porelo.tests.excluded>slow,second-account</porelo.tests.excluded>
+        <!-- The tests that drive a process into a memory limit and have the kernel kill it, kept out of every run but the
+             Build's and a test machine's, which set this to none: on a desktop each kill raises an alarm. -->
+        <porelo.tests.limits.excluded>memory-limit</porelo.tests.limits.excluded>
         <porelo.cpu.images></porelo.cpu.images>
         <picocli.version>4.7.7</picocli.version>
         <!-- picocli injects these fields, so NullAway takes them as initialised; added to porelo-parent's NullAway. -->
@@ -538,7 +541,7 @@
                         <!-- Panama downcalls are a restricted operation and will be blocked
                              outright in a future release without this. -->
                         <argLine>@{argLine} ${porelo.test.jvm.args} --enable-native-access=ALL-UNNAMED</argLine>
-                        <excludedGroups>${porelo.tests.excluded}</excludedGroups>
+                        <excludedGroups>${porelo.tests.excluded},${porelo.tests.limits.excluded}</excludedGroups>
                         <!-- A unit test runs what it starts as it is, on every machine: with a
                              systemd user manager, task processes would otherwise go into scopes of
                              their own here and not on a CI runner, and a test would pass on one. -->

@@ -32,6 +32,9 @@ hand-over and CI turn it on, and a run of only the touched modules (`-pl <change
 tagged `second-account` need another account on the same machine and run only when asked for, on a test machine:
 `-Dgroups=second-account -Dporelo.tests.excluded=`, with `PORELO_TEST_AS_OTHER` naming how a command runs as that
 account.
+The tests tagged `memory-limit` drive a process into its memory limit and have the kernel kill it, which on a desktop
+raises an alarm: every run leaves them out, and the Build and a run on a test machine take them in with
+`-Dporelo.tests.limits.excluded=none`.
 
 Requires JDK 25 or later. Byte Buddy is pinned to 1.17.8 via `org.fuin:bom`,
 because earlier versions reject class-file major version 69.

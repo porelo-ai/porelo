@@ -69,9 +69,9 @@ jobs:
               run: ./mvnw -B -q -s settings.xml -N exec:exec@check-fetches
 
             # -s settings.xml so a developer's own ~/.m2/settings.xml cannot be what makes a build work here; -Pwhole runs the
-            # tests tagged slow too.
+            # tests tagged slow too, and the property the tests that drive a process into its memory limit.
             - name: Build and unit tests
-              run: ./mvnw -B verify -s settings.xml -Pwhole
+              run: ./mvnw -B verify -s settings.xml -Pwhole -Dporelo.tests.limits.excluded=none
 
             # A direct push to main never meets the pull request's check, so the push's own range is read here, by the
             # rule this commit carries. A tag checks the commit it names. A new branch or a branch pushed over has no start

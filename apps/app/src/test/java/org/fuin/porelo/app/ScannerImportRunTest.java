@@ -173,6 +173,7 @@ class ScannerImportRunTest {
 
     @Test
     @Tag("slow")
+    @Tag("memory-limit")
     void excessResidentMemoryEndsTheWorkerAndFailsTheImport() throws Exception {
         facilities();
         final var worker = fixture("memory", Duration.ofSeconds(45));

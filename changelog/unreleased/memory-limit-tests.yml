@@ -1,0 +1,2 @@
+title: The test that drives the scanner import's worker into its memory limit runs only in the Build and on a test machine, so a developer's desktop no longer sees the kernel's kill
+type: changed
