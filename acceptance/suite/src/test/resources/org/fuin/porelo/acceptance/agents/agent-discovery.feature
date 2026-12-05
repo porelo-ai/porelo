@@ -1,8 +1,8 @@
 Feature: Which agent runs, when a machine has more than one copy of it
 
-    Porelo finds an agent it was never linked against, by its binary. Two copies under different file
-    names that call themselves the same agent resolve to the one found first - the precedence every
-    other part of Porelo follows - and the other is named. Wrong invisibly otherwise: both copies look
+    Porelo finds an agent it was never linked against, as the adapter in a directory of its own. Two
+    copies of the same adapter resolve to the one found first - the precedence every other part of
+    Porelo follows - and the other is named. Wrong invisibly otherwise: both copies look
     plausible, and the only symptom is a run behaving unlike the version on the screen.
 
     Scenario: an installed agent is found
@@ -17,11 +17,11 @@ Feature: Which agent runs, when a machine has more than one copy of it
             """
             from=$(porelo agents | awk '$1 == "stub" { print $NF }')
             extra=$(mktemp -d)
-            cp "$from" "$extra/porelo-agent-zz-stub"
+            mkdir -m 755 "$extra/stub" && cp "$from" "$extra/stub/adapter"
             porelo agents --directory "$extra" > "$extra/said" 2>&1
             echo "exit $?"
             runs=$(awk '$1 == "stub" { print $NF }' "$extra/said")
-            [ "$runs" = "$extra/porelo-agent-zz-stub" ] && echo "the copy found first runs" || echo "$runs runs"
+            [ "$runs" = "$extra/stub/adapter" ] && echo "the copy found first runs" || echo "$runs runs"
             grep -q "^ignored .*$from\$" "$extra/said" && echo "the other copy is named"
             rm -rf "$extra"
             """

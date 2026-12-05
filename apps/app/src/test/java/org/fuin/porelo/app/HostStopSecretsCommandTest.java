@@ -191,10 +191,10 @@ class HostStopSecretsCommandTest {
         final CommandLine line = cli(input, false, false, List.of(), List.of());
         final Path agents =
                 java.nio.file.Files.createDirectories(
-                        context.paths().xdg().data().resolve("agents"));
+                        context.paths().xdg().data().resolve("adapters"));
         final Path executable =
                 java.nio.file.Files.writeString(
-                        agents.resolve(org.fuin.porelo.agent.api.AgentDirectory.PREFIX + "holder"),
+                        org.fuin.porelo.testing.Adapters.file(agents, "holder"),
                         "#!/bin/sh\nexit 0\n");
         java.nio.file.Files.setPosixFilePermissions(
                 executable, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));

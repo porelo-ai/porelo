@@ -152,8 +152,8 @@ class FirstStartMethodsTest {
 
     private void plugin() throws Exception {
         final Path plugin =
-                Files.createDirectories(context.paths().ecosystemDirectories().getFirst())
-                        .resolve("maven");
+                org.fuin.porelo.testing.Adapters.file(
+                        context.paths().adapters().roots().getFirst(), "maven");
         Files.writeString(
                 plugin,
                 "#!/bin/sh\nexec '"

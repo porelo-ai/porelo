@@ -105,9 +105,9 @@ class LegTreePathsTest {
         assertThat(home.resolve(".local/bin/porelo-host"))
                 .as("root's program, which only its package installs, at /usr/sbin")
                 .doesNotExist();
-        assertThat(home.resolve(".local/share/porelo/agents/porelo-agent-stub")).isRegularFile();
-        assertThat(home.resolve(".local/share/porelo/builds/stub-forge")).isExecutable();
-        assertThat(home.resolve(".local/share/porelo/ecosystems/stub-ecosystem"))
+        assertThat(home.resolve(".local/share/porelo/adapters/stub/adapter")).isRegularFile();
+        assertThat(home.resolve(".local/share/porelo/adapters/stub-forge/adapter")).isExecutable();
+        assertThat(home.resolve(".local/share/porelo/adapters/stub-ecosystem/adapter"))
                 .as("the tree install includes the ecosystem stub")
                 .isExecutable();
         assertThat(home.resolve(".local/share/porelo/providers")).isNotEmptyDirectory();

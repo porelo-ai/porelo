@@ -16,8 +16,8 @@ Feature: The build of what an online task pushed
         And the credentials hold the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "forge-token" for the instance "stub-forge@https://forge.example/" of kind "token"
         When a script runs:
             """
-            test -x ~/.local/share/porelo/builds/stub-forge && echo "stub reader installed"
-            echo '{"heads": {}}' > ~/.local/share/porelo/builds/answers.json
+            test -x ~/.local/share/porelo/adapters/stub-forge/adapter && echo "stub reader installed"
+            echo '{"heads": {}}' > ~/.local/share/porelo/adapters/stub-forge/answers.json
             """
         Then its output contains "stub reader installed"
         Given an online project called "builds" pushing to a repository of its own, whose project file also says:
@@ -38,7 +38,7 @@ Feature: The build of what an online task pushed
             """
             branch=$(porelo task status {task} | awk '$1 == "forge" { print $2 }')
             printf '{"heads": {"%s": "%s"}, "builds": {"%s": {"verdict": "running"}}}' "$branch" "$(printf 'c%.0s' $(seq 40))" \
-                "$(printf 'c%.0s' $(seq 40))" > ~/.local/share/porelo/builds/answers.json
+                "$(printf 'c%.0s' $(seq 40))" > ~/.local/share/porelo/adapters/stub-forge/answers.json
             """
         Then within 90 seconds this script about the task exits zero:
             """
@@ -48,7 +48,7 @@ Feature: The build of what an online task pushed
             """
             branch=$(porelo task status {task} | awk '$1 == "forge" { print $2 }')
             sha=$(printf 'c%.0s' $(seq 40))
-            cat > ~/.local/share/porelo/builds/answers.json <<EOF
+            cat > ~/.local/share/porelo/adapters/stub-forge/answers.json <<EOF
             {"heads": {"$branch": "$sha"}, "builds": {"$sha": {"verdict": "failure", "jobs": [
               {"name": "Build / unit tests", "result": "failure", "log": "MARKER-builds FooTest expected 1 but was 2\n"},
               {"name": "Build / lint", "result": "success", "log": "lint ok\n"}]}}}

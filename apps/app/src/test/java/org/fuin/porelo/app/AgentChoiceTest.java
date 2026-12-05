@@ -76,7 +76,7 @@ class AgentChoiceTest {
                     .as("the agent, the repository, what to install and the way around it")
                     .contains("'helper'")
                     .contains("'backend'")
-                    .contains("install " + AgentDirectory.PREFIX + "helper")
+                    .contains("install the package of the agent 'helper'")
                     .contains("--agent");
         }
     }
@@ -120,6 +120,12 @@ class AgentChoiceTest {
             final AgentDefinition definition =
                     AgentDefinitionReader.read(
                             new StringReader(Files.readString(Path.of(args[0]))), args[0]);
+            if ("describe".equals(args[args.length - 1])) {
+                System.out.println(
+                        org.fuin.porelo.wire.Json.write(
+                                TestAgent.of(definition).describe().asMap()));
+                return;
+            }
             final String said = Files.readString(Path.of(args[0] + ".finds")).strip();
             if (said.equals("older") || said.equals("errors")) {
                 older(definition, args[args.length - 1], said.equals("errors"));
@@ -233,7 +239,8 @@ class AgentChoiceTest {
 
     static void installed(final PoreloContext context, final String name, final String finds)
             throws IOException {
-        final Path agents = Files.createDirectories(context.paths().xdg().data().resolve("agents"));
+        final Path agents =
+                Files.createDirectories(context.paths().xdg().data().resolve("adapters"));
         final Path definition = agents.resolve(name + ".yaml");
         Files.writeString(
                 definition,
@@ -253,7 +260,7 @@ class AgentChoiceTest {
                 """
                         .formatted(name, name, name));
         Files.writeString(Path.of(definition + ".finds"), finds);
-        final Path executable = agents.resolve(AgentDirectory.PREFIX + name);
+        final Path executable = org.fuin.porelo.testing.Adapters.file(agents, name);
         Files.writeString(
                 executable,
                 "#!/bin/sh\nexec '"

@@ -24,9 +24,11 @@ class ConsiderAgentTest {
 
         // "No agent named 'claude' is installed. Found: none" while it was installed: its adapter
         // had not started, and the reason was left out.
-        final Path agents = Files.createDirectories(dir.resolve("agents"));
-        final Path adapter = agents.resolve(AgentDirectory.PREFIX + "claude");
-        Files.writeString(adapter, "#!/bin/sh\necho 'cannot bind its socket' >&2\nexit 3\n");
+        final Path agents = Files.createDirectories(dir.resolve("adapters"));
+        final Path adapter = org.fuin.porelo.testing.Adapters.file(agents, "claude");
+        Files.writeString(
+                adapter,
+                AgentFixture.describing("claude") + "echo 'cannot bind its socket' >&2\nexit 3\n");
         Files.setPosixFilePermissions(adapter, PosixFilePermissions.fromString("rwx------"));
 
         final AgentChoice.Choice choice =

@@ -631,9 +631,8 @@ class TransportRoomMembersTest {
         final PoreloContext context =
                 new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
                         .recognizingTasks();
-        final Path transports = Files.createDirectories(dir.resolve("data/porelo/transports"));
-        final Path executable =
-                Files.writeString(transports.resolve(TransportDirectory.PREFIX + "room"), "");
+        final Path transports = Files.createDirectories(dir.resolve("data/porelo/adapters"));
+        final Path executable = TransportFixture.standInFile(transports, "room");
         assertThat(executable.toFile().setExecutable(true))
                 .as("fixture transport is executable")
                 .isTrue();

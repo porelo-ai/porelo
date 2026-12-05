@@ -4,7 +4,7 @@
 #
 # What it does, in the account it runs in, with the porelo installed there:
 #   1. installs the adapter account-locally from its .deb (checked against the given sha256), as Porelo finds it
-#      under $XDG_DATA_HOME/porelo/ecosystems;
+#      under $XDG_DATA_HOME/porelo/adapters/maven;
 #   2. reads a copy of a real Maven checkout that has its own porelo.yml, with that file set aside: offline (no
 #      vendor reachable: every lookup through a proxy that answers nothing), once with its parent pom missing from the local Maven repository and
 #      once with it there; then with the network; the tools the draft names are set beside the set-aside file's,
@@ -139,8 +139,8 @@ if [ -e "$M2" ]; then
     echo "      repository itself and removes them after, so it runs only where there are none" >&2
     exit 64
 fi
-ADAPTERS="${XDG_DATA_HOME:-$HOME/.local/share}/porelo/ecosystems"
-ADAPTER="$ADAPTERS/maven"
+ADAPTERS="${XDG_DATA_HOME:-$HOME/.local/share}/porelo/adapters/maven"
+ADAPTER="$ADAPTERS/adapter"
 if [ -e "$ADAPTER" ]; then
     echo "project-proposed: refused: $ADAPTER is there already; this run installs and removes its own" >&2
     exit 64
@@ -235,8 +235,8 @@ if [ "$got" != "$DEB_SHA256" ]; then
     point 1 "" "the adapter's package is the one named"
     finish
 fi
-mkdir -p "$WORK/deb" "$ADAPTERS"
-if ! dpkg-deb -x "$DEB" "$WORK/deb" || ! install -m 0755 "$WORK/deb/usr/libexec/porelo/ecosystems/maven" "$ADAPTER"; then
+mkdir -p "$WORK/deb" && mkdir -p -m 755 "$ADAPTERS"
+if ! dpkg-deb -x "$DEB" "$WORK/deb" || ! install -m 0755 "$WORK/deb/usr/libexec/porelo/adapters/maven/adapter" "$ADAPTER"; then
     point 1 "" "the adapter's package unpacks and installs"
     finish
 fi

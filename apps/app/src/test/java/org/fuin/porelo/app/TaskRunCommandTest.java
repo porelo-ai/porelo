@@ -555,6 +555,12 @@ class TaskRunCommandTest {
             final var definition =
                     org.fuin.porelo.agent.api.AgentDefinitionReader.read(
                             new java.io.StringReader(Files.readString(Path.of(args[0]))), args[0]);
+            if ("describe".equals(args[args.length - 1])) {
+                System.out.println(
+                        org.fuin.porelo.wire.Json.write(
+                                TestAgent.of(definition).describe().asMap()));
+                return;
+            }
             try (var server =
                     new org.fuin.porelo.agent.api.AgentServer(
                             new TestAgent() {
@@ -640,7 +646,8 @@ class TaskRunCommandTest {
 
     private void previewAgent(PoreloContext context, String name, String declared)
             throws IOException {
-        final Path agents = Files.createDirectories(context.paths().xdg().data().resolve("agents"));
+        final Path agents =
+                Files.createDirectories(context.paths().xdg().data().resolve("adapters"));
         final Path definition = agents.resolve(name + ".yaml");
         Files.writeString(
                 definition,
@@ -659,8 +666,7 @@ class TaskRunCommandTest {
                 """
                                 .formatted(name)
                         + declared);
-        final Path executable =
-                agents.resolve(org.fuin.porelo.agent.api.AgentDirectory.PREFIX + name);
+        final Path executable = org.fuin.porelo.testing.Adapters.file(agents, name);
         Files.writeString(
                 executable,
                 "#!/bin/sh\nexec "
@@ -1717,9 +1723,12 @@ class TaskRunCommandTest {
             Files.writeString(hostHelper, "");
         }
         final Path readers =
-                Files.createDirectories(context.paths().xdg().data().resolve("builds"));
+                Files.createDirectories(context.paths().xdg().data().resolve("adapters"));
         for (final String forge : List.of("host-forge", "project-forge")) {
-            final Path reader = Files.writeString(readers.resolve(forge), "#!/bin/sh\nexit 0\n");
+            final Path reader =
+                    Files.writeString(
+                            org.fuin.porelo.testing.Adapters.file(readers, forge),
+                            "#!/bin/sh\nexit 0\n");
             reader.toFile().setExecutable(true);
         }
         final Path called = dir.resolve("builds-called");
@@ -2016,8 +2025,8 @@ class TaskRunCommandTest {
             runner.answering("get-url origin", firstStartOrigin);
         }
         final Path plugin =
-                Files.createDirectories(context.paths().ecosystemDirectories().getFirst())
-                        .resolve("maven");
+                org.fuin.porelo.testing.Adapters.file(
+                        context.paths().adapters().roots().getFirst(), "maven");
         Files.writeString(
                 plugin, "#!/bin/sh\nprintf '" + EcosystemFixture.describe("maven") + "'\n");
         plugin.toFile().setExecutable(true);
@@ -4524,7 +4533,7 @@ class TaskRunCommandTest {
     private PoreloContext countingContext(Path dir) throws IOException {
         final PoreloContext context = previewContext(dir);
         previewAgent(context, "preview", "subagents: count\n");
-        final Path definition = context.paths().xdg().data().resolve("agents/preview.yaml");
+        final Path definition = context.paths().xdg().data().resolve("adapters/preview.yaml");
         final String declared = Files.readString(definition);
         Files.writeString(
                 definition,
@@ -4565,7 +4574,7 @@ class TaskRunCommandTest {
                 .isEqualTo(2);
         assertThat(
                         Files.readString(
-                                context.paths().xdg().data().resolve("agents/preview.yaml.told")))
+                                context.paths().xdg().data().resolve("adapters/preview.yaml.told")))
                 .as("its agent's setup is told the number, attended as it starts")
                 .isEqualTo("2");
     }
@@ -4757,7 +4766,7 @@ class TaskRunCommandTest {
         // as many subagents as its own default allows while the task said none.
         final PoreloContext context = countingContext(dir);
         Files.writeString(
-                context.paths().xdg().data().resolve("agents/preview.yaml.setup-fails"), "");
+                context.paths().xdg().data().resolve("adapters/preview.yaml.setup-fails"), "");
 
         final int started =
                 execute(
@@ -4789,7 +4798,7 @@ class TaskRunCommandTest {
         // orphan.
         final PoreloContext context = countingContext(dir);
         Files.writeString(
-                context.paths().xdg().data().resolve("agents/preview.yaml.setup-fails"), "");
+                context.paths().xdg().data().resolve("adapters/preview.yaml.setup-fails"), "");
         runner.answering("{{.State.Pid}}", "4242");
         anEarlierAttemptOfTheTask(context);
         final Path state =
@@ -4835,7 +4844,7 @@ class TaskRunCommandTest {
         // removal its start named refused without --force: but nobody had worked in it yet.
         final PoreloContext context = countingContext(dir);
         Files.writeString(
-                context.paths().xdg().data().resolve("agents/preview.yaml.setup-fails"), "");
+                context.paths().xdg().data().resolve("adapters/preview.yaml.setup-fails"), "");
         runner.answering("{{.State.Pid}}", "4242");
 
         final int started =
@@ -4868,7 +4877,7 @@ class TaskRunCommandTest {
         // task carries the key it was given, failed or not, and so does the copy a reboot reads.
         final PoreloContext context = countingContext(dir);
         Files.writeString(
-                context.paths().xdg().data().resolve("agents/preview.yaml.setup-fails"), "");
+                context.paths().xdg().data().resolve("adapters/preview.yaml.setup-fails"), "");
         runner.answering("{{.State.Pid}}", "4242");
 
         final int started =
@@ -5143,8 +5152,8 @@ class TaskRunCommandTest {
             final Path adapters =
                     context.paths().messaging().transportDirectory().locations().getFirst();
             Files.createDirectories(adapters);
-            final Path adapter = adapters.resolve(TransportDirectory.PREFIX + "room");
-            Files.writeString(adapter, "#!/bin/sh\n");
+            final Path adapter = org.fuin.porelo.testing.Adapters.file(adapters, "room");
+            Files.writeString(adapter, TransportFixture.standIn(adapter) + "");
             adapter.toFile().setExecutable(true);
             runner.answering(
                     "describe",
@@ -5280,7 +5289,7 @@ class TaskRunCommandTest {
         // root-owned path no unit test has, so the gate stands for what follows the container.
         final PoreloContext context = countingContext(dir);
         Files.writeString(
-                context.paths().xdg().data().resolve("agents/preview.yaml.setup-fails"), "");
+                context.paths().xdg().data().resolve("adapters/preview.yaml.setup-fails"), "");
 
         final int started =
                 execute(
@@ -5311,7 +5320,7 @@ class TaskRunCommandTest {
         // refuses to overwrite it, and the workspace was left without the push that reaches the
         // gate. What goes elsewhere is still placed before the gate.
         final PoreloContext context = countingContext(dir);
-        Files.writeString(context.paths().xdg().data().resolve("agents/preview.yaml.places"), "");
+        Files.writeString(context.paths().xdg().data().resolve("adapters/preview.yaml.places"), "");
         // What goes into the container, the files and the checkout alike, in the order it went.
         final Path said = dir.resolve("podman.said");
         final Path podman = dir.resolve("logging-podman");
@@ -5847,7 +5856,7 @@ class TaskRunCommandTest {
         // Its gate was up when its agent's file in the workspace could not be placed; kept, the
         // start recorded none of it, and a start that brought it back brought no gate.
         final PoreloContext context = countingContext(dir);
-        Files.writeString(context.paths().xdg().data().resolve("agents/preview.yaml.places"), "");
+        Files.writeString(context.paths().xdg().data().resolve("adapters/preview.yaml.places"), "");
         final Path podman = dir.resolve("refusing-podman");
         Files.writeString(
                 podman,
@@ -6659,7 +6668,7 @@ class TaskRunCommandTest {
         // A socket file bind-mounted from the host is one any process of the account can replace
         // before the task starts, and the agent then sends its requests to whatever bound it.
         final PoreloContext context = brokeredContext(dir);
-        final Path definition = context.paths().xdg().data().resolve("agents/preview.yaml");
+        final Path definition = context.paths().xdg().data().resolve("adapters/preview.yaml");
         Files.writeString(
                 definition,
                 Files.readString(definition)
@@ -7103,7 +7112,7 @@ class TaskRunCommandTest {
         // Porelo starts no agent in a shell, so the failure is said and the shell comes up.
         final PoreloContext context = countingContext(dir);
         Files.writeString(
-                context.paths().xdg().data().resolve("agents/preview.yaml.setup-fails"), "");
+                context.paths().xdg().data().resolve("adapters/preview.yaml.setup-fails"), "");
 
         final int started =
                 execute(
@@ -7132,7 +7141,7 @@ class TaskRunCommandTest {
         // The machine's one agent fails its setup, so a start that prepared its files would say so.
         final PoreloContext context = countingContext(dir);
         Files.writeString(
-                context.paths().xdg().data().resolve("agents/preview.yaml.setup-fails"), "");
+                context.paths().xdg().data().resolve("adapters/preview.yaml.setup-fails"), "");
 
         final int started =
                 execute(
@@ -7476,8 +7485,8 @@ class TaskRunCommandTest {
         final Path adapters =
                 context.paths().messaging().transportDirectory().locations().getFirst();
         Files.createDirectories(adapters);
-        final Path adapter = adapters.resolve(TransportDirectory.PREFIX + "room");
-        Files.writeString(adapter, "#!/bin/sh\n");
+        final Path adapter = org.fuin.porelo.testing.Adapters.file(adapters, "room");
+        Files.writeString(adapter, TransportFixture.standIn(adapter) + "");
         adapter.toFile().setExecutable(true);
         runner.answering(
                 "describe",
@@ -8291,7 +8300,7 @@ class TaskRunCommandTest {
         final PoreloContext context = previewContext(dir, true);
         previewAgent(context, "preview");
         if (takesAModel) {
-            final Path definition = context.paths().xdg().data().resolve("agents/preview.yaml");
+            final Path definition = context.paths().xdg().data().resolve("adapters/preview.yaml");
             Files.writeString(
                     definition,
                     Files.readString(definition)
@@ -8690,7 +8699,7 @@ class TaskRunCommandTest {
     private PoreloContext taskWhoseEffortItsAgentNoLongerTakes(Path dir, String state)
             throws IOException {
         final PoreloContext context = countingContext(dir);
-        final Path definition = context.paths().xdg().data().resolve("agents/preview.yaml");
+        final Path definition = context.paths().xdg().data().resolve("adapters/preview.yaml");
         Files.writeString(
                 definition,
                 Files.readString(definition)
@@ -8989,7 +8998,7 @@ class TaskRunCommandTest {
             @TempDir final Path dir) throws IOException {
         // An interface must not offer a start that the agent will reject after a container is made.
         final PoreloContext context = modelContext(dir, true);
-        final Path definition = context.paths().xdg().data().resolve("agents/preview.yaml");
+        final Path definition = context.paths().xdg().data().resolve("adapters/preview.yaml");
         Files.writeString(
                 definition,
                 Files.readString(definition)
@@ -9556,7 +9565,7 @@ class TaskRunCommandTest {
         // took the repository's own and its number.
         final PoreloContext context = countingContext(dir);
         previewAgent(context, "other", "subagents: off\n");
-        final Path other = context.paths().xdg().data().resolve("agents/other.yaml");
+        final Path other = context.paths().xdg().data().resolve("adapters/other.yaml");
         final String declared = Files.readString(other);
         Files.writeString(
                 other,
@@ -10705,8 +10714,8 @@ class TaskRunCommandTest {
         final Path adapters =
                 context.paths().messaging().transportDirectory().locations().getFirst();
         Files.createDirectories(adapters);
-        final Path adapter = adapters.resolve(TransportDirectory.PREFIX + "room");
-        Files.writeString(adapter, "#!/bin/sh\n");
+        final Path adapter = org.fuin.porelo.testing.Adapters.file(adapters, "room");
+        Files.writeString(adapter, TransportFixture.standIn(adapter) + "");
         adapter.toFile().setExecutable(true);
         runner.answering(
                 "describe",
@@ -12307,7 +12316,7 @@ class TaskRunCommandTest {
         // Copied into a workspace mounted read only, it failed, and an attended agent's start
         // with it.
         final PoreloContext context = countingContext(dir);
-        Files.writeString(context.paths().xdg().data().resolve("agents/preview.yaml.places"), "");
+        Files.writeString(context.paths().xdg().data().resolve("adapters/preview.yaml.places"), "");
         final String project = projectFile(dir, MINIMAL);
         ownMain(context, dir);
         final Path said = dir.resolve("podman.said");
@@ -13613,9 +13622,10 @@ class TaskRunCommandTest {
     private static void installedAdapter(final PoreloContext context, final String name)
             throws IOException {
         final Path adapter =
-                Files.createDirectories(context.paths().ecosystemDirectories().getFirst())
-                        .resolve(name);
-        Files.writeString(adapter, "#!/bin/sh\nprintf '" + EcosystemFixture.describe(name) + "'\n");
+                org.fuin.porelo.testing.Adapters.file(
+                        context.paths().adapters().roots().getFirst(), name);
+        Files.writeString(
+                adapter, "#!/bin/sh\nprintf \'" + EcosystemFixture.describe(name) + "'\n");
         adapter.toFile().setExecutable(true);
     }
 

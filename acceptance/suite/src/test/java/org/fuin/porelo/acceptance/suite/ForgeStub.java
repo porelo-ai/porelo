@@ -25,7 +25,8 @@ import org.jspecify.annotations.Nullable;
 final class ForgeStub {
 
     /** Where the adapter's files lie on the machine, beside the build reader of the same name. */
-    static final String DIRECTORY = "\"${XDG_DATA_HOME:-$HOME/.local/share}/porelo/builds\"";
+    static final String DIRECTORY =
+            "\"${XDG_DATA_HOME:-$HOME/.local/share}/porelo/adapters/stub-forge\"";
 
     /** The fixture whose forge account's item every forge account's item here is made from. */
     static final String FORGE_PAGE = "forge-page.sarif.json";

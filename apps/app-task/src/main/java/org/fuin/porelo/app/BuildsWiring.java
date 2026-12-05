@@ -171,11 +171,7 @@ final class BuildsWiring {
             return false;
         }
         try {
-            InstalledBuildReader.find(
-                    builds.adapter(),
-                    List.of(
-                            context.paths().xdg().data().resolve("builds"),
-                            PoreloPaths.packaged(InstalledBuildReader.PACKAGED)));
+            InstalledBuildReader.find(builds.adapter(), context.paths().adapters().roots());
         } catch (RuntimeException ex) {
             // The task runs either way: the builds are what it is told, not what it needs to work.
             err.println(

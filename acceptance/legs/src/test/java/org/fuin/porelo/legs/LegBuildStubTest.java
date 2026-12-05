@@ -35,14 +35,14 @@ class LegBuildStubTest {
 
         assertThat(sh(home, Leg.installBuildStub(binary.toString()) + " && echo done"))
                 .isEqualTo("done");
-        assertThat(home.resolve(".local/share/porelo/builds"))
+        assertThat(home.resolve(".local/share/porelo/adapters/stub-forge"))
                 .as("nothing built, nothing installed")
                 .doesNotExist();
 
         Files.writeString(binary, "#!/bin/sh\n");
         Files.setPosixFilePermissions(binary, PosixFilePermissions.fromString("rwx------"));
         sh(home, Leg.installBuildStub(binary.toString()));
-        assertThat(home.resolve(".local/share/porelo/builds/stub-forge")).isExecutable();
+        assertThat(home.resolve(".local/share/porelo/adapters/stub-forge/adapter")).isExecutable();
     }
 
     @Test
@@ -58,7 +58,7 @@ class LegBuildStubTest {
 
         sh(home, Leg.installBuildStub(binary.toString()));
 
-        assertThat(home.resolve(".local/share/porelo/builds/stub-forge")).isExecutable();
+        assertThat(home.resolve(".local/share/porelo/adapters/stub-forge/adapter")).isExecutable();
     }
 
     @Test
@@ -66,12 +66,12 @@ class LegBuildStubTest {
         final Path home = Files.createDirectories(dir.resolve("home"));
         final Path binary = dir.resolve("porelo-ecosystem-stub");
         sh(home, Leg.installEcosystemStub(binary.toString()));
-        assertThat(home.resolve(".local/share/porelo/ecosystems"))
+        assertThat(home.resolve(".local/share/porelo/adapters/stub-ecosystem"))
                 .as("an absent build installs nothing")
                 .doesNotExist();
         Files.writeString(binary, "an uploaded plugin");
         sh(home, Leg.installEcosystemStub(binary.toString()));
-        assertThat(home.resolve(".local/share/porelo/ecosystems/stub-ecosystem"))
+        assertThat(home.resolve(".local/share/porelo/adapters/stub-ecosystem/adapter"))
                 .as("install supplies the execute bit and preserves the plugin")
                 .isExecutable()
                 .hasContent("an uploaded plugin");

@@ -63,14 +63,14 @@ class ToolSettingsTest {
             };
 
     private void installed(final String name) throws IOException {
-        final Path adapter = dir.resolve(name);
+        final Path adapter = org.fuin.porelo.testing.Adapters.file(dir, name);
         Files.writeString(adapter, "#!/bin/sh\nprintf '" + EcosystemFixture.describe(name) + "'\n");
         adapter.toFile().setExecutable(true);
     }
 
     @Test
     void anAdapterStartedForItsSettingsIsHandedTheAccountsFactors() throws IOException {
-        final Path adapter = dir.resolve("maven");
+        final Path adapter = org.fuin.porelo.testing.Adapters.file(dir, "maven");
         final Path arguments = dir.resolve("arguments");
         // Describes itself, then writes down how it was started and ends at once.
         Files.writeString(

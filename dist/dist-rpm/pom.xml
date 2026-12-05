@@ -83,7 +83,7 @@
 
 Installs the porelo and porelod binaries and the three OCI hooks. The hooks are NOT registered by this package: podman reads hook descriptors per user, so each operator runs "porelo setup" once. Nothing here touches a system-wide podman configuration.
 
-This package contains no agent. Agents ship separately as porelo-agent-* packages, which porelo discovers by scanning /usr/libexec/porelo/agents.
+This package contains no agent. Agents ship separately as porelo-agent-* packages, which porelo discovers by looking in /usr/libexec/porelo/adapters.
 
 Where SELinux is enforcing, a task container cannot reach porelo's sockets until the policy module in /usr/share/porelo/selinux is installed. "porelo doctor" reports whether it is.</description>
                             <!-- Without this the plugin substitutes a timestamp release for any

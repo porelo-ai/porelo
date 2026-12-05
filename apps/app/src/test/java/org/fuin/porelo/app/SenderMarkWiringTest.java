@@ -145,12 +145,7 @@ class SenderMarkWiringTest {
                 context.paths().projects().projectRegistry().resolve("web"), project + "\n");
         executable(
                 context.paths().xdg().data().resolve("filter").resolve(PoreloPaths.MESSAGE_FILTER));
-        executable(
-                context.paths()
-                        .xdg()
-                        .data()
-                        .resolve("transports")
-                        .resolve(TransportDirectory.PREFIX + "local"));
+        TransportFixture.standInFile(context.paths().xdg().data().resolve("adapters"), "local");
         runner.answering(
                 "describe",
                 "{" + TransportFixture.SERVICES + "\"scheme\":\"local\",\"shown\":true}");
@@ -209,7 +204,7 @@ class SenderMarkWiringTest {
         final Path filter = dir.resolve("filter");
         executable(filter);
         final Path transports = dir.resolve("transports");
-        executable(transports.resolve(TransportDirectory.PREFIX + "local"));
+        TransportFixture.standInFile(transports, "local");
         runner.answering("describe", "{" + TransportFixture.SERVICES + "\"scheme\":\"local\"}");
         runner.answering(" send ", "{}");
         final Mailbox mailbox = new Mailbox(dir.resolve("mail").resolve("porelo-web_x"));
@@ -486,7 +481,7 @@ class SenderMarkWiringTest {
         final Path filter = dir.resolve("filter");
         executable(filter);
         final Path transports = dir.resolve("transports");
-        executable(transports.resolve(TransportDirectory.PREFIX + "local"));
+        TransportFixture.standInFile(transports, "local");
         runner.answering("describe", "{" + TransportFixture.SERVICES + "\"scheme\":\"local\"}");
         runner.answering(" send ", "{}");
         final Mailbox mailbox = releasedUnsigned(dir, "reviewer");
@@ -509,7 +504,7 @@ class SenderMarkWiringTest {
         final Path filter = dir.resolve("filter");
         executable(filter);
         final Path transports = dir.resolve("transports");
-        executable(transports.resolve(TransportDirectory.PREFIX + "local"));
+        TransportFixture.standInFile(transports, "local");
         runner.answering("describe", "{" + TransportFixture.SERVICES + "\"scheme\":\"local\"}");
         runner.failing(" send ", 65, "no such peer");
         final Mailbox mailbox = releasedUnsigned(dir, "reviewer");

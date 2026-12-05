@@ -237,7 +237,7 @@ class TransportVerbsTest {
                                         "t"));
         final TransportLifecycle lifecycle = lifecycle(context);
         final String adapter =
-                dir.resolve("adapters").resolve(TransportDirectory.PREFIX + "room").toString();
+                dir.resolve("adapters").resolve("room").resolve("adapter").toString();
         runner.answering(
                 "describe",
                 "{" + TransportFixture.SERVICES + "\"scheme\":\"room\",\"lifecycle\":[\"join\"]}");
@@ -271,8 +271,7 @@ class TransportVerbsTest {
         final FakeCommandRunner runner = new FakeCommandRunner();
         final PoreloContext context = context(runner);
         final Path adapters = Files.createDirectories(dir.resolve("adapters"));
-        final Path adapter =
-                Files.writeString(adapters.resolve(TransportDirectory.PREFIX + "room"), "");
+        final Path adapter = TransportFixture.standInFile(adapters, "room");
         assertThat(adapter.toFile().setExecutable(true))
                 .as("the fixture adapter is executable")
                 .isTrue();
@@ -403,7 +402,7 @@ class TransportVerbsTest {
                                 assertThat(refused.getMessage())
                                         .contains("room")
                                         .contains("refused")
-                                        .contains("porelo-message-transport-room"));
+                                        .contains("adapters/room/adapter"));
         assertThat(context.paths().xdg().state().resolve("transport/room/p.json")).exists();
         assertThat(runner.invocations())
                 .as("clear itself was never run")
@@ -439,8 +438,7 @@ class TransportVerbsTest {
 
     private TransportLifecycle lifecycle(final PoreloContext context) throws Exception {
         final Path adapters = Files.createDirectories(dir.resolve("adapters"));
-        final Path adapter =
-                Files.writeString(adapters.resolve(TransportDirectory.PREFIX + "room"), "");
+        final Path adapter = TransportFixture.standInFile(adapters, "room");
         assertThat(adapter.toFile().setExecutable(true))
                 .as("the fixture adapter is executable")
                 .isTrue();
@@ -458,8 +456,7 @@ class TransportVerbsTest {
         final FakeCommandRunner runner = new FakeCommandRunner();
         final PoreloContext context = context(runner);
         final Path adapters = Files.createDirectories(dir.resolve("adapters"));
-        final Path adapter =
-                Files.writeString(adapters.resolve(TransportDirectory.PREFIX + "room"), "");
+        final Path adapter = TransportFixture.standInFile(adapters, "room");
         assertThat(adapter.toFile().setExecutable(true))
                 .as("the fixture adapter is executable")
                 .isTrue();

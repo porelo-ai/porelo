@@ -35,7 +35,7 @@ class PollingArrivalTest {
     private Path spool(final Path dir, final String owner) throws IOException {
         final Path transports = dir.resolve("transports");
         Files.createDirectories(transports);
-        final Path adapter = transports.resolve(TransportDirectory.PREFIX + "spool");
+        final Path adapter = org.fuin.porelo.testing.Adapters.file(transports, "spool");
         final String signature =
                 SshSignature.sign(
                         peerKey, json.getBytes(StandardCharsets.UTF_8), MessageIntake.NAMESPACE);
@@ -137,7 +137,7 @@ class PollingArrivalTest {
         // An adapter that polls and finds nothing: what is in the inbound got there earlier.
         final Path transports = spool(dir, "1004 bob");
         Files.writeString(
-                transports.resolve(TransportDirectory.PREFIX + "spool"),
+                org.fuin.porelo.testing.Adapters.file(transports, "spool"),
                 "#!/bin/sh\n"
                         + "if [ \"$1\" = --limits ]; then shift 2; fi\n"
                         + "case \"$1\" in\n"
@@ -147,7 +147,7 @@ class PollingArrivalTest {
                         + "  poll) echo '{\"received\":0}' ;;\n"
                         + "esac\n");
         Files.setPosixFilePermissions(
-                transports.resolve(TransportDirectory.PREFIX + "spool"),
+                org.fuin.porelo.testing.Adapters.file(transports, "spool"),
                 PosixFilePermissions.fromString("rwx------"));
         final Mailbox mailbox = new Mailbox(dir.resolve("porelo-p-t"));
         mailbox.create();

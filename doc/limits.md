@@ -73,7 +73,7 @@ services=1.0,machines=1.0,polling=1.0,retries=1.0
   - Message filter (before any other argument):
     `porelo-message-sluice-filter --limits <line> --mail <dir> ...`
   - Message transports (before the verb):
-    `porelo-message-transport-<name> --limits <line> <verb> ...`
+    `adapters/<name>/adapter --limits <line> <verb> ...`
 - **`porelo` itself**: takes a leading `--limits <line>` to replace the account's factors while keeping every
   other account setting. `porelo-host` passes its own factors this way when running `porelo` under a dynamic
   user (which reads no account settings), and passes no `--limits` when running `porelo` as a person (which

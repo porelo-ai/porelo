@@ -80,7 +80,7 @@ class SignInOrderTest {
         AgentChoiceTest.installed(context, "only", SIGNED_IN_HERE);
         if (signsIn) {
             Files.writeString(
-                    context.paths().xdg().data().resolve("agents/only.yaml"),
+                    context.paths().xdg().data().resolve("adapters/only.yaml"),
                     "login:\n  arguments: [auth, login]\n",
                     StandardOpenOption.APPEND);
         }

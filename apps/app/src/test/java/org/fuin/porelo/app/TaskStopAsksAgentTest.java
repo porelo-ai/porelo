@@ -12,7 +12,6 @@ import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFilePermissions;
 import org.fuin.porelo.agent.api.AgentDefinition;
 import org.fuin.porelo.agent.api.AgentDefinitionReader;
-import org.fuin.porelo.agent.api.AgentDirectory;
 import org.fuin.porelo.agent.api.AgentServer;
 import org.fuin.porelo.agent.api.SessionIds;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -74,10 +73,10 @@ class TaskStopAsksAgentTest {
                                 dir.resolve("no-agents")),
                         arguments -> 0);
         saw = dir.resolve("saw");
-        final Path agents = Files.createDirectories(xdg.data().resolve("agents"));
+        final Path agents = Files.createDirectories(xdg.data().resolve("adapters"));
         final Path definition = agents.resolve("asker.yaml");
         Files.writeString(definition, DEFINITION);
-        final Path executable = agents.resolve(AgentDirectory.PREFIX + "asker");
+        final Path executable = org.fuin.porelo.testing.Adapters.file(agents, "asker");
         Files.writeString(
                 executable,
                 "#!/bin/sh\nexec '"
@@ -198,6 +197,15 @@ class TaskStopAsksAgentTest {
          * @throws IOException If a file cannot be read or written.
          */
         public static void main(final String[] args) throws IOException {
+            final AgentDefinition definition =
+                    AgentDefinitionReader.read(
+                            new StringReader(Files.readString(Path.of(args[0]))), args[0]);
+            if ("describe".equals(args[args.length - 1])) {
+                System.out.println(
+                        org.fuin.porelo.wire.Json.write(
+                                TestAgent.of(definition).describe().asMap()));
+                return;
+            }
             final Path lock = Path.of(args[1]);
             Files.createDirectories(lock.getParent());
             try (FileChannel channel =
@@ -210,9 +218,6 @@ class TaskStopAsksAgentTest {
                         StandardOpenOption.CREATE,
                         StandardOpenOption.APPEND);
             }
-            final AgentDefinition definition =
-                    AgentDefinitionReader.read(
-                            new StringReader(Files.readString(Path.of(args[0]))), args[0]);
             final String socket = args[args.length - 1];
             try (AgentServer server = new AgentServer(TestAgent.of(definition), Path.of(socket))) {
                 System.out.println("ready " + socket);

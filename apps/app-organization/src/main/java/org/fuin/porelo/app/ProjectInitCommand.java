@@ -237,7 +237,7 @@ public class ProjectInitCommand extends OrgReading {
                 }
                 final var plugin =
                         org.fuin.porelo.ecosystem.api.InstalledEcosystems.all(
-                                        machine.paths().ecosystemDirectories(), machine.limits())
+                                        machine.paths().adapters().roots(), machine.limits())
                                 .stream()
                                 .filter(one -> one.name().equals(each.adapter()))
                                 .findFirst()

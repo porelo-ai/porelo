@@ -84,10 +84,10 @@ class DoctorMessagesTest {
     }
 
     private void installed(final PoreloContext context) throws Exception {
-        final Path directory = context.paths().xdg().data().resolve("transports");
+        final Path directory = context.paths().xdg().data().resolve("adapters");
         Files.createDirectories(directory);
-        final Path adapter = directory.resolve(TransportDirectory.PREFIX + SCHEME);
-        Files.writeString(adapter, "#!/bin/sh\nexit 0\n");
+        final Path adapter = org.fuin.porelo.testing.Adapters.file(directory, SCHEME);
+        Files.writeString(adapter, TransportFixture.standIn(adapter) + "exit 0\n");
         Files.setPosixFilePermissions(adapter, PosixFilePermissions.fromString("rwx------"));
     }
 

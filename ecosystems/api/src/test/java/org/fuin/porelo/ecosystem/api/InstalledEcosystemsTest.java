@@ -60,9 +60,12 @@ class InstalledEcosystemsTest {
 
         assertThat(InstalledEcosystems.all(locations()))
                 .as(
-                        "missing directories, nonexecutables, directories and invalid names add no plugin")
+                        "missing directories, directories and invalid names add no plugin; a file"
+                                + " that is not executable is listed refused")
                 .extracting(InstalledEcosystems.Description::name)
-                .containsExactly("a", longest);
+                .containsExactly("a", longest, "plain");
+        assertThat(InstalledEcosystems.all(locations()).getLast().refusal())
+                .contains("not executable");
     }
 
     @Test
@@ -71,7 +74,7 @@ class InstalledEcosystemsTest {
         executable("user", "malformed", "printf 'not json'");
         executable("user", "old", "printf '{\"adapter\":\"old\",\"services\":[]}'");
         executable("user", "oversized", "/usr/bin/head -c 65537 /dev/zero");
-        plugin("packaged", "healthy", "healthy");
+        plugin("packaged", "zhealthy", "zhealthy");
 
         final var found = InstalledEcosystems.all(locations());
 
@@ -127,10 +130,10 @@ class InstalledEcosystemsTest {
                 java.time.Duration.ofSeconds(15),
                 () -> {
                     final var found = InstalledEcosystems.all(locations());
-                    assertThat(found.getFirst().refusal())
+                    assertThat(found.getLast().refusal())
                             .as("a timed out plugin is named with its deadline")
                             .contains("silent", "10", "seconds");
-                    assertThat(found.getLast().refusal())
+                    assertThat(found.getFirst().refusal())
                             .as("discovery continues after the timed out plugin")
                             .isNull();
                 });
@@ -178,7 +181,9 @@ class InstalledEcosystemsTest {
 
     private Path executable(final String location, final String name, final String body)
             throws IOException {
-        final Path file = Files.createDirectories(directory.resolve(location)).resolve(name);
+        final Path folder = Files.createDirectories(directory.resolve(location).resolve(name));
+        Files.setPosixFilePermissions(folder, PosixFilePermissions.fromString("rwx------"));
+        final Path file = folder.resolve("adapter");
         Files.writeString(file, "#!/bin/sh\n" + body + "\n");
         Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwx------"));
         return file;

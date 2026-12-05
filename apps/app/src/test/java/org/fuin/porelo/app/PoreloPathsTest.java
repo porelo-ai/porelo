@@ -54,19 +54,19 @@ class PoreloPathsTest {
     }
 
     @Test
-    void ecosystemDiscoveryChecksTheAccountBeforeTheRedirectedPackages(@TempDir Path dir) {
+    void adapterDiscoveryChecksTheAccountBeforeTheRedirectedPackages(@TempDir Path dir) {
         final String previous = System.getProperty(PoreloPaths.PACKAGED_ROOT);
         final Path packages = dir.resolve("packages");
         System.setProperty(PoreloPaths.PACKAGED_ROOT, packages.toString());
         try {
             final XdgPaths xdg = XdgPaths.of(name -> null, dir);
             final PoreloPaths paths = new PoreloPaths(xdg, dir.resolve("bin"));
-            assertThat(paths.ecosystemDirectories())
+            assertThat(paths.adapters().roots())
                     .as(
-                            "plugin discovery checks the account before the redirected package directory")
+                            "adapter discovery checks the account before the redirected package directory")
                     .containsExactly(
-                            xdg.data().resolve("ecosystems"),
-                            packages.resolve("usr/libexec/porelo/ecosystems"));
+                            xdg.data().resolve("adapters"),
+                            packages.resolve("usr/libexec/porelo/adapters"));
         } finally {
             if (previous == null) {
                 System.clearProperty(PoreloPaths.PACKAGED_ROOT);

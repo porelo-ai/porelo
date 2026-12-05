@@ -12,7 +12,23 @@ final class TransportFixture {
     static final String SCRIPT_SERVICES =
             SERVICES.replace(
                     "\"adapter\":\"example\"",
-                    "\"adapter\":\"'\"${0##*porelo-message-transport-}\"'\"");
+                    "\"adapter\":\"'\"$(basename \"$(dirname \"$0\")\")\"'\"");
+
+    /**
+     * The start of a stand-in adapter's script: it describes itself, as the finder asks, under the
+     * name of its directory, and goes on with whatever follows for any other call.
+     *
+     * @param adapter The stand-in's file, in the directory its name is.
+     * @return The first lines of the script.
+     */
+    static String standIn(final java.nio.file.Path adapter) {
+        final String name = String.valueOf(adapter.getParent().getFileName());
+        return "#!/bin/sh\ncase \" $* \" in *\" describe \"*) cat <<'EOF'\n{"
+                + SERVICES.replace("\"adapter\":\"example\"", "\"adapter\":\"" + name + "\"")
+                + "\"scheme\":\""
+                + name
+                + "\"}\nEOF\nexit 0;; esac\n";
+    }
 
     private TransportFixture() {}
 }

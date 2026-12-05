@@ -142,7 +142,8 @@ class StubEcosystemTest {
     void servesItsAnswersOverTheSocketToTheClientPoreloUses() throws IOException {
         answers(ANSWERS);
         final Path executable =
-                Files.createDirectories(directory.resolve("bin")).resolve(StubEcosystem.NAME);
+                Files.createDirectories(directory.resolve(StubEcosystem.NAME))
+                        .resolve(StubEcosystem.NAME);
         Files.writeString(
                 executable,
                 "#!/bin/sh\nexport "
@@ -236,7 +237,8 @@ class StubEcosystemTest {
     void servesItsOffersAndTheirGoneOverTheSocket() throws IOException {
         answers(OFFERED);
         final Path executable =
-                Files.createDirectories(directory.resolve("bin")).resolve(StubEcosystem.NAME);
+                Files.createDirectories(directory.resolve(StubEcosystem.NAME))
+                        .resolve(StubEcosystem.NAME);
         Files.writeString(
                 executable,
                 "#!/bin/sh\nexport "

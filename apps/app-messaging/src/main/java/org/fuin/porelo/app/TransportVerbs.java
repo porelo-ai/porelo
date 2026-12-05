@@ -20,7 +20,7 @@ import org.jspecify.annotations.Nullable;
  * The single execution path for transport verbs, including verbs added by later transports.
  *
  * <p>Every verb is handed the limits line of the account that starts it, before the verb: {@code
- * porelo-message-transport-<name> --limits <line> <verb> ...}.
+ * adapters/<name>/adapter --limits <line> <verb> ...}.
  */
 final class TransportVerbs implements CommandRunner {
 

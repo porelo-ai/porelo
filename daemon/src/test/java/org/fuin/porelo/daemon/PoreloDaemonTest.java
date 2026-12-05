@@ -1109,7 +1109,8 @@ class PoreloDaemonTest {
                 auth_header: { _default: Authorization }
                 auth_prefix: { _default: "Bearer " }
                 """);
-        final Path agents = Files.createDirectories(context.paths().xdg().data().resolve("agents"));
+        final Path agents =
+                Files.createDirectories(context.paths().xdg().data().resolve("adapters"));
         final Path definition = agents.resolve("example.yaml");
         Files.writeString(
                 definition,
@@ -1126,8 +1127,7 @@ class PoreloDaemonTest {
                   base_url_env: EXAMPLE_BASE_URL
                 """);
         Files.writeString(Path.of(definition + ".behavior"), "none");
-        final Path executable =
-                agents.resolve(org.fuin.porelo.agent.api.AgentDirectory.PREFIX + "example");
+        final Path executable = org.fuin.porelo.testing.Adapters.file(agents, "example");
         Files.writeString(
                 executable,
                 "#!/bin/sh\nexec '"
@@ -3900,14 +3900,18 @@ class PoreloDaemonTest {
         // why it is reported separately rather than as "inUse: false" on something that is not
         // there. The interface asked for this after building a view for a state that could not
         // occur; the honest shape is the pair, so a person is told what runs instead.
-        final Path own = Files.createDirectories(dir.resolve("data/porelo/agents"));
+        final Path own = Files.createDirectories(dir.resolve("data/porelo/adapters"));
         final Path packaged = Files.createDirectories(dir.resolve("packaged"));
         for (final Path where : List.of(own, packaged)) {
-            final Path binary =
-                    Files.createFile(
-                            where.resolve(
-                                    org.fuin.porelo.agent.api.AgentDirectory.PREFIX + "alpha"));
-            assertThat(binary.toFile().setExecutable(true)).isTrue();
+            org.fuin.porelo.testing.Adapters.install(
+                    where,
+                    "alpha",
+                    "#!/bin/sh\ncat <<'EOF'\n"
+                            + "{\"adapter\":\"alpha\",\"services\":[{\"name\":\"agent\",\"contract\":\"Agent\","
+                            + "\"version\":"
+                            + org.fuin.porelo.agent.api.AgentContracts.AGENT.version()
+                            + ",\"functions\":[\"definition\",\"build-command\"],"
+                            + "\"credentialKinds\":[\"api-key\"]}]}\nEOF\n");
         }
 
         final XdgPaths xdg =
@@ -3941,10 +3945,11 @@ class PoreloDaemonTest {
                         assertThat(shadowed).hasSize(1);
                         assertThat(shadowed.getFirst())
                                 .containsEntry(
-                                        "path", packaged.resolve("porelo-agent-alpha").toString())
+                                        "path",
+                                        packaged.resolve("alpha").resolve("adapter").toString())
                                 .containsEntry(
                                         "usedInstead",
-                                        own.resolve("porelo-agent-alpha").toString());
+                                        own.resolve("alpha").resolve("adapter").toString());
                     }
                 });
     }

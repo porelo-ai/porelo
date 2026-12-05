@@ -17,7 +17,7 @@ Feature: The first start finds what a repository needs
             git -C "$base/seed" -c user.name=T -c user.email=t@example.org commit -q --allow-empty -m 'first'
             git -C "$base/seed" push -q "$base/shop.git" HEAD:main
             git clone -q "$base/shop.git" "$base/shop"
-            cat > "${XDG_DATA_HOME:-$HOME/.local/share}/porelo/ecosystems/answers.json" <<'JSON'
+            cat > "${XDG_DATA_HOME:-$HOME/.local/share}/porelo/adapters/stub-ecosystem/answers.json" <<'JSON'
             {"detect":{"findings":[
               {"part":"TOOLS","key":"package.maven","value":"","file":"pom.xml","line":1,"origin":"CHECKOUT","unknown":false,"note":""},
               {"part":"RULES","key":"host.nexus.first-start.example","value":"yes","file":"pom.xml","line":2,"origin":"CHECKOUT","unknown":false,"note":""}
@@ -68,7 +68,7 @@ Feature: The first start finds what a repository needs
             mkdir -p "$base"
             git init -q --initial-branch=main "$base/tool"
             git -C "$base/tool" remote add origin https://forge.example/acme/tool.git
-            cat > "${XDG_DATA_HOME:-$HOME/.local/share}/porelo/ecosystems/answers.json" <<'JSON'
+            cat > "${XDG_DATA_HOME:-$HOME/.local/share}/porelo/adapters/stub-ecosystem/answers.json" <<'JSON'
             {"detect":{"findings":[
               {"part":"TOOLS","key":"java.version","value":"25","file":"pom.xml","line":1,"origin":"CHECKOUT","unknown":false,"note":""}
             ],"unplaced":[]},

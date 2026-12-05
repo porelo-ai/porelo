@@ -104,8 +104,8 @@ class EcosystemsMethodTest {
         runner.answering("--show-toplevel", checkout.toString());
         runner.answering("get-url origin", "https://forge.example/acme/shop.git");
         final Path plugin =
-                Files.createDirectories(context.paths().ecosystemDirectories().getFirst())
-                        .resolve("maven");
+                org.fuin.porelo.testing.Adapters.file(
+                        context.paths().adapters().roots().getFirst(), "maven");
         Files.writeString(
                 plugin,
                 "#!/bin/sh\nexec '"
@@ -256,7 +256,7 @@ class EcosystemsMethodTest {
                         dir);
         context = new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), args -> 0);
         // A file where the directory belongs: listing it fails for any account, root too.
-        final Path plugins = context.paths().ecosystemDirectories().getFirst();
+        final Path plugins = context.paths().adapters().roots().getFirst();
         Files.createDirectories(plugins.getParent());
         Files.writeString(plugins, "no directory");
         serving(
@@ -280,7 +280,7 @@ class EcosystemsMethodTest {
                                                     .as(
                                                             "a path from the account never steers"
                                                                     + " the terminal that shows it")
-                                                    .contains("ecosystems")
+                                                    .contains("adapters")
                                                     .doesNotContain("\u001b");
                                         }));
     }

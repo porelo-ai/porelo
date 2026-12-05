@@ -2,12 +2,10 @@ package org.fuin.porelo.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Map;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
@@ -58,16 +56,6 @@ class ForgeCommandTest {
         cmd.setOut(new PrintWriter(out));
         cmd.setErr(new PrintWriter(err));
         return cmd.execute(arguments);
-    }
-
-    private static void installed(final PoreloContext context, final String... names)
-            throws IOException {
-        final Path builds = Files.createDirectories(context.paths().xdg().data().resolve("builds"));
-        for (final String name : names) {
-            final Path adapter = builds.resolve(name);
-            Files.writeString(adapter, "#!/bin/sh\nexit 0\n");
-            Files.setPosixFilePermissions(adapter, PosixFilePermissions.fromString("rwx------"));
-        }
     }
 
     private PoreloContext context() {

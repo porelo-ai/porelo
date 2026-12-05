@@ -179,8 +179,8 @@ class TransportLentTest {
         final Path adapters =
                 Files.createDirectories(
                         context.paths().messaging().transportDirectory().locations().getFirst());
-        final Path adapter = adapters.resolve(TransportDirectory.PREFIX + "matrix");
-        Files.writeString(adapter, "#!/bin/sh\n");
+        final Path adapter = org.fuin.porelo.testing.Adapters.file(adapters, "matrix");
+        Files.writeString(adapter, TransportFixture.standIn(adapter) + "");
         adapter.toFile().setExecutable(true);
     }
 
@@ -763,7 +763,7 @@ class TransportLentTest {
         final Path adapters =
                 Files.createDirectories(
                         context.paths().messaging().transportDirectory().locations().getFirst());
-        final Path script = adapters.resolve(TransportDirectory.PREFIX + "matrix");
+        final Path script = org.fuin.porelo.testing.Adapters.file(adapters, "matrix");
         final Path seen = Files.createDirectories(dir.resolve("seen"));
         Files.writeString(
                 script,

@@ -14,8 +14,7 @@ import org.jspecify.annotations.Nullable;
 
 /** Gate room commands with the gate's credential on stdin alone. */
 final class FollowRooms {
-    static final String TRANSPORT =
-            "/usr/libexec/porelo/transports/porelo-message-transport-matrix";
+    static final String TRANSPORT = "/usr/libexec/porelo/adapters/matrix/adapter";
     private static final Pattern DISPLAY = Pattern.compile("[^\\p{Cc}\\p{Cf}@:]{1,64}");
 
     private FollowRooms() {}

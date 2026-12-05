@@ -83,10 +83,7 @@ public record MessagingPaths(PoreloPaths paths) {
      * @return The directory.
      */
     public TransportDirectory transportDirectory() {
-        return new TransportDirectory(
-                java.util.List.of(
-                        paths.xdg().data().resolve("transports"),
-                        PoreloPaths.packaged(TransportDirectory.PACKAGED)));
+        return new TransportDirectory(paths.adapters().roots());
     }
 
     /**

@@ -63,7 +63,7 @@ final class AdapterHandshake {
         try {
             description =
                     AdapterDescription.parse(answer, executable.toString())
-                            .checked(ForgeContracts.KNOWN);
+                            .checkedFor(service, ForgeContracts.KNOWN);
         } catch (AdapterRefused ex) {
             throw new BuildReaderException(ex.getMessage() + " (" + executable + ")", ex);
         }

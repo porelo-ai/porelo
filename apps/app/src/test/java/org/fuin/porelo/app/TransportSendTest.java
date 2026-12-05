@@ -22,8 +22,8 @@ class TransportSendTest {
     private TransportDirectory withAdapter(final Path dir) throws IOException {
         final Path transports = dir.resolve("transports");
         Files.createDirectories(transports);
-        final Path adapter = transports.resolve(TransportDirectory.PREFIX + "local");
-        Files.writeString(adapter, "#!/bin/sh\n");
+        final Path adapter = org.fuin.porelo.testing.Adapters.file(transports, "local");
+        Files.writeString(adapter, TransportFixture.standIn(adapter) + "");
         Files.setPosixFilePermissions(adapter, PosixFilePermissions.fromString("rwx------"));
         return new TransportDirectory(List.of(transports));
     }

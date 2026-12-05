@@ -4065,7 +4065,7 @@ public final class TaskLaunch {
         final ToolSettings.Answer toolSettings =
                 ToolSettings.ask(
                         project,
-                        context.paths().ecosystemDirectories(),
+                        context.paths().adapters().roots(),
                         adapters,
                         context.limits(),
                         readBy.stream()

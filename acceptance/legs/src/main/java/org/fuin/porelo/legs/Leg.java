@@ -127,7 +127,8 @@ public final class Leg {
                 + binary
                 + " ]; then install -D -m 0755 "
                 + binary
-                + " \"$HOME/.local/share/porelo/builds/stub-forge\"; fi";
+                + " \"$HOME/.local/share/porelo/adapters/stub-forge/adapter\""
+                + " && chmod go-w \"$HOME/.local/share/porelo/adapters/stub-forge\"; fi";
     }
 
     /**
@@ -141,7 +142,8 @@ public final class Leg {
                 + binary
                 + " ]; then install -D -m 0755 "
                 + binary
-                + " \"${XDG_DATA_HOME:-$HOME/.local/share}/porelo/ecosystems/stub-ecosystem\"; fi";
+                + " \"${XDG_DATA_HOME:-$HOME/.local/share}/porelo/adapters/stub-ecosystem/adapter\""
+                + " && chmod go-w \"${XDG_DATA_HOME:-$HOME/.local/share}/porelo/adapters/stub-ecosystem\"; fi";
     }
 
     /**
@@ -665,27 +667,13 @@ public final class Leg {
                 + "/.local/"
                 + " && cp -r "
                 + from
-                + "/.local/share/porelo/agents "
+                + "/.local/share/porelo/adapters "
                 + from
                 + "/.local/share/porelo/providers "
                 + from
                 + "/.local/share/porelo/egress "
                 + home
                 + "/.local/share/porelo/"
-                + " && if [ -d "
-                + from
-                + "/.local/share/porelo/builds ]; then cp -r "
-                + from
-                + "/.local/share/porelo/builds "
-                + home
-                + "/.local/share/porelo/; fi"
-                + " && if [ -d "
-                + from
-                + "/.local/share/porelo/ecosystems ]; then cp -r "
-                + from
-                + "/.local/share/porelo/ecosystems "
-                + home
-                + "/.local/share/porelo/; fi"
                 + " && chown -R "
                 + user
                 + ":"

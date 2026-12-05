@@ -356,7 +356,7 @@ them pointing at binaries that are gone. Package removal commands:
 (`$XDG_DATA_HOME/porelo/vault.bin`, not recoverable; `porelo vault clear` removes it before you
 uninstall), the mirrors (`$XDG_DATA_HOME/porelo/mirrors/`), the placed projects
 (`$XDG_DATA_HOME/porelo/projects/`) and agents you installed yourself
-(`$XDG_DATA_HOME/porelo/agents/`). **Check the mirrors first:** an unreviewed push exists only
+(`$XDG_DATA_HOME/porelo/adapters/`). **Check the mirrors first:** an unreviewed push exists only
 there, and `porelo gate pending` still answers while the package is installed.
 
 ## Snapshots

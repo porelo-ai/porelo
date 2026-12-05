@@ -117,9 +117,9 @@ record Install(
             echo "STEP: porelo agents"
             porelo agents 2>/dev/null | grep -q stub && echo DISCOVERY-OK
             echo "STEP: porelo agents --verbose"
-            porelo agents --verbose 2>/dev/null | grep -q "found by: /usr/share/porelo/agents.d/" && echo DESCRIBED
-            echo "STEP: checking the installed agent filenames"
-            ls /usr/libexec/porelo/agents/porelo-agent-* >/dev/null 2>&1 || echo NO-PORELO-NAME
+            porelo agents --verbose 2>/dev/null | grep -q "found by: /usr/libexec/porelo/adapters/stub/adapter" && echo ADAPTER-FOUND
+            echo "STEP: checking no old agent directory is filled"
+            ls /usr/libexec/porelo/agents/* /usr/share/porelo/agents.d/* >/dev/null 2>&1 || echo NO-OLD-DIRECTORY
             echo "STEP: running the packaged setup script"
             /usr/share/porelo/setup/porelo-setup.sh --show --user x 2>&1 \
                 | grep -q "as the installed porelo $(porelo --version 2>/dev/null | cut -d' ' -f2)" \
@@ -151,11 +151,11 @@ record Install(
         markers.put("HOOKS-PACKAGED", "the descriptors point at the packaged hook binaries");
         markers.put("DISCOVERY-OK", "porelo discovers the agent it was never linked against");
         markers.put(
-                "DESCRIBED",
-                "the agent is found by its description under /usr/share/porelo/agents.d");
+                "ADAPTER-FOUND",
+                "the agent is found as the adapter under /usr/libexec/porelo/adapters/stub");
         markers.put(
-                "NO-PORELO-NAME",
-                "no file of Porelo's name is installed for it under /usr/libexec/porelo/agents");
+                "NO-OLD-DIRECTORY",
+                "nothing is installed for it in /usr/libexec/porelo/agents or agents.d");
         markers.put(
                 "SETUP-SCRIPT-RUNS",
                 "the packaged setup script runs and takes the channel of the porelo installed");

@@ -315,8 +315,9 @@ class BuildTargetTest {
                         null,
                         false);
         new CredentialDeclarations(context).recordOnly(picked);
-        final Path executable = context.paths().xdg().data().resolve("builds/test-forge");
-        Files.createDirectories(executable.getParent());
+        final Path executable =
+                org.fuin.porelo.testing.Adapters.file(
+                        context.paths().xdg().data().resolve("adapters"), "test-forge");
         final var described =
                 org.fuin.porelo.wire.adapter.AdapterDescription.of(
                         "test-forge",

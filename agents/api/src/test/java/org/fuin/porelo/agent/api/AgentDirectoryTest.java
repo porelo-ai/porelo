@@ -5,7 +5,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
+import java.util.Map;
+import org.fuin.porelo.wire.Json;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -16,110 +19,113 @@ class AgentDirectoryTest {
 
     @TempDir private Path packaged;
 
-    /**
-     * Writes an executable agent binary.
-     *
-     * @param directory Where to write it.
-     * @param name Agent name.
-     * @return The file.
-     * @throws IOException If it cannot be written.
-     */
-    private static Path agent(Path directory, String name) throws IOException {
-        final Path file = Files.createFile(directory.resolve(AgentDirectory.PREFIX + name));
-        assertThat(file.toFile().setExecutable(true)).isTrue();
+    private static Map<String, Object> service(final String name) {
+        return Map.of(
+                "name",
+                name,
+                "contract",
+                "agent".equals(name) ? "Agent" : "Other",
+                "version",
+                "agent".equals(name) ? AgentProtocol.VERSION : 1,
+                "functions",
+                List.of("definition", "build-command"),
+                "credentialKinds",
+                List.of("api-key"));
+    }
+
+    /** Writes an executable adapter whose describe names the given services. */
+    private static Path adapter(final Path root, final String name, final String... services)
+            throws IOException {
+        final Path directory = Files.createDirectories(root.resolve(name));
+        Files.setPosixFilePermissions(directory, PosixFilePermissions.fromString("rwx------"));
+        final Path file = directory.resolve("adapter");
+        final String describe =
+                Json.write(
+                        Map.of(
+                                "adapter",
+                                name,
+                                "services",
+                                java.util.Arrays.stream(services)
+                                        .map(AgentDirectoryTest::service)
+                                        .toList()));
+        Files.writeString(file, "#!/bin/sh\ncat <<'EOF'\n" + describe + "\nEOF\n");
+        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwx------"));
         return file;
     }
 
     @Test
     void findsAnAgentInEitherLocation() throws IOException {
-
-        final Path mine = agent(own, "alpha");
-        final Path theirs = agent(packaged, "beta");
+        final Path mine = adapter(own, "alpha", "agent");
+        final Path theirs = adapter(packaged, "beta", "agent");
 
         assertThat(new AgentDirectory(List.of(own, packaged)).executables())
                 .containsExactly(mine, theirs);
     }
 
     @Test
-    void prefersTheOperatorsOwnCopy() throws IOException {
+    void findsAnAdapterOfTwoServicesAsAnAgent() throws IOException {
+        final Path both = adapter(own, "alpha", "other", "agent");
 
-        final Path mine = agent(own, "alpha");
-        agent(packaged, "alpha");
+        assertThat(new AgentDirectory(List.of(own)).executables()).containsExactly(both);
+    }
+
+    @Test
+    void doesNotTakeAnAdapterThatOffersNoAgent() throws IOException {
+        adapter(own, "alpha", "other");
+
+        assertThat(new AgentDirectory(List.of(own)).executables()).isEmpty();
+    }
+
+    @Test
+    void prefersTheOperatorsOwnCopy() throws IOException {
+        final Path mine = adapter(own, "alpha", "agent");
+        adapter(packaged, "alpha", "agent");
 
         assertThat(new AgentDirectory(List.of(own, packaged)).executables()).containsExactly(mine);
     }
 
     @Test
-    void namesThePackagedCopyItHides() throws IOException {
-
-        // Shadowing is silent, so a just-installed package looks like the one that runs.
-        agent(own, "alpha");
-        final Path theirs = agent(packaged, "alpha");
-
-        assertThat(new AgentDirectory(List.of(own, packaged)).shadowed()).containsExactly(theirs);
-    }
-
-    @Test
     void namesWhatRunsInsteadOfTheCopyItHides() throws IOException {
-
-        // "Not in use" is only half an answer. An operator looking at a binary that never runs
-        // needs the one that does, or the next question is where to look - and the pairing has to
-        // come from the class that implements the rule, or a caller matching them up would be a
-        // second implementation of "which copy is in use".
-        final Path mine = agent(own, "alpha");
-        final Path theirs = agent(packaged, "alpha");
+        final Path mine = adapter(own, "alpha", "agent");
+        final Path theirs = adapter(packaged, "alpha", "agent");
 
         assertThat(new AgentDirectory(List.of(own, packaged)).shadowedBy())
-                .containsExactly(java.util.Map.entry(theirs, mine));
+                .containsExactly(Map.entry(theirs, mine));
     }
 
     @Test
     void pairsNothingWhenNothingIsShadowed() throws IOException {
-
-        agent(own, "alpha");
-        agent(packaged, "beta");
+        adapter(own, "alpha", "agent");
+        adapter(packaged, "beta", "agent");
 
         assertThat(new AgentDirectory(List.of(own, packaged)).shadowedBy()).isEmpty();
     }
 
     @Test
-    void keepsTheOrderTheCopiesWereFoundIn() throws IOException {
+    void listsAnAdapterWhoseDescribeFailsWithItsRefusal() throws IOException {
+        final Path broken = Files.createDirectories(own.resolve("broken")).resolve("adapter");
+        Files.writeString(broken, "#!/bin/sh\necho nonsense\n");
+        Files.setPosixFilePermissions(broken, PosixFilePermissions.fromString("rwx------"));
 
-        // The order is the only thing that explains why one wins, so it is not the map's to discard
-        // - Map.copyOf would.
-        agent(own, "alpha");
-        agent(own, "beta");
-        final Path hiddenAlpha = agent(packaged, "alpha");
-        final Path hiddenBeta = agent(packaged, "beta");
+        final var found = new AgentDirectory(List.of(own)).found();
 
-        assertThat(new AgentDirectory(List.of(own, packaged)).shadowedBy().keySet())
-                .containsExactly(hiddenAlpha, hiddenBeta);
+        assertThat(found).singleElement().satisfies(each -> assertThat(each.usable()).isFalse());
+        assertThat(new AgentDirectory(List.of(own)).executables()).isEmpty();
     }
 
     @Test
-    void reportsNothingShadowedWhenTheNamesDiffer() throws IOException {
-
-        // A doctor that always claims something is shadowed teaches the operator to ignore it.
-        agent(own, "alpha");
-        agent(packaged, "beta");
-
-        assertThat(new AgentDirectory(List.of(own, packaged)).shadowed()).isEmpty();
-    }
-
-    @Test
-    void ignoresAFileThatIsNotExecutable() throws IOException {
-
-        // A directory the operator can write to is not a place to run whatever is lying in it.
-        Files.createFile(own.resolve(AgentDirectory.PREFIX + "alpha"));
+    void doesNotFindAProgramLeftInAnOldDirectory() throws IOException {
+        final Path old = Files.createDirectories(own.resolve("agents")).resolve("porelo-agent-x");
+        Files.writeString(old, "#!/bin/sh\n");
+        Files.setPosixFilePermissions(old, PosixFilePermissions.fromString("rwx------"));
 
         assertThat(new AgentDirectory(List.of(own)).executables()).isEmpty();
-        assertThat(new AgentDirectory(List.of(own)).shadowed()).isEmpty();
+        assertThat(new AgentDirectory(List.of(own.resolve("agents"))).executables()).isEmpty();
     }
 
     @Test
     void survivesALocationThatDoesNotExist() throws IOException {
-
-        final Path mine = agent(own, "alpha");
+        final Path mine = adapter(own, "alpha", "agent");
 
         assertThat(new AgentDirectory(List.of(own.resolve("absent"), own)).executables())
                 .containsExactly(mine);

@@ -115,9 +115,25 @@ public final class MachineReadiness {
      */
     private Probe transports() {
         final String name = "transports";
-        final java.util.Map<String, java.nio.file.Path> found =
-                context.paths().messaging().transportDirectory().byName();
-        if (found.isEmpty()) {
+        final java.util.List<org.fuin.porelo.wire.adapter.AdapterDirectory.Found> listed;
+        try {
+            listed = context.paths().messaging().transportDirectory().found();
+        } catch (final TransportDirectory.Unreadable ex) {
+            return Probe.degraded(
+                    name,
+                    org.fuin.porelo.wire.AdapterWords.shown(String.valueOf(ex.getMessage())),
+                    "make the directory a directory Porelo can read");
+        }
+        final java.util.Map<String, java.nio.file.Path> found = new java.util.LinkedHashMap<>();
+        final java.util.List<String> refusedAtDescribe = new java.util.ArrayList<>();
+        for (final org.fuin.porelo.wire.adapter.AdapterDirectory.Found each : listed) {
+            if (each.usable()) {
+                found.put(each.name(), each.executable());
+            } else {
+                refusedAtDescribe.add(each.name() + " is refused: " + each.refusal());
+            }
+        }
+        if (found.isEmpty() && refusedAtDescribe.isEmpty()) {
             return Probe.degraded(
                     name,
                     "none installed, so a message reaches no peer",
@@ -127,7 +143,7 @@ public final class MachineReadiness {
         final java.util.List<String> silent = new java.util.ArrayList<>();
         final java.util.List<String> exposing = new java.util.ArrayList<>();
         final java.util.List<String> described = new java.util.ArrayList<>();
-        final java.util.List<String> refused = new java.util.ArrayList<>();
+        final java.util.List<String> refused = new java.util.ArrayList<>(refusedAtDescribe);
         found.forEach(
                 (transport, executable) -> {
                     try {
@@ -872,6 +888,57 @@ public final class MachineReadiness {
     }
 
     /**
+     * The adapters refused, each once. Every known kind of service is asked, since a describe that
+     * reads and is named right can still name a contract or version of one kind Porelo does not
+     * speak.
+     */
+    private java.util.List<String[]> refusedAdapters(
+            final org.fuin.porelo.wire.adapter.AdapterDirectory adapters) {
+        final java.util.List<org.fuin.porelo.wire.adapter.AdapterDirectory.Found> all =
+                adapters.all(context.limits().machines(java.time.Duration.ofSeconds(10)));
+        final java.util.List<java.util.List<org.fuin.porelo.wire.adapter.AdapterDirectory.Found>>
+                answers = new java.util.ArrayList<>();
+        answers.add(all);
+        answers.add(
+                org.fuin.porelo.wire.adapter.AdapterDirectory.serving(
+                        all,
+                        org.fuin.porelo.agent.api.AgentDirectory.SERVICE,
+                        org.fuin.porelo.agent.api.AgentContracts.KNOWN));
+        answers.add(
+                org.fuin.porelo.wire.adapter.AdapterDirectory.serving(
+                        all,
+                        org.fuin.porelo.ecosystem.api.EcosystemContracts.BUILD_TOOL.name(),
+                        org.fuin.porelo.ecosystem.api.EcosystemContracts.KNOWN));
+        answers.add(
+                org.fuin.porelo.wire.adapter.AdapterDirectory.serving(
+                        all, TransportDirectory.SERVICE, TransportContracts.KNOWN));
+        answers.add(
+                org.fuin.porelo.wire.adapter.AdapterDirectory.serving(
+                        all,
+                        org.fuin.porelo.build.api.ForgeContracts.REVIEW.name(),
+                        java.util.List.of(org.fuin.porelo.build.api.ForgeContracts.REVIEW)));
+        answers.add(
+                org.fuin.porelo.wire.adapter.AdapterDirectory.serving(
+                        all,
+                        org.fuin.porelo.build.api.ForgeContracts.BUILD.name(),
+                        java.util.List.of(org.fuin.porelo.build.api.ForgeContracts.BUILD)));
+        final java.util.Map<String, String[]> byAdapter = new java.util.TreeMap<>();
+        for (final java.util.List<org.fuin.porelo.wire.adapter.AdapterDirectory.Found> answer :
+                answers) {
+            for (final org.fuin.porelo.wire.adapter.AdapterDirectory.Found found : answer) {
+                if (found.refusal() != null) {
+                    byAdapter.putIfAbsent(
+                            found.name(),
+                            new String[] {
+                                "not taken", found.executable().toString(), found.refusal()
+                            });
+                }
+            }
+        }
+        return new java.util.ArrayList<>(byAdapter.values());
+    }
+
+    /**
      * Returns what is installed and not used: each as its kind ({@code not used}, {@code not
      * taken}), the file, and why. The text and the JSON say the same list.
      *
@@ -884,32 +951,37 @@ public final class MachineReadiness {
         if (hooks != null) {
             hidden.add(new java.nio.file.Path[] {hooks, context.paths().binaryDirectory()});
         }
-        final org.fuin.porelo.agent.api.AgentDirectory agents =
-                context.paths().agents().agentDirectory();
-        final java.util.List<java.nio.file.Path> used = agents.executables();
-        for (final java.nio.file.Path shadowed : agents.shadowed()) {
-            used.stream()
-                    .filter(winner -> winner.getFileName().equals(shadowed.getFileName()))
-                    .findFirst()
-                    .ifPresent(winner -> hidden.add(new java.nio.file.Path[] {shadowed, winner}));
-        }
-        agents.hiddenDescriptions()
-                .forEach((loser, winner) -> hidden.add(new java.nio.file.Path[] {loser, winner}));
-        final java.util.List<org.fuin.porelo.agent.api.AgentDirectory.Description> refused =
-                agents.descriptions().stream()
-                        .filter(description -> description.refusal() != null)
-                        .toList();
+        final org.fuin.porelo.wire.adapter.AdapterDirectory adapters = context.paths().adapters();
         final java.util.List<String[]> notes = new java.util.ArrayList<>();
+        final java.util.List<String[]> refused = new java.util.ArrayList<>();
+        try {
+            adapters.shadowed()
+                    .forEach(
+                            (loser, winner) ->
+                                    hidden.add(new java.nio.file.Path[] {loser, winner}));
+            refused.addAll(refusedAdapters(adapters));
+        } catch (java.io.UncheckedIOException ex) {
+            // A directory that cannot be listed hides adapters; it is said, and the rest goes on.
+            refused.add(
+                    new String[] {
+                        "not taken",
+                        String.valueOf(
+                                ex.getMessage() == null
+                                        ? "an adapters directory"
+                                        : ex.getMessage().replaceFirst("^Cannot list ", "")),
+                        "cannot be listed: "
+                                + org.fuin.porelo.wire.AdapterWords.shown(
+                                        ex.getCause() == null
+                                                ? "" + ex.getMessage()
+                                                : String.valueOf(ex.getCause().getMessage()))
+                    });
+        }
         for (final java.nio.file.Path[] pair : hidden) {
             notes.add(new String[] {"not used", pair[0].toString(), "hidden by " + pair[1]});
         }
-        for (final org.fuin.porelo.agent.api.AgentDirectory.Description description : refused) {
-            notes.add(
-                    new String[] {
-                        "not taken",
-                        description.file().toString(),
-                        String.valueOf(description.refusal())
-                    });
+        notes.addAll(refused);
+        for (final String[] left : OldAdapterDirectories.left(context.paths())) {
+            notes.add(left);
         }
         return notes;
     }

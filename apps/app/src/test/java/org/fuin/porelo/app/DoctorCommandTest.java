@@ -9,7 +9,6 @@ import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import org.fuin.porelo.agent.api.AgentDirectory;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.AppArmorProfile;
@@ -30,7 +29,7 @@ class DoctorCommandTest {
     /**
      * An agent name that is not a real one - no name of a real agent may appear outside agents/.
      */
-    private static final String AGENT = AgentDirectory.PREFIX + "example";
+    private static final String AGENT = "example";
 
     private PoreloContext context(Path dir, Path hooks, Path packagedHooks, Path packagedAgents) {
         final XdgPaths xdg = XdgPaths.of(name -> null, dir);
@@ -56,8 +55,8 @@ class DoctorCommandTest {
      * @throws IOException If it cannot be written.
      */
     private static Path agent(Path directory) throws IOException {
-        Files.createDirectories(directory);
-        final Path file = Files.createFile(directory.resolve(AGENT));
+        final Path file = org.fuin.porelo.testing.Adapters.file(directory, AGENT);
+        Files.writeString(file, AgentFixture.describing(AGENT));
         assertThat(file.toFile().setExecutable(true)).isTrue();
         return file;
     }
@@ -378,10 +377,11 @@ class DoctorCommandTest {
     void saysWhenAnInstalledTransportDoesNotAnswer(@TempDir Path dir) throws java.io.IOException {
 
         final java.nio.file.Path transports =
-                dir.resolve("data").resolve("porelo").resolve("transports");
+                dir.resolve("data").resolve("porelo").resolve("adapters");
         java.nio.file.Files.createDirectories(transports);
-        final java.nio.file.Path adapter = transports.resolve(TransportDirectory.PREFIX + "local");
-        java.nio.file.Files.writeString(adapter, "#!/bin/sh\nexit 3\n");
+        final java.nio.file.Path adapter =
+                org.fuin.porelo.testing.Adapters.file(transports, "local");
+        java.nio.file.Files.writeString(adapter, TransportFixture.standIn(adapter) + "exit 3\n");
         java.nio.file.Files.setPosixFilePermissions(
                 adapter, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
         final XdgPaths xdg =
@@ -416,12 +416,12 @@ class DoctorCommandTest {
     @Test
     void showsEachTransportsServiceAndNamesOneItRefuses(@TempDir Path dir)
             throws java.io.IOException {
-        final java.nio.file.Path transports = dir.resolve("data/porelo/transports");
+        final java.nio.file.Path transports = dir.resolve("data/porelo/adapters");
         java.nio.file.Files.createDirectories(transports);
         for (final String transport : java.util.List.of("local", "old")) {
             final java.nio.file.Path adapter =
-                    transports.resolve(TransportDirectory.PREFIX + transport);
-            java.nio.file.Files.writeString(adapter, "#!/bin/sh\n");
+                    org.fuin.porelo.testing.Adapters.file(transports, transport);
+            java.nio.file.Files.writeString(adapter, TransportFixture.standIn(adapter) + "");
             java.nio.file.Files.setPosixFilePermissions(
                     adapter, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
         }
@@ -438,10 +438,10 @@ class DoctorCommandTest {
                 new PoreloContext(
                         new TransportTestRunner()
                                 .answering(
-                                        "local " + TransportTestRunner.HANDED + " describe",
+                                        "local/adapter " + TransportTestRunner.HANDED + " describe",
                                         "{" + TransportFixture.SERVICES + "\"scheme\":\"local\"}")
                                 .answering(
-                                        "old " + TransportTestRunner.HANDED + " describe",
+                                        "old/adapter " + TransportTestRunner.HANDED + " describe",
                                         "{\"scheme\":\"old\",\"poll\":true}"),
                         new PoreloPaths(xdg, dir.resolve("bin")),
                         arguments -> 0));
@@ -458,7 +458,7 @@ class DoctorCommandTest {
                             assertThat(probe.detail())
                                     .as("a describe naming no service is refused, by name")
                                     .contains("old is refused")
-                                    .contains("porelo-message-transport-old");
+                                    .contains("adapters/old/adapter");
                             assertThat(probe.detail())
                                     .as("the text starts with what it says, not a separator")
                                     .doesNotStartWith(";");
@@ -470,10 +470,10 @@ class DoctorCommandTest {
             throws java.io.IOException {
         // Harm: a program's own name steers the terminal or fills the line, and a refused program
         // that takes its secrets in its environment was not named as doing so.
-        final java.nio.file.Path transports = dir.resolve("data/porelo/transports");
+        final java.nio.file.Path transports = dir.resolve("data/porelo/adapters");
         java.nio.file.Files.createDirectories(transports);
-        final java.nio.file.Path adapter = transports.resolve(TransportDirectory.PREFIX + "old");
-        java.nio.file.Files.writeString(adapter, "#!/bin/sh\n");
+        final java.nio.file.Path adapter = org.fuin.porelo.testing.Adapters.file(transports, "old");
+        java.nio.file.Files.writeString(adapter, TransportFixture.standIn(adapter) + "");
         java.nio.file.Files.setPosixFilePermissions(
                 adapter, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
         final XdgPaths xdg =
@@ -489,7 +489,7 @@ class DoctorCommandTest {
                 new PoreloContext(
                         new TransportTestRunner()
                                 .answering(
-                                        "old " + TransportTestRunner.HANDED + " describe",
+                                        "old/adapter " + TransportTestRunner.HANDED + " describe",
                                         "{\"adapter\":\"\u001b]0;x\u0007"
                                                 + "y".repeat(4000)
                                                 + "\",\"scheme\":\"old\"}"),
@@ -516,12 +516,12 @@ class DoctorCommandTest {
     @Test
     void namesATransportThatTakesItsSecretsInItsEnvironment(@TempDir Path dir)
             throws java.io.IOException {
-        final java.nio.file.Path transports = dir.resolve("data/porelo/transports");
+        final java.nio.file.Path transports = dir.resolve("data/porelo/adapters");
         java.nio.file.Files.createDirectories(transports);
         for (final String transport : java.util.List.of("local", "room", "plain", "broken")) {
             final java.nio.file.Path adapter =
-                    transports.resolve(TransportDirectory.PREFIX + transport);
-            java.nio.file.Files.writeString(adapter, "#!/bin/sh\n");
+                    org.fuin.porelo.testing.Adapters.file(transports, transport);
+            java.nio.file.Files.writeString(adapter, TransportFixture.standIn(adapter) + "");
             java.nio.file.Files.setPosixFilePermissions(
                     adapter, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
         }
@@ -538,21 +538,23 @@ class DoctorCommandTest {
                 new PoreloContext(
                         new TransportTestRunner()
                                 .answering(
-                                        "local " + TransportTestRunner.HANDED + " describe",
+                                        "local/adapter " + TransportTestRunner.HANDED + " describe",
                                         "{"
                                                 + TransportFixture.SERVICES
                                                 + "\"scheme\":\"local\",\"lifecycle\":[\"setup\"]}")
                                 .answering(
-                                        "room " + TransportTestRunner.HANDED + " describe",
+                                        "room/adapter " + TransportTestRunner.HANDED + " describe",
                                         "{"
                                                 + TransportFixture.SERVICES
                                                 + "\"scheme\":\"room\",\"lifecycle\":[\"setup\"],"
                                                 + "\"secrets\":\"input\"}")
                                 .answering(
-                                        "plain " + TransportTestRunner.HANDED + " describe",
+                                        "plain/adapter " + TransportTestRunner.HANDED + " describe",
                                         "{" + TransportFixture.SERVICES + "\"scheme\":\"plain\"}")
                                 .failing(
-                                        "broken " + TransportTestRunner.HANDED + " describe",
+                                        "broken/adapter "
+                                                + TransportTestRunner.HANDED
+                                                + " describe",
                                         3,
                                         "no"),
                         new PoreloPaths(xdg, dir.resolve("bin")),
@@ -579,12 +581,12 @@ class DoctorCommandTest {
     @Test
     void namesAnOldTransportAndStaysOkWhenEveryTransportAnswers(@TempDir Path dir)
             throws java.io.IOException {
-        final java.nio.file.Path transports = dir.resolve("data/porelo/transports");
+        final java.nio.file.Path transports = dir.resolve("data/porelo/adapters");
         java.nio.file.Files.createDirectories(transports);
         for (final String transport : java.util.List.of("local", "room")) {
             final java.nio.file.Path adapter =
-                    transports.resolve(TransportDirectory.PREFIX + transport);
-            java.nio.file.Files.writeString(adapter, "#!/bin/sh\n");
+                    org.fuin.porelo.testing.Adapters.file(transports, transport);
+            java.nio.file.Files.writeString(adapter, TransportFixture.standIn(adapter) + "");
             java.nio.file.Files.setPosixFilePermissions(
                     adapter, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
         }
@@ -601,12 +603,12 @@ class DoctorCommandTest {
                 new PoreloContext(
                         new TransportTestRunner()
                                 .answering(
-                                        "local " + TransportTestRunner.HANDED + " describe",
+                                        "local/adapter " + TransportTestRunner.HANDED + " describe",
                                         "{"
                                                 + TransportFixture.SERVICES
                                                 + "\"scheme\":\"local\",\"lifecycle\":[\"setup\"]}")
                                 .answering(
-                                        "room " + TransportTestRunner.HANDED + " describe",
+                                        "room/adapter " + TransportTestRunner.HANDED + " describe",
                                         "{"
                                                 + TransportFixture.SERVICES
                                                 + "\"scheme\":\"room\",\"lifecycle\":[\"setup\"],"
@@ -633,10 +635,11 @@ class DoctorCommandTest {
 
         // The same chosen environment the message area starts it with: nothing of the caller's that
         // steers a helper, and a UTF-8 locale where the caller had none.
-        final java.nio.file.Path transports = dir.resolve("data/porelo/transports");
+        final java.nio.file.Path transports = dir.resolve("data/porelo/adapters");
         java.nio.file.Files.createDirectories(transports);
-        final java.nio.file.Path adapter = transports.resolve(TransportDirectory.PREFIX + "local");
-        java.nio.file.Files.writeString(adapter, "#!/bin/sh\nexit 0\n");
+        final java.nio.file.Path adapter =
+                org.fuin.porelo.testing.Adapters.file(transports, "local");
+        java.nio.file.Files.writeString(adapter, TransportFixture.standIn(adapter) + "exit 0\n");
         java.nio.file.Files.setPosixFilePermissions(
                 adapter, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
         final XdgPaths xdg =
@@ -715,7 +718,7 @@ class DoctorCommandTest {
                 doctor(context(dir, hooks, dir.resolve("libexec-hooks"), packagedAgents));
 
         assertThat(report).contains("hooks    " + hooks);
-        assertThat(report).contains("agents   " + dir.resolve(".local/share/porelo/agents"));
+        assertThat(report).contains("agents   " + dir.resolve(".local/share/porelo/adapters"));
         assertThat(report).contains("agents   " + packagedAgents);
     }
 
@@ -758,7 +761,7 @@ class DoctorCommandTest {
     void namesThePackagedAgentALocalBuildHides(@TempDir Path dir) throws IOException {
 
         // Found on a real machine: yesterday's build in the data directory, and nothing said so.
-        agent(dir.resolve(".local/share/porelo/agents"));
+        agent(dir.resolve(".local/share/porelo/adapters"));
         final Path packagedAgents = dir.resolve("libexec-agents");
         final Path theirs = agent(packagedAgents);
 
@@ -772,7 +775,140 @@ class DoctorCommandTest {
 
         assertThat(report).contains("not used " + theirs);
         assertThat(report)
-                .contains("hidden by " + dir.resolve(".local/share/porelo/agents").resolve(AGENT));
+                .contains(
+                        "hidden by " + dir.resolve(".local/share/porelo/adapters").resolve(AGENT));
+    }
+
+    @Test
+    void namesAProgramLeftInAnOldDirectoryWithTheCommandThatMovesIt(@TempDir Path dir)
+            throws IOException {
+
+        // Not found and not used: the doctor says where it belongs and moves nothing.
+        final Path old = dir.resolve(".local/share/porelo/agents");
+        Files.createDirectories(old);
+        final Path left = Files.createFile(old.resolve("porelo-agent-" + AGENT));
+        assertThat(left.toFile().setExecutable(true)).isTrue();
+        final Path target = dir.resolve(".local/share/porelo/adapters").resolve(AGENT);
+
+        final String report =
+                doctor(
+                        context(
+                                dir,
+                                dir.resolve("bin"),
+                                dir.resolve("libexec-hooks"),
+                                dir.resolve("libexec-adapters")));
+
+        assertThat(report).contains("not used " + left);
+        assertThat(report).contains("mkdir -p -m 755 '" + target + "'");
+        assertThat(report).contains("mv '" + left + "' '" + target.resolve("adapter") + "'");
+        assertThat(left).as("nothing is moved").exists();
+        assertThat(target).doesNotExist();
+    }
+
+    @Test
+    void listsAnAdapterWhoseDescribeFailsWithItsRefusal(@TempDir Path dir) throws IOException {
+
+        final Path broken =
+                org.fuin.porelo.testing.Adapters.install(
+                        dir.resolve(".local/share/porelo/adapters"),
+                        "broken",
+                        "#!/bin/sh\necho not a describe\n");
+
+        final String report =
+                doctor(
+                        context(
+                                dir,
+                                dir.resolve("bin"),
+                                dir.resolve("libexec-hooks"),
+                                dir.resolve("libexec-adapters")));
+
+        assertThat(report).contains("not taken " + broken);
+    }
+
+    @Test
+    void namesAnAdapterWhoseDirectoryIsNamedOtherwiseThanItDescribesItself(@TempDir Path dir)
+            throws IOException {
+
+        final Path other =
+                org.fuin.porelo.testing.Adapters.install(
+                        dir.resolve(".local/share/porelo/adapters"),
+                        "other",
+                        "#!/bin/sh\ncat <<'EOF'\n{\"adapter\":\"named\",\"services\":[]}\nEOF\n");
+
+        final String report =
+                doctor(
+                        context(
+                                dir,
+                                dir.resolve("bin"),
+                                dir.resolve("libexec-hooks"),
+                                dir.resolve("libexec-adapters")));
+
+        assertThat(report).contains("not taken " + other).contains("'named'").contains("'other'");
+    }
+
+    @Test
+    void namesAnAdapterWhoseServiceNamesAContractVersionPoreloDoesNotSpeak(@TempDir Path dir)
+            throws IOException {
+
+        // Only asking each known service shows this: the describe itself parses and is named
+        // right.
+        final Path future =
+                org.fuin.porelo.testing.Adapters.install(
+                        dir.resolve(".local/share/porelo/adapters"),
+                        "future",
+                        "#!/bin/sh\ncat <<'EOF'\n"
+                                + "{\"adapter\":\"future\",\"services\":[{\"name\":\"agent\","
+                                + "\"contract\":\"Agent\",\"version\":99,"
+                                + "\"functions\":[\"definition\"],\"credentialKinds\":[\"api-key\"]}]}\n"
+                                + "EOF\n");
+
+        final String report =
+                doctor(
+                        context(
+                                dir,
+                                dir.resolve("bin"),
+                                dir.resolve("libexec-hooks"),
+                                dir.resolve("libexec-adapters")));
+
+        assertThat(report).contains("not taken " + future).contains("99");
+    }
+
+    @Test
+    void namesAnAdapterDirectoryThatCannotBeListedAndGoesOn(@TempDir Path dir) throws IOException {
+
+        final Path root = dir.resolve(".local/share/porelo/adapters");
+        Files.createDirectories(root.getParent());
+        Files.writeString(root, "a file where the directory belongs");
+
+        final String report =
+                doctor(
+                        context(
+                                dir,
+                                dir.resolve("bin"),
+                                dir.resolve("libexec-hooks"),
+                                dir.resolve("libexec-adapters")));
+
+        assertThat(report).contains("not taken " + root).contains("cannot be listed");
+    }
+
+    @Test
+    void namesAnAdapterTheAccountHasThatIsNotExecutable(@TempDir Path dir) throws IOException {
+
+        final Path file =
+                org.fuin.porelo.testing.Adapters.install(
+                        dir.resolve(".local/share/porelo/adapters"), "quiet", "#!/bin/sh\n");
+        Files.setPosixFilePermissions(
+                file, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+
+        final String report =
+                doctor(
+                        context(
+                                dir,
+                                dir.resolve("bin"),
+                                dir.resolve("libexec-hooks"),
+                                dir.resolve("libexec-adapters")));
+
+        assertThat(report).contains("not taken " + file).contains("not executable");
     }
 
     @Test

@@ -128,17 +128,29 @@ public class InstalledAgent implements AutoCloseable {
      * @return The path.
      */
     static Path socketFor(final Path executable, final Path socketDirectory) {
-        // A described agent's binary has a name of its own ("stub"); the prefix makes every
-        // lookup's socket one that lookupOf reads back and a prune can tell from a task's.
-        final String binary = String.valueOf(executable.getFileName());
+        // The adapter's directory names it; the prefix makes every lookup's socket one that
+        // lookupOf reads back and a prune can tell from a task's.
+        final Path directory = executable.getParent();
+        final String binary =
+                directory == null
+                        ? String.valueOf(executable.getFileName())
+                        : String.valueOf(directory.getFileName());
         return socketDirectory.resolve(
-                (binary.startsWith(AgentDirectory.PREFIX) ? binary : AgentDirectory.PREFIX + binary)
+                LOOKUP_PREFIX
+                        + binary
                         + "-"
                         + ProcessHandle.current().pid()
                         + "-"
                         + LOOKUPS.incrementAndGet()
                         + ".sock");
     }
+
+    /**
+     * What the name of a lookup's socket starts with. It names a socket file in the runtime
+     * directory, not an adapter: the prune of leftover sockets reads the process id out of names of
+     * this shape, so it is kept apart from where adapters are found.
+     */
+    static final String LOOKUP_PREFIX = "porelo-agent-";
 
     /** Counts the lookups of this process, so each has a socket of its own. */
     private static final java.util.concurrent.atomic.AtomicLong LOOKUPS =
@@ -161,7 +173,7 @@ public class InstalledAgent implements AutoCloseable {
     /** What {@link #socketFor} names a socket: the agent binary, the pid, the lookup's count. */
     private static final java.util.regex.Pattern LOOKUP_SOCKET =
             java.util.regex.Pattern.compile(
-                    java.util.regex.Pattern.quote(AgentDirectory.PREFIX)
+                    java.util.regex.Pattern.quote(LOOKUP_PREFIX)
                             + "[^/]+-([1-9][0-9]{0,17})-[1-9][0-9]{0,17}\\.sock");
 
     /**
@@ -538,7 +550,7 @@ public class InstalledAgent implements AutoCloseable {
     static org.fuin.porelo.wire.adapter.AdapterDescription checkedDescription(
             Path executable, Map<String, Object> answer) {
         return org.fuin.porelo.wire.adapter.AdapterDescription.parse(answer, executable.toString())
-                .checked(AgentContracts.KNOWN);
+                .checkedFor(AgentDirectory.SERVICE, AgentContracts.KNOWN);
     }
 
     /** Refuses an unadvertised function before invoking the supplied call. */

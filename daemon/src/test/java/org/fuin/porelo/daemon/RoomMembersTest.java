@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.PoreloContext;
 import org.fuin.porelo.app.PoreloPaths;
-import org.fuin.porelo.app.TransportDirectory;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.varlink.VarlinkClient;
@@ -48,7 +47,7 @@ class RoomMembersTest {
     void aMissingTransportHasItsOwnError() throws Exception {
         // Missing software must not be displayed as a room that nobody joined.
         final PoreloContext context = context();
-        Files.delete(dir.resolve("data/porelo/transports/" + TransportDirectory.PREFIX + "room"));
+        Files.delete(dir.resolve("data/porelo/adapters/room/adapter"));
 
         error(context, "NoTransport");
     }
@@ -300,9 +299,9 @@ class RoomMembersTest {
                         dir);
         final PoreloContext context =
                 new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0);
-        final Path transports = Files.createDirectories(dir.resolve("data/porelo/transports"));
-        final Path executable =
-                Files.writeString(transports.resolve(TransportDirectory.PREFIX + "room"), "");
+        final Path transports = Files.createDirectories(dir.resolve("data/porelo/adapters"));
+        final Path room = org.fuin.porelo.testing.Adapters.file(transports, "room");
+        final Path executable = Files.writeString(room, TransportFixture.standIn(room));
         assertThat(executable.toFile().setExecutable(true))
                 .as("fixture transport is executable")
                 .isTrue();

@@ -126,8 +126,9 @@ class PullRequestReviewTest {
 
     @Test
     void theAnswersAreReplacedWholeFromStandardInput() throws Exception {
-        Files.createDirectories(home.resolve("data/porelo/builds"));
-        Files.writeString(home.resolve("data/porelo/builds/" + ForgeStub.answersFile()), "old");
+        Files.createDirectories(home.resolve("data/porelo/adapters/stub-forge"));
+        Files.writeString(
+                home.resolve("data/porelo/adapters/stub-forge/" + ForgeStub.answersFile()), "old");
 
         final ProcessBuilder builder =
                 new ProcessBuilder("sh", "-c", ForgeStub.writeCommand(ForgeStub.answersFile()))
@@ -139,10 +140,10 @@ class PullRequestReviewTest {
         assertThat(process.waitFor(30, TimeUnit.SECONDS)).as("the write ended").isTrue();
 
         assertThat(process.exitValue()).as("the write's exit").isZero();
-        assertThat(home.resolve("data/porelo/builds/" + ForgeStub.answersFile()))
+        assertThat(home.resolve("data/porelo/adapters/stub-forge/" + ForgeStub.answersFile()))
                 .as("the answers after the write")
                 .hasContent("new answers");
-        try (var left = Files.list(home.resolve("data/porelo/builds"))) {
+        try (var left = Files.list(home.resolve("data/porelo/adapters/stub-forge"))) {
             assertThat(left.map(path -> path.getFileName().toString()))
                     .as("what the write left beside the answers")
                     .containsExactly(ForgeStub.answersFile());

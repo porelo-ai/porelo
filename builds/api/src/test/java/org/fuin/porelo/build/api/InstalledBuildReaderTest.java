@@ -263,14 +263,14 @@ class InstalledBuildReaderTest {
             throws IOException {
         final Path own = Files.createDirectories(directory.resolve("own"));
         final Path packaged = Files.createDirectories(directory.resolve("packaged"));
-        executable(packaged.resolve("fake"), "exit 0");
+        executable(packaged.resolve("fake").resolve("adapter"), "exit 0");
 
         assertThat(InstalledBuildReader.find("fake", List.of(own, packaged)))
-                .isEqualTo(packaged.resolve("fake"));
-        executable(own.resolve("fake"), "exit 0");
+                .isEqualTo(packaged.resolve("fake").resolve("adapter"));
+        executable(own.resolve("fake").resolve("adapter"), "exit 0");
         assertThat(InstalledBuildReader.find("fake", List.of(own, packaged)))
                 .as("the account's own first")
-                .isEqualTo(own.resolve("fake"));
+                .isEqualTo(own.resolve("fake").resolve("adapter"));
         assertThatThrownBy(() -> InstalledBuildReader.find("github", List.of(own, packaged)))
                 .isInstanceOf(BuildReaderException.class)
                 .hasMessageContaining("No build reader for 'github'")
@@ -613,8 +613,21 @@ class InstalledBuildReaderTest {
     }
 
     private static Path executable(final Path file, final String body) throws IOException {
+        Files.createDirectories(file.getParent());
+        Files.setPosixFilePermissions(
+                file.getParent(), PosixFilePermissions.fromString("rwx------"));
         Files.writeString(file, "#!/bin/sh\n" + body + "\n");
         Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwx------"));
         return file;
+    }
+
+    @Test
+    void aDirectoryThatExistsAndCannotBeListedIsSaidInTheReadersOwnException() throws IOException {
+        final Path root = directory.resolve("adapters");
+        Files.writeString(root, "a file where the directory belongs");
+
+        assertThatThrownBy(() -> InstalledBuildReader.find("github", List.of(root)))
+                .isInstanceOf(BuildReaderException.class)
+                .hasMessageContaining("Cannot list " + root);
     }
 }

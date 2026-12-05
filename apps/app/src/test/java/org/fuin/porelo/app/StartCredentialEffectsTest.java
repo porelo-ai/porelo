@@ -41,10 +41,11 @@ class StartCredentialEffectsTest {
                                         dir),
                                 dir.resolve("bin")),
                         args -> 0);
-        final Path agents = Files.createDirectories(context.paths().xdg().data().resolve("agents"));
+        final Path agents =
+                Files.createDirectories(context.paths().xdg().data().resolve("adapters"));
         final Path definition = agents.resolve(AGENT + ".yaml");
         Files.copy(FixtureAgent.definition(), definition);
-        final Path executable = agents.resolve("porelo-agent-stub");
+        final Path executable = org.fuin.porelo.testing.Adapters.file(agents, AGENT);
         Files.writeString(
                 executable,
                 "#!/bin/sh\n: > '"
@@ -196,7 +197,7 @@ class StartCredentialEffectsTest {
         // A resume must not repair hooks or enroll conversations before learning its saved tokens
         // are locked.
         final PoreloContext context = context();
-        Files.delete(context.paths().xdg().data().resolve("agents/porelo-agent-stub"));
+        Files.delete(context.paths().xdg().data().resolve("adapters/" + AGENT + "/adapter"));
         final TaskLaunch launch = launch(context);
         stoppedTask(context);
         final Path saved =
@@ -243,7 +244,7 @@ class StartCredentialEffectsTest {
         // Refused for a missing credential instead, a person stores a key and still cannot get
         // the task back.
         final PoreloContext context = context();
-        Files.delete(context.paths().xdg().data().resolve("agents/porelo-agent-stub"));
+        Files.delete(context.paths().xdg().data().resolve("adapters/" + AGENT + "/adapter"));
         final TaskLaunch launch = launch(context);
         stoppedTask(context);
         final Path saved =
@@ -292,7 +293,7 @@ class StartCredentialEffectsTest {
     void anAuthorizedOtherGrantDoesNotRefuseTheStart() throws Exception {
         // An already-authorized grant must not block work or cause another authorization.
         final PoreloContext context = context().asking(shown -> "test passphrase".toCharArray());
-        Files.delete(context.paths().xdg().data().resolve("agents/porelo-agent-stub"));
+        Files.delete(context.paths().xdg().data().resolve("adapters/" + AGENT + "/adapter"));
         final Path project = dir.resolve("project.yml");
         Files.writeString(
                 project,
@@ -360,7 +361,7 @@ class StartCredentialEffectsTest {
         // Found on main's legs on 2026-11-10: the earlier check said the vault lacked it, where
         // the launch and CanStart name the undeclared destination.
         final PoreloContext context = context();
-        Files.delete(context.paths().xdg().data().resolve("agents/porelo-agent-stub"));
+        Files.delete(context.paths().xdg().data().resolve("adapters/" + AGENT + "/adapter"));
         final Path project = dir.resolve("project.yml");
         Files.writeString(
                 project,
@@ -402,7 +403,7 @@ class StartCredentialEffectsTest {
         // Found on main's legs on 2026-11-10: the earlier check refused without raising the
         // question every interface sees.
         final PoreloContext context = context().asking(shown -> "test passphrase".toCharArray());
-        Files.delete(context.paths().xdg().data().resolve("agents/porelo-agent-stub"));
+        Files.delete(context.paths().xdg().data().resolve("adapters/" + AGENT + "/adapter"));
         final Path project = dir.resolve("project.yml");
         Files.writeString(
                 project,
@@ -472,7 +473,7 @@ class StartCredentialEffectsTest {
         // A repository-added credential must not bypass the early refusal or wait on an unrelated
         // login.
         final PoreloContext context = context();
-        Files.delete(context.paths().xdg().data().resolve("agents/porelo-agent-stub"));
+        Files.delete(context.paths().xdg().data().resolve("adapters/" + AGENT + "/adapter"));
         final Path checkout = Files.createDirectories(dir.resolve("checkout"));
         Files.writeString(checkout.resolve("porelo.yml"), "credentials: {builds: elsewhere}\n");
         final DefaultProject defaults = new DefaultProject(context);
@@ -518,7 +519,7 @@ class StartCredentialEffectsTest {
     void anUnknownAgentIsAnOrdinaryRefusal() throws Exception {
         // A caller error must not turn into an unexpected failure and exit 70.
         final PoreloContext context = context();
-        Files.delete(context.paths().xdg().data().resolve("agents/porelo-agent-stub"));
+        Files.delete(context.paths().xdg().data().resolve("adapters/" + AGENT + "/adapter"));
         final TaskLaunch launch = launch(context);
         org.assertj.core.api.Assertions.assertThatCode(
                         () ->
@@ -544,7 +545,7 @@ class StartCredentialEffectsTest {
         // An absent adapter must not hide a recorded provider credential the resumed task still
         // needs.
         final PoreloContext context = context();
-        Files.delete(context.paths().xdg().data().resolve("agents/porelo-agent-stub"));
+        Files.delete(context.paths().xdg().data().resolve("adapters/" + AGENT + "/adapter"));
         final TaskLaunch launch = launch(context);
         stoppedTask(context);
         new TaskProfile(
@@ -580,7 +581,7 @@ class StartCredentialEffectsTest {
     void aStoredRecordedProviderCredentialAllowsResumeWithoutAnInstalledAgent() throws Exception {
         // Removing a host adapter must not strand an existing container whose credential is ready.
         final PoreloContext context = context().asking(shown -> "test passphrase".toCharArray());
-        Files.delete(context.paths().xdg().data().resolve("agents/porelo-agent-stub"));
+        Files.delete(context.paths().xdg().data().resolve("adapters/" + AGENT + "/adapter"));
         final TaskLaunch launch = launch(context);
         stoppedTask(context);
         new TaskProfile(

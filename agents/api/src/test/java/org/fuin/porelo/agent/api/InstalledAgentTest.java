@@ -43,7 +43,7 @@ class InstalledAgentTest {
         // Named after the daemon's pid alone, two lookups at once - a task starting while another
         // start is checked - shared one path: the second adapter found the first one's socket live
         // and exited, and the lookup listed no agent at all.
-        final Path executable = Path.of("/usr/libexec/porelo/agents/porelo-agent-claude");
+        final Path executable = Path.of("/usr/libexec/porelo/adapters/claude/adapter");
         final Path directory = Path.of("/run/user/1000/porelo");
 
         assertThat(InstalledAgent.socketFor(executable, directory))
@@ -62,18 +62,19 @@ class InstalledAgentTest {
         // and must never take a task's runtime directory for one.
         final Path socket =
                 InstalledAgent.socketFor(
-                        Path.of("/usr/libexec/porelo/agents/porelo-agent-claude"),
+                        Path.of("/usr/libexec/porelo/adapters/claude/adapter"),
                         Path.of("/run/user/1000/porelo"));
 
         assertThat(InstalledAgent.lookupOf(socket.getFileName().toString()))
                 .as("the pid read back is this process's, which made the name")
                 .hasValue(ProcessHandle.current().pid());
         assertThat(InstalledAgent.lookupOf("porelo-agent-pi-1951100-5.sock")).hasValue(1951100L);
-        // An agent described in agents.d runs a binary under a name of its own, such as "stub".
+        // An agent's file is always named "adapter"; its directory names it.
         assertThat(
                         InstalledAgent.lookupOf(
                                 InstalledAgent.socketFor(
-                                                Path.of("/usr/lib/porelo-agent-stub/stub"),
+                                                Path.of(
+                                                        "/usr/libexec/porelo/adapters/stub/adapter"),
                                                 Path.of("/run/user/1000/porelo"))
                                         .getFileName()
                                         .toString()))
@@ -97,9 +98,11 @@ class InstalledAgentTest {
     }
 
     private static Path adapter(Path dir, String name, String script) throws java.io.IOException {
-        final Path file =
-                java.nio.file.Files.createDirectories(dir.resolve("agents"))
-                        .resolve(AgentDirectory.PREFIX + name);
+        final Path folder =
+                java.nio.file.Files.createDirectories(dir.resolve("agents").resolve(name));
+        java.nio.file.Files.setPosixFilePermissions(
+                folder, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        final Path file = folder.resolve("adapter");
         java.nio.file.Files.writeString(file, "#!/bin/sh\n" + script + "\n");
         java.nio.file.Files.setPosixFilePermissions(
                 file, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
@@ -180,7 +183,7 @@ class InstalledAgentTest {
                         new AgentDirectory(java.util.List.of(dir.resolve("agents"))),
                         dir.resolve("run"));
 
-        assertThat(agents.failures()).containsKey(AgentDirectory.PREFIX + "broken");
+        assertThat(agents.failures()).containsKey("broken");
         assertThat(
                         java.nio.file.Files.list(
                                 java.nio.file.Files.createDirectories(dir.resolve("run"))))
@@ -329,15 +332,20 @@ class InstalledAgentTest {
         said.put("Definition", java.util.Map.of("definition", definition));
         final Path answers = dir.resolve(name + ".json");
         java.nio.file.Files.writeString(answers, org.fuin.porelo.wire.Json.write(said));
-        final Path file =
-                java.nio.file.Files.createDirectories(dir.resolve("agents"))
-                        .resolve(AgentDirectory.PREFIX + name);
+        final Path folder =
+                java.nio.file.Files.createDirectories(dir.resolve("agents").resolve(name));
+        java.nio.file.Files.setPosixFilePermissions(
+                folder, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        final Path file = folder.resolve("adapter");
         java.nio.file.Files.writeString(
                 file,
                 """
                 #!/usr/bin/python3
                 import json, os, socket, sys
                 answers = json.load(open("%s"))
+                if len(sys.argv) > 1 and sys.argv[1] == "describe":
+                    print(json.dumps(answers["Describe"]))
+                    sys.exit(0)
                 path = sys.argv[-1]
                 if os.path.exists(path):
                     os.unlink(path)

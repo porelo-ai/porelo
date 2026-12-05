@@ -35,9 +35,22 @@ class ReviewOpenPartsTest {
 
     private static void installed(final PoreloContext context, final String name)
             throws IOException {
-        final Path builds = Files.createDirectories(context.paths().xdg().data().resolve("builds"));
-        final Path adapter = builds.resolve(name);
-        Files.writeString(adapter, "#!/bin/sh\nexit 0\n");
+        final Path adapter =
+                org.fuin.porelo.testing.Adapters.file(
+                        context.paths().xdg().data().resolve("adapters"), name);
+        final var described =
+                org.fuin.porelo.wire.adapter.AdapterDescription.of(
+                        name,
+                        java.util.List.of(),
+                        org.fuin.porelo.wire.adapter.AdapterDescription.Service.of(
+                                org.fuin.porelo.build.api.ForgeContracts.REVIEW,
+                                java.util.List.of("token"),
+                                "read"));
+        Files.writeString(
+                adapter,
+                "#!/bin/sh\ncat <<'DESCRIPTION'\n"
+                        + org.fuin.porelo.wire.Json.write(described.asMap())
+                        + "\nDESCRIPTION\n");
         Files.setPosixFilePermissions(adapter, PosixFilePermissions.fromString("rwx------"));
     }
 

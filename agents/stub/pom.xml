@@ -28,7 +28,7 @@
              the real agents live elsewhere. The package is never published: only its binary goes
              up, to a repository of its own, and into no package index. -->
         <agent.package.skip>false</agent.package.skip>
-        <!-- Packaged as a vendor's agent is: /usr/lib/porelo-agent-stub/stub, found by agents.d/stub.yaml alone. -->
+        <!-- Packaged as any adapter is: /usr/libexec/porelo/adapters/stub/adapter. -->
         <agent.name>stub</agent.name>
     </properties>
 

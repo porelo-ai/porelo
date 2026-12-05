@@ -6,7 +6,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
-import java.util.List;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.build.api.Build;
 import org.fuin.porelo.build.api.ForgeAccess;
@@ -141,12 +140,7 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
         final Path state = paths.containerState(container);
         final Path executable;
         try {
-            executable =
-                    InstalledBuildReader.find(
-                            forge,
-                            List.of(
-                                    context.paths().xdg().data().resolve("builds"),
-                                    PoreloPaths.packaged(InstalledBuildReader.PACKAGED)));
+            executable = InstalledBuildReader.find(forge, context.paths().adapters().roots());
         } catch (RuntimeException ex) {
             err.println("porelo: " + ex.getMessage());
             said(paths, String.valueOf(ex.getMessage()));
@@ -310,11 +304,7 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
     private @Nullable PullRequest projectPullRequest(final String name, final Path state) {
         final var instance = BuildTarget.reviewInstance(context, upstream, container);
         final Path executable =
-                InstalledBuildReader.find(
-                        instance.adapter(),
-                        List.of(
-                                context.paths().xdg().data().resolve("builds"),
-                                PoreloPaths.packaged(InstalledBuildReader.PACKAGED)));
+                InstalledBuildReader.find(instance.adapter(), context.paths().adapters().roots());
         try (ReviewSide side =
                 new ReviewSide(
                         () -> new ReviewAdapter(executable, instance.adapter()),

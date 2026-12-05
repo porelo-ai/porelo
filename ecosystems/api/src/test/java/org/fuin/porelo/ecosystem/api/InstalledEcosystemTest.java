@@ -199,7 +199,7 @@ class InstalledEcosystemTest {
     @Test
     void aPluginThatNeverSaysItIsReadyIsGivenUpOnAtTheLimitUnderTheMachinesFactor()
             throws IOException {
-        final Path executable = executable(directory.resolve("fake"), "sleep 600");
+        final Path executable = executable(directory.resolve("fake/adapter"), "sleep 600");
         final long started = System.nanoTime();
 
         assertThatThrownBy(
@@ -215,7 +215,8 @@ class InstalledEcosystemTest {
 
     @Test
     void saysWhatAPluginSaidThatEndedWithoutBecomingReady() throws IOException {
-        final Path executable = executable(directory.resolve("fake"), "echo 'no idea'; exit 3");
+        final Path executable =
+                executable(directory.resolve("fake/adapter"), "echo 'no idea'; exit 3");
         assertThatThrownBy(() -> new InstalledEcosystem(executable, run()))
                 .isInstanceOf(EcosystemException.class)
                 .hasMessageContaining("exited without becoming ready")
@@ -464,7 +465,8 @@ class InstalledEcosystemTest {
 
     @Test
     void aPluginIsStartedWithTheFactorsItsStarterHolds() throws IOException {
-        final Path executable = executable(directory.resolve("fake"), "echo \"$@\"; exit 3");
+        final Path executable =
+                executable(directory.resolve("fake/adapter"), "echo \"$@\"; exit 3");
         assertThatThrownBy(
                         () ->
                                 new InstalledEcosystem(
@@ -627,7 +629,7 @@ class InstalledEcosystemTest {
                         () ->
                                 new InstalledEcosystem(
                                         executable(
-                                                directory.resolve("fake"),
+                                                directory.resolve("fake/adapter"),
                                                 "printf 'said \\033[31mred\\007\\n'; exit 3"),
                                         run())),
                 "said");
@@ -1087,7 +1089,10 @@ class InstalledEcosystemTest {
      * reads the line, and the arguments are in a file since the line's length is limited.
      */
     private Path withoutAShell(final String name, final Class<?> main) throws IOException {
-        final Path bin = Files.createDirectories(directory.resolve("bin-" + System.nanoTime()));
+        final Path bin =
+                Files.createDirectories(
+                        directory.resolve("bin-" + System.nanoTime()).resolve(name));
+        Files.setPosixFilePermissions(bin, PosixFilePermissions.fromString("rwx------"));
         final Path arguments =
                 Files.writeString(
                         bin.resolve("arguments"),
@@ -1096,7 +1101,7 @@ class InstalledEcosystemTest {
                                 + "\"\n"
                                 + main.getName()
                                 + "\n");
-        final Path file = bin.resolve(name);
+        final Path file = bin.resolve("adapter");
         Files.writeString(
                 file,
                 "#!/usr/bin/env -S "
@@ -1112,12 +1117,12 @@ class InstalledEcosystemTest {
         return named("fake", FakeEcosystem.class);
     }
 
-    /** The plugin's file name is what it must call itself, as it is once installed. */
+    /** The plugin's directory name is what it must call itself, as it is once installed. */
     private Path named(final String name, final Class<?> main, final String... more)
             throws IOException {
         return executable(
-                Files.createDirectories(directory.resolve("bin-" + System.nanoTime()))
-                        .resolve(name),
+                Files.createDirectories(directory.resolve("bin-" + System.nanoTime()).resolve(name))
+                        .resolve("adapter"),
                 "exec '"
                         + Path.of(System.getProperty("java.home"), "bin", "java")
                         + "' -cp '"
@@ -1129,6 +1134,9 @@ class InstalledEcosystemTest {
     }
 
     private static Path executable(final Path file, final String body) throws IOException {
+        Files.createDirectories(file.getParent());
+        Files.setPosixFilePermissions(
+                file.getParent(), PosixFilePermissions.fromString("rwx------"));
         Files.writeString(file, "#!/bin/sh\n" + body + "\n");
         Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwx------"));
         return file;

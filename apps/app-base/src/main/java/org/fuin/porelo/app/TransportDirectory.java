@@ -1,46 +1,40 @@
 package org.fuin.porelo.app;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Comparator;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Stream;
+import org.fuin.porelo.wire.adapter.AdapterDirectory;
 import org.jspecify.annotations.Nullable;
 
 /**
  * The transports installed on this machine.
  *
  * <p>A transport carries a message from one task's mailbox to another's. It is a package rather
- * than something Porelo knows about: the same shape agents already have, for the same reason - what
- * a transport is called, what it can do and what it reaches is the transport's own business, and
- * Porelo branches on what it answers rather than on its name.
+ * than something Porelo knows about: what a transport is called, what it can do and what it reaches
+ * is the transport's own business, and Porelo branches on what it answers rather than on its name.
  *
- * <p><strong>Found by name and executed, never read.</strong> A directory an operator can write to
- * is not a place to run whatever happens to be lying in it, so a candidate has to carry the prefix,
- * be a regular file, and be executable - the same three tests the agent directory makes.
+ * <p><strong>Found as any adapter is.</strong> A transport is an adapter in a directory of its own,
+ * {@code adapters/<name>/adapter}, that describes a {@code transport} service; the finder runs only
+ * that file and reads nothing else in its directory.
  */
 public class TransportDirectory {
 
-    /** What an adapter's file name starts with. */
-    public static final String PREFIX = "porelo-message-transport-";
+    /** The service a transport describes. */
+    public static final String SERVICE = "transport";
 
-    /** Where packages install adapters. */
-    public static final Path PACKAGED = Path.of("/usr/libexec/porelo/transports");
+    private static final Duration WAIT = Duration.ofSeconds(10);
 
-    private final List<Path> locations;
+    private final AdapterDirectory adapters;
 
     /**
      * Constructor with the directories to look in, nearest first.
      *
-     * @param locations Directories, which need not exist.
+     * @param locations The {@code adapters} directories, which need not exist.
      */
     public TransportDirectory(final List<Path> locations) {
-        this.locations = List.copyOf(locations);
+        this.adapters = new AdapterDirectory(locations);
     }
 
     /**
@@ -50,7 +44,7 @@ public class TransportDirectory {
      * @return Directory.
      */
     public static TransportDirectory standard(final Path dataHome) {
-        return new TransportDirectory(List.of(dataHome.resolve("transports"), PACKAGED));
+        return new TransportDirectory(AdapterDirectory.standard(dataHome).roots());
     }
 
     /**
@@ -59,11 +53,40 @@ public class TransportDirectory {
      * @return Directories, nearest first.
      */
     public List<Path> locations() {
-        return locations;
+        return adapters.roots();
     }
 
     /**
-     * Returns every adapter, by the name that follows the prefix.
+     * Returns the adapters that describe a transport service, refused ones with their refusal.
+     *
+     * @return One per name, sorted.
+     */
+    public List<AdapterDirectory.Found> found() {
+        try {
+            return adapters.serving(SERVICE, TransportContracts.KNOWN, WAIT);
+        } catch (java.io.UncheckedIOException ex) {
+            throw new Unreadable(String.valueOf(ex.getMessage()), ex);
+        }
+    }
+
+    /** A directory that exists and cannot be listed, so transports in it may be hidden. */
+    public static final class Unreadable extends IllegalStateException {
+
+        private static final long serialVersionUID = 1L;
+
+        /**
+         * Constructor.
+         *
+         * @param message Which directory, and that it cannot be listed.
+         * @param cause Why.
+         */
+        public Unreadable(final String message, final Throwable cause) {
+            super(message, cause);
+        }
+    }
+
+    /**
+     * Returns every usable transport, by its adapter's name.
      *
      * <p>An adapter in a nearer directory shadows a packaged one of the same name, so an operator
      * can try one of their own without removing what a package installed.
@@ -72,22 +95,18 @@ public class TransportDirectory {
      */
     public Map<String, Path> byName() {
         final Map<String, Path> found = new LinkedHashMap<>();
-        for (final Path location : locations) {
-            for (final Path candidate : candidates(location)) {
-                found.putIfAbsent(name(candidate), candidate);
+        for (final AdapterDirectory.Found each : found()) {
+            if (each.usable()) {
+                found.put(each.name(), each.executable());
             }
         }
-        final Map<String, Path> ordered = new LinkedHashMap<>();
-        found.entrySet().stream()
-                .sorted(Map.Entry.comparingByKey())
-                .forEach(entry -> ordered.put(entry.getKey(), entry.getValue()));
-        return ordered;
+        return found;
     }
 
     /**
      * Returns the adapter for one transport.
      *
-     * @param transport Name after the prefix, as {@link #byName()} reports it.
+     * @param transport Name, as {@link #byName()} reports it.
      * @return The executable, or {@code null} when this machine has no such transport.
      */
     public @Nullable Path find(final String transport) {
@@ -95,33 +114,14 @@ public class TransportDirectory {
     }
 
     /**
-     * Returns the name of a transport from its file name.
+     * Returns the name of a transport from its executable.
      *
      * @param executable The adapter.
-     * @return Name after the prefix.
+     * @return Its directory's name.
      */
     public static String name(final Path executable) {
-        return executable.getFileName().toString().substring(PREFIX.length());
-    }
-
-    private List<Path> candidates(final Path location) {
-        if (!Files.isDirectory(location)) {
-            return List.of();
-        }
-        try (Stream<Path> entries = Files.list(location)) {
-            final List<Path> candidates =
-                    new ArrayList<>(
-                            entries.filter(path -> path.getFileName().toString().startsWith(PREFIX))
-                                    .filter(Files::isRegularFile)
-                                    // An adapter is executed. A file somebody dropped here without
-                                    // meaning it to run is not one, and neither is a stray note or
-                                    // a leftover archive.
-                                    .filter(Files::isExecutable)
-                                    .toList());
-            candidates.sort(Comparator.comparing(path -> path.getFileName().toString()));
-            return candidates;
-        } catch (final IOException e) {
-            throw new UncheckedIOException("Cannot read the transport directory " + location, e);
-        }
+        final Path directory = executable.getParent();
+        return String.valueOf(
+                directory == null ? executable.getFileName() : directory.getFileName());
     }
 }

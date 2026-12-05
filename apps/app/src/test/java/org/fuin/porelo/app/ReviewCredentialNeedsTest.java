@@ -61,8 +61,9 @@ class ReviewCredentialNeedsTest {
                                 new PoreloPaths(xdg, directory.resolve("bin")),
                                 args -> 0)
                         .asking(prompt -> PASSPHRASE.toCharArray());
-        final Path executable = context.paths().xdg().data().resolve("builds/stub-forge");
-        Files.createDirectories(executable.getParent());
+        final Path executable =
+                org.fuin.porelo.testing.Adapters.file(
+                        context.paths().xdg().data().resolve("adapters"), "stub-forge");
         final var described =
                 org.fuin.porelo.wire.adapter.AdapterDescription.of(
                         "stub-forge",

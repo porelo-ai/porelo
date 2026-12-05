@@ -1,6 +1,6 @@
 #!/bin/sh
 # Installs what ci/leg-build.sh built into the account that runs it, where a package would put it: the binaries
-# ci/leg-binaries names (an agent among the agents, the rest on the PATH), the providers, the egress lists, and the
+# ci/leg-binaries names (an agent as an adapter of its own, the rest on the PATH), the providers, the egress lists, and the
 # stub build reader under the forge name the suite's projects give it.
 #
 # Run from the tree's root after ci/leg-build.sh. LegTreePathsTest in acceptance/legs checks every path here and in
@@ -9,7 +9,7 @@
 set -eu
 bin="$HOME/.local/bin"
 share="${XDG_DATA_HOME:-$HOME/.local/share}/porelo"
-mkdir -p "$bin" "$share/agents" "$share/providers" "$share/egress"
+mkdir -p "$bin" "$share/adapters" "$share/providers" "$share/egress"
 agents=0
 while read -r binary; do
     [ -n "$binary" ] || continue
@@ -17,7 +17,9 @@ while read -r binary; do
     # Root's program: only its package installs it, at /usr/sbin, never on an account's PATH.
     */porelo-host) ;;
     */porelo-agent-*)
-        cp "$binary" "$share/agents/"
+        name="${binary##*/porelo-agent-}"
+        install -D -m 0755 "$binary" "$share/adapters/$name/adapter"
+        chmod go-w "$share/adapters/$name"
         agents=$((agents + 1))
         ;;
     *) cp "$binary" "$bin/" ;;
@@ -30,8 +32,10 @@ done <ci/leg-binaries
 cp providers/*.yaml "$share/providers/"
 cp egress/*.yaml "$share/egress/"
 if [ -x builds/stub/target/porelo-build-stub ]; then
-    install -D -m 0755 builds/stub/target/porelo-build-stub "$share/builds/stub-forge"
+    install -D -m 0755 builds/stub/target/porelo-build-stub "$share/adapters/stub-forge/adapter"
+    chmod go-w "$share/adapters/stub-forge"
 fi
 if [ -f ecosystems/stub/target/porelo-ecosystem-stub ]; then
-    install -D -m 0755 ecosystems/stub/target/porelo-ecosystem-stub "$share/ecosystems/stub-ecosystem"
+    install -D -m 0755 ecosystems/stub/target/porelo-ecosystem-stub "$share/adapters/stub-ecosystem/adapter"
+    chmod go-w "$share/adapters/stub-ecosystem"
 fi

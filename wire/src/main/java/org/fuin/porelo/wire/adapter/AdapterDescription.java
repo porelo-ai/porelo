@@ -112,6 +112,25 @@ public record AdapterDescription(
      * @throws AdapterRefused Naming the adapter, the service and the point.
      */
     public AdapterDescription checked(final List<ServiceContract> known) {
+        return check(known, null);
+    }
+
+    /**
+     * Checks the describe as {@link #checked(List)} does, but holds only one service to its
+     * contract: an adapter offers services other callers ask for, and one of them being unknown to
+     * this caller is no fault of the one asked for.
+     *
+     * @param service The service the caller needs.
+     * @param known The contracts of this kind of adapter.
+     * @return This description, which may not offer the service at all.
+     * @throws AdapterRefused Naming the adapter, the service and the point.
+     */
+    public AdapterDescription checkedFor(final String service, final List<ServiceContract> known) {
+        return check(known, service);
+    }
+
+    private AdapterDescription check(
+            final List<ServiceContract> known, final @Nullable String only) {
         if (services.isEmpty()) {
             throw malformed("names no service");
         }
@@ -119,6 +138,9 @@ public record AdapterDescription(
         for (final Service service : services) {
             if (!seen.add(service.name())) {
                 throw malformed("names the service " + service.name() + " twice");
+            }
+            if (only != null && !only.equals(service.name())) {
+                continue;
             }
             final ServiceContract contract =
                     ServiceContract.named(known, service.name())

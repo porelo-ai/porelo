@@ -37,4 +37,4 @@ Description: [[description]]
  connect only to a socket one of Porelo's binaries bound.
  .
  This package contains no agent. Agents ship separately as porelo-agent-*
- packages, which porelo discovers by scanning /usr/libexec/porelo/agents.
+ packages, which porelo discovers by looking in /usr/libexec/porelo/adapters.

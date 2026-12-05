@@ -76,9 +76,9 @@ class MessageWatchLoopsTest {
                         dir);
         context = new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), args -> 0);
         final Path adapter =
-                Files.createDirectories(context.paths().xdg().data().resolve("transports"))
-                        .resolve(TransportDirectory.PREFIX + "room");
-        Files.writeString(adapter, "#!/bin/sh\n");
+                org.fuin.porelo.testing.Adapters.file(
+                        context.paths().xdg().data().resolve("adapters"), "room");
+        Files.writeString(adapter, TransportFixture.standIn(adapter) + "");
         adapter.toFile().setExecutable(true);
         runner.answering(
                 "describe",
@@ -271,11 +271,8 @@ class MessageWatchLoopsTest {
                 "{" + TransportFixture.SERVICES + "\"scheme\":\"spool\",\"poll\":true}");
         machine("porelo-p-held\tUp 4 minutes\t1700000000\t0\tp\tguarded\n");
         final Path spool =
-                context.paths()
-                        .xdg()
-                        .data()
-                        .resolve("transports")
-                        .resolve(TransportDirectory.PREFIX + "spool");
+                org.fuin.porelo.testing.Adapters.file(
+                        context.paths().xdg().data().resolve("adapters"), "spool");
         Files.writeString(spool, "#!/bin/sh\n");
         assertThat(spool.toFile().setExecutable(true)).as("the transport is executable").isTrue();
         task("porelo-p-held", true);

@@ -175,7 +175,7 @@ class LegTest {
         // Without its own copy, a feature run under that account found no plugin, and only the
         // legs, which have several accounts, could show it.
         assertThat(Leg.prepare("accept2"))
-                .contains("cp -r /home/build/.local/share/porelo/builds /home/accept2/")
-                .contains("cp -r /home/build/.local/share/porelo/ecosystems /home/accept2/");
+                .contains("cp -r /home/build/.local/share/porelo/adapters ")
+                .contains("/home/accept2/.local/share/porelo/");
     }
 }

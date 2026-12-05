@@ -262,15 +262,8 @@ final class VaultEntryUse {
             java.util.Set<String> agents;
             try {
                 agents =
-                        context.paths().agents().agentDirectory().executables().stream()
-                                .map(
-                                        path ->
-                                                path.getFileName()
-                                                        .toString()
-                                                        .substring(
-                                                                org.fuin.porelo.agent.api
-                                                                        .AgentDirectory.PREFIX
-                                                                        .length()))
+                        context.paths().agents().agentDirectory().found().stream()
+                                .map(org.fuin.porelo.wire.adapter.AdapterDirectory.Found::name)
                                 .collect(java.util.stream.Collectors.toSet());
             } catch (RuntimeException ex) {
                 agents = java.util.Set.of();

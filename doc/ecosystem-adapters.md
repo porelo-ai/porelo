@@ -14,27 +14,40 @@ An adapter runs on the developer's machine as the developer's account.
 - **No execution or writes:** An adapter never runs the project's code and writes nothing itself.
 - **Contract boundary:** Porelo does not enforce these limits with a network namespace or a sandbox; install only
   adapters you trust with the files that account can read.
-- **Environment:** The process starts with an empty environment. A process started for `Resolve` receives the
+- **Environment:** The process starts from the chosen environment, as every verb of a transport does: the search path, the
+  account, its home, shell and temporary directory, its locale, time zone, XDG directories and user bus, and nothing
+  else of the caller's. A process started for `Resolve` receives the
   person's proxy settings and nothing else.
 
 ## Installing an adapter
 
-Install the executable under its ecosystem name, matching `[a-z][a-z0-9-]{0,62}`, in one of two directories (checked
-in order):
+Install the executable as the file `adapter` in a directory named for the adapter, matching
+`[a-z][a-z0-9-]{0,62}`, under one of two places (checked in order):
 
-1. `$XDG_DATA_HOME/porelo/ecosystems`, using its usual default when unset.
-2. `/usr/libexec/porelo/ecosystems` for a machine package.
+1. `$XDG_DATA_HOME/porelo/adapters/<name>/adapter`, using its usual default when unset.
+2. `/usr/libexec/porelo/adapters/<name>/adapter` for a machine package.
+
+The directory may hold anything beside `adapter`, which Porelo never reads, and the same directory serves every
+service the adapter offers.
+
+The file `adapter` must be a regular file its owner may execute, and neither it nor its directory may be writable by
+others (writable by its group is taken: an account is not guarded from its own group): what another account can
+rewrite is not run. A symbolic link is followed only while its target stays
+under the `adapters` directory it lies in. An `adapter` that is none of this is listed as refused, with the reason,
+and still hides a packaged adapter of the same name, so a broken copy of the account's is never replaced silently;
+`porelo doctor` names it.
+
 
 ### Discovery and `describe`
 
-- Discovery considers executable regular files only and sorts names within each directory.
+- Discovery considers the executable regular file `adapter` of each directory only, and sorts by name.
 - The first directory wins for each name, even if its adapter is broken. Remove or replace a broken local copy to
   use the packaged copy of that name.
 - A broken adapter stays in the discovery answer with its name and refusal reason; the other adapters are still
   checked.
 - Discovery invokes each executable with `describe` and reads a JSON object on standard output with the members of
   `org.fuin.porelo.Adapter1.Describe`: `adapter`, `services` and optionally `git`.
-- `adapter` must equal the executable's file name, the ecosystem it serves.
+- `adapter` must equal the directory's name, the ecosystem it serves; a mismatch is listed as refused by name.
 - The describe names one service, `build-tool`, contract `Ecosystem`, version 4, the credential kinds `basic` and
   `header`, and the functions it serves: `detect` and `configure` are mandatory, `resolve`, `offered-credentials` and
   `offered-secret` are optional.

@@ -152,9 +152,8 @@ a system-wide podman configuration.
 ### Agent packages
 
 Agents are not part of it. They ship as separate `porelo-agent-*` packages that
-depend on `porelo` and install into `/usr/libexec/porelo/agents`, which `porelo`
-scans at runtime; an agent of another vendor is found instead by one description file in
-`/usr/share/porelo/agents.d/` - see [the agent guide](https://github.com/porelo-ai/porelo/blob/main/agents/README.md).
+depend on `porelo` and install as `/usr/libexec/porelo/adapters/<name>/adapter`, one directory per
+adapter, which `porelo` looks in at runtime and asks to describe itself - see [the agent guide](https://github.com/porelo-ai/porelo/blob/main/agents/README.md).
 
 ### Snapshot versions
 
@@ -269,8 +268,8 @@ provider, a queue transport that always defers delivery, and the installed MCP h
    | `PORELO_ACCEPTANCE_CANDIDATE` | Absolute VM path to this build's `.deb` |
    | `PORELO_ACCEPTANCE_CANDIDATE_VERSION` | Its exact package version |
    | `PORELO_ACCEPTANCE_CANDIDATE_SHA256` | Its SHA-256 |
-   | `PORELO_ACCEPTANCE_STUB_BASELINE`, `PORELO_ACCEPTANCE_STUB_BASELINE_SHA256` | VM path and digest of `porelo-agent-stub` built against the predecessor's agent API; installed with the predecessor |
-   | `PORELO_ACCEPTANCE_STUB_CANDIDATE`, `PORELO_ACCEPTANCE_STUB_CANDIDATE_SHA256` | VM path and digest of `porelo-agent-stub` built against this build's agent API; installed with the candidate |
+   | `PORELO_ACCEPTANCE_STUB_BASELINE`, `PORELO_ACCEPTANCE_STUB_BASELINE_SHA256` | VM path and digest of the stub agent built against the predecessor's agent API; installed with the predecessor |
+   | `PORELO_ACCEPTANCE_STUB_CANDIDATE`, `PORELO_ACCEPTANCE_STUB_CANDIDATE_SHA256` | VM path and digest of the stub agent built against this build's agent API; installed with the candidate |
    | `PORELO_ACCEPTANCE_MCP`, `PORELO_ACCEPTANCE_MCP_SHA256` | VM path and digest of the `porelo-mcp` native executable |
    | `PORELO_ACCEPTANCE_FILTER`, `PORELO_ACCEPTANCE_FILTER_SHA256` | VM path and digest of `porelo-message-sluice-filter`; the kit installs the same file into the suite's account in place of the newest snapshot |
 

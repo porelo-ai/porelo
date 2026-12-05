@@ -397,7 +397,9 @@ class ProjectInitCommandTest {
         install("healthy");
         install("unreadable");
         install("unrecognized");
-        final Path broken = context().paths().ecosystemDirectories().getFirst().resolve("broken");
+        final Path broken =
+                org.fuin.porelo.testing.Adapters.file(
+                        context().paths().adapters().roots().getFirst(), "broken");
         Files.writeString(broken, "#!/bin/sh\nexit 7\n");
         Files.setPosixFilePermissions(broken, PosixFilePermissions.fromString("rwx------"));
         var before = snapshot(checkout);
@@ -738,8 +740,8 @@ class ProjectInitCommandTest {
 
     void install(String name) throws Exception {
         Path plugin =
-                Files.createDirectories(context().paths().ecosystemDirectories().getFirst())
-                        .resolve(name);
+                org.fuin.porelo.testing.Adapters.file(
+                        context().paths().adapters().roots().getFirst(), name);
         Files.writeString(
                 plugin,
                 "#!/bin/sh\nexec '"

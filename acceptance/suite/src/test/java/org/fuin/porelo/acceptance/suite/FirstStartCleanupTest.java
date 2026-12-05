@@ -17,7 +17,7 @@ class FirstStartCleanupTest {
 
     @Test
     void setupDoesNotHideAnEarlierFailureBySuccessfullyWritingAnswers() throws IOException {
-        Files.createDirectories(home.resolve("data/porelo/ecosystems"));
+        Files.createDirectories(home.resolve("data/porelo/adapters/stub-ecosystem"));
         final String feature;
         try (var input =
                 getClass()
@@ -32,16 +32,17 @@ class FirstStartCleanupTest {
         assertThat(output.status())
                 .as("the first failing setup command must determine its exit")
                 .isEqualTo(17);
-        assertThat(home.resolve("data/porelo/ecosystems/answers.json"))
+        assertThat(home.resolve("data/porelo/adapters/stub-ecosystem/answers.json"))
                 .as("setup must stop before publishing answers after a failure")
                 .doesNotExist();
     }
 
     @Test
     void removesOnlyTheAnswersAndCanRunAgainWithNothingToRemove() throws Exception {
-        final Path ecosystems = Files.createDirectories(home.resolve("data/porelo/ecosystems"));
+        final Path ecosystems =
+                Files.createDirectories(home.resolve("data/porelo/adapters/stub-ecosystem"));
         final Path answers = Files.writeString(ecosystems.resolve("answers.json"), "{}");
-        final Path executable = Files.writeString(ecosystems.resolve("stub-ecosystem"), "keep");
+        final Path executable = Files.writeString(ecosystems.resolve("adapter"), "keep");
         final FirstStartCleanup cleanup = new FirstStartCleanup(this::run);
 
         cleanup.removeAnswers();

@@ -7,7 +7,6 @@ import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
-import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import org.fuin.porelo.build.api.BuildReaderException;
@@ -88,11 +87,7 @@ public final class OwnPullRequests {
                 final Path executable;
                 try {
                     executable =
-                            InstalledBuildReader.find(
-                                    name,
-                                    List.of(
-                                            context.paths().xdg().data().resolve("builds"),
-                                            PoreloPaths.packaged(InstalledBuildReader.PACKAGED)));
+                            InstalledBuildReader.find(name, context.paths().adapters().roots());
                 } catch (BuildReaderException ex) {
                     throw new PlaceUnreadable(
                             PlaceUnreadable.Reason.FORGE_ADAPTER_MISSING,

@@ -18,14 +18,14 @@ Feature: A person asks what a branch or a commit built
             """
         When a script runs:
             """
-            test -x ~/.local/share/porelo/builds/stub-forge
+            test -x ~/.local/share/porelo/adapters/stub-forge/adapter
             """
         Then it exits zero
 
     Scenario Outline: a branch names its commit, verdict, jobs and requested log
         When a script runs:
             """
-            cat > ~/.local/share/porelo/builds/answers.json <<'JSON'
+            cat > ~/.local/share/porelo/adapters/stub-forge/answers.json <<'JSON'
             {"heads":{"main":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"builds":{"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa":{"verdict":"<verdict>","jobs":[{"name":"Build / unit tests","result":"<verdict>","log":"MARKER-unit-log\n"},{"name":"Build / lint","result":"success","log":"MARKER-lint-log\n"}]}}}
             JSON
             porelo build status -p build-status --branch=main --logs=all
@@ -51,7 +51,7 @@ Feature: A person asks what a branch or a commit built
     Scenario: a full commit returns the same build as JSON with a failed job's log by default
         When a script runs:
             """
-            cat > ~/.local/share/porelo/builds/answers.json <<'JSON'
+            cat > ~/.local/share/porelo/adapters/stub-forge/answers.json <<'JSON'
             {"heads":{},"builds":{"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa":{"verdict":"failure","detail":"tests failed","jobs":[{"name":"unit tests","result":"failure","log":"MARKER-failure-log\n"},{"name":"lint","result":"success","log":"MARKER-success-log\n"}]}}}
             JSON
             porelo build status -p build-status -r build-status --commit=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --json
@@ -74,7 +74,7 @@ Feature: A person asks what a branch or a commit built
     Scenario: no logs still returns the job results
         When a script runs:
             """
-            cat > ~/.local/share/porelo/builds/answers.json <<'JSON'
+            cat > ~/.local/share/porelo/adapters/stub-forge/answers.json <<'JSON'
             {"heads":{"main":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"builds":{"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa":{"verdict":"failure","jobs":[{"name":"unit tests","result":"failure","log":"MARKER-omitted-log\n"}]}}}
             JSON
             porelo build status -p build-status --branch=main --logs=none
@@ -146,7 +146,7 @@ Feature: A person asks what a branch or a commit built
     Scenario: a refusal from the forge names the retry time
         When a script runs:
             """
-            echo '{"refuse":{"reason":"RATE_LIMITED","detail":"forge quota used","retryAfter":37}}' > ~/.local/share/porelo/builds/answers.json
+            echo '{"refuse":{"reason":"RATE_LIMITED","detail":"forge quota used","retryAfter":37}}' > ~/.local/share/porelo/adapters/stub-forge/answers.json
             porelo build status -p build-status --branch=main
             code=$?
             echo "build exit: $code"

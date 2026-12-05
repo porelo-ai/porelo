@@ -3,21 +3,27 @@ package org.fuin.porelo.packagecheck;
 import java.util.List;
 
 /**
- * Checks that an agent's package installs as a vendor's would: its program under a name of its own,
- * registered by one description under {@code agents.d}, and nothing in the directory Porelo scans
- * by file name.
+ * Checks that an agent's package installs as an adapter: its program as the file {@code adapter} of
+ * a directory of its own under {@code /usr/libexec/porelo/adapters}, and nothing in the per-kind
+ * directories Porelo no longer looks in.
  *
- * <p>The stub is packaged that way so the install in a clean container proves the description finds
- * it. A package that still put a {@code porelo-agent-*} file into the scanned directory would be
- * found by that name and prove nothing.
+ * <p>The stub is packaged that way so the install in a clean container proves the adapter is found
+ * there. A package that still put its program into an old directory would not be found and prove
+ * nothing.
  */
 final class AgentLayout {
 
-    /** Where a package puts the one file that registers its agent. */
-    static final String DESCRIPTIONS = "/usr/share/porelo/agents.d/";
+    /** Where a package puts the directory of its adapter. */
+    static final String ADAPTERS = "/usr/libexec/porelo/adapters/";
 
-    /** Where Porelo still finds an agent by its file name alone. */
-    static final String SCANNED = "/usr/libexec/porelo/agents/";
+    /** The directories adapters were found in before each had one of its own. */
+    static final List<String> OLD =
+            List.of(
+                    "/usr/libexec/porelo/agents/",
+                    "/usr/libexec/porelo/ecosystems/",
+                    "/usr/libexec/porelo/transports/",
+                    "/usr/libexec/porelo/builds/",
+                    "/usr/share/porelo/agents.d/");
 
     private AgentLayout() {
         throw new UnsupportedOperationException("Utility class");
@@ -31,21 +37,24 @@ final class AgentLayout {
      * @param report where the verdicts go
      */
     static void check(String label, List<String> files, Report report) {
-        final List<String> described =
+        final List<String> adapters =
                 files.stream()
-                        .filter(file -> file.startsWith(DESCRIPTIONS) && file.endsWith(".yaml"))
+                        .filter(file -> file.startsWith(ADAPTERS) && file.endsWith("/adapter"))
                         .toList();
         report.check(
-                !described.isEmpty(),
-                label + " registers its agent with " + String.join(", ", described),
-                label + " carries no description under " + DESCRIPTIONS);
-        final List<String> named = files.stream().filter(file -> file.startsWith(SCANNED)).toList();
-        report.check(
-                named.isEmpty(),
-                label + " installs nothing under " + SCANNED,
+                adapters.size() == 1,
+                label + " installs its adapter as " + String.join(", ", adapters),
                 label
                         + " installs "
-                        + String.join(", ", named)
-                        + ", where the agent is found by its name");
+                        + adapters.size()
+                        + " adapters under "
+                        + ADAPTERS
+                        + ", not one");
+        final List<String> named =
+                files.stream().filter(file -> OLD.stream().anyMatch(file::startsWith)).toList();
+        report.check(
+                named.isEmpty(),
+                label + " installs nothing in a directory adapters were found in before",
+                label + " installs " + String.join(", ", named) + ", where no adapter is found");
     }
 }

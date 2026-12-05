@@ -8,11 +8,42 @@ final class TransportFixture {
             "\"adapter\":\"example\",\"services\":[{\"name\":\"transport\",\"contract\":\"Transport\","
                     + "\"version\":1,\"functions\":[\"send\",\"poll\",\"receipt\",\"read\",\"setup\",\"enroll\",\"retire\",\"join\",\"part\",\"members\",\"clear\",\"settings\",\"admit\",\"dismiss\"],\"credentialKinds\":[\"token\"]}],";
 
-    /** The same, for a stand-in program of shell, which names itself after its own file. */
+    /** The same, for a stand-in program of shell, which names itself after its own directory. */
     static final String SCRIPT_SERVICES =
             SERVICES.replace(
                     "\"adapter\":\"example\"",
-                    "\"adapter\":\"'\"${0##*porelo-message-transport-}\"'\"");
+                    "\"adapter\":\"'\"$(basename \"$(dirname \"$0\")\")\"'\"");
+
+    /**
+     * The start of a stand-in adapter's script: it describes itself, as the finder asks, under the
+     * name of its directory, and goes on with whatever follows for any other call.
+     *
+     * @param adapter The stand-in's file, in the directory its name is.
+     * @return The first lines of the script.
+     */
+    static String standIn(final java.nio.file.Path adapter) {
+        final String name = String.valueOf(adapter.getParent().getFileName());
+        return "#!/bin/sh\ncase \" $* \" in *\" describe \"*) cat <<'EOF'\n{"
+                + SERVICES.replace("\"adapter\":\"example\"", "\"adapter\":\"" + name + "\"")
+                + "\"scheme\":\""
+                + name
+                + "\"}\nEOF\nexit 0;; esac\n";
+    }
+
+    /**
+     * Makes a stand-in adapter that only describes itself.
+     *
+     * @param root The adapters directory.
+     * @param name The adapter's name.
+     * @return The adapter's file.
+     */
+    static java.nio.file.Path standInFile(final java.nio.file.Path root, final String name)
+            throws java.io.IOException {
+        final java.nio.file.Path file = org.fuin.porelo.testing.Adapters.file(root, name);
+        java.nio.file.Files.writeString(file, standIn(file));
+        return java.nio.file.Files.setPosixFilePermissions(
+                file, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+    }
 
     /**
      * The common members for a stand-in runner that answers a transport's describe: named for the
@@ -20,13 +51,11 @@ final class TransportFixture {
      */
     static String named(final org.fuin.porelo.core.process.Command command) {
         for (final String argument : command.arguments()) {
-            final String file = java.nio.file.Path.of(argument).getFileName().toString();
-            if (file.startsWith(TransportDirectory.PREFIX)) {
+            final java.nio.file.Path path = java.nio.file.Path.of(argument);
+            if (path.getParent() != null && path.getFileName().toString().equals("adapter")) {
                 return SERVICES.replace(
                         "\"adapter\":\"example\"",
-                        "\"adapter\":\""
-                                + file.substring(TransportDirectory.PREFIX.length())
-                                + "\"");
+                        "\"adapter\":\"" + path.getParent().getFileName() + "\"");
             }
         }
         return SERVICES;

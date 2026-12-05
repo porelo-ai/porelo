@@ -553,11 +553,10 @@ public final class TaskPartsSteps {
      * @return The command.
      */
     static String transportCommand(String scheme) {
-        return "d=\"${XDG_DATA_HOME:-$HOME/.local/share}/porelo/transports\";"
-                + " f=\"$d/porelo-message-transport-"
+        return "d=\"${XDG_DATA_HOME:-$HOME/.local/share}/porelo/adapters/"
                 + scheme
-                + "\"; if [ -e \"$f\" ]; then echo \"refused: $f is not this scenario's\";"
-                + " exit 1; fi; mkdir -p \"$d\" && cat > \"$f\" && chmod 700 \"$f\""
+                + "\"; f=\"$d/adapter\"; if [ -e \"$f\" ]; then echo \"refused: $f is not this scenario's\";"
+                + " exit 1; fi; mkdir -p -m 755 \"$d\" && cat > \"$f\" && chmod 700 \"$f\""
                 + " && \"$f\" describe";
     }
 
@@ -655,8 +654,7 @@ public final class TaskPartsSteps {
         if (installed != null) {
             try {
                 world.run(
-                        "rm -f -- \"${XDG_DATA_HOME:-$HOME/.local/share}/porelo/transports/"
-                                + "porelo-message-transport-"
+                        "rm -rf -- \"${XDG_DATA_HOME:-$HOME/.local/share}/porelo/adapters/"
                                 + installed
                                 + "\"");
             } catch (final IOException | RuntimeException ex) {

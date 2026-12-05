@@ -349,8 +349,7 @@ See the example in [Being told what the build of a push did](running.md#being-to
 - **The forge is read from the host**, by a build reader Porelo starts beside the task; its API host is not something
   the task can reach. Readers are packages of their own, installed beside Porelo from the same repositories - for
   GitHub, `sudo apt install porelo-adapter-github` or `sudo dnf install porelo-adapter-github`, which puts it at
-  `/usr/libexec/porelo/builds/github`. A machine that holds the old `porelo-build-github` takes it off first, with
-  `sudo apt purge porelo-build-github` or `sudo dnf remove porelo-build-github`. Writing one is in [writing a build reader](build-readers.md).
+  `/usr/libexec/porelo/adapters/github/adapter`. Writing one is in [writing a build reader](build-readers.md).
 
 ### Missing build credentials on a host
 
@@ -747,8 +746,8 @@ The worked guide text is in [This task's MCP endpoint](running.md#this-tasks-mcp
 
 Two things are called "the agent", and they live in different places:
 
-- **The agent package** (for example `porelo-agent-claude`) installs **on the host**, under
-  `/usr/libexec/porelo/agents/`, or anywhere with one description file in `/usr/share/porelo/agents.d/` that names it. It is Porelo's adapter: it knows the agent's flags, where it keeps its
+- **The agent package** (for example `porelo-agent-claude`) installs **on the host**, as
+  `/usr/libexec/porelo/adapters/<name>/adapter`. It is Porelo's adapter: it knows the agent's flags, where it keeps its
   credentials and how to read its output.
 - **The agent's CLI** (for example `claude`) runs **inside the task image**.
 

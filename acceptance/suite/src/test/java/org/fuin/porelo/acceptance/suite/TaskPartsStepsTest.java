@@ -216,7 +216,7 @@ class TaskPartsStepsTest {
     @Test
     void theTransportIsInstalledOnlyWhereNoneIsAndDescribesItsScheme() {
         assertThat(TaskPartsSteps.transportCommand("parked"))
-                .contains("porelo-message-transport-parked")
+                .contains("porelo/adapters/parked")
                 .contains("if [ -e \"$f\" ]; then")
                 .contains("exit 1");
         assertThat(TaskPartsSteps.transportScript("parked"))

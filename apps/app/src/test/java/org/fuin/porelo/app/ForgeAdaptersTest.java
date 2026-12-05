@@ -25,7 +25,9 @@ class ForgeAdaptersTest {
     }
 
     private void script(final String name, final String body) throws IOException {
-        final Path file = dir.resolve(name);
+        final Path folder = Files.createDirectories(dir.resolve(name));
+        Files.setPosixFilePermissions(folder, PosixFilePermissions.fromString("rwx------"));
+        final Path file = folder.resolve("adapter");
         Files.writeString(file, "#!/bin/sh\n" + body + "\n");
         Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwx------"));
     }
@@ -37,7 +39,7 @@ class ForgeAdaptersTest {
 
         assertThatThrownBy(() -> adapters().describe("silent", WAIT))
                 .isInstanceOf(BuildReaderException.class)
-                .hasMessageContaining("did not describe itself in time");
+                .hasMessageContaining("did not describe itself within");
         assertThat(Duration.ofNanos(System.nanoTime() - started))
                 .isLessThan(Duration.ofSeconds(10));
     }
@@ -50,7 +52,7 @@ class ForgeAdaptersTest {
 
         assertThatThrownBy(() -> adapters().describe("forking", WAIT))
                 .isInstanceOf(BuildReaderException.class)
-                .hasMessageContaining("did not describe itself in time");
+                .hasMessageContaining("did not describe itself within");
         assertThat(Duration.ofNanos(System.nanoTime() - started))
                 .isLessThan(Duration.ofSeconds(10));
         final long child = Long.parseLong(Files.readString(pidFile).strip());
@@ -72,5 +74,19 @@ class ForgeAdaptersTest {
                 .isInstanceOf(BuildReaderException.class)
                 .hasMessageContaining("too large")
                 .hasMessageNotContaining("in time");
+    }
+
+    @Test
+    void aDirectoryThatCannotBeListedIsSaidInTheReadersOwnException() throws IOException {
+        final Path root = dir.resolve("file");
+        Files.writeString(root, "a file where the directory belongs");
+        final ForgeAdapters broken = new ForgeAdapters(List.of(root));
+
+        assertThatThrownBy(broken::names)
+                .isInstanceOf(BuildReaderException.class)
+                .hasMessageContaining("Cannot list " + root);
+        assertThatThrownBy(() -> broken.described(WAIT))
+                .isInstanceOf(BuildReaderException.class)
+                .hasMessageContaining("Cannot list " + root);
     }
 }

@@ -93,8 +93,7 @@ public class AgentsCommand implements Callable<Integer>, PoreloFactory.ContextAw
                                                 AgentDirectory.standard(xdg.data())
                                                         .locations()
                                                         .stream())
-                                        .toList(),
-                                AgentDirectory.standard(xdg.data()).descriptionLocations());
+                                        .toList());
 
         final java.util.Map<String, org.fuin.porelo.agent.api.ProviderDefinition> providers =
                 org.fuin.porelo.agent.api.ProviderDirectory.standard(xdg.data()).all();
@@ -115,17 +114,6 @@ public class AgentsCommand implements Callable<Integer>, PoreloFactory.ContextAw
                 return 0;
             }
 
-            // A vendor's description that names nothing usable is said, not quietly skipped: the
-            // agent it meant is missing from the list, and the file is the one place that says why.
-            for (final AgentDirectory.Description description : locations.descriptions()) {
-                if (description.refusal() != null) {
-                    err.println(
-                            "porelo: not taken: "
-                                    + description.file()
-                                    + " - "
-                                    + description.refusal());
-                }
-            }
             err.flush();
             if (agents.size() > 0) {
                 out.printf("%-12s %-16s %-22s %s%n", "NAME", "BINARY", "LABEL", "FROM");
@@ -149,12 +137,7 @@ public class AgentsCommand implements Callable<Integer>, PoreloFactory.ContextAw
                                                     + " functions: "
                                                     + String.join(", ", service.functions())));
                         }
-                        for (final AgentDirectory.Description description :
-                                locations.descriptions()) {
-                            if (agent.executable().equals(description.executable())) {
-                                out.println("             found by: " + description.file());
-                            }
-                        }
+                        out.println("             found by: " + agent.executable());
                         // The address the guard recognises. Somebody looking at a commit and
                         // wondering whether a person or an agent wrote it has nowhere else to find
                         // out, now that a pre-push hook decides on exactly this.
@@ -295,17 +278,7 @@ public class AgentsCommand implements Callable<Integer>, PoreloFactory.ContextAw
                         .map(
                                 agent ->
                                         new AgentSignIns.Found(
-                                                agent.definition(),
-                                                locations.descriptions().stream()
-                                                        .filter(
-                                                                description ->
-                                                                        agent.executable()
-                                                                                .equals(
-                                                                                        description
-                                                                                                .executable()))
-                                                        .map(AgentDirectory.Description::file)
-                                                        .findFirst()
-                                                        .orElse(agent.executable())))
+                                                agent.definition(), agent.executable()))
                         .toList();
         return AgentSignIns.report(
                 found, providers, context.vault().exists(), ProviderViews.readable(context));

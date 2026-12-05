@@ -1,7 +1,6 @@
 package org.fuin.porelo.app;
 
 import java.nio.file.Path;
-import java.util.List;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.build.api.Build;
 import org.fuin.porelo.build.api.BuildReader;
@@ -139,12 +138,7 @@ public class BuildStatusCommand implements Callable<Integer>, PoreloFactory.Cont
             final PoreloContext context, final String forge, final Path socket) {
         final Path executable;
         try {
-            executable =
-                    InstalledBuildReader.find(
-                            forge,
-                            List.of(
-                                    context.paths().xdg().data().resolve("builds"),
-                                    PoreloPaths.packaged(InstalledBuildReader.PACKAGED)));
+            executable = InstalledBuildReader.find(forge, context.paths().adapters().roots());
         } catch (org.fuin.porelo.build.api.BuildReaderException ex) {
             throw new BuildStatus.Refused(
                     BuildStatus.Reason.READER_UNAVAILABLE, String.valueOf(ex.getMessage()));

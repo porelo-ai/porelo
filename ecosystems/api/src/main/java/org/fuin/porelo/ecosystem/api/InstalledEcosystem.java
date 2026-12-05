@@ -235,7 +235,7 @@ public final class InstalledEcosystem implements AutoCloseable {
         this.endWait = endWait(limits);
         this.executable = executable;
         this.environment = Map.copyOf(environment);
-        this.ecosystem = String.valueOf(executable.getFileName());
+        this.ecosystem = nameOf(executable);
         try {
             this.own = Files.createTempDirectory(directory, "ecosystem-");
         } catch (IOException ex) {
@@ -556,14 +556,14 @@ public final class InstalledEcosystem implements AutoCloseable {
         try {
             final AdapterDescription described =
                     AdapterDescription.parse(members, executable.toString())
-                            .checked(EcosystemContracts.KNOWN);
-            final String name = executable.getFileName().toString();
+                            .checkedFor("build-tool", EcosystemContracts.KNOWN);
+            final String name = nameOf(executable);
             if (!name.equals(described.adapter())) {
                 throw fault(
                         executable
                                 + " calls itself '"
                                 + described.adapter()
-                                + "', and its file is named '"
+                                + "', and its directory is named '"
                                 + name
                                 + "'");
             }
@@ -572,6 +572,13 @@ public final class InstalledEcosystem implements AutoCloseable {
             throw new EcosystemException(
                     Wire.plain(ex.getMessage() + " (" + executable + ")", MESSAGE));
         }
+    }
+
+    /** The name of an adapter: its directory's. */
+    static String nameOf(final Path executable) {
+        final Path directory = executable.getParent();
+        return String.valueOf(
+                directory == null ? executable.getFileName() : directory.getFileName());
     }
 
     /**

@@ -144,9 +144,9 @@ class VaultClearingTest {
 
     /** An adapter the transport directory finds, answering what the runner is told to answer. */
     private void transport(final String scheme) throws IOException {
-        final Path adapters = Files.createDirectories(dir.resolve("data/porelo/transports"));
-        final Path adapter = adapters.resolve(TransportDirectory.PREFIX + scheme);
-        Files.writeString(adapter, "#!/bin/sh\n");
+        final Path adapters = Files.createDirectories(dir.resolve("data/porelo/adapters"));
+        final Path adapter = org.fuin.porelo.testing.Adapters.file(adapters, scheme);
+        Files.writeString(adapter, TransportFixture.standIn(adapter) + "");
         adapter.toFile().setExecutable(true);
         runner.answering(
                 "describe",

@@ -33,9 +33,9 @@ class InstallTest {
             STEP: porelo agents
             DISCOVERY-OK
             STEP: porelo agents --verbose
-            DESCRIBED
+            ADAPTER-FOUND
             STEP: checking the installed agent filenames
-            NO-PORELO-NAME
+            NO-OLD-DIRECTORY
             STEP: running the packaged setup script
             SETUP-SCRIPT-RUNS
             HOST-VERSION
@@ -805,7 +805,7 @@ class InstallTest {
                                 line ->
                                         (!Install.MARKERS.containsKey(line)
                                                         && !Install.HOST_MARKERS.containsKey(line))
-                                                || line.equals("NO-PORELO-NAME"))
+                                                || line.equals("NO-OLD-DIRECTORY"))
                         .collect(java.util.stream.Collectors.joining("\n"));
 
         Install.verdicts("Debian", output, VERSION, out.report);
@@ -928,20 +928,21 @@ class InstallTest {
                         Lists.SAMPLE);
 
         assertThat(Install.MARKERS)
-                .as("agent discovery and filename isolation remain required")
-                .containsKeys("DESCRIBED", "NO-PORELO-NAME");
+                .as("agent discovery as an adapter and no old directory remain required")
+                .containsKeys("ADAPTER-FOUND", "NO-OLD-DIRECTORY");
         for (final String script :
                 java.util.List.of(
                         install.debian(Lists.DEBIAN, Lists.SECURITY),
                         install.ubuntu("http://azure.test/ubuntu/"),
                         install.fedora())) {
             assertThat(script)
-                    .as("all distributions check agent discovery and filename isolation")
+                    .as(
+                            "all distributions check agent discovery as an adapter and no old directory")
                     .contains("--verbose")
-                    .contains("/usr/share/porelo/agents.d/")
-                    .contains("echo DESCRIBED")
-                    .contains("/usr/libexec/porelo/agents/porelo-agent-")
-                    .contains("echo NO-PORELO-NAME");
+                    .contains("/usr/libexec/porelo/adapters/stub/adapter")
+                    .contains("echo ADAPTER-FOUND")
+                    .contains("/usr/libexec/porelo/agents/*")
+                    .contains("echo NO-OLD-DIRECTORY");
         }
     }
 
@@ -979,11 +980,12 @@ class InstallTest {
 
     @Test
     void anInstallThatFoundTheAgentByItsOldNameFails() {
-        Install.verdicts("Fedora", EVERYTHING.replace("NO-PORELO-NAME\n", ""), VERSION, out.report);
+        Install.verdicts(
+                "Fedora", EVERYTHING.replace("NO-OLD-DIRECTORY\n", ""), VERSION, out.report);
 
         assertThat(out.text())
                 .as("a stray agent binary fails the package check")
-                .contains("FAIL  NO-PORELO-NAME on Fedora");
+                .contains("FAIL  NO-OLD-DIRECTORY on Fedora");
     }
 
     @Test

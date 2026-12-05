@@ -26,7 +26,7 @@ public final class FirstStartCleanup {
     public void removeAnswers() throws IOException {
         final Ssh.Output removed =
                 script.run(
-                        "rm -f -- \"${XDG_DATA_HOME:-$HOME/.local/share}/porelo/ecosystems/answers.json\"");
+                        "rm -f -- \"${XDG_DATA_HOME:-$HOME/.local/share}/porelo/adapters/stub-ecosystem/answers.json\"");
         assertThat(removed.status())
                 .as("could not remove the first-start scenario's answers:%n%s", removed.all())
                 .isZero();

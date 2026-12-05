@@ -1,28 +1,16 @@
 package org.fuin.porelo.app;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeSet;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
-import java.util.stream.Stream;
 import org.fuin.porelo.build.api.BuildReaderException;
 import org.fuin.porelo.build.api.ForgeContracts;
 import org.fuin.porelo.build.api.InstalledBuildReader;
-import org.fuin.porelo.wire.Json;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
-import org.fuin.porelo.wire.adapter.AdapterRefused;
+import org.fuin.porelo.wire.adapter.AdapterDirectory;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -49,10 +37,7 @@ public final class ForgeAdapters {
      * @return Them.
      */
     public static ForgeAdapters of(final PoreloContext context) {
-        return new ForgeAdapters(
-                List.of(
-                        context.paths().xdg().data().resolve("builds"),
-                        InstalledBuildReader.PACKAGED));
+        return new ForgeAdapters(context.paths().adapters().roots());
     }
 
     /**
@@ -72,10 +57,9 @@ public final class ForgeAdapters {
      */
     public boolean installed(final String name) {
         try {
-            InstalledBuildReader.find(name, directories);
-            return true;
-        } catch (BuildReaderException ex) {
-            return false;
+            return new AdapterDirectory(directories).executable(name).isPresent();
+        } catch (java.io.UncheckedIOException ex) {
+            throw new BuildReaderException(String.valueOf(ex.getMessage()), ex);
         }
     }
 
@@ -86,23 +70,39 @@ public final class ForgeAdapters {
      */
     public List<String> names() {
         final TreeSet<String> names = new TreeSet<>();
-        for (final Path directory : directories) {
-            if (!Files.isDirectory(directory)) {
-                continue;
-            }
-            try (Stream<Path> listed = Files.list(directory)) {
-                listed.map(path -> path.getFileName().toString())
-                        .filter(this::installed)
-                        .forEach(names::add);
-            } catch (IOException ex) {
-                // A directory that cannot be listed holds no adapter this account can start.
-            }
+        for (final AdapterDirectory.Found found : found(DESCRIBE_WAIT)) {
+            names.add(found.name());
         }
         return List.copyOf(names);
     }
 
-    /** The most bytes of a describe Porelo reads. */
-    static final int MOST_DESCRIBE_BYTES = 64 * 1024;
+    private static final Duration DESCRIBE_WAIT = Duration.ofSeconds(10);
+
+    /** The adapters that serve a review or a build service, refused ones among them. */
+    private List<AdapterDirectory.Found> found(final Duration wait) {
+        final List<AdapterDirectory.Found> every;
+        try {
+            every = new AdapterDirectory(directories).all(wait);
+        } catch (java.io.UncheckedIOException ex) {
+            throw new BuildReaderException(String.valueOf(ex.getMessage()), ex);
+        }
+        final Map<String, AdapterDirectory.Found> byName = new java.util.TreeMap<>();
+        for (final AdapterDirectory.Found each :
+                AdapterDirectory.serving(
+                        every, ForgeContracts.REVIEW.name(), List.of(ForgeContracts.REVIEW))) {
+            byName.put(each.name(), each);
+        }
+        for (final AdapterDirectory.Found each :
+                AdapterDirectory.serving(
+                        every, ForgeContracts.BUILD.name(), List.of(ForgeContracts.BUILD))) {
+            // A refusal of either service is the adapter's refusal.
+            final AdapterDirectory.Found had = byName.get(each.name());
+            if (had == null || (had.usable() && !each.usable())) {
+                byName.put(each.name(), each);
+            }
+        }
+        return List.copyOf(byName.values());
+    }
 
     /**
      * Returns every adapter with what it describes: Porelo's built-in {@code git} and {@code
@@ -118,160 +118,32 @@ public final class ForgeAdapters {
         all.add(
                 new Described(
                         ForgeContracts.BUILT_IN_PACKAGES, true, ForgeContracts.PACKAGES, null));
-        for (final String name : names()) {
-            try {
-                all.add(new Described(name, false, describe(name, wait), null));
-            } catch (AdapterRefused | BuildReaderException ex) {
-                all.add(new Described(name, false, null, String.valueOf(ex.getMessage())));
-            }
+        for (final AdapterDirectory.Found found : found(wait)) {
+            all.add(new Described(found.name(), false, found.description(), found.refusal()));
         }
         return all;
     }
 
     /**
-     * Asks one installed adapter for its describe through its {@code describe} mode, and checks it.
+     * Asks one installed adapter for its describe, as the finder reads it.
      *
      * @param name The adapter's name.
      * @param wait How long it may take.
      * @return The checked describe.
-     * @throws AdapterRefused When the describe is one Porelo refuses.
-     * @throws BuildReaderException When the adapter is not found, does not answer in time, fails or
-     *     describes another adapter.
+     * @throws BuildReaderException When the adapter is not found or is refused.
      */
     public AdapterDescription describe(final String name, final Duration wait) {
-        final Path executable = InstalledBuildReader.find(name, directories);
-        final Process process;
-        try {
-            process =
-                    new ProcessBuilder(inOwnSession(executable.toString(), "describe"))
-                            .redirectError(ProcessBuilder.Redirect.DISCARD)
-                            .redirectInput(
-                                    ProcessBuilder.Redirect.from(Path.of("/dev/null").toFile()))
-                            .start();
-        } catch (IOException ex) {
-            throw new BuildReaderException(executable + " does not start: " + ex.getMessage(), ex);
-        }
-        final Set<ProcessHandle> started = new LinkedHashSet<>();
-        boolean ended = false;
-        final long deadline = System.nanoTime() + wait.toNanos();
-        final CompletableFuture<byte[]> reading = new CompletableFuture<>();
-        // Read apart, so an adapter that never closes its output is given up on at the deadline.
-        Thread.ofVirtual()
-                .start(
-                        () -> {
-                            try (InputStream in = process.getInputStream()) {
-                                reading.complete(in.readNBytes(MOST_DESCRIBE_BYTES + 1));
-                            } catch (IOException ex) {
-                                reading.completeExceptionally(ex);
-                            }
-                        });
-        try {
-            byte[] read = null;
-            while (read == null) {
-                // What it forks is noted while it runs: a child that holds the output outlives it.
-                process.descendants().forEach(started::add);
-                final long left = deadline - System.nanoTime();
-                if (left <= 0) {
-                    throw new BuildReaderException(executable + " did not describe itself in time");
+        InstalledBuildReader.find(name, directories);
+        for (final AdapterDirectory.Found found : found(wait)) {
+            if (found.name().equals(name)) {
+                final AdapterDescription description = found.description();
+                if (description == null || found.refusal() != null) {
+                    throw new BuildReaderException(String.valueOf(found.refusal()));
                 }
-                try {
-                    read =
-                            reading.get(
-                                    Math.min(left, TimeUnit.MILLISECONDS.toNanos(50)),
-                                    TimeUnit.NANOSECONDS);
-                } catch (TimeoutException ex) {
-                    // Looked at again.
-                }
-            }
-            if (read.length > MOST_DESCRIBE_BYTES) {
-                throw new BuildReaderException(
-                        executable
-                                + " described itself with more than "
-                                + MOST_DESCRIBE_BYTES
-                                + " bytes: too large");
-            }
-            if (!process.waitFor(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS)) {
-                throw new BuildReaderException(executable + " did not describe itself in time");
-            }
-            if (process.exitValue() != 0) {
-                throw new BuildReaderException(
-                        executable + " did not describe itself (exit " + process.exitValue() + ")");
-            }
-            final Object parsed = Json.parseExact(new String(read, StandardCharsets.UTF_8).strip());
-            if (!(parsed instanceof Map<?, ?> answer)) {
-                throw new BuildReaderException(
-                        executable + " described itself with no JSON object");
-            }
-            final AdapterDescription description =
-                    AdapterDescription.parse(answer, executable.toString())
-                            .checked(ForgeContracts.KNOWN);
-            if (!name.equals(description.adapter())) {
-                throw new BuildReaderException(
-                        executable
-                                + " is the adapter '"
-                                + description.adapter()
-                                + "', not '"
-                                + name
-                                + "'");
-            }
-            ended = true;
-            return description;
-        } catch (ExecutionException ex) {
-            throw new BuildReaderException(
-                    executable + " did not describe itself: " + String.valueOf(ex.getCause()), ex);
-        } catch (AdapterRefused | BuildReaderException ex) {
-            throw ex;
-        } catch (RuntimeException ex) {
-            throw new BuildReaderException(
-                    executable + " did not describe itself: " + ex.getMessage(), ex);
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            throw new BuildReaderException(executable + " was not waited for", ex);
-        } finally {
-            process.descendants().forEach(started::add);
-            started.forEach(ProcessHandle::destroyForcibly);
-            process.destroyForcibly();
-            if (!ended) {
-                endSession(process.pid());
-            }
-            try {
-                process.getInputStream().close();
-            } catch (IOException ex) {
-                // Closed to free the reader; the process is gone either way.
+                return description;
             }
         }
-    }
-
-    /**
-     * Returns the command that runs a program as the leader of a session of its own, so that
-     * everything it forks can be ended together; the program itself where there is no {@code
-     * setsid}.
-     */
-    static List<String> inOwnSession(final String... command) {
-        final Path setsid = Path.of("/usr/bin/setsid");
-        final List<String> all = new ArrayList<>();
-        if (Files.isExecutable(setsid)) {
-            all.add(setsid.toString());
-        }
-        all.addAll(List.of(command));
-        return all;
-    }
-
-    /**
-     * Ends what a program started in its own session left running, a child that outlived it too.
-     */
-    private static void endSession(final long leader) {
-        try {
-            new ProcessBuilder("kill", "-KILL", "--", "-" + leader)
-                    .redirectErrorStream(true)
-                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                    .start()
-                    .waitFor(2, TimeUnit.SECONDS);
-        } catch (IOException ex) {
-            // Nothing more can be done; the process itself was ended.
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-        }
+        throw new BuildReaderException("The adapter " + name + " serves no review or build");
     }
 
     /**

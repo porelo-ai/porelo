@@ -18,11 +18,7 @@ public record AgentPaths(PoreloPaths paths) {
      * @return Directory scanner.
      */
     public AgentDirectory agentDirectory() {
-        return new AgentDirectory(
-                java.util.List.of(paths.xdg().data().resolve("agents"), paths.packagedAgents()),
-                java.util.List.of(
-                        paths.xdg().data().resolve("agents.d"),
-                        PoreloPaths.packaged(AgentDirectory.PACKAGED_DESCRIPTIONS)));
+        return new AgentDirectory(paths.adapters().roots());
     }
 
     /**

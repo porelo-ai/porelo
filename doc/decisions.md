@@ -163,7 +163,7 @@ would change the answer.
 | A leg runs only the unit tests that need its machine | unit tests on the build host, except those only the target can run, which fail it when skipped | [entry](#a-leg-runs-only-the-unit-tests-that-need-its-machine) |
 | One key signs everything a machine installs from Porelo | packages, setup script and repository metadata with one key held by the owner; the publishing repositories switch on together (not yet built) | [entry](#one-key-signs-everything-a-machine-installs-from-porelo) |
 | A new name starts afresh | nothing of the name before is read, kept or migrated; a machine is set up afresh; a released changelog entry keeps the name it was released under | [entry](#a-new-name-starts-afresh) |
-| An agent is found by its description, and by Porelo's file name beside it | `agents.d/<name>.yaml` names any executable; `porelo-agent-*` is still read, so released agent packages keep working | [entry](#an-agent-is-found-by-its-description-and-by-porelos-file-name-beside-it) |
+| Each adapter is found in one directory of its own | `adapters/<name>/adapter`, asked what it describes, whatever services it offers; no directory per kind, no name prefix | [entry](#each-adapter-is-found-in-one-directory-of-its-own) |
 | A bound in the acceptance kit is about four times what was measured | the ready bound and an unattended run's N at most 120 s; a bound above the cap fails by name | [entry](#a-bound-in-the-acceptance-kit-is-about-four-times-what-was-measured) |
 | **The documentation** | | |
 | The data protection page follows the federal ISDS concept template | in the template's chapters, each saying what Porelo provides and what the organisation regulates | [entry](#the-data-protection-page-follows-the-federal-isds-concept-template) |
@@ -296,7 +296,7 @@ archive or a trace per step - is code, and that code is not Porelo's. A forge is
 executable built on the published `porelo-build-api` that first describes the services it offers, the functions it
 serves of each and the credential kinds each takes (`org.fuin.porelo.Adapter1`), which Porelo checks against the
 contracts it speaks before any call, and then serves `org.fuin.porelo.Build3` and `org.fuin.porelo.Review2` over a
-socket; Porelo calls no function an adapter does not name. It is installed under `/usr/libexec/porelo/builds/<forge>` and found at run time, as an agent is. They
+socket; Porelo calls no function an adapter does not name. It is installed as `/usr/libexec/porelo/adapters/<forge>/adapter` and found at run time, as every adapter is. They
 live in `porelo-adapters`, each shipped as a package of its own - `porelo-adapter-github` and `porelo-adapter-forgejo` -
 and nothing in `porelo` names a forge; the stub reader the tests use is the only one in this tree. The contract fixes
 what every reader hands over, whatever its forge:
@@ -1603,14 +1603,17 @@ its AI provider through the host's broker, as in every class, so the prompts and
 to the provider. **Why it stays:** without its model the agent does nothing; the class picture and `security.md` say so
 plainly. **What would change the answer:** a model reached on the machine itself.
 
-## An agent is found by its description, and by Porelo's file name beside it
+## Each adapter is found in one directory of its own
 
-A vendor's package registers an agent with one file, `agents.d/<name>.yaml`, naming the absolute path of its
-executable, so the package, the program and its place keep the vendor's own names. Executables named `porelo-agent-*`
-in Porelo's agent directories are scanned first (the account's `$XDG_DATA_HOME/porelo/agents` winning by file name over
-`/usr/libexec/porelo/agents`), followed by `agents.d/*.yaml` descriptions (the account's
-`$XDG_DATA_HOME/porelo/agents.d` winning by file name over `/usr/share/porelo/agents.d`), and the first executable that
-reports a given agent name wins.
+An adapter is the file `adapter` of a directory named for it, `adapters/<name>/adapter`, under the account's
+`$XDG_DATA_HOME/porelo` or the packaged `/usr/libexec/porelo`, whatever services it offers; the account's wins by
+name over the packaged one, and `porelo doctor` names both. One finder asks each adapter to describe itself, keeps
+the answer by the executable's path, size and change time, and answers which adapters serve a service (`agent`,
+`build-tool`, `transport`, `review`, `build`); an adapter whose describe is refused, or names another adapter than
+its directory does, is listed with the refusal. Porelo runs only `adapter` and reads nothing else in the directory.
+**Why:** a directory per kind and a name prefix made an adapter with two services two installs, and a program's
+place said what it is instead of its describe. **What it costs:** a package built for the old directories must
+install into the new one; `porelo doctor` names a program left in an old directory and moves nothing.
 
 ## A bound in the acceptance kit is about four times what was measured
 

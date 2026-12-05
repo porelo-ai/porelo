@@ -10,8 +10,7 @@ import org.junit.jupiter.api.Test;
 /** A transport is read from its describe, and one Porelo does not understand is refused by name. */
 class TransportDescriptionTest {
 
-    private static final Path ADAPTER =
-            Path.of("/usr/libexec/porelo/transports/porelo-message-transport-room");
+    private static final Path ADAPTER = Path.of("/usr/libexec/porelo/adapters/room/adapter");
 
     private static String described(final String functions, final String own) {
         return "{\"adapter\":\"room\",\"services\":[{\"name\":\"transport\",\"contract\":\"Transport\","
@@ -32,7 +31,7 @@ class TransportDescriptionTest {
                                         ADAPTER,
                                         "{\"scheme\":\"room\",\"poll\":true,\"attests\":[\"owner\"]}"))
                 .isInstanceOf(AdapterRefused.class)
-                .hasMessageContaining("porelo-message-transport-room");
+                .hasMessageContaining("adapters/room/adapter");
         assertThatThrownBy(
                         () ->
                                 TransportDescription.read(

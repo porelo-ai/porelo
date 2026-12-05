@@ -17,7 +17,7 @@ public class EcosystemsCommand extends OrgReading {
     Map<String, @Nullable Object> answer(PoreloContext machine) {
         return Map.of(
                 "ecosystems",
-                InstalledEcosystems.all(machine.paths().ecosystemDirectories(), machine.limits())
+                InstalledEcosystems.all(machine.paths().adapters().roots(), machine.limits())
                         .stream()
                         .map(
                                 each -> {

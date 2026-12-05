@@ -7,10 +7,10 @@ Feature: A draft project file is checked against this machine before a person co
         Given a daemon of this scenario's own
         When a script runs:
             """
-            transports="${XDG_DATA_HOME:-$HOME/.local/share}/porelo/transports"
-            mkdir -p "$transports"
             scheme="checked$$"
-            adapter="$transports/porelo-message-transport-$scheme"
+            transports="${XDG_DATA_HOME:-$HOME/.local/share}/porelo/adapters/$scheme"
+            mkdir -p -m 755 "$transports"
+            adapter="$transports/adapter"
             # A transport of the scenario's own: it offers the check and refuses a tls_verify that is not on or off.
             # Porelo hands every transport its limits line before the verb.
             printf '%s\n' '#!/bin/sh' \
@@ -33,7 +33,7 @@ Feature: A draft project file is checked against this machine before a person co
             draft off | check | grep -o "mail.transports.$scheme: tls_verify off is for development only" \
                 && echo "a warning of its own warns"
             draft off | check | grep -q '"refused":\[\]' && echo "and blocks nothing"
-            rm -f "$adapter"
+            rm -rf "$transports"
             """
         Then its output contains "a refusal of its own blocks the commit"
         And its output contains "a warning of its own warns"

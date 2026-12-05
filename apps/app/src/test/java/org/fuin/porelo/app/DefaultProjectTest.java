@@ -837,9 +837,9 @@ class DefaultProjectTest {
         assertThat(named.mail().conversations()).as("the file does name a room").isNotEmpty();
         final Path mark = dir.resolve("asked");
         final Path adapter =
-                Files.createDirectories(dir.resolve("data/porelo/transports"))
-                        .resolve(TransportDirectory.PREFIX + "matrix");
-        Files.writeString(adapter, "#!/bin/sh\ntouch " + mark + "\n");
+                org.fuin.porelo.testing.Adapters.file(
+                        dir.resolve("data/porelo/adapters"), "matrix");
+        Files.writeString(adapter, TransportFixture.standIn(adapter) + "touch " + mark + "\n");
         assertThat(adapter.toFile().setExecutable(true)).as("the transport runs").isTrue();
 
         assertThat(new TaskConversations(context()).enroll(named, "porelo-default-fix")).isNull();

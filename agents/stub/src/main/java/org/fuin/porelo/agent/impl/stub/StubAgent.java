@@ -31,13 +31,10 @@ public final class StubAgent implements Agent {
     static final String TARGET = "/usr/local/bin/porelo-stub-cli";
 
     /**
-     * The file name a copy of this binary is installed under to be an agent that declares no
-     * session id - the same stub otherwise - so a suite can prove what Porelo says of an agent that
-     * cannot continue a conversation.
+     * The name of the adapter directory a copy of this binary is installed in to be an agent that
+     * declares no session id - the same stub otherwise - so a suite can prove what Porelo says of
+     * an agent that cannot continue a conversation.
      */
-    static final String SESSIONLESS = "porelo-agent-stub-sessionless";
-
-    /** The name that copy's agent has. */
     static final String SESSIONLESS_NAME = "stub-sessionless";
 
     /** Names what the stub finds of itself, for the suite; unset, it cannot say. */
@@ -78,15 +75,15 @@ public final class StubAgent implements Agent {
     /**
      * Returns the agent a binary of this file name is.
      *
-     * @param fileName The binary's own file name.
-     * @return The stub, or the stub that declares no session id under {@link #SESSIONLESS}.
+     * @param directory The name of the adapter directory the binary is in.
+     * @return The stub, or the stub that declares no session id under {@link #SESSIONLESS_NAME}.
      */
-    static StubAgent forExecutable(final String fileName) {
-        return new StubAgent(SESSIONLESS.equals(fileName));
+    static StubAgent forExecutable(final String directory) {
+        return new StubAgent(SESSIONLESS_NAME.equals(directory));
     }
 
     /**
-     * Entry point of the {@code porelo-agent-stub} binary.
+     * Entry point of the stub agent binary.
      *
      * @param args Command line arguments.
      */
@@ -95,12 +92,14 @@ public final class StubAgent implements Agent {
     }
 
     /**
-     * The running binary's own file name: a copy is a file of its own, so its name is not the
-     * original's.
+     * The name of the directory the running binary is in: a copy is in an adapter directory of its
+     * own, so its name is not the original's.
      */
     private static String executableName() {
         try {
-            return java.nio.file.Path.of("/proc/self/exe").toRealPath().getFileName().toString();
+            final java.nio.file.Path directory =
+                    java.nio.file.Path.of("/proc/self/exe").toRealPath().getParent();
+            return directory == null ? "" : String.valueOf(directory.getFileName());
         } catch (java.io.IOException ex) {
             throw new AgentException("cannot read which binary runs: " + ex.getMessage(), ex);
         }

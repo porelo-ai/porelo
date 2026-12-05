@@ -540,10 +540,9 @@ class MessagingMethodsTest {
         assertThat(context.openerAsking(false, new PrintWriter(Writer.nullWriter())))
                 .as("the fixture opens its own vault without a kernel keyring")
                 .isPresent();
-        final Path adapters = Files.createDirectories(dir.resolve("data/porelo/transports"));
-        final Path adapter =
-                adapters.resolve(org.fuin.porelo.app.TransportDirectory.PREFIX + "room");
-        Files.writeString(adapter, "#!/bin/sh\n");
+        final Path adapters = Files.createDirectories(dir.resolve("data/porelo/adapters"));
+        final Path adapter = org.fuin.porelo.testing.Adapters.file(adapters, "room");
+        Files.writeString(adapter, TransportFixture.standIn(adapter) + "");
         adapter.toFile().setExecutable(true);
         runner.answering(
                 "describe",

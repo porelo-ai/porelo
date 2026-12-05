@@ -75,7 +75,8 @@ class DeployTest {
         machine.answer("bash -lc 'command -v porelo'", "/usr/bin/porelo\n");
         machine.answer("echo \"/run/user", "/run/user/1001/porelo/porelod.sock\n");
         machine.answer(
-                "porelo agents", "NAME  FROM\nstub  /home/somebody/.local/share/porelo/agents\n");
+                "porelo agents",
+                "NAME  FROM\nstub  /home/somebody/.local/share/porelo/adapters/stub/adapter\n");
 
         final int code =
                 Deploy.deploy(
@@ -107,7 +108,8 @@ class DeployTest {
         machine.answer("bash -lc 'command -v porelo'", "/usr/bin/porelo\n");
         machine.answer("echo \"/run/user", "/run/user/1001/porelo/porelod.sock\n");
         machine.answer(
-                "porelo agents", "NAME  FROM\nstub  /home/somebody/.local/share/porelo/agents\n");
+                "porelo agents",
+                "NAME  FROM\nstub  /home/somebody/.local/share/porelo/adapters/stub/adapter\n");
 
         final int code =
                 Deploy.deploy(
@@ -614,11 +616,11 @@ class DeployTest {
                         command ->
                                 command.contains("install -D -m 0755")
                                         && command.contains(
-                                                "\"${XDG_DATA_HOME:-$HOME/.local/share}/porelo/builds/github\""))
+                                                "\"${XDG_DATA_HOME:-$HOME/.local/share}/porelo/adapters/github/adapter\""))
                 .anyMatch(
                         command ->
                                 command.contains(
-                                        "\"${XDG_DATA_HOME:-$HOME/.local/share}/porelo/builds/stub-forge\""));
+                                        "\"${XDG_DATA_HOME:-$HOME/.local/share}/porelo/adapters/stub-forge/adapter\""));
     }
 
     @Test
@@ -651,8 +653,8 @@ class DeployTest {
                 .doesNotContainKey(repository.resolve("ecosystems/README.md"));
         assertThat(machine.commands)
                 .as("both sources go into ecosystem discovery's directory")
-                .anyMatch(command -> command.contains("/porelo/ecosystems/stub-ecosystem"))
-                .anyMatch(command -> command.contains("/porelo/ecosystems/example"));
+                .anyMatch(command -> command.contains("/porelo/adapters/stub-ecosystem/adapter"))
+                .anyMatch(command -> command.contains("/porelo/adapters/example/adapter"));
     }
 
     @Test

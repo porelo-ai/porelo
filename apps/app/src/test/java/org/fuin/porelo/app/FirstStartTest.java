@@ -72,8 +72,8 @@ class FirstStartTest {
 
     private void plugin() throws Exception {
         final Path plugin =
-                Files.createDirectories(context.paths().ecosystemDirectories().getFirst())
-                        .resolve("maven");
+                org.fuin.porelo.testing.Adapters.file(
+                        context.paths().adapters().roots().getFirst(), "maven");
         Files.writeString(
                 plugin, "#!/bin/sh\nprintf '" + EcosystemFixture.describe("maven") + "'\n");
         Files.setPosixFilePermissions(plugin, PosixFilePermissions.fromString("rwx------"));
@@ -1555,9 +1555,9 @@ class FirstStartTest {
 
     @Test
     void twoPluginsAgreeingKeepBothTheirWords() throws Exception {
-        final Path own = context.paths().ecosystemDirectories().getFirst();
+        final Path own = context.paths().adapters().roots().getFirst();
         plugin();
-        final Path other = own.resolve("gradle");
+        final Path other = org.fuin.porelo.testing.Adapters.file(own, "gradle");
         Files.writeString(
                 other, "#!/bin/sh\nprintf '" + EcosystemFixture.describe("gradle") + "'\n");
         Files.setPosixFilePermissions(other, PosixFilePermissions.fromString("rwx------"));
@@ -1740,8 +1740,8 @@ class FirstStartTest {
 
     private void plugin(final String name) throws Exception {
         final Path plugin =
-                Files.createDirectories(context.paths().ecosystemDirectories().getFirst())
-                        .resolve(name);
+                org.fuin.porelo.testing.Adapters.file(
+                        context.paths().adapters().roots().getFirst(), name);
         Files.writeString(plugin, "#!/bin/sh\nprintf '" + EcosystemFixture.describe(name) + "'\n");
         Files.setPosixFilePermissions(plugin, PosixFilePermissions.fromString("rwx------"));
     }
@@ -2053,7 +2053,7 @@ class FirstStartTest {
         final ToolSettings.Answer answer =
                 ToolSettings.ask(
                         startedProject(),
-                        context.paths().ecosystemDirectories(),
+                        context.paths().adapters().roots(),
                         configuring(asked, new ArrayList<>()),
                         java.util.Set.of());
 
@@ -2096,7 +2096,7 @@ class FirstStartTest {
         final ToolSettings.Answer answer =
                 ToolSettings.ask(
                         startedProject(),
-                        context.paths().ecosystemDirectories(),
+                        context.paths().adapters().roots(),
                         configuring(new ArrayList<>(), blocks),
                         java.util.Set.of());
 
@@ -2120,7 +2120,7 @@ class FirstStartTest {
         final List<org.fuin.porelo.ecosystem.api.Repository> asked = new ArrayList<>();
         ToolSettings.ask(
                 startedProject(),
-                context.paths().ecosystemDirectories(),
+                context.paths().adapters().roots(),
                 configuring(asked, new ArrayList<>()),
                 java.util.Set.of());
 

@@ -132,8 +132,8 @@ class ProposalMethodsTest {
         checkout = Files.createDirectories(dir.resolve("work/shop")).toRealPath();
         for (final String name : List.of("maven", "npm")) {
             final Path plugin =
-                    Files.createDirectories(context.paths().ecosystemDirectories().getFirst())
-                            .resolve(name);
+                    org.fuin.porelo.testing.Adapters.file(
+                            context.paths().adapters().roots().getFirst(), name);
             Files.writeString(
                     plugin,
                     "#!/bin/sh\nexec '"

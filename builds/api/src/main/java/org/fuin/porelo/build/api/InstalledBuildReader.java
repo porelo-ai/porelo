@@ -1,6 +1,5 @@
 package org.fuin.porelo.build.api;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.LinkedHashMap;
@@ -24,9 +23,6 @@ import org.jspecify.annotations.Nullable;
  * <p>One caller at a time: a question and its answer share one connection.
  */
 public final class InstalledBuildReader implements AutoCloseable {
-
-    /** Where Porelo's packages install a reader. */
-    public static final Path PACKAGED = Path.of("/usr/libexec/porelo/builds");
 
     /** How long a reader may take to start and to describe itself. */
     static final long READY_SECONDS = 10;
@@ -82,7 +78,8 @@ public final class InstalledBuildReader implements AutoCloseable {
      * Returns the reader of a forge, from the first of the directories that holds one.
      *
      * @param forge The forge, as a project file names it.
-     * @param directories Where to look, in order: the account's own first, then {@link #PACKAGED}.
+     * @param directories The adapter directories, in order: the account's own first, then the
+     *     packaged one.
      * @return The executable.
      * @throws BuildReaderException When none holds it, naming where it looked.
      */
@@ -90,11 +87,16 @@ public final class InstalledBuildReader implements AutoCloseable {
         if (!forge.matches("[a-z][a-z0-9-]{0,62}")) {
             throw new BuildReaderException("'" + forge + "' is not a build reader's name");
         }
-        for (final Path directory : directories) {
-            final Path candidate = directory.resolve(forge);
-            if (Files.isRegularFile(candidate) && Files.isExecutable(candidate)) {
-                return candidate;
-            }
+        final java.util.Optional<Path> found;
+        try {
+            found =
+                    new org.fuin.porelo.wire.adapter.AdapterDirectory(directories)
+                            .executable(forge);
+        } catch (java.io.UncheckedIOException ex) {
+            throw new BuildReaderException(String.valueOf(ex.getMessage()), ex);
+        }
+        if (found.isPresent()) {
+            return found.get();
         }
         throw new BuildReaderException(
                 "No build reader for '"

@@ -148,9 +148,9 @@ class MachineTransportsTest {
 
     /** The transport {@code room}, which lets other machines in. */
     private void transport() throws IOException {
-        final Path adapters = Files.createDirectories(dir.resolve("data/porelo/transports"));
-        final Path adapter = adapters.resolve(TransportDirectory.PREFIX + "room");
-        Files.writeString(adapter, "#!/bin/sh\n");
+        final Path adapters = Files.createDirectories(dir.resolve("data/porelo/adapters"));
+        final Path adapter = org.fuin.porelo.testing.Adapters.file(adapters, "room");
+        Files.writeString(adapter, TransportFixture.standIn(adapter) + "");
         adapter.toFile().setExecutable(true);
         runner.answering(
                 " describe",
@@ -218,10 +218,7 @@ class MachineTransportsTest {
                 .noneMatch(
                         command ->
                                 command.arguments().stream()
-                                        .anyMatch(
-                                                argument ->
-                                                        argument.contains(
-                                                                TransportDirectory.PREFIX)));
+                                        .anyMatch(argument -> argument.endsWith("/adapter")));
     }
 
     // Harm guarded: a later verb's words reported under a start that has moved on.
@@ -313,10 +310,7 @@ class MachineTransportsTest {
                 .noneMatch(
                         command ->
                                 command.arguments().stream()
-                                        .anyMatch(
-                                                argument ->
-                                                        argument.contains(
-                                                                TransportDirectory.PREFIX)));
+                                        .anyMatch(argument -> argument.endsWith("/adapter")));
     }
 
     // Harm guarded: read-receipt polling must not contact a denied person's account.
@@ -394,9 +388,9 @@ class MachineTransportsTest {
 
     /** The transport {@code room}, making rooms and keeping their members. */
     private void roomTransport() throws IOException {
-        final Path adapters = Files.createDirectories(dir.resolve("data/porelo/transports"));
-        final Path adapter = adapters.resolve(TransportDirectory.PREFIX + "room");
-        Files.writeString(adapter, "#!/bin/sh\n");
+        final Path adapters = Files.createDirectories(dir.resolve("data/porelo/adapters"));
+        final Path adapter = org.fuin.porelo.testing.Adapters.file(adapters, "room");
+        Files.writeString(adapter, TransportFixture.standIn(adapter) + "");
         adapter.toFile().setExecutable(true);
         runner.answering(
                 " describe",
@@ -780,9 +774,9 @@ class MachineTransportsTest {
             final String scheme,
             final boolean hostWrote)
             throws Exception {
-        final Path adapters = Files.createDirectories(dir.resolve("data/porelo/transports"));
-        final Path adapter = adapters.resolve(TransportDirectory.PREFIX + scheme);
-        Files.writeString(adapter, "#!/bin/sh\n");
+        final Path adapters = Files.createDirectories(dir.resolve("data/porelo/adapters"));
+        final Path adapter = org.fuin.porelo.testing.Adapters.file(adapters, scheme);
+        Files.writeString(adapter, TransportFixture.standIn(adapter) + "");
         adapter.toFile().setExecutable(true);
         runner.answering(
                 " describe",

@@ -142,7 +142,7 @@ class ScannerImportRunTest {
     @Test
     void theWorkerStartsWithNoPoreloOrTokenVariableOfTheCaller() {
         final var environment = ScannerImportRun.builder(List.of("/usr/bin/true")).environment();
-        final var passed = new java.util.HashSet<>(HelperEnvironment.PASSED);
+        final var passed = new java.util.HashSet<>(org.fuin.porelo.wire.ChosenEnvironment.PASSED);
         passed.add("LANG");
         assertThat(environment.keySet())
                 .as("only the chosen variables, whatever the caller's process holds")

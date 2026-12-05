@@ -99,12 +99,12 @@ class ProjectFileCheckTest {
         final FakeCommandRunner runner = new TransportTestRunner();
         adapter(context(runner), "room");
         runner.answering(
-                        "room " + TransportTestRunner.HANDED + " describe",
+                        "room/adapter " + TransportTestRunner.HANDED + " describe",
                         "{"
                                 + TransportFixture.SERVICES
                                 + "\"scheme\":\"room\",\"lifecycle\":[\"setup\",\"settings\"]}")
                 .answering(
-                        "room " + TransportTestRunner.HANDED + " settings",
+                        "room/adapter " + TransportTestRunner.HANDED + " settings",
                         "{\"refused\":[\"'tls_verify' is on or off, not 'maybe'\"],"
                                 + "\"warnings\":[\"tls_verify off is for development only\"]}");
 
@@ -123,7 +123,7 @@ class ProjectFileCheckTest {
                 .containsExactly("mail.transports.room: 'tls_verify' is on or off, not 'maybe'");
         assertThat(result.warnings())
                 .contains("mail.transports.room: tls_verify off is for development only");
-        assertThat(runner.only("room " + TransportTestRunner.HANDED + " settings").input())
+        assertThat(runner.only("room/adapter " + TransportTestRunner.HANDED + " settings").input())
                 .as("the section, as the transport's setup gets it")
                 .contains("\"tls_verify\":\"maybe\"");
     }
@@ -133,7 +133,7 @@ class ProjectFileCheckTest {
         final FakeCommandRunner runner = new TransportTestRunner();
         adapter(context(runner), "room");
         runner.answering(
-                "room " + TransportTestRunner.HANDED + " describe",
+                "room/adapter " + TransportTestRunner.HANDED + " describe",
                 "{" + TransportFixture.SERVICES + "\"scheme\":\"room\",\"lifecycle\":[\"setup\"]}");
 
         final ProjectFileCheck.Result result =
@@ -144,15 +144,19 @@ class ProjectFileCheckTest {
         assertThat(result.refused()).isEmpty();
         assertThat(runner.lines())
                 .noneMatch(
-                        each -> each.contains("room " + TransportTestRunner.HANDED + " settings"));
+                        each ->
+                                each.contains(
+                                        "room/adapter "
+                                                + TransportTestRunner.HANDED
+                                                + " settings"));
     }
 
     private static void adapter(PoreloContext context, String scheme) throws java.io.IOException {
         final Path adapter =
-                java.nio.file.Files.createDirectories(
-                                context.paths().messaging().transportDirectory().locations().get(0))
-                        .resolve(TransportDirectory.PREFIX + scheme);
-        java.nio.file.Files.writeString(adapter, "#!/bin/sh\n");
+                org.fuin.porelo.testing.Adapters.file(
+                        context.paths().messaging().transportDirectory().locations().get(0),
+                        scheme);
+        java.nio.file.Files.writeString(adapter, TransportFixture.standIn(adapter) + "");
         adapter.toFile().setExecutable(true);
     }
 

@@ -196,7 +196,7 @@ final class ProjectProposal {
         final EcosystemDetector asking = detector.limitedBy(machine.limits());
         for (var description :
                 org.fuin.porelo.ecosystem.api.InstalledEcosystems.all(
-                        machine.paths().ecosystemDirectories(), machine.limits())) {
+                        machine.paths().adapters().roots(), machine.limits())) {
             final String refusal = description.refusal();
             if (refusal != null) {
                 done.accept(new AdapterDone(description.name(), AdapterDone.REFUSED, refusal));

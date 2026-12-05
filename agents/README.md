@@ -30,13 +30,13 @@ to drive, and a suite that cannot run is one that quietly stops being maintained
 ```
 $ porelo agents
 no agents installed. Looked in:
-  $XDG_DATA_HOME/porelo/agents
-  /usr/libexec/porelo/agents
+  $XDG_DATA_HOME/porelo/adapters
+  /usr/libexec/porelo/adapters
 
 $ sudo apt install porelo-agent-claude
 $ porelo agents
 NAME         BINARY           LABEL                  FROM
-claude       claude           Claude Code            /usr/libexec/porelo/agents/porelo-agent-claude
+claude       claude           Claude Code            /usr/libexec/porelo/adapters/claude/adapter
 ```
 
 No rebuild. No re-sign. The `porelo` binary contains no occurrence of the string
@@ -223,8 +223,8 @@ during a task never picks what Porelo starts as that agent next time.
       target: /opt/example
 ```
 
-A relative `source` is read beside the agent's binary, so a copy of the agent in
-one account's `$XDG_DATA_HOME/porelo/agents` ships its own tree, and `..` is
+A relative `source` is read beside the agent's `adapter` file, so a copy of the agent in
+one account's `$XDG_DATA_HOME/porelo/adapters/<name>` ships its own tree, and `..` is
 refused. **A declared tree that is not there refuses the task**: an image built
 without it would start a task with no tool in it.
 `porelo agents --supply-chain` lists every artifact and marks the unverified ones,
@@ -330,7 +330,7 @@ public static void main(String[] args) {
 
 Copy the `native` profile from `agents/stub/pom.xml` and change the image
 name. The binary answers three modes: `serve <socket>` for Porelo, `describe`
-for a human — `porelo-agent-example describe | jq` is what to reach for when
+for a human — `adapters/example/adapter describe | jq` is what to reach for when
 Porelo will not use an agent that looks installed — and `definition`, the agent's definition as JSON.
 
 ### 6. `agents/pom.xml`
@@ -452,28 +452,21 @@ mvn -Pnative,dist verify
   → target/porelo-agent-claude-1.0.0~SNAPSHOT-1.x86_64.rpm
 ```
 
-Both install the program as `/usr/lib/<package>/<agent.name>` and one description,
-`/usr/share/porelo/agents.d/<agent.name>.yaml`, that names it - the layout of the
-section below, which the stub is packaged with and `dist/package-check` proves in a
-clean Debian and Fedora. No post-install script runs: installing the package is
-the whole integration.
+Both install the program as `/usr/libexec/porelo/adapters/<agent.name>/adapter`: one directory per
+adapter, named by the agent, which `dist/package-check` proves in a clean Debian and Fedora. The
+package's own name is free (`porelo-agent-<name>` by convention), and the directory may hold anything
+beside `adapter` - a tree, a bill of materials - which Porelo never reads: it runs only `adapter`. The
+directory's name must equal the `adapter` name the program's describe gives, or it is listed as refused
+by name. No post-install script runs: installing the package is the whole integration.
 
-### An agent of another vendor, under its own names
-
-A vendor's package need not carry Porelo's name. The package's name is free, the
-executable may live anywhere, and one small file is the whole registration:
-`/usr/share/porelo/agents.d/<name>.yaml`, naming the executable by its absolute path:
-
-```yaml
-executable: /opt/acme/bin/coder
-```
-
-Nothing else goes in it: the agent describes itself when Porelo asks it, as every
-agent does. A file in `$XDG_DATA_HOME/porelo/agents.d/` wins over the system's of
-the same name, so a person can try their own build without root. A description
-whose path is not absolute, not a regular file or not executable is not taken;
-`porelo agents` and `porelo doctor` name the file and why. The `porelo-agent-*`
-files above are still found as before.
+An account tries its own build without root by putting it at
+`$XDG_DATA_HOME/porelo/adapters/<name>/adapter`, which wins over the packaged one of the same name;
+`porelo doctor` names both. A program left in the directories agents were found in before
+(`agents/`, `agents.d/`) is not found; `porelo doctor` names it with the command that moves it.
+`porelo agents` names an adapter whose describe is refused, and why.
+The `adapter` file must be a regular file its owner may execute, and neither it nor its directory may be
+writable by others; a link must not leave the `adapters` directory. One that is none of this is named by
+`porelo agents` and `porelo doctor`, and still hides the packaged one of its name.
 
 **The package version is the agent module's own version**, and nothing else.
 Porelo's release line does not appear in the artifact — that is the point of
@@ -570,9 +563,9 @@ one bad package must not make the machine look as though it has no agents.
 
 ```
 $ porelo agents
-claude       claude           Claude Code            …/porelo-agent-claude
-porelo: porelo-agent-broken is installed but unusable:
-       …/porelo-agent-broken exited without becoming ready, saying: config file missing
+claude       claude           Claude Code            …/adapters/claude/adapter
+porelo: broken is installed but unusable:
+       …/adapters/broken/adapter exited without becoming ready, saying: config file missing
 ```
 
 A binary that died and one that hung are different problems, and the message

@@ -48,30 +48,31 @@ public class InstalledAgents implements AutoCloseable {
             AgentDirectory directory,
             Path socketDirectory,
             org.fuin.porelo.wire.LimitFactors limits) {
-        for (final Path executable : directory.executables()) {
+        for (final org.fuin.porelo.wire.adapter.AdapterDirectory.Found found : directory.found()) {
+            final Path executable = found.executable();
+            if (!found.usable()) {
+                failures.put(found.name(), String.valueOf(found.refusal()));
+                continue;
+            }
             try {
                 final InstalledAgent agent =
                         new InstalledAgent(executable, socketDirectory, limits);
-                final InstalledAgent running = agents.putIfAbsent(agent.name(), agent);
-                if (running != null) {
-                    // The FIRST one found wins, not the last. It used to be the last, which
-                    // silently inverted the rule the rest of this class is built on: locations are
-                    // searched most specific first, so overwriting meant a packaged agent beat the
-                    // operator's own copy of the same name - the opposite of what every other
-                    // precedence in Porelo does, and invisible when wrong, because both copies look
-                    // plausible and the difference only shows up as a run behaving unlike the
-                    // version somebody read on screen.
-                    agent.close();
-                    // NOT a failure. The agent works - one copy of it is running - so calling this
-                    // unusable would be false, and it used to make 'porelo agents' exit non-zero on
-                    // a machine where nothing was wrong. It belongs with the other binary that is
-                    // installed and never runs.
-                    ignored.put(executable, running.executable());
-                }
+                agents.put(agent.name(), agent);
             } catch (AgentException ex) {
-                failures.put(executable.getFileName().toString(), ex.getMessage());
+                failures.put(found.name(), ex.getMessage());
             }
         }
+        // What the finder hides is not a failure either: the agent runs, and one copy of it only.
+        final java.util.Set<Path> running = new java.util.HashSet<>();
+        agents.values().forEach(agent -> running.add(agent.executable()));
+        directory
+                .shadowedBy()
+                .forEach(
+                        (hidden, winner) -> {
+                            if (running.contains(winner)) {
+                                ignored.put(hidden, winner);
+                            }
+                        });
     }
 
     /**

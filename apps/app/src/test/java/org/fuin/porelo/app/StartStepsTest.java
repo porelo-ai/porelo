@@ -54,10 +54,7 @@ class StartStepsTest {
                 TransportTestRunner.processes(
                         command ->
                                 command.arguments().stream()
-                                                .anyMatch(
-                                                        argument ->
-                                                                argument.contains(
-                                                                        TransportDirectory.PREFIX))
+                                                .anyMatch(argument -> argument.endsWith("/adapter"))
                                         ? transport.run(command)
                                         : machine.run(command),
                         dir.resolve("transport-tools"));
@@ -68,11 +65,8 @@ class StartStepsTest {
         context.vault().write(Map.of(), "test passphrase".toCharArray());
         context.openerAsking(false, new PrintWriter(new StringWriter()));
         final Path adapter =
-                context.paths()
-                        .xdg()
-                        .data()
-                        .resolve("transports")
-                        .resolve(TransportDirectory.PREFIX + "room");
+                org.fuin.porelo.testing.Adapters.file(
+                        context.paths().xdg().data().resolve("adapters"), "room");
         Files.createDirectories(adapter.getParent());
         final Path called = dir.resolve("called");
         Files.writeString(
@@ -81,7 +75,7 @@ class StartStepsTest {
                 #!/bin/sh
                 if [ "$1" = --limits ]; then shift 2; fi
                 case "$1" in
-                  describe) echo '{"adapter":"'"${0##*porelo-message-transport-}"'","services":[{"name":"transport","contract":"Transport","version":1,"functions":["send","poll","receipt","read","setup","enroll","retire","join","part","members","clear","settings","admit","dismiss"],"credentialKinds":["token"]}],"scheme":"room","lifecycle":["setup","enroll"],"waitsOn":"the room homeserver"}';;
+                  describe) echo '{"adapter":"'"$(basename "$(dirname "$0")")"'","services":[{"name":"transport","contract":"Transport","version":1,"functions":["send","poll","receipt","read","setup","enroll","retire","join","part","members","clear","settings","admit","dismiss"],"credentialKinds":["token"]}],"scheme":"room","lifecycle":["setup","enroll"],"waitsOn":"the room homeserver"}';;
                   setup) touch '%s'; sleep 1; printf 'first line\n\033[31mhomeserver refused\033[0m\n' >&2; exit 75;;
                 esac
                 """

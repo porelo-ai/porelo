@@ -362,8 +362,8 @@ class TaskStopSurvivorsTest {
         final Path adapters =
                 context.paths().messaging().transportDirectory().locations().getFirst();
         Files.createDirectories(adapters);
-        final Path adapter = adapters.resolve(TransportDirectory.PREFIX + "room");
-        Files.writeString(adapter, "#!/bin/sh\n");
+        final Path adapter = org.fuin.porelo.testing.Adapters.file(adapters, "room");
+        Files.writeString(adapter, TransportFixture.standIn(adapter) + "");
         adapter.toFile().setExecutable(true);
         runner.answering(
                 "describe",

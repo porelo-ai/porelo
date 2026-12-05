@@ -1,8 +1,8 @@
 package org.fuin.porelo.app;
 
 import java.nio.file.Path;
-import org.fuin.porelo.agent.api.AgentDirectory;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.wire.adapter.AdapterDirectory;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -11,7 +11,7 @@ import org.jspecify.annotations.Nullable;
  * @param xdg The base directories.
  * @param binaryDirectory Directory the hook binaries are installed in.
  * @param packagedHooks Where a package would have put the hook binaries.
- * @param packagedAgents Where a package would have put the agent binaries.
+ * @param packagedAdapters Where a package would have put the adapters, one directory each.
  * @param hostProgram The host's privileged helper: {@code /usr/sbin/porelo-host} in a real run,
  *     where sudo allows it by that path alone.
  * @param hostDirectory The host's configuration directory: {@code /etc/porelo-host} in a real run.
@@ -20,7 +20,7 @@ public record PoreloPaths(
         XdgPaths xdg,
         Path binaryDirectory,
         Path packagedHooks,
-        Path packagedAgents,
+        Path packagedAdapters,
         Path hostProgram,
         Path hostDirectory) {
 
@@ -30,15 +30,15 @@ public record PoreloPaths(
      * @param xdg The base directories.
      * @param binaryDirectory Directory the hook binaries are installed in.
      * @param packagedHooks Where a package would have put the hook binaries.
-     * @param packagedAgents Where a package would have put the agent binaries.
+     * @param packagedAdapters Where a package would have put the adapters, one directory each.
      */
     public PoreloPaths(
-            XdgPaths xdg, Path binaryDirectory, Path packagedHooks, Path packagedAgents) {
+            XdgPaths xdg, Path binaryDirectory, Path packagedHooks, Path packagedAdapters) {
         this(
                 xdg,
                 binaryDirectory,
                 packagedHooks,
-                packagedAgents,
+                packagedAdapters,
                 hostLocation(xdg, "usr/sbin/porelo-host"),
                 hostLocation(xdg, "etc/porelo-host"));
     }
@@ -57,7 +57,7 @@ public record PoreloPaths(
      * @param binaryDirectory Directory the hook binaries are installed in.
      */
     public PoreloPaths(XdgPaths xdg, Path binaryDirectory) {
-        this(xdg, binaryDirectory, packaged(PACKAGED_HOOKS), packaged(AgentDirectory.PACKAGED));
+        this(xdg, binaryDirectory, packaged(PACKAGED_HOOKS), packaged(AdapterDirectory.PACKAGED));
     }
 
     /**
@@ -174,14 +174,14 @@ public record PoreloPaths(
     }
 
     /**
-     * Returns plugin locations, with the account's own taking precedence over packages.
+     * Returns the adapters of this machine, the account's own taking precedence over packages.
      *
-     * @return Directories passed to ecosystem discovery.
+     * @return The finder, over {@code adapters/<name>/adapter} in both places.
      */
-    public java.util.List<Path> ecosystemDirectories() {
-        return java.util.List.of(
-                xdg.data().resolve("ecosystems"),
-                packaged(Path.of("/usr/libexec/porelo/ecosystems")));
+    public AdapterDirectory adapters() {
+        return new AdapterDirectory(
+                java.util.List.of(
+                        xdg.data().resolve(AdapterDirectory.DIRECTORY), packagedAdapters));
     }
 
     /** Environment variable naming a vault other than this user's own. */

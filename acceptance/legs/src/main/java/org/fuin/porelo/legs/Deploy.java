@@ -515,9 +515,10 @@ final class Deploy {
                         remote,
                         "install -D -m 0755 "
                                 + AgentLeg.quote(remoteReader)
-                                + " \"${XDG_DATA_HOME:-$HOME/.local/share}/porelo/"
-                                + area
-                                + "/"
+                                + " \"${XDG_DATA_HOME:-$HOME/.local/share}/porelo/adapters/"
+                                + name
+                                + "/adapter\""
+                                + " && chmod go-w \"${XDG_DATA_HOME:-$HOME/.local/share}/porelo/adapters/"
                                 + name
                                 + "\"",
                         out)) {
@@ -538,7 +539,8 @@ final class Deploy {
                 remote,
                 "install -D -m 0755 "
                         + AgentLeg.quote(remoteStub)
-                        + " \"$HOME/.local/share/porelo/agents/porelo-agent-stub\"",
+                        + " \"$HOME/.local/share/porelo/adapters/stub/adapter\""
+                        + " && chmod go-w \"$HOME/.local/share/porelo/adapters/stub\"",
                 out);
     }
 

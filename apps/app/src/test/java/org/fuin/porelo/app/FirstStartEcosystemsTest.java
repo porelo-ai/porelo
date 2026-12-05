@@ -53,8 +53,8 @@ class FirstStartEcosystemsTest {
     /** Installs a plugin that describes itself as the given JSON says. */
     private Path plugin(final String name, final String description) throws IOException {
         final Path plugin =
-                Files.createDirectories(context.paths().ecosystemDirectories().getFirst())
-                        .resolve(name);
+                org.fuin.porelo.testing.Adapters.file(
+                        context.paths().adapters().roots().getFirst(), name);
         Files.writeString(plugin, "#!/bin/sh\nprintf '%s' '" + description + "'\n");
         Files.setPosixFilePermissions(plugin, PosixFilePermissions.fromString("rwx------"));
         return plugin;
@@ -124,8 +124,7 @@ class FirstStartEcosystemsTest {
                                                 .orElseThrow()
                                                 .version())
                 .containsExactly(
-                        org.assertj.core.groups.Tuple.tuple(
-                                maven.getFileName().toString(), maven, 4),
+                        org.assertj.core.groups.Tuple.tuple("maven", maven, 4),
                         org.assertj.core.groups.Tuple.tuple("old", old, null));
         assertThat(answer.plugins().getLast().refusal()).as("why it is not used").isNotNull();
         assertThat(answer.placing()).as("no checkout, nothing asked").isNull();

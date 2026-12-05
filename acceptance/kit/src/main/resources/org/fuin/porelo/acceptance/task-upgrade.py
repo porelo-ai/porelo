@@ -60,8 +60,17 @@ def pinned(state, name):
     return path
 
 
+OLD_STUB = DATA / "agents/porelo-agent-stub"
+NEW_STUB = DATA / "adapters/stub/adapter"
+OLD_TRANSPORT = DATA / "transports/porelo-message-transport-upgrade"
+NEW_TRANSPORT = DATA / "adapters/upgrade/adapter"
+
+
 def place(source, target, mode=0o755):
     target.parent.mkdir(parents=True, exist_ok=True)
+    if target.parent.parent.name == "adapters":
+        # An adapter is taken only from a directory that neither group nor others may write.
+        target.parent.chmod(0o755)
     pending = target.with_name(target.name + ".upgrade-new")
     require(not pending.exists(), f"leftover install file: {pending}")
     shutil.copyfile(source, pending)
@@ -87,7 +96,16 @@ def install(state, name):
     for source in binaries + hooks:
         place(source, HOME / ".local/bin" / source.name)
     # The stub of the same side: the baseline's agent API on the baseline, the candidate's on the candidate.
-    place(pinned(state, "STUB_" + name), DATA / "agents/porelo-agent-stub")
+    if name == "BASELINE":
+        place(pinned(state, "STUB_" + name), OLD_STUB)
+    else:
+        # The candidate finds an adapter in a directory of its own; what the baseline found by a
+        # prefix in a per-kind directory is moved there, as the doctor says.
+        place(pinned(state, "STUB_" + name), NEW_STUB)
+        OLD_STUB.unlink(missing_ok=True)
+        if OLD_TRANSPORT.exists():
+            place(OLD_TRANSPORT, NEW_TRANSPORT)
+            OLD_TRANSPORT.unlink()
     for area in ("providers", "egress"):
         sources = list((directory / "usr/share/porelo" / area).glob("*.yaml"))
         require(sources, f"{name} has no {area} payload")
@@ -318,7 +336,7 @@ def prepare():
     require(not (CONFIG / "projects").exists() or not list((CONFIG / "projects").iterdir()),
             "the upgrade account already has projects")
     for path in (CONFIG / "ca-certificates.pem", DATA / "destinations/upgrade-route.yaml",
-                 DATA / "transports/porelo-message-transport-upgrade"):
+                 OLD_TRANSPORT, NEW_TRANSPORT):
         require(not path.exists() and not path.is_symlink(), f"upgrade fixture path already exists: {path}")
     require(run("loginctl", "show-user", str(os.getuid()), "-p", "Linger", "--value").strip() == "yes",
             "an administrator must enable lingering before this run")
@@ -343,7 +361,7 @@ def prepare():
     local_services(state)
     print(run("porelo", "agents", "--verbose"))
     # The baseline's stub is asked here: it answers describe, with its definition inside.
-    described = json.loads(run(str(DATA / "agents/porelo-agent-stub"), "describe"))
+    described = json.loads(run(str(OLD_STUB), "describe"))
     definition = described.get("definition", described)
     require(definition.get("supportsResume"), "the installed stub does not declare session resume")
     ids = definition.get("sessionIds", {})
@@ -594,7 +612,7 @@ def cleanup(state):
     if state.get("installed") == "BASELINE" or state.get("installAttempt") == "BASELINE":
         install(state, "CANDIDATE")
     for path in (CONFIG / "ca-certificates.pem", DATA / "destinations/upgrade-route.yaml",
-                 DATA / "transports/porelo-message-transport-upgrade"):
+                 OLD_TRANSPORT, NEW_TRANSPORT):
         path.unlink(missing_ok=True)
     for project in state.get("placed", []):
         for name in (project + ".json", project + ".git"):

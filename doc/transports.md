@@ -4,6 +4,22 @@ A transport is a package on the host that carries signed messages between Porelo
 finds it, asks it to describe itself, and runs it as a command; it never runs inside a task. This technical contract is for transport implementers. User steps are in
 [messages between tasks](messages.md#where-the-conversation-lives).
 
+## Where it is installed
+
+A transport is one directory, `adapters/<name>/adapter`, under `$XDG_DATA_HOME/porelo` for one account (which wins
+over the packaged one of the same name; `porelo doctor` names both) or `/usr/libexec/porelo` for a package, whatever
+other services the adapter offers. Porelo runs only `adapter` and reads nothing else in the directory, and the
+directory's name must equal the `adapter` its describe gives, or the program is listed as refused by name. It serves
+a `transport` service in its describe; one that does not is not a transport.
+
+The file `adapter` must be a regular file its owner may execute, and neither it nor its directory may be writable by
+others (writable by its group is taken: an account is not guarded from its own group): what another account can
+rewrite is not run. A symbolic link is followed only while its target stays
+under the `adapters` directory it lies in. An `adapter` that is none of this is listed as refused, with the reason,
+and still hides a packaged adapter of the same name, so a broken copy of the account's is never replaced silently;
+`porelo doctor` names it.
+
+
 ## What every transport answers
 
 ### Process environment
@@ -15,7 +31,7 @@ holding non-ASCII characters reaches it whole; a locale the account sets, even `
 
 ### Time limits
 
-**Every verb is handed the limits line before it**: `porelo-message-transport-<name> --limits <line> <verb> ...`, the
+**Every verb is handed the limits line before it**: `adapters/<name>/adapter --limits <line> <verb> ...`, the
 four time factors of the account that starts it, or of the host when `porelo-host` does, as
 [time limits](limits.md) defines the line. A transport refuses a line it cannot read with exit code 64 before anything
 is done.
@@ -52,7 +68,7 @@ transport kit or varlink service to implement.
 }
 ```
 
-- **`adapter`** is the program's name, the suffix of `porelo-message-transport-<name>`.
+- **`adapter`** is the program's name, the name of its directory, `adapters/<name>/adapter`, which is how it is found.
 - **`send` is mandatory.** Optional functions are `poll`, `receipt`, `read`, `setup`, `enroll`, `retire`, `join`,
   `part`, `members`, `clear`, `settings`, `admit` and `dismiss`, each naming the verb it supports. `describe` is the
   common handshake, not a function of `Transport`.

@@ -684,9 +684,9 @@ class StubAgentTest {
         // The copy is how a suite proves an agent that cannot continue starts fresh and says so;
         // still declaring an id, it would continue and the proof would be of nothing - and the stub
         // itself losing its id would turn every continuation the suite proves into a fresh session.
-        final AgentDefinition plain = StubAgent.forExecutable("porelo-agent-stub").definition();
+        final AgentDefinition plain = StubAgent.forExecutable("stub").definition();
         final AgentDefinition sessionless =
-                StubAgent.forExecutable(StubAgent.SESSIONLESS).definition();
+                StubAgent.forExecutable(StubAgent.SESSIONLESS_NAME).definition();
 
         assertThat(plain.sessionIds()).as("the stub's own session id").isNotNull();
         assertThat(plain.name()).isEqualTo("stub");

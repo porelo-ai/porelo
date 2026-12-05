@@ -300,14 +300,10 @@ public record TransportDescription(
                 "The transport " + adapter + " did not describe itself as a JSON object");
     }
 
-    /** Refuses a description that calls the transport by another name than its file's. */
+    /** Refuses a description that calls the transport by another name than its directory's. */
     private static void requireNamedByFile(
             final Path adapter, final AdapterDescription description) {
-        final String file = String.valueOf(adapter.getFileName());
-        final String name =
-                file.startsWith(TransportDirectory.PREFIX)
-                        ? file.substring(TransportDirectory.PREFIX.length())
-                        : file;
+        final String name = TransportDirectory.name(adapter);
         if (!name.equals(description.adapter())) {
             throw new AdapterRefused(
                     AdapterRefused.Reason.DESCRIBE_MALFORMED,
@@ -316,7 +312,7 @@ public record TransportDescription(
                                     + adapter
                                     + " calls itself '"
                                     + description.adapter()
-                                    + "', and its file is named '"
+                                    + "', and its directory is named '"
                                     + name
                                     + "'"));
         }

@@ -15,7 +15,6 @@ import java.util.Map;
 import java.util.Optional;
 import org.fuin.porelo.agent.api.AgentDefinition;
 import org.fuin.porelo.agent.api.AgentDefinitionReader;
-import org.fuin.porelo.agent.api.AgentDirectory;
 import org.fuin.porelo.agent.api.AgentServer;
 import org.fuin.porelo.agent.api.Credential;
 import org.fuin.porelo.agent.api.CredentialExtractor;
@@ -331,6 +330,12 @@ class CredentialCarryingTest {
                                     : Optional.empty();
                         }
                     };
+            if ("describe".equals(args[args.length - 1])) {
+                System.out.println(
+                        org.fuin.porelo.wire.Json.write(
+                                TestAgent.of(definition).describe().asMap()));
+                return;
+            }
             try (AgentServer server =
                     new AgentServer(
                             new TestAgent() {
@@ -365,7 +370,8 @@ class CredentialCarryingTest {
                 auth_header: { _default: Authorization }
                 auth_prefix: { _default: "Bearer " }
                 """);
-        final Path agents = Files.createDirectories(machine.paths().xdg().data().resolve("agents"));
+        final Path agents =
+                Files.createDirectories(machine.paths().xdg().data().resolve("adapters"));
         final Path definition = agents.resolve("holder.yaml");
         Files.writeString(
                 definition,
@@ -382,7 +388,7 @@ class CredentialCarryingTest {
                   base_url_env: HOLDER_BASE_URL
                 """);
         Files.writeString(Path.of(definition + ".behavior"), behavior);
-        final Path executable = agents.resolve(AgentDirectory.PREFIX + "holder");
+        final Path executable = org.fuin.porelo.testing.Adapters.file(agents, "holder");
         Files.writeString(
                 executable,
                 "#!/bin/sh\nexec '"
@@ -566,8 +572,8 @@ class CredentialCarryingTest {
         here = context("here");
         installed(here, "holds");
         Files.writeString(
-                here.paths().xdg().data().resolve("agents/holder.yaml"),
-                Files.readString(here.paths().xdg().data().resolve("agents/holder.yaml"))
+                here.paths().xdg().data().resolve("adapters/holder.yaml"),
+                Files.readString(here.paths().xdg().data().resolve("adapters/holder.yaml"))
                         + "config_dir: "
                         + dir.resolve("agent-config")
                         + "\n");

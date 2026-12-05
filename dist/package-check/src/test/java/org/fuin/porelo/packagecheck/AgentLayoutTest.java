@@ -10,40 +10,50 @@ class AgentLayoutTest {
     private final Reports out = new Reports();
 
     @Test
-    void passesAnAgentPackagedAsAVendorsWouldBe() {
+    void passesAnAgentPackagedAsAnAdapter() {
         AgentLayout.check(
                 "the agent deb",
                 List.of(
-                        "/usr/lib/porelo-agent-x/x",
-                        "/usr/share/porelo/agents.d/x.yaml",
+                        "/usr/libexec/porelo/adapters/x/adapter",
                         "/usr/share/porelo/sbom/porelo-agent-x.cdx.json"),
                 out.report);
 
         assertThat(out.report.failures()).as(out.text()).isZero();
-        assertThat(out.text()).contains("/usr/share/porelo/agents.d/x.yaml");
+        assertThat(out.text()).contains("/usr/libexec/porelo/adapters/x/adapter");
     }
 
     @Test
-    void failsAPackageWithoutADescription() {
+    void failsAPackageWithoutAnAdapter() {
         AgentLayout.check("the agent rpm", List.of("/usr/lib/porelo-agent-x/x"), out.report);
 
         assertThat(out.text())
                 .contains(
-                        "FAIL  the agent rpm carries no description under /usr/share/porelo/agents.d/");
+                        "FAIL  the agent rpm installs 0 adapters under /usr/libexec/porelo/adapters/");
     }
 
     @Test
-    void failsAPackageThatStillInstallsUnderPorelosName() {
-        // Found by the old name, the package would pass the install while proving nothing about a
-        // description.
+    void failsAPackageThatStillInstallsInAnOldDirectory() {
         AgentLayout.check(
                 "the agent deb",
                 List.of(
                         "/usr/libexec/porelo/agents/porelo-agent-x",
-                        "/usr/share/porelo/agents.d/x.yaml"),
+                        "/usr/libexec/porelo/adapters/x/adapter"),
                 out.report);
 
         assertThat(out.text())
                 .contains("FAIL  the agent deb installs /usr/libexec/porelo/agents/porelo-agent-x");
+    }
+
+    @Test
+    void failsAPackageThatStillCarriesAnAgentDescription() {
+        AgentLayout.check(
+                "the agent deb",
+                List.of(
+                        "/usr/share/porelo/agents.d/x.yaml",
+                        "/usr/libexec/porelo/adapters/x/adapter"),
+                out.report);
+
+        assertThat(out.text())
+                .contains("FAIL  the agent deb installs /usr/share/porelo/agents.d/x.yaml");
     }
 }

@@ -253,9 +253,8 @@ class TalkPassProjectTest {
         register(context, "web", room);
         register(context, "web-app", room);
         final Path adapter =
-                Files.createDirectories(dir.resolve("data/porelo/transports"))
-                        .resolve(TransportDirectory.PREFIX + "room");
-        Files.writeString(adapter, "#!/bin/sh\n");
+                org.fuin.porelo.testing.Adapters.file(dir.resolve("data/porelo/adapters"), "room");
+        Files.writeString(adapter, TransportFixture.standIn(adapter) + "");
         assertThat(adapter.toFile().setExecutable(true)).as("the adapter runs").isTrue();
         runner.answering(
                 "describe",
@@ -286,9 +285,8 @@ class TalkPassProjectTest {
         final PoreloContext context = context();
         recorded(context, "porelo-default-fix", "default");
         final Path adapter =
-                Files.createDirectories(dir.resolve("data/porelo/transports"))
-                        .resolve(TransportDirectory.PREFIX + "room");
-        Files.writeString(adapter, "#!/bin/sh\n");
+                org.fuin.porelo.testing.Adapters.file(dir.resolve("data/porelo/adapters"), "room");
+        Files.writeString(adapter, TransportFixture.standIn(adapter) + "");
         assertThat(adapter.toFile().setExecutable(true)).as("the adapter runs").isTrue();
         final Mailbox mailbox =
                 new Mailbox(context.paths().messaging().mailbox("porelo-default-fix"));
@@ -406,9 +404,8 @@ class TalkPassProjectTest {
     /** A room transport set up for one project, with what its room holds for the project. */
     private Path room(final PoreloContext context, final String project) throws Exception {
         final Path adapter =
-                Files.createDirectories(dir.resolve("data/porelo/transports"))
-                        .resolve(TransportDirectory.PREFIX + "room");
-        Files.writeString(adapter, "#!/bin/sh\n");
+                org.fuin.porelo.testing.Adapters.file(dir.resolve("data/porelo/adapters"), "room");
+        Files.writeString(adapter, TransportFixture.standIn(adapter) + "");
         assertThat(adapter.toFile().setExecutable(true)).as("the adapter runs").isTrue();
         runner.answering(
                 "describe",

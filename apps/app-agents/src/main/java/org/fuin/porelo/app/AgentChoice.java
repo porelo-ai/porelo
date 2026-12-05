@@ -605,8 +605,7 @@ public final class AgentChoice {
             final InstalledAgent named = agents.find(name).orElse(null);
             // Installed but not started is not "not installed": the reason is what a person can act
             // on, and leaving it out read as "Found: none" while the agent was there.
-            final String failed =
-                    agents.failures().get(org.fuin.porelo.agent.api.AgentDirectory.PREFIX + name);
+            final String failed = agents.failures().get(name);
             if (named == null && failed != null) {
                 return new Choice(
                         null,
@@ -687,10 +686,9 @@ public final class AgentChoice {
                 + name
                 + "' for the repository '"
                 + repository
-                + "', and it is not installed: install "
-                + org.fuin.porelo.agent.api.AgentDirectory.PREFIX
+                + "', and it is not installed: install the package of the agent '"
                 + name
-                + ", or name another with --agent. Found: "
+                + "', or name another with --agent. Found: "
                 + found;
     }
 }

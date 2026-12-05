@@ -1747,9 +1747,9 @@ class TransportConversationsTest {
                                 },
                         dir);
         // An adapter the directory finds: its name after the prefix is the scheme.
-        final Path adapters = Files.createDirectories(dir.resolve("data/porelo/transports"));
-        final Path adapter = adapters.resolve(TransportDirectory.PREFIX + "room");
-        Files.writeString(adapter, "#!/bin/sh\n");
+        final Path adapters = Files.createDirectories(dir.resolve("data/porelo/adapters"));
+        final Path adapter = org.fuin.porelo.testing.Adapters.file(adapters, "room");
+        Files.writeString(adapter, TransportFixture.standIn(adapter) + "");
         adapter.toFile().setExecutable(true);
         final PoreloContext context =
                 new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0);

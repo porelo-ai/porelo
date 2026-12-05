@@ -140,11 +140,8 @@ class StartProgressReviewTest {
                         "test passphrase".toCharArray());
         context.openerAsking(false, new PrintWriter(new StringWriter()));
         final Path adapter =
-                context.paths()
-                        .xdg()
-                        .data()
-                        .resolve("transports")
-                        .resolve(TransportDirectory.PREFIX + "room");
+                org.fuin.porelo.testing.Adapters.file(
+                        context.paths().xdg().data().resolve("adapters"), "room");
         Files.createDirectories(adapter.getParent());
         Files.writeString(
                 adapter,
@@ -152,7 +149,7 @@ class StartProgressReviewTest {
                 #!/bin/sh
                 if [ "$1" = --limits ]; then shift 2; fi
                 case "$1" in
-                  describe) echo '{"adapter":"'"${0##*porelo-message-transport-}"'","services":[{"name":"transport","contract":"Transport","version":1,"functions":["send","poll","receipt","read","setup","enroll","retire","join","part","members","clear","settings","admit","dismiss"],"credentialKinds":["token"]}],"scheme":"room","lifecycle":["setup","enroll"]}'; exit 0;;
+                  describe) echo '{"adapter":"'"$(basename "$(dirname "$0")")"'","services":[{"name":"transport","contract":"Transport","version":1,"functions":["send","poll","receipt","read","setup","enroll","retire","join","part","members","clear","settings","admit","dismiss"],"credentialKinds":["token"]}],"scheme":"room","lifecycle":["setup","enroll"]}'; exit 0;;
                 esac
                 if [ "$1" = '%s' ]; then
                   printf 'https://example.test/?a=%%s&b=%%s&c=%%s&public=%%s\n' "$SHORT" "$LONG" "$OTHER" "$PUBLIC" >&2
@@ -473,13 +470,10 @@ class StartProgressReviewTest {
         context.vault().write(Map.of(), "test passphrase".toCharArray());
         context.openerAsking(false, new PrintWriter(new StringWriter()));
         final Path adapter =
-                context.paths()
-                        .xdg()
-                        .data()
-                        .resolve("transports")
-                        .resolve(TransportDirectory.PREFIX + "room");
+                org.fuin.porelo.testing.Adapters.file(
+                        context.paths().xdg().data().resolve("adapters"), "room");
         Files.createDirectories(adapter.getParent());
-        Files.writeString(adapter, "#!/bin/sh\n");
+        Files.writeString(adapter, TransportFixture.standIn(adapter) + "");
         adapter.toFile().setExecutable(true);
         final List<StartStep> events = new ArrayList<>();
         try {

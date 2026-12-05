@@ -81,13 +81,10 @@ class TaskMailIdentityTest {
         Files.writeString(
                 context.paths().projects().projectRegistry().resolve("web"), project + "\n");
         final Path adapter =
-                context.paths()
-                        .xdg()
-                        .data()
-                        .resolve("transports")
-                        .resolve(TransportDirectory.PREFIX + "room");
+                org.fuin.porelo.testing.Adapters.file(
+                        context.paths().xdg().data().resolve("adapters"), "room");
         Files.createDirectories(adapter.getParent());
-        Files.writeString(adapter, "#!/bin/sh\n");
+        Files.writeString(adapter, TransportFixture.standIn(adapter) + "");
         assertThat(adapter.toFile().setExecutable(true)).isTrue();
         runner.answering(
                 "describe",
@@ -218,13 +215,10 @@ class TaskMailIdentityTest {
         context.vault().write(Map.of(), phrase);
         assertThat(context.openerAsking(false, new PrintWriter(new StringWriter()))).isPresent();
         final Path adapter =
-                context.paths()
-                        .xdg()
-                        .data()
-                        .resolve("transports")
-                        .resolve(TransportDirectory.PREFIX + "room");
+                org.fuin.porelo.testing.Adapters.file(
+                        context.paths().xdg().data().resolve("adapters"), "room");
         Files.createDirectories(adapter.getParent());
-        Files.writeString(adapter, "#!/bin/sh\n");
+        Files.writeString(adapter, TransportFixture.standIn(adapter) + "");
         assertThat(adapter.toFile().setExecutable(true)).isTrue();
         runner.answering(
                 "describe",

@@ -2443,15 +2443,17 @@ machine runs tasks. A machine using slirp4netns rather than pasta, for example, 
 then binds every interface and is reachable from this machine's network, with the per-task token what
 keeps it shut.
 
-A binary hidden by another copy is named with both halves:
+An adapter hidden by another copy is named with both halves:
 
 ```
-not used /usr/libexec/porelo/agents/porelo-agent-<name>
-         hidden by $XDG_DATA_HOME/porelo/agents/porelo-agent-<name>
+not used /usr/libexec/porelo/adapters/<name>/adapter
+         hidden by $XDG_DATA_HOME/porelo/adapters/<name>/adapter
 ```
 
-An agent's description in `agents.d/` hidden by the account's own is said the same way, and one that names no
-usable executable as `not taken <file>` with the reason.
+An adapter whose describe is refused - it does not answer, names a contract or version Porelo does not speak, or
+describes another name than its directory's - is said as `not taken <file>` with the reason. A program left in a
+directory adapters were found in before (`agents/`, `ecosystems/`, `transports/`, `builds/`, `agents.d/`) is
+not found; it is said as `not used <file>` with the `mkdir` and `mv` command that moves it, and nothing is moved.
 
 The `projects` line is `DEGRADED` for a project whose file exists but does not read, and names the file's error on one line
 and the file to correct.

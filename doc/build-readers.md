@@ -31,8 +31,13 @@ public static void main(String[] arguments) {
 ```
 
 - **Describe first:** an adapter implements `describe()`, which names the adapter (the name a project file gives
-  under `builds.adapter` and the name its executable is installed under: `/usr/libexec/porelo/builds/<adapter>`, or
-  `$XDG_DATA_HOME/porelo/builds/<adapter>` for one account), the services it offers with every function it serves
+  under `builds.adapter`, and the name of the directory its executable `adapter` is installed in:
+  `/usr/libexec/porelo/adapters/<adapter>/adapter`, or `$XDG_DATA_HOME/porelo/adapters/<adapter>/adapter` for one
+  account, which wins over the packaged one; anything else in that directory is never read, and a directory named
+  otherwise than its describe's adapter is listed as refused by name. The file `adapter` must be a regular file its
+  owner may execute, writable by others (nor its directory), and a link must not leave the `adapters`
+  directory; the details are in [ecosystem adapters](ecosystem-adapters.md#installing-an-adapter). The same directory serves every service the
+  adapter offers), the services it offers with every function it serves
   of each and the credential kinds each takes, and the address forms under which its instances host git (each
   ending in `/`, `https://<host>/` standing for an instance's own host). The types are `AdapterDescription` and
   `ServiceContract` in `porelo-wire`; `ForgeContracts` names the review and build contracts.

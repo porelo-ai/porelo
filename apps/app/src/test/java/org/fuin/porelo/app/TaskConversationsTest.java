@@ -291,9 +291,8 @@ class TaskConversationsTest {
                                 },
                         dir);
         final Path adapter =
-                Files.createDirectories(dir.resolve("data/porelo/transports"))
-                        .resolve(TransportDirectory.PREFIX + "room");
-        Files.writeString(adapter, "#!/bin/sh\n");
+                org.fuin.porelo.testing.Adapters.file(dir.resolve("data/porelo/adapters"), "room");
+        Files.writeString(adapter, TransportFixture.standIn(adapter) + "");
         assertThat(adapter.toFile().setExecutable(true)).as("the transport runs").isTrue();
         runner.answering(" setup ", "{\"conversation\":\"room\",\"reaches\":[]}");
         return new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0);

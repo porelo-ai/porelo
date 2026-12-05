@@ -114,7 +114,7 @@ Feature: A package repository's credential is a record at its address and path
             port=$(cat "$w/port")
             sed -i "s/PORT/$port/" "$HOME/packages/project.yml"
             git -C "$HOME/packages" commit -q -a -m 'the manager'
-            echo '{"configure": {"files": []}}' > "${XDG_DATA_HOME:-$HOME/.local/share}/porelo/ecosystems/answers.json"
+            echo '{"configure": {"files": []}}' > "${XDG_DATA_HOME:-$HOME/.local/share}/porelo/adapters/stub-ecosystem/answers.json"
             porelo credentials declare --id acceptance-manager --instance "packages@https://127.0.0.1:$port/" \
                 --holder PERSON --kind basic --account acceptance-builder < "$w/password" > "$w/declare.out" 2>&1
             echo "declare exit $?"
@@ -194,7 +194,7 @@ Feature: A package repository's credential is a record at its address and path
             mkdir -p "$base"
             git init -q --initial-branch=main "$base/shop"
             git -C "$base/shop" remote add origin https://forge.example/acme/shop.git
-            cat > "${XDG_DATA_HOME:-$HOME/.local/share}/porelo/ecosystems/answers.json" <<'JSON'
+            cat > "${XDG_DATA_HOME:-$HOME/.local/share}/porelo/adapters/stub-ecosystem/answers.json" <<'JSON'
             {"detect":{"findings":[
               {"part":"TOOLS","key":"package.maven","value":"","file":"pom.xml","line":1,"origin":"CHECKOUT","unknown":false,"note":""}
              ],"unplaced":[]},

@@ -25,14 +25,14 @@ Feature: After the machine restarts, a task goes on with the conversation it was
         Given a script runs:
             """
             for task in talk attended fresh; do porelo task remove porelo-recall_$task --force >/dev/null 2>&1; done
-            rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/porelo/agents/porelo-agent-stub-sessionless"
+            rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/porelo/adapters/stub-sessionless"
             """
         And a project called "recall" of class "guarded" with a file in it
         When a script runs:
             """
             from=$(porelo agents | awk '$1 == "stub" { print $NF }')
-            into="${XDG_DATA_HOME:-$HOME/.local/share}/porelo/agents"
-            mkdir -p "$into" && cp "$from" "$into/porelo-agent-stub-sessionless"
+            into="${XDG_DATA_HOME:-$HOME/.local/share}/porelo/adapters/stub-sessionless"
+            mkdir -p -m 755 "$into" && cp "$from" "$into/adapter"
             porelo agents | awk '$1 == "stub-sessionless" { print "staged " $1 }'
             """
         Then its output contains "staged stub-sessionless"
@@ -85,5 +85,5 @@ Feature: After the machine restarts, a task goes on with the conversation it was
         And a script runs:
             """
             for task in talk attended fresh; do porelo task remove porelo-recall_$task --force; done
-            rm -f "${XDG_DATA_HOME:-$HOME/.local/share}/porelo/agents/porelo-agent-stub-sessionless"
+            rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/porelo/adapters/stub-sessionless"
             """

@@ -361,14 +361,11 @@ class AgentWakeTest {
         // A room's assigned name must wake its owner without waking it under an obsolete alias.
         final PoreloContext context = context();
         final Path adapter =
-                context.paths()
-                        .messaging()
-                        .transportDirectory()
-                        .locations()
-                        .getFirst()
-                        .resolve(TransportDirectory.PREFIX + "room");
+                org.fuin.porelo.testing.Adapters.file(
+                        context.paths().messaging().transportDirectory().locations().getFirst(),
+                        "room");
         Files.createDirectories(adapter.getParent());
-        Files.writeString(adapter, "#!/bin/sh\n");
+        Files.writeString(adapter, TransportFixture.standIn(adapter) + "");
         adapter.toFile().setExecutable(true);
         final Path displays =
                 context.paths().xdg().state().resolve("transport/room/displays/p.json");
