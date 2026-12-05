@@ -14,15 +14,12 @@ import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.ConditionEvents;
 import com.tngtech.archunit.lang.SimpleConditionEvent;
-import com.tngtech.archunit.library.freeze.FreezingArchRule;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.util.List;
 import java.util.Set;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-import org.fuin.porelo.app.model.OrganizationAccess;
 import org.fuin.porelo.app.organization.ForgeRepositoryMaker;
 import org.fuin.porelo.forge.PlantedForgeClient;
 import org.junit.jupiter.api.Test;
@@ -30,21 +27,18 @@ import org.junit.jupiter.api.Test;
 /**
  * Keeps a forge call out of every new class of Porelo's product code.
  *
- * <p>The scope is the product's main code (the apps, the daemon, the host, the organization, the
- * core and what lies below them): the daemon's main class path, which holds all of it. This
- * module's class path also holds the host tool and the hooks, which the baseline never held, so
- * their classes are left out of the import by where they were loaded from; test kits are not in it.
+ * <p>The scope is the daemon's main class path: the apps, the daemon, the organization, the core
+ * and what lies below them. The host tool and the hooks are out of this rule: this module's class
+ * path holds them, and they are left out of the import by where they were loaded from. The host's
+ * forge client, {@code LocalForge}, is held by the host's own {@code HostForgeBoundaryTest}. Test
+ * kits are not on the class path.
  *
  * <p>No class depends on a forge client ({@code org.fuin.porelo.forge..}): a forge is reached
  * through its adapter, behind the build API's versioned contracts, and a client written into the
- * core again would bring the forge's names back into it. A forge call over {@code java.net.http} is
- * held to the classes that make one today. The classes that make one now are the frozen baseline,
- * kept in {@code src/test/resources/archunit-store}; the store is never written by a run (see
- * {@code archunit.properties}), so a class made clean fails the run until it is taken out of the
- * store by hand, and the baseline only shrinks. A third frozen rule keeps the debt from growing
- * through the classes that carry it: no class depends on one of them beyond today's dependents. The
- * classes that use {@code java.net.http} for something other than a named forge call are listed
- * below, each by name, since they share one package and no package list can approve them.
+ * core again would bring the forge's names back into it. No class calls over {@code java.net.http}
+ * but the forge clients and the classes that use it for something other than a forge call, which
+ * are listed below, each by name, since they share one package and no package list can approve
+ * them. Each rule is shown to fail on a planted class that breaks it.
  */
 class ForgeLayeringTest {
 
@@ -52,18 +46,17 @@ class ForgeLayeringTest {
 
     private static final String HTTP = "java.net.http..";
 
+    /** Today's size of {@link #NOT_A_FORGE}, which it may only fall below. */
+    private static final int NOT_A_FORGE_BOUND = 22;
+
     /**
      * The classes that use {@code java.net.http} for something other than a named forge call: a
      * credential's sign-in and renewal, the vault's removal and a task's token purchase, which are
      * generic OAuth or token exchanges that may reach a forge's host; the model lists, a task's
      * repository proxy, the supervisor's own grants and the trust store's builder. Each is named by
      * its outermost class, and the list is held to what is imported and to what still uses {@code
-     * java.net.http}, so it shrinks as the baseline does.
+     * java.net.http}, so it only shrinks.
      */
-    /** The classes that carry a forge call today, which nothing new may depend on. */
-    private static final Set<String> CARRIERS =
-            Set.of("org.fuin.porelo.app.model.OrganizationAccess");
-
     private static final Set<String> NOT_A_FORGE =
             Stream.of(
                             names("org.fuin.porelo.core.net", "TrustedCertificates"),
@@ -101,13 +94,8 @@ class ForgeLayeringTest {
     }
 
     @Test
-    void noNewClassCallsAForgeOverJavaNetHttp() {
-        frozenHttp().check(porelo());
-    }
-
-    @Test
-    void noNewClassDependsOnAClassThatCarriesAForgeCall() {
-        frozenDependents().check(porelo());
+    void noClassCallsAForgeOverJavaNetHttp() {
+        http().check(porelo());
     }
 
     @Test
@@ -127,6 +115,21 @@ class ForgeLayeringTest {
     }
 
     @Test
+    void theListOfNonForgeUsersOnlyShrinks() {
+        holdsAtMost(NOT_A_FORGE, NOT_A_FORGE_BOUND);
+    }
+
+    @Test
+    void theListOfNonForgeUsersFailsAboveItsBound() {
+        final Set<String> more = new java.util.TreeSet<>(NOT_A_FORGE);
+        more.add("org.example.Added");
+
+        assertThatThrownBy(() -> holdsAtMost(more, NOT_A_FORGE_BOUND))
+                .as("the list of non-forge users with one entry more")
+                .hasMessageContaining("the list of non-forge users only shrinks");
+    }
+
+    @Test
     void theScanCoversTheDaemon() {
         assertThat(porelo().contain("org.fuin.porelo.daemon.PullRequestPages"))
                 .as("a class of the daemon is imported")
@@ -139,8 +142,8 @@ class ForgeLayeringTest {
         assertThat(porelo.contain(ForgeRepositoryMaker.class))
                 .as("a class of the organization's commands is imported")
                 .isTrue();
-        assertThat(porelo.contain("org.fuin.porelo.host.LocalForge"))
-                .as("the host's socket client, outside the apps' package, is imported")
+        assertThat(porelo.contain("org.fuin.porelo.organization.gittree.TreeRepository"))
+                .as("a class of the git tree, outside the apps' package, is imported")
                 .isTrue();
         assertThat(porelo.contain("org.fuin.porelo.supervisor.VaultProxy"))
                 .as("a class of the supervisor is imported")
@@ -148,41 +151,19 @@ class ForgeLayeringTest {
     }
 
     @Test
-    void theHttpRuleFindsTheClassesOfTheBaselineWhenNothingIsFrozen() {
-        assertThatThrownBy(() -> http().check(porelo()))
-                .as("the http rule without its baseline, on every Porelo class")
-                .hasMessageContaining("OrganizationAccess");
-    }
-
-    @Test
-    void theDependentsRuleFindsTheClassesThatDependOnABaselineClassWhenNothingIsFrozen() {
-        assertThatThrownBy(() -> dependents().check(porelo()))
-                .as("the dependents rule without its baseline, on every Porelo class")
-                .hasMessageContaining("ProjectCreateRepositoryCommand");
-    }
-
-    @Test
-    void theBaselineFailsWhenAClassDependsOnAClassThatCarriesAForgeCall() {
-        final JavaClasses planted = poreloWithPlanted();
-        assertThatThrownBy(() -> frozenDependents().check(planted))
-                .as("the frozen dependents rule on a new class that holds an OrganizationAccess")
-                .hasMessageContaining(UsesBaselineClass.class.getSimpleName());
-    }
-
-    @Test
-    void aClassThatUsesAForgeClientFails() {
-        final JavaClasses planted = poreloWithPlanted();
+    void theClientsRuleFailsOnAPlantedClassThatUsesAForgeClient() {
+        final JavaClasses planted = new ClassFileImporter().importClasses(UsesForgeClient.class);
         assertThatThrownBy(() -> clients().check(planted))
-                .as("the clients rule on a new class that uses a forge client")
-                .hasMessageContaining(UsesForgeClient.class.getSimpleName());
+                .as("the clients rule on a planted class that uses a forge client, imported alone")
+                .hasMessageContaining(UsesForgeClient.class.getName());
     }
 
     @Test
-    void theBaselineFailsWhenAClassCallsOverJavaNetHttp() {
-        final JavaClasses planted = poreloWithPlanted();
-        assertThatThrownBy(() -> frozenHttp().check(planted))
-                .as("the frozen http rule on a new class that uses java.net.http")
-                .hasMessageContaining(UsesHttp.class.getSimpleName());
+    void theHttpRuleFailsOnAPlantedClassThatCallsOverJavaNetHttp() {
+        final JavaClasses planted = new ClassFileImporter().importClasses(UsesHttp.class);
+        assertThatThrownBy(() -> http().check(planted))
+                .as("the http rule on a planted class that uses java.net.http, imported alone")
+                .hasMessageContaining(UsesHttp.class.getName());
     }
 
     @Test
@@ -190,6 +171,9 @@ class ForgeLayeringTest {
         final JavaClasses porelo = porelo();
         assertThat(porelo.contain(HOST_CLASS)).as("a class of the host tool is imported").isFalse();
         assertThat(porelo.contain(HOOKS_CLASS)).as("a class of the hooks is imported").isFalse();
+        assertThat(porelo.contain("org.fuin.porelo.host.LocalForge"))
+                .as("the host's forge client, which HostForgeBoundaryTest holds, is imported")
+                .isFalse();
         assertThat(
                         new ClassFileImporter()
                                 .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
@@ -217,10 +201,10 @@ class ForgeLayeringTest {
                 .isTrue();
     }
 
-    /** A class of the host tool, which the baseline never held. */
+    /** A class of the host tool. */
     private static final String HOST_CLASS = "org.fuin.porelo.host.PoreloHost";
 
-    /** A class of the hooks, which the baseline never held. */
+    /** A class of the hooks. */
     private static final String HOOKS_CLASS = "org.fuin.porelo.hooks.Hook";
 
     private static JavaClasses porelo() {
@@ -261,30 +245,6 @@ class ForgeLayeringTest {
                                 : "file:" + origin + file));
     }
 
-    /**
-     * Every class of Porelo and the planted ones: a frozen rule is checked against the whole
-     * baseline, since a class missing from the evaluated ones counts as fixed, and with the store
-     * never written that throws a {@code StoreUpdateFailedException} instead of a violation.
-     */
-    private static JavaClasses poreloWithPlanted() {
-        final Pattern planted = Pattern.compile(".*ForgeLayeringTest\\$Uses.*");
-        return new ClassFileImporter()
-                .withImportOption(
-                        location ->
-                                ImportOption.Predefined.DO_NOT_INCLUDE_TESTS.includes(location)
-                                        || location.matches(planted))
-                .withImportOption(notTheHostToolOrTheHooks())
-                .importPackages("org.fuin.porelo");
-    }
-
-    private static ArchRule frozenDependents() {
-        return FreezingArchRule.freeze(dependents());
-    }
-
-    private static ArchRule frozenHttp() {
-        return FreezingArchRule.freeze(http());
-    }
-
     private static ArchRule clients() {
         return noClasses()
                 .that(DescribedPredicate.not(inPackage(FORGE_CLIENTS)))
@@ -302,42 +262,11 @@ class ForgeLayeringTest {
                 .because("a forge is called by a client in its own package, not by a request");
     }
 
-    private static ArchRule dependents() {
-        return noClasses()
-                .that(DescribedPredicate.not(carriesAForgeCall()))
-                .should(dependOnACarrier())
-                .as("No class depends on a class that carries a forge call")
-                .because("the classes that carry one today are a debt that only shrinks");
-    }
-
-    private static DescribedPredicate<JavaClass> carriesAForgeCall() {
-        return DescribedPredicate.describe(
-                "one of the classes that carry a forge call",
-                type -> CARRIERS.contains(outermost(type.getName())));
-    }
-
-    private static ArchCondition<JavaClass> dependOnACarrier() {
-        final DescribedPredicate<JavaClass> carrier = carriesAForgeCall();
-        return new ArchCondition<>("depend on a class that carries a forge call") {
-            @Override
-            public void check(final JavaClass type, final ConditionEvents events) {
-                type.getDirectDependenciesFromSelf().stream()
-                        .map(dependency -> dependency.getTargetClass())
-                        .filter(carrier)
-                        .map(target -> outermost(target.getName()))
-                        .distinct()
-                        .forEach(
-                                target ->
-                                        events.add(
-                                                SimpleConditionEvent.satisfied(
-                                                        type,
-                                                        "Class <"
-                                                                + type.getName()
-                                                                + "> depends on <"
-                                                                + target
-                                                                + ">")));
-            }
-        };
+    /** Fails unless the list holds at most its bound, saying that it only shrinks. */
+    private static void holdsAtMost(final Set<String> list, final int bound) {
+        assertThat(list.size())
+                .as("the list of non-forge users only shrinks: it holds at most %d entries", bound)
+                .isLessThanOrEqualTo(bound);
     }
 
     private static boolean dependsOn(final JavaClass type, final String pattern) {
@@ -391,12 +320,6 @@ class ForgeLayeringTest {
         PlantedForgeClient client() {
             return new PlantedForgeClient();
         }
-    }
-
-    /** A class that depends on a class that carries a forge call. */
-    static final class UsesBaselineClass {
-
-        OrganizationAccess.@org.jspecify.annotations.Nullable ForgeReach reach;
     }
 
     /** A class that calls over java.net.http. */

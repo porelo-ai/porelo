@@ -10,8 +10,10 @@ module's `pom.xml` below it, is shown to find a known hit, and refuses an empty 
 
 - **`AgentIsolationTest`** - no module outside `agents/` depends on or names an agent, a provider or the stub
   ecosystem.
-- **`ForgeLayeringTest`** - no new class calls a forge; the classes that do today are the frozen baseline in
-  `src/test/resources/archunit-store`, which a run never writes.
+- **`ForgeLayeringTest`** - no class depends on a forge client or calls over `java.net.http` but the named non-forge
+  users; each rule is shown to fail on a planted class.
+- **`ProcessStartScanTest`** - no main source file but the designated ones starts `git`, `ssh`, its key tools, `scp`,
+  `sftp` or `curl`; the other starters of today are a frozen list in the test, by file, which only shrinks.
 - **`ForgePostCallerTest`**, **`ForgeUrlScanTest`**, **`ProfileTranslationBoundaryTest`**,
   **`ScannerImportRunCallerTest`**, **`TaskPartsBranchTest`**, **`ListingPathOfflineTest`**,
   **`BackgroundPassesTest`**, **`RealAccountTest`**, **`OrganizationBoundaryTest`** - each keeps one kind of call in

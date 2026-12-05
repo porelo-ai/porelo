@@ -63,12 +63,14 @@ The command line and the daemon's logic are modules by area, `app-<area>`, submo
 - **`vault clear` belongs to the `vault` command group but lives in the clearing area's module**, added where the
   command line is assembled, because it reaches transports and tasks, which the vault's area does not depend on;
   `ClearedItem` and `MachineDeployKey` sit in the common part of the contract, since project and vault both answer them.
-- **A forge is called only by the code that is a forge's**: in the product's main code (apps, daemon, host,
-  organization, core; not hooks or test kits) no new class depends on `org.fuin.porelo.forge..`, uses `java.net.http`
-  for a forge, or depends on a class that carries a forge call, and no new source file or resource holds
-  `api.github.com`, `/api/v1/` or `graphql`; the existing ones are the frozen baseline of `ForgeLayeringTest`
-  (`architecture-tests/src/test/resources/archunit-store`) and the list of `ForgeUrlScanTest`, both of which only shrink. The build
-  tools, the planner, the ecosystem adapters and the frontend's `forge.dart` are the exceptions.
+- **A forge is called only by the code that is a forge's**: in the daemon's main code (apps, daemon, organization, core;
+  not the host tool, whose `LocalForge` `HostForgeBoundaryTest` holds, the hooks or test kits) no class depends on
+  `org.fuin.porelo.forge..` or uses `java.net.http` but the non-forge users `ForgeLayeringTest` names, and no new source
+  file or resource holds `api.github.com`, `/api/v1/` or `graphql` beyond the list of `ForgeUrlScanTest`, which only
+  shrinks. The build tools, the planner, the ecosystem adapters and the frontend's `forge.dart` are the exceptions.
+- **Only the designated files start `git`, `ssh`, its key tools, `scp`, `sftp` or `curl`** (the gate, the mirror, the
+  transport, the organization's Git adapter, the host program's classes); every other starter is a frozen exception
+  in `ProcessStartScanTest`, by file, and that list only shrinks.
 - **`host push` and `host pull` belong to the `host` command group but live in the project area's module**, added where
   the command line is assembled, because they run Git against the central forge and the vault's area starts no Git
   transfer.

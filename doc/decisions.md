@@ -21,7 +21,8 @@ would change the answer.
 | Every class pushes through its gate | no key, socket or route to the upstream in any container; an online task's gate passes its own branch on at once | [entry](#every-class-pushes-through-its-gate) |
 | A build is read from the host, never by the task | an online task is handed its builds' verdicts and logs; no forge token, route or verb in it | [entry](#a-build-is-read-from-the-host-never-by-the-task) |
 | Build readers are packages behind a versioned API | `porelo-build-api`, an adapter's describe (`org.fuin.porelo.Adapter1`) and its services `org.fuin.porelo.Build3` and `org.fuin.porelo.Review2`; shipped as packages from `porelo-adapters`; nothing in `porelo` names a forge | [entry](#build-readers-are-packages-behind-a-versioned-api) |
-| A forge is called only by the code that is a forge's | in the product's main code, a new class neither depends on a forge client, nor calls over `java.net.http`, nor depends on a class that carries a forge call; the classes that do today are a frozen baseline that only shrinks, and a forge's address in a new source file or resource fails a scan; the build tools, the planner, the ecosystem adapters and the frontend's `forge.dart` are the exceptions | [entry](#a-forge-is-called-only-by-the-code-that-is-a-forges) |
+| A forge is called only by the code that is a forge's | in the product's main code but the host tool and the hooks, no class depends on a forge client or calls over `java.net.http` but the named non-forge users, and a forge's address in a new source file or resource fails a scan; the build tools, the planner, the ecosystem adapters and the frontend's `forge.dart` are the exceptions | [entry](#a-forge-is-called-only-by-the-code-that-is-a-forges) |
+| Git, ssh and curl are started only by the designated classes | the gate, the mirror, the transport, the organization's Git adapter and the host program; every other file that starts one today is a frozen exception named by file, and the list only shrinks | [entry](#git-ssh-and-curl-are-started-only-by-the-designated-classes) |
 | Programs are found by their description | an agent, a build tool and a transport each answer the one describe (`org.fuin.porelo.Adapter1`) with their services, contracts, versions and functions; Porelo refuses by name and calls no function not named | [entry](#programs-are-found-by-their-description) |
 | A stop of every task keeps its tokens | `task stop --all` and `panic` stop as `task stop` does; revoking is `vault lock` or `vault remove`, a step of its own | [entry](#a-stop-of-every-task-keeps-its-tokens) |
 | Nested containers never in a guarded project | `guarded` never sets them; only on a task's own kernel where the assessment says so | [entry](#nested-containers-never-in-a-guarded-project) |
@@ -310,27 +311,42 @@ and trusted as one.
 ## A forge is called only by the code that is a forge's
 
 Porelo's core serves a forge through a build reader and a review reader, each a package behind a versioned API, and
-nothing in it names a forge. The few calls the core still makes to a forge itself - making a repository, reading a
-pull request's head, a member's read key, the organization's directory - are the debt this rule stops from growing.
-The scope is the product's main code (the apps, the daemon, the host, the organization, the core and what lies below
-them), not hooks or test kits. **A class that is not one of the forge clients' own neither depends on
-`org.fuin.porelo.forge..` nor calls over `java.net.http`, no class depends on one of the classes that carry a forge
-call beyond today's dependents, and no source file or resource of a module's `src/main` carries a forge's API
-address** (`api.github.com`, `/api/v1/`, `graphql`). The classes that break the first three rules now are a frozen
-baseline, one line each, in `architecture-tests/src/test/resources/archunit-store`; a run never writes it, so a new
-class fails, and a class made clean fails until its line is taken out. The classes that use `java.net.http` for something other
-than a named forge call are listed in the test one by one, since every class of the apps shares one package and no
-package list could approve them: a model list, a task's repository proxy, the supervisor's grants, the trust store's
-builder, and the credential sign-in and renewal, the vault's removal and a task's token purchase, which are generic
-OAuth or token exchanges that may reach a forge's host (that this is right is not yet confirmed). Each listed class
-is checked to be imported and to still use `java.net.http`, so the list shrinks with the baseline. The files that
-hold an address are named in the scan with their marks and what each does with it: the forge calls, and four that are
-no call - the host's own routes to its local forge, a comparison of two hosts, and the documentation of two contracts.
-**The exceptions** are parts that are a forge's by purpose: the build tools, the planner and the ecosystem adapters
-each live in a repository of their own and are held there; the frontend's `lib/src/app/forge.dart` is the one place
-in the frontend that calls a forge, held by a test of its own. **The exposure:** the rule sees what the bytecode and
-the source text show; a forge reached through a library other than `java.net.http`, or an address built from parts,
-passes both, and only a reading finds it.
+nothing in it names a forge. The class rules' scope is the daemon's main code (the apps, the daemon, the organization,
+the core and what lies below them); the host tool and the hooks are out of them, and the host's forge client,
+`LocalForge`, is held by the host's own `HostForgeBoundaryTest`; test kits are not in it. **A class that is not one of
+the forge clients' own neither depends on `org.fuin.porelo.forge..` nor calls over `java.net.http`, and no source file
+or resource of a module's `src/main` carries a forge's API address** (`api.github.com`, `/api/v1/`, `graphql`); the
+address scan reads the host too. No class breaks the first two rules, and each is shown to fail on a planted class that
+breaks it. The classes that use `java.net.http` for something other than a named forge call are listed in the test one
+by one, since every class of the apps shares one package and no package list could approve them: a model list, a task's
+repository proxy, the supervisor's grants, the trust store's builder, and the credential sign-in and renewal, the
+vault's removal and a task's token purchase, which are generic OAuth or token exchanges that may reach a forge's host
+(that this is right is not yet confirmed). Each listed class is checked to be imported and to still use `java.net.http`,
+and the list is bounded at its size, so it only shrinks. The files that hold an address are named in the scan with their
+marks and what each does with it: the forge calls, and four that are no call - the host's own routes to its local forge,
+a comparison of two hosts, and the documentation of two contracts. **The exceptions** are parts that are a forge's by
+purpose: the build tools, the planner and the ecosystem adapters each live in a repository of their own and are held
+there; the frontend's `lib/src/app/forge.dart` is the one place in the frontend that calls a forge, held by a test of
+its own. **The exposure:** the rule sees what the bytecode and the source text show; a forge reached through a library
+other than `java.net.http`, or an address built from parts, passes both, and only a reading finds it.
+
+## Git, ssh and curl are started only by the designated classes
+
+A process start of `git`, `ssh`, `ssh-keygen`, `ssh-add`, `ssh-keyscan`, `ssh-agent`, `scp`, `sftp` or `curl` reaches a
+repository, a forge or a key, so it belongs where Porelo means it to. **In the product's main code, only the designated
+files start one of these programs**: the gate, which reads and serves repositories; the mirror's read-only views; the
+transport, the one command line and the one lending wrapper through which git reaches a forge; the organization's Git
+adapter; and the host program, which runs them as the project's and the person's accounts, named class by class. Every
+other file that starts one today is a frozen exception, named by file in `ProcessStartScanTest`; a file not listed
+fails, a listed file that no longer starts one fails too, and the list is bounded at its size, so it only shrinks. The
+rule is a scan of the sources with comments stripped, since the program is a string literal that no class file shows: a
+file starts a program when it holds the name, alone or as an absolute path, as a literal and a token that starts a
+process or hands a command to a runner, when the name is the first argument, on a line of its own, of a call that builds
+a command line, or when a shell's `-c` script names it. The files that name a program without starting it are listed
+with what they do with the name, bounded the same way, and fail when a line holds a program's literal beside a start.
+Test and acceptance tooling are out of scope. **The exposure:** a program's name taken from another class's constant, or
+built from parts, passes the scan; and it judges a file, not a call, so a listed file may start one more program unseen.
+Only a reading finds these.
 
 ## Programs are found by their description
 

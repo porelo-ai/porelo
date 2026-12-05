@@ -357,20 +357,6 @@ public final class OrganizationAccess {
         return entry == null ? null : blankless(entry.value());
     }
 
-    /**
-     * Returns how the forge is asked: what the account trusts, and no redirect.
-     *
-     * @param context The machine.
-     * @return The client.
-     */
-    public static java.net.http.HttpClient http(final PoreloContext context) {
-        return org.fuin.porelo.core.net.TrustedCertificates.builder(
-                        org.fuin.porelo.core.net.TrustedCertificates.file(context.paths().xdg()))
-                .connectTimeout(context.limits().services(java.time.Duration.ofSeconds(10)))
-                .followRedirects(java.net.http.HttpClient.Redirect.NEVER)
-                .build();
-    }
-
     private static @Nullable String blankless(final @Nullable String value) {
         return value == null || value.isBlank() ? null : value.strip();
     }

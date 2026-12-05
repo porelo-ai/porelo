@@ -1,0 +1,2 @@
+title: The build refuses a new process start of git, ssh, its key tools, scp, sftp or curl outside the designated classes, and holds the forge rules without a frozen baseline
+type: changed
