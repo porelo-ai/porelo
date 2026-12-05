@@ -5549,6 +5549,232 @@ class TaskRunCommandTest {
     }
 
     /**
+     * {@link #MINIMAL} as an offline project: nothing connects out for it, so a start that names an
+     * upstream opens no gate.
+     */
+    private static final String OFFLINE =
+            """
+            project:
+              name: "uc"
+              security_class: "offline"
+            image:
+              from: "ubuntu:24.04"
+            """;
+
+    /** A start straight through the launch, handed over to {@code after} once it is up. */
+    private int launchHandingOver(
+            final PoreloContext context,
+            final Path dir,
+            final String project,
+            final @org.jspecify.annotations.Nullable String upstream,
+            final boolean noGate,
+            final org.fuin.porelo.wire.TaskMode mode,
+            final TaskLaunch.AfterStart after)
+            throws IOException {
+        projectFile(dir, project);
+        final Path helpers = helperStandIns(dir);
+        final String ownPorelo = System.getProperty(PoreloBinary.NAMED);
+        System.setProperty(PoreloBinary.NAMED, helpers.toString());
+        try {
+            return new TaskLaunch(
+                            context,
+                            new TaskLaunch.Request(
+                                    "shell",
+                                    dir.resolve("project.yml"),
+                                    "preview",
+                                    null,
+                                    null,
+                                    8,
+                                    upstream,
+                                    noGate,
+                                    false,
+                                    "deny",
+                                    false,
+                                    mode,
+                                    null,
+                                    null,
+                                    null,
+                                    60,
+                                    "uc",
+                                    java.util.Map.of(),
+                                    java.util.Map.of()))
+                    .launch(new PrintWriter(out, true), new PrintWriter(err, true), after);
+        } finally {
+            System.setProperty(PoreloBinary.NAMED, ownPorelo);
+            HelperStandIn.stop(helpers.getParent());
+        }
+    }
+
+    @Test
+    void anAgentRefusalOnceTheTaskIsUpIsSaidInItsOwnWordsAndEndsTheStartWith69(@TempDir Path dir)
+            throws IOException {
+        // "Several agents are installed" is a sentence for a person: printed as an object it
+        // reached an interface as a Java class name, with the exit code of a defect.
+        final PoreloContext context = countingContext(dir);
+
+        final int code =
+                launchHandingOver(
+                        context,
+                        dir,
+                        MINIMAL,
+                        null,
+                        true,
+                        org.fuin.porelo.wire.TaskMode.SHELL,
+                        running -> {
+                            throw new org.fuin.porelo.agent.api.AgentException(
+                                    "marker agent refusal");
+                        });
+
+        assertThat(code).as("an agent's refusal: %s", err).isEqualTo(69);
+        assertThat(err.toString().lines())
+                .as("said in its own words: %s", err)
+                .contains("porelo: marker agent refusal");
+        assertThat(err.toString()).as("never as a class name").doesNotContain("AgentException");
+        assertThat(runner.lines())
+                .as("the container it made is removed: %s", runner.lines())
+                .anyMatch(line -> line.contains("podman rm") || line.contains("podman stop"));
+    }
+
+    @Test
+    void anyOtherFailureOnceTheTaskIsUpEndsTheStartWith70AndRemovesWhatItMade(@TempDir Path dir)
+            throws IOException {
+        // A failure nothing names still ends the start as a failed one: thrown on, it left the
+        // container and its helpers running while the caller learned of no exit code at all.
+        final PoreloContext context = countingContext(dir);
+
+        final int code =
+                launchHandingOver(
+                        context,
+                        dir,
+                        MINIMAL,
+                        null,
+                        true,
+                        org.fuin.porelo.wire.TaskMode.SHELL,
+                        running -> {
+                            throw new IllegalStateException("marker failure");
+                        });
+
+        assertThat(code).as("a failed start: %s", err).isEqualTo(70);
+        assertThat(err.toString().lines())
+                .as("what failed is named: %s", err)
+                .contains("porelo: java.lang.IllegalStateException: marker failure");
+        assertThat(runner.lines())
+                .as("the container it made is removed: %s", runner.lines())
+                .anyMatch(line -> line.contains("podman rm") || line.contains("podman stop"));
+    }
+
+    @Test
+    void aTaskAuthorityThatIsNoRegularFileRefusesTheStartInItsOwnWords(@TempDir Path dir)
+            throws IOException {
+        // The host authority a task is handed is read before its container exists; one that is
+        // no regular file of this account's is refused with how to fix it, never as a class name.
+        final PoreloContext context = countingContext(dir);
+        final Path authority = context.paths().taskCaCertificates();
+        Files.createDirectories(authority);
+
+        final int code =
+                launchHandingOver(
+                        context,
+                        dir,
+                        MINIMAL,
+                        null,
+                        true,
+                        org.fuin.porelo.wire.TaskMode.SHELL,
+                        running -> 0);
+
+        assertThat(code).as("a refused start: %s", err).isEqualTo(70);
+        assertThat(err.toString().lines())
+                .as("the refusal in its own words: %s", err)
+                .contains(
+                        "porelo: "
+                                + authority
+                                + " must be a regular file owned by this account; replace it with the host"
+                                + " authority's PEM certificates and run chmod 600 "
+                                + authority);
+        assertThat(err.toString()).as("never as a class name").doesNotContain("Refused");
+        assertThat(runner.lines())
+                .as("no container is made for it: %s", runner.lines())
+                .noneMatch(line -> line.contains("podman create"));
+    }
+
+    @Test
+    void anAgentTaskWhoseGateDidNotOpenIsRefusedBeforeAnythingIsBuilt(@TempDir Path dir)
+            throws IOException {
+        // An agent's work leaves through the gate: started without one, it worked on an empty
+        // workspace with nowhere to hand its work back, and the start said exit 0.
+        final PoreloContext context = countingContext(dir);
+
+        final int code =
+                launchHandingOver(
+                        context,
+                        dir,
+                        OFFLINE,
+                        nowhere(dir),
+                        false,
+                        org.fuin.porelo.wire.TaskMode.AGENT,
+                        running -> 0);
+
+        assertThat(code).as("refused: %s", err).isEqualTo(69);
+        assertGateRefusedThenStartStopped(
+                "porelo: nothing was created; the agent would work in an empty workspace with"
+                        + " nowhere to hand its work back. Fix what is said above, or '--attach"
+                        + " shell' starts a shell without a gate");
+        assertThat(runner.lines())
+                .as("nothing is built or made for it: %s", runner.lines())
+                .noneMatch(line -> line.contains("podman build") || line.contains("podman create"));
+    }
+
+    @Test
+    void aTaskWithHostServicesWhoseGateDidNotOpenIsRefusedInEveryMode(@TempDir Path dir)
+            throws IOException {
+        // A host service is answered with the gate's address: a task whose gate did not open has
+        // none, a shell as much as an agent, and it failed late, at the image.
+        final PoreloContext context = countingContext(dir);
+
+        final int code =
+                launchHandingOver(
+                        context,
+                        dir,
+                        OFFLINE
+                                + """
+                                egress:
+                                  host_services: ["forge.internal.example"]
+                                """,
+                        nowhere(dir),
+                        false,
+                        org.fuin.porelo.wire.TaskMode.SHELL,
+                        running -> 0);
+
+        assertThat(code).as("refused: %s", err).isEqualTo(69);
+        assertGateRefusedThenStartStopped(
+                "porelo: nothing was created; the project's host services (forge.internal.example)"
+                        + " are reached at the gate's address, and this task would have no gate,"
+                        + " since it did not open: fix what is said above");
+        assertThat(runner.lines())
+                .as("nothing is built or made for it: %s", runner.lines())
+                .noneMatch(line -> line.contains("podman build") || line.contains("podman create"));
+    }
+
+    /** An upstream on this machine, never reached: an offline project's gate refuses any. */
+    private static String nowhere(final Path dir) {
+        return dir.resolve("nowhere.git").toString();
+    }
+
+    /**
+     * Asserts that why the offline project's gate did not open is said first, and then the line the
+     * start stops with: the second points at the first as what to fix.
+     */
+    private void assertGateRefusedThenStartStopped(final String stopped) {
+        final List<String> said = err.toString().lines().toList();
+        final int notOpened = indexOf(said, "porelo: 'uc' is offline, so it takes no --upstream");
+        assertThat(notOpened).as("why the gate did not open: %s", err).isNotNegative();
+        assertThat(said).as("why the start stops: %s", err).contains(stopped);
+        assertThat(said.indexOf(stopped))
+                .as("said after why the gate did not open: %s", err)
+                .isGreaterThan(notOpened);
+    }
+
+    /**
      * The move of a reviewer's workspace to its pinned head, as the stand-in runtime is told it.
      */
     private static final String TO_PINNED = "-B pinned porelo/pinned";
