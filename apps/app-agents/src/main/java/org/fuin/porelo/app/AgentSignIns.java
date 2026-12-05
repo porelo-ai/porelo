@@ -88,8 +88,7 @@ public final class AgentSignIns {
             // A start is refused whatever the vault holds, so a sign-in would change nothing.
             return row;
         }
-        final String credential =
-                SelectedProvider.credentialKey(stored.keySet(), agent.name(), choice.wanted());
+        final String credential = SelectedProvider.credentialKey(agent.name(), choice.wanted());
         row.put("credential", credential);
         if (open) {
             row.put("signed_in", holds(stored, agent.name(), choice));
@@ -109,8 +108,7 @@ public final class AgentSignIns {
             final Map<String, VaultEntry> stored,
             final String agentName,
             final SelectedProvider.Choice choice) {
-        final String credential =
-                SelectedProvider.credentialKey(stored.keySet(), agentName, choice.wanted());
+        final String credential = SelectedProvider.credentialKey(agentName, choice.wanted());
         final SelectedProvider selection = choice.selection();
         final Map<String, String> headers =
                 selection == null ? Map.of() : selection.definition().credentialHeaders();

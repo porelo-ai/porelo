@@ -64,9 +64,7 @@ class ToolSettingsTest {
 
     private void installed(final String name) throws IOException {
         final Path adapter = dir.resolve(name);
-        Files.writeString(
-                adapter,
-                "#!/bin/sh\nprintf '{\"protocolVersion\":1,\"ecosystem\":\"" + name + "\"}'\n");
+        Files.writeString(adapter, "#!/bin/sh\nprintf '" + EcosystemFixture.describe(name) + "'\n");
         adapter.toFile().setExecutable(true);
     }
 
@@ -79,7 +77,9 @@ class ToolSettingsTest {
                 adapter,
                 "#!/bin/sh\n"
                         + "if [ \"$1\" = describe ]; then"
-                        + " printf '{\"protocolVersion\":1,\"ecosystem\":\"maven\"}'; exit 0; fi\n"
+                        + " printf '"
+                        + EcosystemFixture.describe("maven")
+                        + "'; exit 0; fi\n"
                         + "printf '%s\\n' \"$@\" > '"
                         + arguments
                         + "'\nexit 3\n");
@@ -107,7 +107,8 @@ class ToolSettingsTest {
                 project,
                 List.of(dir),
                 onlyDetects,
-                org.fuin.porelo.wire.LimitFactors.parse("machines=2.5"));
+                org.fuin.porelo.wire.LimitFactors.parse("machines=2.5"),
+                java.util.Set.of());
 
         assertThat(Files.readAllLines(arguments))
                 .as("started under the account's factors, never at 1.0")
@@ -128,7 +129,8 @@ class ToolSettingsTest {
         installed("second");
         final Project project = ProjectReader.read(new StringReader(TWO_ADAPTERS), "test.yml");
 
-        final ToolSettings.Answer answer = ToolSettings.ask(project, List.of(dir), SAME_FILE);
+        final ToolSettings.Answer answer =
+                ToolSettings.ask(project, List.of(dir), SAME_FILE, java.util.Set.of());
 
         assertThat(answer)
                 .isInstanceOfSatisfying(
@@ -145,7 +147,8 @@ class ToolSettingsTest {
         installed("first");
         final Project project = ProjectReader.read(new StringReader(TWO_ADAPTERS), "test.yml");
 
-        final ToolSettings.Answer answer = ToolSettings.ask(project, List.of(dir), SAME_FILE);
+        final ToolSettings.Answer answer =
+                ToolSettings.ask(project, List.of(dir), SAME_FILE, java.util.Set.of());
 
         assertThat(answer)
                 .isInstanceOfSatisfying(
@@ -157,7 +160,7 @@ class ToolSettingsTest {
     }
 
     @Test
-    void anAdapterIsGivenTheBrokersAddressForARepositoryWithACredential() throws IOException {
+    void anAdapterIsGivenTheBrokersAddressForARepositoryACredentialReads() throws IOException {
         installed("maven");
         final Project project =
                 ProjectReader.read(
@@ -173,7 +176,7 @@ class ToolSettingsTest {
                                   - ecosystem: maven
                                     name: corp-nexus
                                     url: "https://nexus.corp.example/repository/maven/"
-                                    credential: repository/corp-nexus
+                                    credential: corp-nexus
                                 """),
                         "test.yml");
         final List<Repository> asked = new java.util.ArrayList<>();
@@ -198,7 +201,7 @@ class ToolSettingsTest {
                     }
                 };
 
-        ToolSettings.ask(project, List.of(dir), recording);
+        ToolSettings.ask(project, List.of(dir), recording, java.util.Set.of("corp-nexus"));
 
         assertThat(asked)
                 .as(
@@ -218,7 +221,12 @@ class ToolSettingsTest {
                                         + "image: {from: 'ubuntu:24.04'}\n"),
                         "test.yml");
 
-        assertThat(ToolSettings.ask(project, List.of(dir.resolve("none")), SAME_FILE))
+        assertThat(
+                        ToolSettings.ask(
+                                project,
+                                List.of(dir.resolve("none")),
+                                SAME_FILE,
+                                java.util.Set.of()))
                 .isEqualTo(new ToolSettings.Answer.Files(List.of()));
     }
 }

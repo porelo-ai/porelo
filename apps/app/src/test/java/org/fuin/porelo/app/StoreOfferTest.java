@@ -6,13 +6,12 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.util.ArrayDeque;
 import java.util.List;
-import org.fuin.porelo.core.credential.Credential;
 import org.junit.jupiter.api.Test;
 
 /**
- * Tests that a missing secret is offered to be stored where a refusal named 'porelo vault put', run
- * as that command itself - an ssh key from a path asked, a token or a key typed without echo by the
- * command.
+ * Tests that a missing secret is offered to be stored where a refusal named 'porelo credentials
+ * declare', run as that command itself - an ssh key from a path asked, a token or a key typed
+ * without echo by the command.
  */
 class StoreOfferTest {
 
@@ -23,34 +22,37 @@ class StoreOfferTest {
         return new Offer(question -> left.poll(), false, false, new PrintWriter(said, true));
     }
 
+    private static org.fuin.porelo.core.credential.Credential record(final String kind) {
+        return TestCredentials.of(
+                "forge-key",
+                kind,
+                "ssh-key".equals(kind) ? "ssh://git.corp.example" : "https://git.corp.example",
+                null,
+                "git",
+                org.fuin.porelo.core.credential.Credential.Source.VAULT);
+    }
+
     @Test
     void anSshKeyIsStoredFromAPathTheTerminalGives() {
-        assertThat(
-                        CredentialsCheckCommand.store(
-                                "git.corp.example",
-                                Credential.Kind.SSH_KEY,
-                                answering("~/.ssh/id_ed25519")))
-                .containsExactly(
-                        "vault", "put", "git.corp.example", "--from-file", "~/.ssh/id_ed25519");
-        assertThat(
-                        CredentialsCheckCommand.store(
-                                "git.corp.example", Credential.Kind.SSH_KEY, answering("")))
+        assertThat(CredentialsCheckCommand.store(record("ssh-key"), answering("~/.ssh/id_ed25519")))
+                .startsWith("credentials", "declare", "--id", "forge-key")
+                .containsSequence("--from-file", "~/.ssh/id_ed25519");
+        assertThat(CredentialsCheckCommand.store(record("ssh-key"), answering("")))
                 .as("no path given")
                 .isNull();
     }
 
     @Test
-    void aTokenOrAKeyIsTypedIntoTheCommandItself() {
-        assertThat(CredentialsCheckCommand.store("forge", Credential.Kind.TOKEN, answering("")))
-                .containsExactly("vault", "put", "forge", "--type", "token");
-        assertThat(CredentialsCheckCommand.store("forge", Credential.Kind.TOKEN, answering("n")))
-                .isNull();
+    void aTokenIsTypedIntoTheCommandItself() {
+        assertThat(CredentialsCheckCommand.store(record("token"), answering("")))
+                .startsWith("credentials", "declare", "--id", "forge-key")
+                .doesNotContain("--from-file");
+        assertThat(CredentialsCheckCommand.store(record("token"), answering("n"))).isNull();
     }
 
     @Test
     void nobodyToAskIsTheRefusalAsBefore() {
-        assertThat(CredentialsCheckCommand.store("forge", Credential.Kind.TOKEN, Offer.NOBODY))
-                .isNull();
+        assertThat(CredentialsCheckCommand.store(record("token"), Offer.NOBODY)).isNull();
     }
 
     @Test

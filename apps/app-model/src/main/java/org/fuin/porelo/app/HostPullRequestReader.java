@@ -21,6 +21,7 @@ import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.wire.Json;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.RootOwnedFile;
+import org.jspecify.annotations.Nullable;
 
 /** Reads a person's host forge reviews and confirms the end of previously observed reviews. */
 public final class HostPullRequestReader {
@@ -175,16 +176,30 @@ public final class HostPullRequestReader {
     /** No usable person token was stored; the caller can offer the token command. */
     public static final class MissingToken extends RuntimeException {
         private static final long serialVersionUID = 1L;
-        private final String credential;
+        private final org.fuin.porelo.core.credential.CredentialNeed need;
+        private final @Nullable String credential;
 
-        /** Names the missing entry, never its value. */
-        public MissingToken(String credential) {
-            super("no usable person token in " + credential + "; run porelo host forge-token");
+        /**
+         * Names what is needed and the credential that was found without a usable value, never the
+         * value.
+         *
+         * @param need What reading the host's forge needs.
+         * @param credential The id of the credential found, or {@code null} when none answers.
+         */
+        public MissingToken(
+                org.fuin.porelo.core.credential.CredentialNeed need, @Nullable String credential) {
+            super("no usable person token for " + need.words() + "; run porelo host forge-token");
+            this.need = need;
             this.credential = credential;
         }
 
-        /** The exact entry the token command writes. */
-        public String credential() {
+        /** What the host's forge is read with: the person's token at its instance. */
+        public org.fuin.porelo.core.credential.CredentialNeed need() {
+            return need;
+        }
+
+        /** The id of the credential found, or {@code null} when none answers the need. */
+        public @Nullable String credential() {
             return credential;
         }
     }
@@ -329,17 +344,12 @@ public final class HostPullRequestReader {
         }
         final HostForgeSettings settings =
                 java.util.Objects.requireNonNull(read, "absent forge settings are refused");
-        final var entries =
-                context.readableCredentials()
-                        .orElseThrow(
-                                () ->
-                                        new Refused(
-                                                "vault-unreadable",
-                                                "the vault is locked or unreadable; unlock or repair it before reading reviews"));
-        final var entry = entries.get(settings.personEntry());
-        if (entry == null || !entry.value().matches("[0-9a-f]{40}"))
-            throw new MissingToken(settings.personEntry());
-        final String token = entry.value();
+        if (context.readableCredentials().isEmpty()) {
+            throw new Refused(
+                    "vault-unreadable",
+                    "the vault is locked or unreadable; unlock or repair it before reading reviews");
+        }
+        final String token = personToken(settings);
         final Map<String, URI> repositories = sources.apply(settings);
         final Map<String, Pull> current = new LinkedHashMap<>();
         final Map<String, Refusal> refused = new LinkedHashMap<>();
@@ -399,6 +409,33 @@ public final class HostPullRequestReader {
         ordered.addAll(refused.values());
         // Never bounded here: PullRequests pages a large reading, and a watch refuses it.
         return new Round(List.copyOf(current.values()), ended, ordered, kept);
+    }
+
+    /**
+     * Reads the person's token at the host's forge: the credential that answers what reading its
+     * reviews needs, by the instance, the service and function and the holder.
+     */
+    private String personToken(final HostForgeSettings settings) {
+        final org.fuin.porelo.core.credential.CredentialNeed need =
+                settings.personNeed("review", "read");
+        final NeedCredentials needs = new NeedCredentials(context);
+        final org.fuin.porelo.core.credential.Credential found;
+        try {
+            found = needs.answerKinds(need, java.util.Set.of("token"));
+        } catch (org.fuin.porelo.core.credential.NoCredential none) {
+            throw new MissingToken(need, null);
+        } catch (org.fuin.porelo.core.credential.CredentialRefusal ex) {
+            throw new Refused("credential", String.valueOf(ex.getMessage()));
+        }
+        final String value;
+        try {
+            value = needs.value(found, null);
+        } catch (org.fuin.porelo.core.credential.CredentialRefusal ex) {
+            throw new Refused("credential", String.valueOf(ex.getMessage()));
+        }
+        if (value == null || !value.matches("[0-9a-f]{40}"))
+            throw new MissingToken(need, found.id());
+        return value;
     }
 
     /**

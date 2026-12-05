@@ -5,11 +5,28 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.Map;
-import org.fuin.porelo.vault.VaultEntry;
+import org.fuin.porelo.core.credential.Credential;
 import org.junit.jupiter.api.Test;
 
-/** Tests how a vault entry's credential goes on a request to a package repository. */
+/** Tests how a credential's record and secret go on a request to a package repository. */
 class VaultRepositoriesCommandTest {
+
+    private static Credential record(
+            final String kind, final String login, final Map<String, String> parameters) {
+        return new Credential(
+                "corp",
+                Credential.Instance.at("packages", "https://nexus.corp.example/"),
+                null,
+                NeedCredentials.PERSON,
+                login == null ? null : new Credential.Account(null, login),
+                kind,
+                parameters,
+                Map.of(),
+                Credential.Source.VAULT,
+                null,
+                null,
+                false);
+    }
 
     @Test
     void aBasicCredentialIsSentEncodedAndKeptOutOfAnswersInEachForm() {
@@ -17,26 +34,28 @@ class VaultRepositoriesCommandTest {
                 Base64.getEncoder()
                         .encodeToString("builder:a-long-password".getBytes(StandardCharsets.UTF_8));
 
-        final VaultRepositoriesCommand.Credential credential =
-                VaultRepositoriesCommand.credential(
-                        new VaultEntry("builder:a-long-password", "basic", Map.of()));
+        final VaultRepositoriesCommand.Presented presented =
+                VaultRepositoriesCommand.presented(
+                        record("basic", "builder", Map.of()), "a-long-password");
 
-        assertThat(credential.refusal()).isNull();
-        assertThat(credential.header()).isEqualTo("Authorization");
-        assertThat(credential.value()).isEqualTo("Basic " + encoded);
-        assertThat(credential.secrets())
+        assertThat(presented.refusal()).isNull();
+        assertThat(presented.header()).isEqualTo("Authorization");
+        assertThat(presented.value())
+                .as("the record's login and the password alone, which is the secret")
+                .isEqualTo("Basic " + encoded);
+        assertThat(presented.secrets())
                 .containsExactlyInAnyOrder("builder:a-long-password", encoded, "a-long-password");
-        assertThat(credential.toString()).doesNotContain("password", encoded);
+        assertThat(presented.toString()).doesNotContain("password", encoded);
     }
 
     @Test
     void aBasicPasswordTooShortToKeepOutOfAnswersIsRefusedWithoutItsValue() {
-        final VaultRepositoriesCommand.Credential refused =
-                VaultRepositoriesCommand.credential(
-                        new VaultEntry("builder:shortpw0123", "basic", Map.of()));
-        final VaultRepositoriesCommand.Credential served =
-                VaultRepositoriesCommand.credential(
-                        new VaultEntry("builder:twelve-chars", "basic", Map.of()));
+        final VaultRepositoriesCommand.Presented refused =
+                VaultRepositoriesCommand.presented(
+                        record("basic", "builder", Map.of()), "shortpw0123");
+        final VaultRepositoriesCommand.Presented served =
+                VaultRepositoriesCommand.presented(
+                        record("basic", "builder", Map.of()), "twelve-chars");
 
         assertThat(refused.refusal())
                 .isNotNull()
@@ -50,44 +69,120 @@ class VaultRepositoriesCommandTest {
     @Test
     void aBearerAndAHeaderCredentialGoWhereTheirKindSays() {
         assertThat(
-                        VaultRepositoriesCommand.credential(
-                                new VaultEntry("t0ken-value", "bearer", Map.of())))
+                        VaultRepositoriesCommand.presented(
+                                record("bearer", null, Map.of()), "t0ken-value"))
                 .satisfies(
-                        credential -> {
-                            assertThat(credential.header()).isEqualTo("Authorization");
-                            assertThat(credential.value()).isEqualTo("Bearer t0ken-value");
+                        presented -> {
+                            assertThat(presented.header()).isEqualTo("Authorization");
+                            assertThat(presented.value()).isEqualTo("Bearer t0ken-value");
                         });
         assertThat(
-                        VaultRepositoriesCommand.credential(
-                                new VaultEntry(
-                                        "api-key-value",
-                                        "header",
-                                        Map.of("header", "X-JFrog-Art-Api"))))
+                        VaultRepositoriesCommand.presented(
+                                record("header", null, Map.of("header", "X-JFrog-Art-Api")),
+                                "api-key-value"))
                 .satisfies(
-                        credential -> {
-                            assertThat(credential.header()).isEqualTo("X-JFrog-Art-Api");
-                            assertThat(credential.value()).isEqualTo("api-key-value");
+                        presented -> {
+                            assertThat(presented.header()).isEqualTo("X-JFrog-Art-Api");
+                            assertThat(presented.value()).isEqualTo("api-key-value");
                         });
     }
 
     @Test
-    void anEntryThatIsNoRepositoryCredentialIsRefusedWithoutItsValue() {
+    void aCredentialThatIsNoRepositoryCredentialIsRefusedWithoutItsValue() {
         assertThat(
-                        VaultRepositoriesCommand.credential(
-                                        new VaultEntry("no-colon-here", "basic", Map.of()))
+                        VaultRepositoriesCommand.presented(
+                                        record("basic", "a:b", Map.of()), "a-long-password-0123")
                                 .refusal())
-                .contains("user:password")
-                .doesNotContain("no-colon-here");
+                .contains("login without a ':'")
+                .doesNotContain("a-long-password-0123");
         assertThat(
-                        VaultRepositoriesCommand.credential(
-                                        new VaultEntry("v", "header", Map.of("header", "a b")))
+                        VaultRepositoriesCommand.presented(
+                                        record("header", null, Map.of("header", "a b")), "v")
                                 .refusal())
-                .contains("--setting header=");
+                .contains("names no header");
         assertThat(
-                        VaultRepositoriesCommand.credential(
-                                        new VaultEntry("sk-key", "api-key", Map.of()))
+                        VaultRepositoriesCommand.presented(
+                                        record("token", null, Map.of()), "sk-key")
                                 .refusal())
-                .contains("--type basic, bearer or header")
+                .contains("basic, bearer or header")
                 .doesNotContain("sk-key");
+        assertThat(
+                        VaultRepositoriesCommand.presented(
+                                        record("bearer", null, Map.of()), "with\nnewline")
+                                .refusal())
+                .contains("no value a header can carry")
+                .doesNotContain("newline");
+    }
+
+    private int run(final java.nio.file.Path dir, final String... repository) {
+        final org.fuin.porelo.core.config.XdgPaths xdg =
+                org.fuin.porelo.core.config.XdgPaths.of(
+                        name ->
+                                switch (name) {
+                                    case "XDG_CONFIG_HOME" -> dir.resolve("config").toString();
+                                    case "XDG_DATA_HOME" -> dir.resolve("data").toString();
+                                    case "XDG_STATE_HOME" -> dir.resolve("state").toString();
+                                    case "XDG_RUNTIME_DIR" -> dir.resolve("run").toString();
+                                    default -> null;
+                                },
+                        dir);
+        final PoreloContext context =
+                new PoreloContext(
+                        new org.fuin.porelo.testing.FakeCommandRunner(),
+                        new PoreloPaths(xdg, dir.resolve("bin")),
+                        arguments -> 0);
+        final var line = PoreloCli.commandLine(context);
+        line.setOut(new java.io.PrintWriter(new java.io.StringWriter(), true));
+        line.setErr(new java.io.PrintWriter(errors, true));
+        final java.util.List<String> arguments =
+                new java.util.ArrayList<>(
+                        java.util.List.of(
+                                "vault",
+                                "repositories",
+                                "--socket",
+                                dir.resolve("broker.sock").toString(),
+                                "--pid-file",
+                                dir.resolve("broker.pid").toString()));
+        for (final String each : repository) {
+            arguments.add("--repository");
+            arguments.add(each);
+        }
+        return line.execute(arguments.toArray(String[]::new));
+    }
+
+    private final java.io.StringWriter errors = new java.io.StringWriter();
+
+    @Test
+    void aCredentialIdOrPrefixThatDoesNotFitIsRefusedBeforeAnythingIsServed(
+            @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) {
+        assertThat(run(dir, "corp=Not_An_Id|https://nexus.corp.example/m/"))
+                .as("an id that is no credential id, such as a vault entry's name")
+                .isEqualTo(2);
+        assertThat(errors.toString()).contains("is no repository name with a credential id");
+
+        errors.getBuffer().setLength(0);
+        assertThat(run(dir, "corp=repository/corp|https://nexus.corp.example/m/")).isEqualTo(2);
+
+        errors.getBuffer().setLength(0);
+        assertThat(run(dir, "corp=ghost|https://nexus.corp.example/m/"))
+                .as("an id nothing records")
+                .isEqualTo(2);
+        assertThat(errors.toString())
+                .contains("the credential 'ghost' does not read the repository corp");
+    }
+
+    @Test
+    void aHeaderAFramingUsesOrAHeaderNoRequestCarriesIsNoRepositoryCredential() {
+        for (final String header :
+                new String[] {"Host", "content-length", "Transfer-Encoding", "CONNECTION", "a b"}) {
+            assertThat(
+                            VaultRepositoriesCommand.presented(
+                                            record("header", null, Map.of("header", header)),
+                                            "api-key-value-0123")
+                                    .refusal())
+                    .as("the header %s", header)
+                    .isNotNull()
+                    .doesNotContain("api-key-value-0123");
+        }
     }
 }

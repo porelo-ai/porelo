@@ -20,18 +20,18 @@ import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.gate.review.ForgeCredential;
-import org.fuin.porelo.gate.review.ForgeInstance;
 import org.fuin.porelo.gate.review.ForgeReview;
 import org.fuin.porelo.gate.review.PlaceUnreadable;
 import org.fuin.porelo.gate.review.PullRequestFacts;
 import org.fuin.porelo.gate.review.PullRequestPinning;
 import org.fuin.porelo.gate.review.PullRequestRef;
 import org.fuin.porelo.gate.review.Push;
+import org.fuin.porelo.gate.review.ReviewNeed;
 import org.fuin.porelo.runtime.ContainerSummary;
 
 /**
  * Pins a pull request for one reviewer's run: asks the forge's adapter for its facts, fetches its
- * head read-only into the task's mirror with the owner account's read token lent for that fetch
+ * head read-only into the task's mirror with a separate git fetch credential lent for that fetch
  * alone, and pins the head and its merge base for the run.
  *
  * <p>The token reaches git only through its environment, as {@link HostGitTransport} hands it on;
@@ -50,9 +50,6 @@ public final class PullRequestPins implements PullRequestPinning {
     // A dot segment, which a reader would resolve to another place.
     private static final Pattern DOTS = Pattern.compile("/\\.{1,2}(?=/|$)");
 
-    /** The variable of git's environment the lent read token is in for the fetch. */
-    static final String TOKEN_VARIABLE = "PORELO_FORGE_READ_TOKEN";
-
     /**
      * Lends the read credential a vault entry holds, for one call.
      *
@@ -62,13 +59,13 @@ public final class PullRequestPins implements PullRequestPinning {
     public interface Credentials {
 
         /**
-         * Lends the credential of an entry.
+         * Lends the credential answering a need.
          *
-         * @param entry The entry's name, such as {@code git.token.github.com}.
+         * @param need The complete review read need and project credential choice.
          * @return The credential, to be used for one call and dropped.
          * @throws PlaceUnreadable As {@code MissingForgeToken} when the vault holds no such entry.
          */
-        ForgeCredential lend(String entry) throws PlaceUnreadable;
+        ForgeCredential lend(ReviewNeed need) throws PlaceUnreadable;
     }
 
     /**
@@ -136,6 +133,8 @@ public final class PullRequestPins implements PullRequestPinning {
 
     private final Duration fetchLimit;
 
+    private final org.fuin.porelo.gate.GitCredentials remoteCredentials;
+
     /**
      * Constructor.
      *
@@ -152,7 +151,9 @@ public final class PullRequestPins implements PullRequestPinning {
             final Gates gates,
             final CommandRunner git,
             final Function<String, Map<String, String>> trust,
-            final Duration fetchLimit) {
+            final Duration fetchLimit,
+            final org.fuin.porelo.gate.GitCredentials remoteCredentials) {
+        this.remoteCredentials = Objects.requireNonNull(remoteCredentials, "remoteCredentials");
         this.forge = Objects.requireNonNull(forge, "forge");
         this.credentials = Objects.requireNonNull(credentials, "credentials");
         this.gates = Objects.requireNonNull(gates, "gates");
@@ -162,7 +163,8 @@ public final class PullRequestPins implements PullRequestPinning {
     }
 
     @Override
-    public Push pin(final PullRequestRef ref, final String task) throws PlaceUnreadable {
+    public Push pin(final PullRequestRef ref, final String task, final ReviewNeed need)
+            throws PlaceUnreadable {
         final TaskGate gate = gates.locate(task);
         final RunPlace recorded = RunPlace.readFrom(gate.state());
         if (recorded == null || !recorded.parts().readsAnothersWork()) {
@@ -171,12 +173,22 @@ public final class PullRequestPins implements PullRequestPinning {
                     PlaceUnreadable.Reason.NOT_IN_PROJECT,
                     "task " + task + " does not read another task's work");
         }
-        final String entry = ForgeInstance.CREDENTIAL_PREFIX + ref.forge();
-        final PullRequestFacts facts = forge.facts(ref, credentials.lend(entry));
+        final PullRequestFacts facts = forge.facts(ref, credentials.lend(need));
         final String scope = "https://" + ref.url().getRawAuthority();
         plain(facts.repository(), scope);
         final Map<String, String> added = trusted(trust.apply(facts.repository()));
-        fetch(gate.mirror(), facts, scope, added, credentials.lend(entry), ref.forge());
+        final org.fuin.porelo.gate.GitCredentials.Lease lease;
+        try {
+            // The head is fetched with the git fetch credential of the repository's instance,
+            // never with the review token, which stays with the review calls.
+            lease = remoteCredentials.forUrl(facts.repository());
+        } catch (org.fuin.porelo.core.credential.CredentialRefusal ex) {
+            throw new PlaceUnreadable(
+                    PlaceUnreadable.Reason.MISSING_FORGE_TOKEN, String.valueOf(ex.getMessage()));
+        }
+        try (lease) {
+            fetch(gate.mirror(), facts, added, lease, ref.forge());
+        }
         if (!holds(gate.mirror(), "rev-parse", "--verify", "--quiet", facts.head() + "^{commit}")) {
             throw headNotFetched(facts.head());
         }
@@ -254,13 +266,27 @@ public final class PullRequestPins implements PullRequestPinning {
     private void fetch(
             final Path mirror,
             final PullRequestFacts facts,
-            final String scope,
             final Map<String, String> trusted,
-            final ForgeCredential lent,
+            final org.fuin.porelo.gate.GitCredentials.Lease lent,
             final String host)
             throws PlaceUnreadable {
         final List<String> arguments =
-                new ArrayList<>(HostGitTransport.arguments("https", scope, TOKEN_VARIABLE, mirror));
+                new ArrayList<>(
+                        List.of(
+                                "git",
+                                "-c",
+                                "core.hooksPath=/dev/null",
+                                "-c",
+                                "protocol.allow=never",
+                                "-c",
+                                "protocol.https.allow=always",
+                                "-c",
+                                "http.proxy=",
+                                "-c",
+                                "credential.helper=",
+                                "--git-dir",
+                                mirror.toString()));
+        arguments.addAll(lent.arguments());
         // No redirect to another host, no maintenance in a mirror the gate serves, and every
         // object the forge sends checked as it arrives.
         arguments.addAll(
@@ -287,7 +313,7 @@ public final class PullRequestPins implements PullRequestPinning {
                         facts.repository(),
                         facts.head()));
         final Map<String, String> added = new LinkedHashMap<>(trusted);
-        added.put(TOKEN_VARIABLE, lent.token());
+        added.putAll(lent.environment());
         final CommandResult fetched;
         try {
             fetched =

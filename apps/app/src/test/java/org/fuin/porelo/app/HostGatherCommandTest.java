@@ -10,10 +10,13 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.fuin.porelo.build.api.ForgeContracts;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.vault.VaultFile;
+import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -25,6 +28,12 @@ import picocli.CommandLine;
 class HostGatherCommandTest {
     private static final char[] PASSPHRASE = "test-gather-vault".toCharArray();
     private static final String CENTRAL = "central-fixture-token-for-tests";
+    private static final AdapterDescription FORGEJO =
+            AdapterDescription.of(
+                    "forgejo",
+                    java.util.List.of(),
+                    AdapterDescription.Service.of(
+                            ForgeContracts.BUILD, java.util.List.of("token"), "read-status"));
     private static final String LOCAL = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b";
     @TempDir Path dir;
     private PoreloContext context;
@@ -107,6 +116,55 @@ class HostGatherCommandTest {
         runner.answering("/usr/bin/curl ", "001f# service=git-receive-pack\n0000\n200");
     }
 
+    private static String personName() {
+        return "credential/host-forge-example-org-person";
+    }
+
+    private static final String CENTRAL_ID = "central-example";
+
+    private static Credential centralRecord() {
+        return new Credential(
+                CENTRAL_ID,
+                Credential.Instance.at("git", "https://central.example/"),
+                null,
+                NeedCredentials.PERSON,
+                null,
+                "token",
+                Map.of(),
+                Map.of(),
+                Credential.Source.VAULT,
+                null,
+                null,
+                false);
+    }
+
+    /** Holds {@code token} as the person's credential for pushing at the central. */
+    private void central(String token, boolean open) {
+        try {
+            new CredentialDeclarations(context).recordOnly(centralRecord());
+        } catch (java.io.IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
+        vault(
+                Map.of(centralRecord().vaultName(), CredentialSecrets.bind(centralRecord(), token)),
+                open);
+    }
+
+    /** A command that is more than the lookup of the account's home, which finds the push file. */
+    private static boolean beyondLookup(org.fuin.porelo.core.process.Command command) {
+        return !command.program().endsWith("getent");
+    }
+
+    /** Holds {@code token} unchecked, as a vault written by hand would. */
+    private void rawCentral(String token) {
+        try {
+            new CredentialDeclarations(context).recordOnly(centralRecord());
+        } catch (java.io.IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
+        vault(Map.of(centralRecord().vaultName(), VaultEntry.of(token)), true);
+    }
+
     private void vault(Map<String, VaultEntry> entries, boolean open) {
         context.vault().write(entries, PASSPHRASE.clone());
         if (open)
@@ -134,6 +192,13 @@ class HostGatherCommandTest {
                                     .get(name)
                                     .getCommand();
             command.forgeConf = conf;
+            command.declarations =
+                    declaring ->
+                            new CredentialDeclarations(declaring, (record, value) -> null)
+                                    .describedBy(
+                                            java.util.List.of(
+                                                    new ForgeAdapters.Described(
+                                                            "forgejo", false, FORGEJO, null)));
             command.attributes =
                     path ->
                             Map.of(
@@ -166,9 +231,9 @@ class HostGatherCommandTest {
         vault(Map.of(), true);
         assertThat(cli().execute("host", verb, "acme")).isEqualTo(69);
         assertThat(err.toString())
-                .contains(
-                        "forge.example.org.central", "porelo vault put forge.example.org.central");
-        assertThat(runner.invocations()).isEmpty();
+                .contains("git: push", "https://central.example/", "porelo credentials declare")
+                .doesNotContain(".central");
+        assertThat(runner.invocations()).noneMatch(HostGatherCommandTest::beyondLookup);
         assertThat(prompts.get()).isZero();
     }
 
@@ -176,7 +241,7 @@ class HostGatherCommandTest {
     @ValueSource(strings = {"push", "pull"})
     void shutVaultRefusesBeforeAnyProgramOrStdinRead(String verb) {
         // A shut vault must not consume the supplied stdin token or invoke an issuer.
-        vault(Map.of("forge.example.org.central", VaultEntry.of(CENTRAL)), false);
+        central(CENTRAL, false);
         assertThat(cli().execute("host", verb, "acme")).isEqualTo(69);
         assertThat(err.toString()).contains("porelo vault unlock");
         assertThat(runner.invocations()).isEmpty();
@@ -186,7 +251,7 @@ class HostGatherCommandTest {
     @Test
     void configurationRefusalsCannotRepeatTheVaultToken() throws Exception {
         // Malformed config must not repeat a vault credential in a diagnostic.
-        vault(Map.of("forge.example.org.central", VaultEntry.of(CENTRAL)), true);
+        central(CENTRAL, true);
         final Path config = home.resolve(".config/porelo-host/push/acme.conf");
         Files.writeString(
                 config, Files.readString(config).replace("owner acme", "owner " + CENTRAL));
@@ -207,7 +272,7 @@ class HostGatherCommandTest {
             })
     void untrustedSettingsOrAuthorityCannotReachTheIssuer(String defect) throws Exception {
         // A changeable settings or CA path must not lend a credential to an impostor forge.
-        vault(Map.of("forge.example.org.central", VaultEntry.of(CENTRAL)), true);
+        central(CENTRAL, true);
         if (defect.equals("ca-missing")) Files.delete(dir.resolve("central.pem"));
         final var line = cli();
         final var command =
@@ -237,7 +302,7 @@ class HostGatherCommandTest {
     @Test
     void aFailingIssuerCannotLeakAnEncodedTokenOrReachGit() {
         // An issuer's refusal must not reveal its secret channel through a raw or Basic diagnostic.
-        vault(Map.of("forge.example.org.central", VaultEntry.of(CENTRAL)), true);
+        central(CENTRAL, true);
         final String encoded =
                 java.util.Base64.getEncoder()
                         .encodeToString(
@@ -265,7 +330,7 @@ class HostGatherCommandTest {
             })
     void unprovenAccountCannotSelectAHome(String passwd) {
         // An unproven account must not select another person's private config.
-        vault(Map.of("forge.example.org.central", VaultEntry.of(CENTRAL)), true);
+        central(CENTRAL, true);
         runner.answering("getent passwd", passwd);
         assertThat(cli().execute("host", "push", "acme")).isEqualTo(69);
         assertThat(runner.lines())
@@ -283,12 +348,12 @@ class HostGatherCommandTest {
     @Test
     void usesTheCentralVaultEntryAndRefreshesThePersonsToken() {
         // Only central Git gets the vault token; local Git gets the fresh person token.
-        vault(Map.of("forge.example.org.central", VaultEntry.of(CENTRAL)), true);
+        central(CENTRAL, true);
         assertThat(cli().execute("host", "push", "acme")).as(err.toString()).isZero();
         assertThat(
                         context.vault()
                                 .read(VaultFile.Opener.passphrase(PASSPHRASE))
-                                .get("forge.example.org.person")
+                                .get(personName())
                                 .value())
                 .isEqualTo(LOCAL);
         assertThat(runner.lines())
@@ -310,7 +375,7 @@ class HostGatherCommandTest {
     @ValueSource(strings = {"../escape", "INVALID", "-option", "@file"})
     void invalidProjectNeverRunsAProgram(String project) {
         // Unsafe project syntax must not select a config outside the person's push directory.
-        vault(Map.of("forge.example.org.central", VaultEntry.of(CENTRAL)), true);
+        central(CENTRAL, true);
         assertThat(cli().execute("host", "push", project)).isEqualTo(64);
         assertThat(runner.invocations()).isEmpty();
     }
@@ -334,12 +399,12 @@ class HostGatherCommandTest {
     @Test
     void aFreshLocalTokenStillWorksWhenTheVaultCannotStoreIt() {
         // Failed storage must not discard or expose the freshly rotated local credential.
-        vault(Map.of("forge.example.org.central", VaultEntry.of(CENTRAL)), true);
+        central(CENTRAL, true);
         refuseStorage = true;
         assertThat(cli().execute("host", "push", "acme")).as(err.toString()).isZero();
         assertThat(runner.lines()).anyMatch(line -> line.contains("clone"));
         assertThat(err.toString())
-                .contains("vault took no new forge token", "forge.example.org.person")
+                .contains("vault took no new forge token")
                 .doesNotContain(LOCAL, CENTRAL);
     }
 
@@ -368,7 +433,7 @@ class HostGatherCommandTest {
     @Test
     void aShutPassphraseVaultOpensAtATerminal() {
         // A command-only unlock must not lend credentials to later commands.
-        vault(Map.of("forge.example.org.central", VaultEntry.of(CENTRAL)), false);
+        central(CENTRAL, false);
         final var line = cli();
         ((HostGatherCommand)
                                 line.getSubcommands()
@@ -387,10 +452,10 @@ class HostGatherCommandTest {
     @ValueSource(strings = {"", "bad\rvalue", "bad\nvalue", "bad\0value"})
     void invalidCentralTokensRefuseBeforeAnyProgram(String token) {
         // Invalid header bytes must not inject credentials or rotate the person's working token.
-        vault(Map.of("forge.example.org.central", VaultEntry.of(token)), true);
+        rawCentral(token);
         assertThat(cli().execute("host", "push", "acme")).isEqualTo(69);
-        assertThat(runner.invocations()).isEmpty();
-        assertThat(err.toString()).contains("porelo vault put forge.example.org.central");
+        assertThat(runner.invocations()).noneMatch(HostGatherCommandTest::beyondLookup);
+        assertThat(err.toString()).contains("porelo credentials declare");
     }
 
     @ParameterizedTest
@@ -406,7 +471,7 @@ class HostGatherCommandTest {
     void invalidRootSettingsCannotChooseCredentials(String change) throws Exception {
         // Untrusted or malformed host identity must not choose a vault key or privileged issuer.
         Files.writeString(conf, Files.readString(conf) + change + "\n");
-        vault(Map.of("forge.example.org.central", VaultEntry.of(CENTRAL)), true);
+        central(CENTRAL, true);
         assertThat(cli().execute("host", "push", "acme")).isEqualTo(69);
         assertThat(runner.invocations()).isEmpty();
     }
@@ -423,7 +488,7 @@ class HostGatherCommandTest {
     void pushRefusesWhatTheSharedReaderRefusesInTheSameWords(String change) throws Exception {
         // One reader of forge.conf: push and forge-token must not drift on what they accept.
         Files.writeString(conf, Files.readString(conf) + change + "\n");
-        vault(Map.of("forge.example.org.central", VaultEntry.of(CENTRAL)), true);
+        central(CENTRAL, true);
         final var line = cli();
         assertThat(line.execute("host", "push", "acme")).isEqualTo(69);
         assertThat(runner.invocations()).isEmpty();
@@ -452,7 +517,7 @@ class HostGatherCommandTest {
     @Test
     void unsafeSystemGitRefusesBeforeIssuance() {
         // A replaced git binary must not receive either credential or trigger local token rotation.
-        vault(Map.of("forge.example.org.central", VaultEntry.of(CENTRAL)), true);
+        central(CENTRAL, true);
         final var line = cli();
         ((HostGatherCommand)
                                 line.getSubcommands()
@@ -475,7 +540,7 @@ class HostGatherCommandTest {
     @ValueSource(strings = {"file", "parent", "relative"})
     void rootOwnedCaLinksRemainUsable(String kind) throws Exception {
         // Trusted distribution bundle links must not prevent pushing approved work.
-        vault(Map.of("forge.example.org.central", VaultEntry.of(CENTRAL)), true);
+        central(CENTRAL, true);
         final Path ca = dir.resolve("central.pem");
         Files.move(ca, dir.resolve("bundle.pem"));
         if (kind.equals("parent")) {
@@ -514,7 +579,7 @@ class HostGatherCommandTest {
     @Test
     void sudoHasOnlyItsRequiredEnvironmentAndAStableDirectory() {
         // Caller secrets, locale and an inaccessible cwd must not reach a privileged helper.
-        vault(Map.of("forge.example.org.central", VaultEntry.of(CENTRAL)), true);
+        central(CENTRAL, true);
         assertThat(cli().execute("host", "push", "acme")).isZero();
         final var issued = runner.only("issue-token");
         assertThat(issued.inheritsEnvironment()).isFalse();
@@ -528,7 +593,7 @@ class HostGatherCommandTest {
     @ValueSource(strings = {"../bad", "first,first", "unknown"})
     void invalidSelectionDoesNotPromptOrUnlock(String requested) {
         // A rejected selection must not open a person's shut vault.
-        vault(Map.of("forge.example.org.central", VaultEntry.of(CENTRAL)), false);
+        central(CENTRAL, false);
         final var line = cli();
         final var command =
                 (HostGatherCommand)
@@ -544,7 +609,7 @@ class HostGatherCommandTest {
     @Test
     void invalidConfigDoesNotPrompt() throws Exception {
         // Missing project configuration must not unlock a vault merely to refuse a transfer.
-        vault(Map.of("forge.example.org.central", VaultEntry.of(CENTRAL)), false);
+        central(CENTRAL, false);
         Files.delete(home.resolve(".config/porelo-host/push/acme.conf"));
         final var line = cli();
         ((HostGatherCommand)
@@ -562,7 +627,7 @@ class HostGatherCommandTest {
     @Test
     void aSilentIssuerFailureStillExplainsItsRefusal() {
         // A silent privileged failure must not leave a person guessing whether work was sent.
-        vault(Map.of("forge.example.org.central", VaultEntry.of(CENTRAL)), true);
+        central(CENTRAL, true);
         runner.failing("sudo -n /usr/sbin/porelo-host forge issue-token", 143, "", "");
         assertThat(cli().execute("host", "push", "acme")).isEqualTo(143);
         assertThat(err.toString()).contains("the person's forge token could not be made");
@@ -571,7 +636,7 @@ class HostGatherCommandTest {
     @Test
     void aCredentialInConfigIsRefusedBeforeRotation() throws Exception {
         // A misplaced central credential must not revoke a working local token before refusal.
-        vault(Map.of("forge.example.org.central", VaultEntry.of(CENTRAL)), true);
+        central(CENTRAL, true);
         final Path file = home.resolve(".config/porelo-host/push/acme.conf");
         Files.writeString(
                 file,
@@ -586,7 +651,7 @@ class HostGatherCommandTest {
     @Test
     void recordFieldNamesAreNotCredentialsInConfig() {
         // Record rendering must not turn a valid vault value into an unrelated refusal.
-        vault(Map.of("forge.example.org.central", VaultEntry.of("repositories")), true);
+        central("repositories", true);
         assertThat(cli().execute("host", "push", "acme")).as(err.toString()).isZero();
     }
 
@@ -594,7 +659,7 @@ class HostGatherCommandTest {
     @ValueSource(strings = {"project", "repository"})
     void existingArgumentFilesCannotSelectWork(String position) throws Exception {
         // An argument file must not select unintended repositories or expose its contents.
-        vault(Map.of("forge.example.org.central", VaultEntry.of(CENTRAL)), true);
+        central(CENTRAL, true);
         final Path file = dir.resolve("arguments");
         Files.writeString(file, position.equals("project") ? "acme" : "first");
         final String[] args =
@@ -635,7 +700,17 @@ class HostGatherCommandTest {
     void anInvalidCachedOpenerCanBeReplacedAtATerminal() {
         // A stale opener must not prevent a person from unlocking with the current passphrase.
         final char[] stale = "stale-passphrase".toCharArray();
-        context.vault().write(Map.of("forge.example.org.central", VaultEntry.of(CENTRAL)), stale);
+        try {
+            new CredentialDeclarations(context).recordOnly(centralRecord());
+        } catch (java.io.IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
+        context.vault()
+                .write(
+                        Map.of(
+                                centralRecord().vaultName(),
+                                CredentialSecrets.bind(centralRecord(), CENTRAL)),
+                        stale);
         context.asking(prompt -> stale.clone())
                 .openIfShut(true, false, new PrintWriter(Writer.nullWriter()));
         context.vault().rekey(VaultFile.Opener.passphrase(stale), PASSPHRASE.clone());
@@ -650,22 +725,5 @@ class HostGatherCommandTest {
                 () -> true;
         assertThat(line.execute("host", "push", "acme")).as(err.toString()).isZero();
         assertThat(prompts.get()).isEqualTo(1);
-    }
-
-    @Test
-    void storingTheCentralCredentialDoesNotClaimItIsUnused() throws Exception {
-        // Misleading storage guidance must not prompt replacement of a working forge credential.
-        vault(Map.of(), true);
-        final Path token = dir.resolve("secret");
-        Files.writeString(token, CENTRAL);
-        assertThat(
-                        cli().execute(
-                                        "vault",
-                                        "put",
-                                        "forge.example.org.central",
-                                        "--from-file",
-                                        token.toString()))
-                .isZero();
-        assertThat(err.toString()).doesNotContain("no provider");
     }
 }

@@ -24,10 +24,13 @@ import org.fuin.porelo.build.api.ConversationPage;
 import org.fuin.porelo.build.api.ForgeAccess;
 import org.fuin.porelo.build.api.ForgeReviewRefused;
 import org.fuin.porelo.build.api.InstalledReviewReader;
+import org.fuin.porelo.build.api.PullRequest;
 import org.fuin.porelo.build.api.ReviewFacts;
 import org.fuin.porelo.build.api.ReviewProtocol;
 import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.fuin.porelo.wire.varlink.VarlinkClient;
+import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -114,10 +117,11 @@ class StubReviewTest {
                     .as("the conversation as the answers hold it")
                     .hasSize(1);
 
-            assertThat(reader.post(ACCESS, PR, submission(THREAD, "Moved the check up.")))
+            assertThat(reader.post(ACCESS, PR, submission(THREAD, "Moved the check up."), false))
                     .as("a reply answers its thread")
                     .isEqualTo(THREAD);
-            final String opened = reader.post(ACCESS, PR, submission(null, "Refuse a blank one."));
+            final String opened =
+                    reader.post(ACCESS, PR, submission(null, "Refuse a blank one."), true);
             assertThat(opened).as("a new comment opens a thread of its own").isNotEqualTo(THREAD);
 
             final ConversationPage page = reader.comments(ACCESS, PR, null);
@@ -180,30 +184,134 @@ class StubReviewTest {
     }
 
     @Test
-    void aForgeItsAnswersSayCannotResolveAnswersResolveUnsupportedAndWritesNothing()
+    void aSignInIsAnsweredFromTheAnswersWithTheClientThePersonSetUnlessTheyNameOne()
             throws IOException {
-        final StubReader stub =
-                new StubReader(
-                        answers(
-                                ", \"resolveUnsupported\": true",
-                                page(result(THREAD, "Check the expiry first."))));
+        final Path file = answers();
+        final Map<String, Object> read = mutable(Json.parseExact(Files.readString(file)));
+        read.put(
+                "signIn",
+                Map.of(
+                        "https://forge.example/",
+                        Map.of(
+                                "kind", "device",
+                                "authorizationUrl", "https://auth.example/device",
+                                "tokenUrl", "https://auth.example/token",
+                                "scopes", "repo"),
+                        "https://own.example/",
+                        Map.of(
+                                "kind", "browser",
+                                "authorizationUrl", "https://own.example/authorize",
+                                "tokenUrl", "https://own.example/token",
+                                "clientId", "its-own-client",
+                                "scopes", "")));
+        Files.writeString(file, Json.write(read));
+        final StubReader stub = new StubReader(file);
 
-        assertThatThrownBy(() -> stub.resolve(ACCESS, PR, THREAD))
-                .as("a forge that cannot resolve a thread")
+        assertThat(stub.signIn("https://forge.example/", "the-persons-client"))
+                .as("the client the person set, where the answers name none")
+                .satisfies(
+                        grant -> {
+                            assertThat(grant.clientId()).isEqualTo("the-persons-client");
+                            assertThat(grant.tokenUrl()).isEqualTo("https://auth.example/token");
+                        });
+        assertThat(stub.signIn("https://forge.example/", null).clientId())
+                .as("none, where nobody set one")
+                .isNull();
+        assertThat(stub.signIn("https://own.example/", "ignored").clientId())
+                .as("the client the answers ship, as an adapter with an app of its own")
+                .isEqualTo("its-own-client");
+        assertThatThrownBy(() -> stub.signIn("https://nowhere.example/", null))
+                .as("an instance the answers do not name is not reached")
                 .isInstanceOfSatisfying(
                         ForgeReviewRefused.class,
                         refused ->
                                 assertThat(refused.reason())
-                                        .as("reason")
-                                        .isEqualTo(ForgeReviewRefused.Reason.RESOLVE_UNSUPPORTED));
+                                        .isEqualTo(ForgeReviewRefused.Reason.UNREACHABLE));
+    }
+
+    @Test
+    void aFunctionItsAnswersLeaveOutIsMissingFromItsDescribeAndAnsweredNotSupported()
+            throws IOException {
+        final Path answers =
+                leavingOut(
+                        answers("", page(result(THREAD, "Check the expiry first."))),
+                        "thread-resolve");
+        final StubReader stub = new StubReader(answers);
+
+        assertThat(stub.describe().service("review").orElseThrow().functions())
+                .as("every review function but the one left out")
+                .containsExactly("account", "sign-in", "read", "open", "comment", "thread-open");
+        assertThat(stub.describe().service("build").orElseThrow().functions())
+                .as("the build service untouched")
+                .containsExactly("read-status", "read-log");
+        try (BuildServer server = new BuildServer(stub, socket())) {
+            Thread.ofPlatform().daemon().start(server::serve);
+            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+                assertThatThrownBy(
+                                () ->
+                                        client.call(
+                                                ReviewProtocol.RESOLVE,
+                                                Map.of(
+                                                        "api", "",
+                                                        "token", TOKEN,
+                                                        "url", PR,
+                                                        "thread", THREAD)))
+                        .as("a forge that cannot resolve a thread leaves the function out")
+                        .isInstanceOfSatisfying(
+                                VarlinkException.class,
+                                refused -> {
+                                    assertThat(refused.getErrorName())
+                                            .isEqualTo("org.fuin.porelo.Review2.NotSupported");
+                                    assertThat(refused.getParameters())
+                                            .containsEntry("function", "thread-resolve");
+                                });
+            }
+        }
         assertThat(stub.posts()).as("nothing written").doesNotExist();
+        try (InstalledReviewReader reader =
+                new InstalledReviewReader(
+                        stub(answers), StubReader.FORGE, directory.resolve("s.sock"))) {
+            assertThat(reader.serves("thread-resolve")).isFalse();
+            assertThatThrownBy(() -> reader.resolve(ACCESS, PR, THREAD))
+                    .isInstanceOf(FunctionNotSupported.class);
+        }
+    }
+
+    @Test
+    void opensAPullRequestAsFoundWhenOneIsOpenAndAsOpenedWhenTheAnswersNameIt() throws IOException {
+        final String fresh = "https://forge.example/shop/app/pull/43";
+        final StubReader stub =
+                new StubReader(
+                        withOpens(
+                                answers("", page(result(THREAD, "Check the expiry first."))),
+                                "porelo/new-work",
+                                fresh));
+
+        assertThat(stub.open(ACCESS, "git@forge.example:shop/app.git", "porelo/fix-login", null))
+                .as("one already open from the branch is found, nothing opened")
+                .isEqualTo(new PullRequest(PR, false));
+        assertThat(stub.open(ACCESS, "git@forge.example:shop/app.git", "porelo/new-work", "T"))
+                .as("one the answers name for the branch is opened")
+                .isEqualTo(new PullRequest(fresh, true));
+        assertThatThrownBy(
+                        () ->
+                                stub.open(
+                                        ACCESS,
+                                        "git@forge.example:shop/app.git",
+                                        "porelo/none",
+                                        null))
+                .isInstanceOfSatisfying(
+                        ForgeReviewRefused.class,
+                        refused ->
+                                assertThat(refused.reason())
+                                        .isEqualTo(ForgeReviewRefused.Reason.NO_SUCH_PULL_REQUEST));
     }
 
     @Test
     void writesEachPostToItsLogWithoutTheToken() throws IOException {
         final StubReader stub = new StubReader(answers());
 
-        stub.post(ACCESS, PR, text(submission(THREAD, "Moved the check up.")));
+        stub.post(ACCESS, PR, text(submission(THREAD, "Moved the check up.")), false);
 
         final String log = Files.readString(stub.posts(), StandardCharsets.UTF_8);
         assertThat(log)
@@ -219,7 +327,7 @@ class StubReviewTest {
             throws IOException {
         final StubReader stub = new StubReader(answers());
 
-        assertThatThrownBy(() -> stub.post(ACCESS, PR, text(submission("77", "Lost."))))
+        assertThatThrownBy(() -> stub.post(ACCESS, PR, text(submission("77", "Lost.")), true))
                 .as("a reply to no thread of the conversation")
                 .isInstanceOfSatisfying(
                         ForgeReviewRefused.class,
@@ -233,7 +341,8 @@ class StubReviewTest {
                                         ACCESS,
                                         PR,
                                         "{\"runs\": [{\"results\": [{\"kind\": \"review\"},"
-                                                + " {\"kind\": \"review\"}]}]}"))
+                                                + " {\"kind\": \"review\"}]}]}",
+                                        true))
                 .as("a submission of two results")
                 .isInstanceOfSatisfying(
                         ForgeReviewRefused.class,
@@ -282,7 +391,7 @@ class StubReviewTest {
     @Test
     void aPostedResultKeepsItsGuidOnEveryPageAndItsNumbersStayWhole() throws IOException {
         final StubReader stub = new StubReader(answers());
-        stub.post(ACCESS, PR, text(submission(null, "Refuse a blank one.")));
+        stub.post(ACCESS, PR, text(submission(null, "Refuse a blank one.")), true);
 
         final ConversationPage first = stub.comments(ACCESS, PR, null);
         final ConversationPage again = stub.comments(ACCESS, PR, null);
@@ -308,7 +417,7 @@ class StubReviewTest {
         assertThat(timed).as("the scenario's result with its time").contains("porelo/createdAt");
         final StubReader stub =
                 new StubReader(answers("", page(timed + "," + result("77", "Why here?"))));
-        stub.post(ACCESS, PR, text(submission(THREAD, "Moved the check up.")));
+        stub.post(ACCESS, PR, text(submission(THREAD, "Moved the check up.")), false);
 
         final List<?> results = valid(stub.comments(ACCESS, PR, null));
 
@@ -329,7 +438,7 @@ class StubReviewTest {
                                         + " \"porelo/forgeAccountId\": \"77\","
                                         + " \"porelo/forgeAccountName\": \"reviewer\"}",
                                 page(result(THREAD, "Check the expiry first."))));
-        stub.post(ACCESS, PR, text(submission(THREAD, "Moved the check up.")));
+        stub.post(ACCESS, PR, text(submission(THREAD, "Moved the check up.")), false);
 
         assertThat(properties(valid(stub.comments(ACCESS, PR, null)).get(1)))
                 .as("the account postedAs names")
@@ -352,7 +461,7 @@ class StubReviewTest {
         Files.writeString(file, Json.write(read), StandardCharsets.UTF_8);
         final StubReader stub = new StubReader(file);
 
-        stub.post(ACCESS, PR, text(submission(THREAD, "Moved the check up.")));
+        stub.post(ACCESS, PR, text(submission(THREAD, "Moved the check up.")), false);
 
         final String log = Files.readString(stub.posts(), StandardCharsets.UTF_8);
         assertThat(((Map<?, ?>) Json.parseExact(log.strip())).get("account"))
@@ -372,7 +481,7 @@ class StubReviewTest {
     void aPostWhoseTokenStandsForNoAccountIsLoggedAsTheAccountItWasShownAs() throws IOException {
         final StubReader stub = new StubReader(answers());
 
-        stub.post(ACCESS, PR, text(submission(THREAD, "Moved the check up.")));
+        stub.post(ACCESS, PR, text(submission(THREAD, "Moved the check up.")), false);
 
         assertThat(
                         ((Map<?, ?>)
@@ -400,7 +509,7 @@ class StubReviewTest {
                                 "",
                                 page(result(THREAD, "First page.")),
                                 page(result("1834527691", "Second page."))));
-        stub.post(ACCESS, PR, text(submission(THREAD, "A reply.")));
+        stub.post(ACCESS, PR, text(submission(THREAD, "A reply.")), false);
 
         final ConversationPage first = stub.comments(ACCESS, PR, null);
         assertThat(first.cursor()).as("the next page's cursor").isEqualTo("1");
@@ -422,7 +531,7 @@ class StubReviewTest {
             hundred.add(result(Integer.toString(1_000 + i), "Comment " + i + "."));
         }
         final StubReader stub = new StubReader(answers("", page(String.join(",", hundred))));
-        stub.post(ACCESS, PR, text(submission(null, "One more.")));
+        stub.post(ACCESS, PR, text(submission(null, "One more.")), true);
 
         final ConversationPage first = stub.comments(ACCESS, PR, null);
         assertThat(valid(first)).as("a full page").hasSize(ReviewProtocol.MOST_PAGE_RESULTS);
@@ -439,7 +548,7 @@ class StubReviewTest {
             large.add(result(Integer.toString(1_000 + i), "w".repeat(12_000)));
         }
         final StubReader stub = new StubReader(answers("", page(String.join(",", large))));
-        stub.post(ACCESS, PR, text(submission(null, "One more.")));
+        stub.post(ACCESS, PR, text(submission(null, "One more.")), true);
 
         int results = 0;
         String cursor = null;
@@ -455,7 +564,7 @@ class StubReviewTest {
     }
 
     @Test
-    void build2StillAnswersBesideTheReviewOnTheSameSocket() throws IOException {
+    void theBuildServiceStillAnswersBesideTheReviewOnTheSameSocket() throws IOException {
         try (BuildServer server = new BuildServer(new StubReader(answers()), socket())) {
             Thread.ofPlatform().daemon().start(server::serve);
             try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
@@ -504,6 +613,42 @@ class StubReviewTest {
     }
 
     @Test
+    void theAccountOfALentTokenIsAnsweredFromTheAccountsTheAnswersName() throws IOException {
+        final Path answers = answers();
+        Files.writeString(
+                answers,
+                Files.readString(answers, StandardCharsets.UTF_8)
+                        .replaceFirst(
+                                "\\{",
+                                "{\"accounts\": {\""
+                                        + StubReader.tokenKey(TOKEN)
+                                        + "\": {\"porelo/forgeAccountId\": \"583231\","
+                                        + " \"porelo/forgeAccountName\": \"octocat\"}},"),
+                StandardCharsets.UTF_8);
+        try (InstalledReviewReader reader =
+                new InstalledReviewReader(stub(answers), StubReader.FORGE, socket())) {
+
+            assertThat(reader.account(ACCESS))
+                    .as("whose the lent token is, as the answers say")
+                    .isEqualTo(new org.fuin.porelo.build.api.ReviewAccount("583231", "octocat"));
+        }
+    }
+
+    @Test
+    void aDescribeLeavingOutAccountIsNeverAskedWhoseATokenIs() throws IOException {
+        final Path answers = leavingOut(answers(), "account");
+        assertThat(new StubReader(answers).describe().service("review").orElseThrow().functions())
+                .as("account is not described")
+                .doesNotContain("account");
+        try (InstalledReviewReader reader =
+                new InstalledReviewReader(stub(answers), StubReader.FORGE, socket())) {
+            assertThatThrownBy(() -> reader.account(ACCESS))
+                    .as("the reader refuses before any call is made")
+                    .isInstanceOf(RuntimeException.class);
+        }
+    }
+
+    @Test
     void aMergedPullRequestsFactsCarryWhenTheForgeMergedItAndItsApproval() throws IOException {
         final Path answers = answers();
         Files.writeString(
@@ -537,6 +682,30 @@ class StubReviewTest {
                 directory.resolve("answers.json"),
                 ANSWERS.formatted(
                         TOKEN, HEAD, PR, PR, HEAD, BASE, BASE, String.join(",", pages), more),
+                StandardCharsets.UTF_8);
+    }
+
+    /** Adds the functions an adapter's answers leave out of its describe. */
+    private static Path leavingOut(final Path answers, final String... functions)
+            throws IOException {
+        final String listed =
+                java.util.Arrays.stream(functions)
+                        .map(function -> "\"" + function + "\"")
+                        .collect(java.util.stream.Collectors.joining(", "));
+        return Files.writeString(
+                answers,
+                Files.readString(answers, StandardCharsets.UTF_8)
+                        .replaceFirst("\\{", "{\"leaveOut\": [" + listed + "],"),
+                StandardCharsets.UTF_8);
+    }
+
+    /** Adds a pull request the answers open for a branch. */
+    private static Path withOpens(final Path answers, final String branch, final String url)
+            throws IOException {
+        return Files.writeString(
+                answers,
+                Files.readString(answers, StandardCharsets.UTF_8)
+                        .replaceFirst("\\{", "{\"opens\": {\"" + branch + "\": \"" + url + "\"},"),
                 StandardCharsets.UTF_8);
     }
 

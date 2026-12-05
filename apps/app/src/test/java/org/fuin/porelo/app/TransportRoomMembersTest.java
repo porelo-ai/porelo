@@ -107,6 +107,28 @@ class TransportRoomMembersTest {
     }
 
     @Test
+    void aRefusedDescriptionIsAnsweredAsARefusalNamingTheTransport() throws Exception {
+        // Harm: the refusal of a description escaped the read as a bare exception, which the
+        // callers do not handle.
+        final PoreloContext context = context();
+        runner.answering(
+                "describe",
+                ("{" + TransportFixture.SERVICES + "\"scheme\":\"room\"}")
+                        .replace("\"version\":1", "\"version\":2"));
+
+        assertThatThrownBy(() -> read(context, project()))
+                .isInstanceOfSatisfying(
+                        RoomMembers.Refused.class,
+                        ex -> {
+                            assertThat(ex.failure()).isEqualTo(RoomMembers.Failure.REFUSED);
+                            assertThat(ex.getMessage()).contains("room").contains("refused");
+                        });
+        assertThat(runner.lines())
+                .as("no members call was made")
+                .noneMatch(line -> line.contains(" members "));
+    }
+
+    @Test
     void membersCannotFallBackWhenPastaIsMissing() throws Exception {
         // Harm: the production membership entry point catches a missing tool and runs on the host.
         final PoreloContext context = context();
@@ -338,7 +360,9 @@ class TransportRoomMembersTest {
                             return new CommandResult(
                                     command,
                                     0,
-                                    "{\"scheme\":\"room\",\"secrets\":\"input\",\"lifecycle\":[\"members\"]}",
+                                    "{"
+                                            + TransportFixture.SERVICES
+                                            + "\"scheme\":\"room\",\"secrets\":\"input\",\"lifecycle\":[\"members\"]}",
                                     "");
                         }
                         return result;
@@ -579,18 +603,13 @@ class TransportRoomMembersTest {
     }
 
     private void describe(boolean login, boolean members, boolean input) {
-        runner.answering(
-                "describe",
-                Json.write(
-                        Map.of(
-                                "scheme",
-                                "room",
-                                "takes",
-                                login ? List.of("login") : List.of(),
-                                "secrets",
-                                input ? "input" : "environment",
-                                "lifecycle",
-                                members ? List.of("members") : List.of())));
+        final Map<String, Object> described = new java.util.LinkedHashMap<>();
+        ((Map<?, ?>) Json.parse("{" + TransportFixture.SERVICES + "\"scheme\":\"room\"}"))
+                .forEach((key, value) -> described.put(String.valueOf(key), value));
+        described.put("takes", login ? List.of("login") : List.of());
+        described.put("secrets", input ? "input" : "environment");
+        described.put("lifecycle", members ? List.of("members") : List.of());
+        runner.answering("describe", Json.write(described));
     }
 
     private Project project() {

@@ -859,22 +859,14 @@ public final class PoreloDaemon {
     /**
      * Returns one provider as an interface reads it.
      *
-     * <p>Separated from the call so the key resolution can be exercised: the interesting case is a
-     * vault written before credentials were keyed by provider, which no fixture of an empty vault
-     * reaches. A test that only saw an empty vault would pass whether this used the resolved key or
-     * the provider's own name, because there they are the same string.
-     *
      * @param provider The provider.
      * @param stored What the vault holds, by name.
-     * @param legacyAgent An agent whose own name this provider's credential may still be under, or
-     *     {@code null} when there is none.
      * @return The row, carrying no credential value.
      */
     static Map<String, Object> provider(
             org.fuin.porelo.agent.api.ProviderDefinition provider,
-            Map<String, org.fuin.porelo.vault.VaultEntry> stored,
-            @org.jspecify.annotations.Nullable String legacyAgent) {
-        return org.fuin.porelo.app.ProviderInventory.row(provider, stored, legacyAgent);
+            Map<String, org.fuin.porelo.vault.VaultEntry> stored) {
+        return org.fuin.porelo.app.ProviderInventory.row(provider, stored);
     }
 
     static Map<String, Object> artifact(org.fuin.porelo.agent.api.InstallArtifact artifact) {
@@ -1521,50 +1513,6 @@ public final class PoreloDaemon {
      * @return Its value, or the empty string.
      */
     /**
-     * Returns one credential record as plain values, with whether its value is there.
-     *
-     * <p>Built from the listing rather than by hand, so a record answered by one method and the
-     * same record answered by another cannot drift.
-     *
-     * @param declarations Where the records are.
-     * @param credential The one to describe.
-     * @return The record, never its secret.
-     */
-    static Map<String, Object> connectionAsMap(
-            org.fuin.porelo.app.CredentialDeclarations declarations,
-            org.fuin.porelo.core.credential.Credential credential) {
-        return declarations.asMaps().stream()
-                .filter(
-                        row ->
-                                credential.match().equals(row.get("match"))
-                                        && credential.purpose().equals(row.get("purpose")))
-                .findFirst()
-                .orElseGet(
-                        () -> {
-                            // Not in the file: a credential found by the names a git URL implies.
-                            // It is real and usable, and saying nothing about it would make an
-                            // interface show "no credential" for a machine that has one.
-                            final Map<String, Object> row = new java.util.LinkedHashMap<>();
-                            row.put("id", credential.id());
-                            row.put("kind", credential.kind().name());
-                            row.put("match", credential.match());
-                            row.put("user", credential.user() == null ? "" : credential.user());
-                            row.put("purpose", credential.purpose());
-                            row.put("source", credential.source().name());
-                            row.put("protected", credential.protectedHere());
-                            // Asked, not assumed. This branch is for a record that is not in the
-                            // file - one found by the names a git URL implies, or one being dry-run
-                            // before it exists - and answering 'true' for both made a dry run say
-                            // MISSING_VALUE and 'present: true' in the same breath.
-                            row.put("present", declarations.holdsValue(credential));
-                            row.put(
-                                    "expires",
-                                    credential.expires() == null ? "" : credential.expires());
-                            return row;
-                        });
-    }
-
-    /**
      * Returns a project's row, with its conversation when it has one.
      *
      * @param context Where the state is.
@@ -1800,6 +1748,9 @@ public final class PoreloDaemon {
         // nothing in a test should walk a machine's mailboxes by existing.
         final java.time.Duration messages =
                 org.fuin.porelo.app.MessageWatch.interval(System::getenv);
+        // Each opening of a vault by this daemon moves what an older Porelo kept in it, before any
+        // credential is answered.
+        PoreloContext.onOpening(org.fuin.porelo.app.OldForgeEntries.hook());
         final PoreloContext context = PoreloContext.real();
         // Before anything starts: a misspelt or bad setting stops here, named, rather than leaving
         // a limit at a value the person did not choose.

@@ -188,12 +188,16 @@ class GitHubReviewTest {
 
     @Test
     void anInstalledAdapterLetsTheScenarioGoOn() {
-        final Ssh.Output added = new Ssh.Output("added     github.com read by github\n", "", 0);
+        final Ssh.Output added =
+                new Ssh.Output(
+                        "{\"adapters\":[{\"adapter\":\"github\",\"description\":{\"services\":[{\"name\":\"review\"}]}}]}\n",
+                        "",
+                        0);
 
         PullRequestReviewSteps.requireAdapter(
                 added, "github", "github.com", UnaryOperator.identity());
 
-        assertThat(added.status()).as("porelo forge add's exit").isZero();
+        assertThat(added.status()).as("porelo forge list's exit").isZero();
     }
 
     @Test

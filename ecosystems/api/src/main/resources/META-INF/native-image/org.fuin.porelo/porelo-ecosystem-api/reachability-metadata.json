@@ -5,7 +5,10 @@
   ],
   "resources": [
     {
-      "glob": "org/fuin/porelo/ecosystem/api/org.fuin.porelo.Ecosystem1.varlink"
+      "glob": "org/fuin/porelo/ecosystem/api/org.fuin.porelo.Ecosystem4.varlink"
+    },
+    {
+      "glob": "org/fuin/porelo/wire/adapter/org.fuin.porelo.Adapter1.varlink"
     }
   ]
 }

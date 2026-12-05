@@ -16,7 +16,6 @@ import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectReader;
-import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.wire.Json;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -51,6 +50,7 @@ class HostPullRequestReaderTest {
                     "name=forge.example\naccount=forge\ngit_port="
                             + server.getAddress().getPort()
                             + "\n");
+            holdToken(server.getAddress().getPort());
             final var reader =
                     new HostPullRequestReader(
                             context,
@@ -98,6 +98,7 @@ class HostPullRequestReaderTest {
                     "name=forge.example\naccount=forge\ngit_port="
                             + server.getAddress().getPort()
                             + "\n");
+            holdToken(server.getAddress().getPort());
             final var reader =
                     new HostPullRequestReader(
                             context,
@@ -143,8 +144,7 @@ class HostPullRequestReaderTest {
                         new ProcessCommandRunner(),
                         new PoreloPaths(xdg, dir.resolve("bin")),
                         args -> 0);
-        context.vault()
-                .write(Map.of("forge.example.person", VaultEntry.of(TOKEN)), PASSWORD.clone());
+        holdToken(3001);
         context.asking(prompt -> PASSWORD.clone())
                 .openIfShut(true, true, new PrintWriter(Writer.nullWriter()));
         conf = context.paths().hostDirectory().resolve("forge.conf");
@@ -197,6 +197,36 @@ class HostPullRequestReaderTest {
                                         .withInput(
                                                 "Reviewed work\n\nAssisted-by: Tool\nCo-Authored-By: Helper <help@example.org>\n"))
                         .trimmedOutput();
+    }
+
+    /**
+     * The person's token at the host's forge, declared where the host's forge settings say it is.
+     */
+    private void holdToken(final int port) {
+        final org.fuin.porelo.core.credential.Credential record =
+                new org.fuin.porelo.core.credential.Credential(
+                        "host-forge-example-person",
+                        new org.fuin.porelo.core.credential.Credential.Instance(
+                                "forgejo", "http://127.0.0.1:" + port + "/", null),
+                        null,
+                        NeedCredentials.PERSON,
+                        null,
+                        "token",
+                        Map.of(),
+                        Map.of(),
+                        org.fuin.porelo.core.credential.Credential.Source.VAULT,
+                        null,
+                        null,
+                        false);
+        try {
+            new CredentialDeclarations(context).recordOnly(record);
+        } catch (java.io.IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
+        context.vault()
+                .write(
+                        Map.of(record.vaultName(), CredentialSecrets.bind(record, TOKEN)),
+                        PASSWORD.clone());
     }
 
     @AfterEach
@@ -880,6 +910,7 @@ class HostPullRequestReaderTest {
                     "name=forge.example\naccount=forge\ngit_port="
                             + server.getAddress().getPort()
                             + "\n");
+            holdToken(server.getAddress().getPort());
         }
 
         @Override
@@ -991,7 +1022,7 @@ class HostPullRequestReaderTest {
     }
 
     @Test
-    void aVaultWithoutThePersonsTokenAnswersATypedError() {
+    void aVaultWithoutThePersonsTokenAnswersATypedErrorNamingTheNeedAndTheCredential() {
         // Missing person credentials must not silently fall back to another identity or mint a
         // token.
         context.vault().write(Map.of(), PASSWORD.clone());
@@ -1008,7 +1039,12 @@ class HostPullRequestReaderTest {
                                 assertThat(ex.getClass().getSimpleName())
                                         .as("typed missing-token outcome")
                                         .isEqualTo("MissingToken"))
-                .hasMessageContainingAll("forge.example.person", "porelo host forge-token");
+                .hasMessageContainingAll(
+                        "review: read",
+                        "forgejo@http://127.0.0.1:3001/",
+                        "person",
+                        "porelo host forge-token")
+                .hasMessageNotContaining(".person");
     }
 
     private Project threeRepositories(String carried) throws Exception {

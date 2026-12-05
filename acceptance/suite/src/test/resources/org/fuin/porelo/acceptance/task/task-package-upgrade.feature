@@ -31,7 +31,7 @@ Feature: A kept task made by the predecessor survives a package upgrade
         And a daemon of this scenario's own
         When the predecessor starts the kept upgrade task
         And the predecessor attaches to the kept upgrade task and detaches
-        Then the "stub" agent in container "porelo-porelo-kept" reaches work without being asked anything
+        Then the "stub" agent in container "porelo_kept" reaches work without being asked anything
         When the old task keeps its upgrade witnesses
         And the candidate replaces the predecessor while the old task runs
         Then the old upgrade task still owns its running container and helpers

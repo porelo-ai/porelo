@@ -94,13 +94,13 @@ class LeftDeployKeysTest {
                             return all;
                         });
         new CredentialDeclarations(context)
-                .declare(
-                        new Credential(
+                .recordOnly(
+                        TestCredentials.of(
                                 entry,
-                                Credential.Kind.SSH_KEY,
+                                "ssh-key",
                                 CredentialRegistry.normalise(upstream),
                                 null,
-                                Credential.ANY,
+                                "any",
                                 Credential.Source.VAULT));
         return new LeftDeployKeys.Key(
                 entry,
@@ -130,7 +130,7 @@ class LeftDeployKeysTest {
                 .as("the other project's credential survives")
                 .containsKey(second.entry())
                 .doesNotContainKey(first.entry());
-        assertThat(context.credentialRegistry().forUrl("git", first.upstream()))
+        assertThat(new NeedCredentials(context).git(first.upstream(), null))
                 .as("the forgotten key's declaration is removed")
                 .isNull();
         assertThat(LeftDeployKeys.forget(context, web))
@@ -197,7 +197,7 @@ class LeftDeployKeysTest {
         assertThat(context.vault().read(PASSPHRASE))
                 .as("the removal takes the private half")
                 .doesNotContainKey(key.entry());
-        assertThat(context.credentialRegistry().forUrl("git", upstream))
+        assertThat(new NeedCredentials(context).git(upstream, null))
                 .as("the removal takes its declaration")
                 .isNull();
     }
@@ -227,8 +227,25 @@ class LeftDeployKeysTest {
         assertThat(context.vault().read(PASSPHRASE))
                 .as("clearing forgets the private half")
                 .doesNotContainKey(key.entry());
-        assertThat(context.credentialRegistry().forUrl("git", upstream))
+        assertThat(new NeedCredentials(context).git(upstream, null))
                 .as("clearing removes its declaration")
                 .isNull();
+    }
+
+    @Test
+    void aRecordOfTheSameIdThatBelongsToAnotherKeyStays() throws Exception {
+        // Two projects' names meet in one id: the record that was replaced under it is the other
+        // key's, and forgetting the first project's key must leave it.
+        final PoreloContext context = context();
+        final Project web = project("web", "app-api", "git@forge.example.org:o/one.git");
+        final LeftDeployKeys.Key first =
+                earlierKey(context, "web", "app-api", "git@forge.example.org:o/one.git", false);
+        earlierKey(context, "web-app", "api", "git@forge.example.org:o/two.git", false);
+
+        assertThat(LeftDeployKeys.forget(context, web)).containsExactly(first);
+
+        assertThat(new NeedCredentials(context).git("git@forge.example.org:o/two.git", null))
+                .as("the other project's key keeps its declaration")
+                .isNotNull();
     }
 }

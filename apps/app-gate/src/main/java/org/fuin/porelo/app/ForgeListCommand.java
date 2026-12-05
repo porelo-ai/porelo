@@ -4,25 +4,22 @@ import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.Callable;
-import org.fuin.porelo.gate.review.ForgeFileUnreadable;
-import org.fuin.porelo.gate.review.ForgeInstance;
 import org.fuin.porelo.wire.Json;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Spec;
 
-/** Lists the forge instances this machine knows and the forge adapters installed. */
+/** Lists installed adapters and their descriptions. */
 @Command(
         name = "list",
         mixinStandardHelpOptions = true,
-        description = "Lists the forge instances this machine knows and the adapters installed.")
+        description = "Lists installed adapters and their services.")
 public class ForgeListCommand implements Callable<Integer>, PoreloFactory.ContextAware {
 
-    @Option(names = "--json", description = "Answers as the daemon's Forges does.")
+    @Option(names = "--json", description = "Lists adapter descriptions as JSON.")
     private boolean json;
 
     @Spec private CommandSpec spec;
@@ -37,60 +34,58 @@ public class ForgeListCommand implements Callable<Integer>, PoreloFactory.Contex
     @Override
     public Integer call() {
         final PrintWriter out = spec.commandLine().getOut();
-        final PrintWriter err = spec.commandLine().getErr();
-        final ForgeInstanceFile forges = ForgeInstanceFile.of(context);
-        final List<ForgeInstance> all;
-        try {
-            all = forges.all();
-        } catch (ForgeFileUnreadable ex) {
-            err.println("porelo: " + ex.getMessage());
-            err.flush();
-            return 70;
-        }
-        final List<String> adapters = ForgeAdapters.of(context).names();
+        final List<ForgeAdapters.Described> described =
+                ForgeAdapters.of(context).described(context.limits().machines(DESCRIBE_WAIT));
         if (json) {
-            final List<Map<String, Object>> listed = new ArrayList<>();
-            for (final ForgeInstance instance : all) {
-                final Map<String, Object> forge = new LinkedHashMap<>();
-                forge.put("host", instance.host());
-                forge.put("adapter", instance.adapter() == null ? "" : instance.adapter());
-                if (instance.unreadable() == null) {
-                    forge.put("comments", instance.reading().name());
-                } else {
-                    forge.put("unreadable", instance.unreadable());
-                }
-                listed.add(forge);
+            final List<Map<String, Object>> rows = new ArrayList<>();
+            for (final ForgeAdapters.Described adapter : described) {
+                final Map<String, Object> row = new LinkedHashMap<>();
+                row.put("adapter", adapter.name());
+                row.put("builtIn", adapter.builtIn());
+                row.put(
+                        "description",
+                        adapter.description() == null ? null : adapter.description().asMap());
+                if (adapter.refused() != null) row.put("refused", adapter.refused());
+                rows.add(row);
             }
-            final Map<String, Object> answer = new LinkedHashMap<>();
-            answer.put("forges", listed);
-            answer.put("adapters", adapters);
-            out.println(Json.write(answer));
-            out.flush();
-            return 0;
+            out.println(Json.write(Map.of("adapters", rows)));
+        } else {
+            for (final ForgeAdapters.Described adapter : described) out.println(line(adapter));
         }
-        if (all.isEmpty()) {
-            out.println("no forge is known; 'porelo forge add <host> --adapter <name>' adds one");
-        }
-        for (final ForgeInstance instance : all) {
-            out.println(
-                    instance.unreadable() == null
-                            ? String.format(
-                                    Locale.ROOT,
-                                    "%-30s %-12s comments %s",
-                                    instance.host(),
-                                    instance.adapter(),
-                                    instance.reading().name().toLowerCase(Locale.ROOT))
-                            : String.format(
-                                    Locale.ROOT,
-                                    "%-30s unreadable: %s",
-                                    instance.host(),
-                                    instance.unreadable()));
-        }
-        forges.loosened().ifPresent(why -> out.println("note      " + why));
-        out.println(
-                "adapters  "
-                        + (adapters.isEmpty() ? "none installed" : String.join(", ", adapters)));
         out.flush();
         return 0;
+    }
+
+    /** How long one adapter may take to describe itself. */
+    static final java.time.Duration DESCRIBE_WAIT = java.time.Duration.ofSeconds(10);
+
+    /**
+     * Returns one adapter's line: its services with the functions it serves and the credential
+     * kinds each takes, and where its instances host git; or why it is refused.
+     */
+    static String line(final ForgeAdapters.Described adapter) {
+        final String name = adapter.name() + (adapter.builtIn() ? " (built in)" : "");
+        final org.fuin.porelo.wire.adapter.AdapterDescription description = adapter.description();
+        if (description == null) {
+            return "adapter   " + name + " refused: " + adapter.refused();
+        }
+        final List<String> parts = new ArrayList<>();
+        for (final org.fuin.porelo.wire.adapter.AdapterDescription.Service service :
+                description.services()) {
+            parts.add(
+                    service.name()
+                            + " "
+                            + service.contract()
+                            + service.version()
+                            + " "
+                            + String.join(", ", service.functions())
+                            + " (takes "
+                            + String.join(", ", service.credentialKinds())
+                            + ")");
+        }
+        if (!description.gitAddresses().isEmpty()) {
+            parts.add("git at " + String.join(", ", description.gitAddresses()));
+        }
+        return "adapter   " + name + ": " + String.join("; ", parts);
     }
 }

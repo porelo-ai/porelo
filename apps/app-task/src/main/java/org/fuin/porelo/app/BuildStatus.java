@@ -168,9 +168,23 @@ public record BuildStatus(
             throw noBuilds(project.name());
         }
         final Build.Logs logs = Build.Logs.of(request.logs());
+        // Asked first so that host forge settings that do not read refuse the query by name, before
+        // the vault is opened or a reader started.
+        try {
+            BuildsNeed.onHostForge(context, builds, HostCentral.ATTRIBUTES);
+        } catch (ProjectException ex) {
+            throw new Refused(Reason.CREDENTIAL_UNAVAILABLE, String.valueOf(ex.getMessage()));
+        }
         context.openIfShut(true, true, err);
-        final MissingCredential missing =
-                project.builds() == null ? BuildsWiring.missing(context, builds, "restart") : null;
+        final MissingCredential missing;
+        try {
+            missing =
+                    project.builds() == null
+                            ? BuildsWiring.missing(context, builds, "restart")
+                            : null;
+        } catch (ProjectException ex) {
+            throw new Refused(Reason.CREDENTIAL_UNAVAILABLE, String.valueOf(ex.getMessage()));
+        }
         if (missing != null) {
             return new BuildStatus(
                     project.name(),
@@ -184,7 +198,7 @@ public record BuildStatus(
         }
         final Target target;
         try {
-            target = BuildTarget.of(context, upstream, builds.api(), builds.credential());
+            target = BuildTarget.of(context, upstream, builds.api(), builds);
         } catch (BuildWatch.NotNow ex) {
             throw new Refused(
                     Reason.CREDENTIAL_UNAVAILABLE,
@@ -192,10 +206,13 @@ public record BuildStatus(
                             ? "the vault is shut; run 'porelo vault unlock --passphrase-command', then retry this build query."
                             : context.vault().exists()
                                     ? String.valueOf(ex.getMessage())
-                                    : "there is no vault; run 'porelo vault init', then store the credential with 'porelo vault put "
-                                            + builds.credential()
-                                            + "'.");
+                                    : "there is no vault; run 'porelo vault init', then declare the credential these builds need with 'porelo credentials declare'.");
         }
+        // Found once the question is known to be askable, so the refusal below cannot fail to name
+        // it.
+        final org.fuin.porelo.core.credential.Credential refusedCredential =
+                BuildsNeed.credential(new NeedCredentials(context), builds);
+        final boolean hostPerson = hostPerson(context, builds, refusedCredential);
         final Path root = context.paths().tasks().buildQueries();
         Directories.create(
                 root,
@@ -207,7 +224,7 @@ public record BuildStatus(
                         PosixFilePermissions.asFileAttribute(
                                 PosixFilePermissions.fromString("rwx------")));
         final Path socket = directory.resolve("reader.sock");
-        try (var reader = factory.open(context, builds.forge(), socket)) {
+        try (var reader = factory.open(context, builds.adapter(), socket)) {
             final String commit =
                     request.branch() == null
                             ? Objects.requireNonNull(request.commit(), "one revision is required")
@@ -233,7 +250,7 @@ public record BuildStatus(
                     safe.jobs(),
                     safe.runs());
         } catch (BuildRefused ex) {
-            throw forgeRefusal(ex, builds.credential(), target);
+            throw forgeRefusal(ex, refusedCredential, hostPerson, target);
         } catch (Refused ex) {
             throw new Refused(ex.reason, redacted(String.valueOf(ex.getMessage()), target));
         } catch (RuntimeException ex) {
@@ -410,8 +427,24 @@ public record BuildStatus(
         }
     }
 
+    /** Whether the credential is the person's token at the host's own forge. */
+    private static boolean hostPerson(
+            final PoreloContext context,
+            final org.fuin.porelo.core.project.Builds builds,
+            final org.fuin.porelo.core.credential.Credential credential) {
+        try {
+            return NeedCredentials.PERSON.equals(credential.holder())
+                    && BuildsNeed.onHostForge(context, builds, HostCentral.ATTRIBUTES);
+        } catch (ProjectException ex) {
+            return false;
+        }
+    }
+
     private static Refused forgeRefusal(
-            final BuildRefused ex, final String credential, final Target target) {
+            final BuildRefused ex,
+            final org.fuin.porelo.core.credential.Credential credential,
+            final boolean hostPerson,
+            final Target target) {
         final Reason reason;
         final String next;
         switch (ex.reason()) {
@@ -429,9 +462,14 @@ public record BuildStatus(
             case CREDENTIAL_REFUSED -> {
                 reason = Reason.CREDENTIAL_REFUSED;
                 next =
-                        "replace the credential with 'porelo vault put "
-                                + credential
-                                + "', then retry";
+                        hostPerson
+                                ? "the host's forge no longer takes the person's token; run 'porelo"
+                                        + " host forge-token' for a new one, then retry"
+                                : "replace the value of '"
+                                        + credential.id()
+                                        + "' with '"
+                                        + CredentialDeclarations.storeCommandFor(credential)
+                                        + "', then retry";
             }
             case NO_SUCH_REPOSITORY -> {
                 reason = Reason.NO_SUCH_REPOSITORY;

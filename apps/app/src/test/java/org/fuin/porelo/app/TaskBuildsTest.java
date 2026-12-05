@@ -45,9 +45,56 @@ class TaskBuildsTest {
         builds = new TaskBuilds(paths);
     }
 
+    private static final Map<String, Object> NEED =
+            Map.of(
+                    "instance",
+                    Map.of("adapter", "host-forge", "address", "https://forge.example/"),
+                    "service",
+                    "build",
+                    "function",
+                    "read-status",
+                    "holder",
+                    Map.of("kind", "PERSON"));
+
     @Test
-    void aMissingCredentialKeptBeforeItNamedItsForgeReadsWithNone() throws IOException {
-        // A record written before the field must still offer its remedy, never drop it.
+    void aMissingCredentialIsKeptWithTheNeedItNamesAndItsRemedy() throws IOException {
+        // What the task's row shows: what is needed where and by whom, and the command that fixes
+        // it.
+        Files.writeString(
+                paths.containerState(TASK).resolve(TaskBuilds.READER_FILE),
+                Json.write(
+                        Map.of(
+                                "reader",
+                                "host-forge",
+                                "problem",
+                                "missing",
+                                "credential",
+                                Map.of(
+                                        "for",
+                                        "builds",
+                                        "need",
+                                        NEED,
+                                        "storeCommand",
+                                        List.of("porelo", "host", "forge-token"),
+                                        "afterStore",
+                                        "restart"))));
+
+        final MissingCredential missing = builds.view(TASK).credential();
+
+        assertThat(missing).isNotNull();
+        assertThat(missing.credential()).as("no credential answered").isNull();
+        assertThat(missing.need().service()).isEqualTo("build");
+        assertThat(missing.need().instance().adapter()).isEqualTo("host-forge");
+        assertThat(missing.need().holder().kind()).isEqualTo("PERSON");
+        assertThat(missing.forge())
+                .as("a record that names no forge reads with none")
+                .isEqualTo("");
+        assertThat(missing.asMap()).containsEntry("need", NEED).doesNotContainKey("credential");
+    }
+
+    @Test
+    void aMissingCredentialRecordThatNamesNoNeedIsNotShown() throws IOException {
+        // A sentence is never evidence of one: a record without the need offers no remedy.
         Files.writeString(
                 paths.containerState(TASK).resolve(TaskBuilds.READER_FILE),
                 Json.write(
@@ -67,11 +114,7 @@ class TaskBuildsTest {
                                         "afterStore",
                                         "restart"))));
 
-        assertThat(builds.view(TASK).credential())
-                .as("an older record keeps its remedy and names no forge")
-                .isNotNull()
-                .extracting(MissingCredential::forge)
-                .isEqualTo("");
+        assertThat(builds.view(TASK).credential()).isNull();
     }
 
     @Test
@@ -89,8 +132,8 @@ class TaskBuildsTest {
                                 Map.of(
                                         "for",
                                         "builds",
-                                        "credential",
-                                        "host-builds",
+                                        "need",
+                                        NEED,
                                         "storeCommand",
                                         List.of("porelo", "host", "forge-token"),
                                         "afterStore",

@@ -18,13 +18,7 @@ import org.junit.jupiter.api.io.TempDir;
 class NoAgentModelTest {
     private static final String TASK = "porelo-p-t";
     private static final TaskParts PARTS =
-            new TaskParts(
-                    TaskParts.Workspace.FOREIGN,
-                    List.of(),
-                    true,
-                    TaskParts.Account.AUTHOR,
-                    Set.of(),
-                    true);
+            new TaskParts(TaskParts.Workspace.FOREIGN, List.of(), true, Set.of(), true);
     @TempDir Path dir;
     private final FakeCommandRunner runner = new FakeCommandRunner();
 

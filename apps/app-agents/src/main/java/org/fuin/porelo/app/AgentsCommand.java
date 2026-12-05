@@ -137,6 +137,18 @@ public class AgentsCommand implements Callable<Integer>, PoreloFactory.ContextAw
                             agent.definition().label(),
                             agent.executable());
                     if (verbose) {
+                        for (final var service : agent.description().services()) {
+                            out.println(
+                                    org.fuin.porelo.wire.AdapterWords.shown(
+                                            "             service: "
+                                                    + service.name()
+                                                    + " "
+                                                    + service.contract()
+                                                    + " "
+                                                    + service.version()
+                                                    + " functions: "
+                                                    + String.join(", ", service.functions())));
+                        }
                         for (final AgentDirectory.Description description :
                                 locations.descriptions()) {
                             if (agent.executable().equals(description.executable())) {
@@ -296,7 +308,7 @@ public class AgentsCommand implements Callable<Integer>, PoreloFactory.ContextAw
                                                         .orElse(agent.executable())))
                         .toList();
         return AgentSignIns.report(
-                found, providers, context.vault().exists(), context.readableCredentials());
+                found, providers, context.vault().exists(), ProviderViews.readable(context));
     }
 
     private static void reportFailures(InstalledAgents agents, PrintWriter err) {

@@ -84,27 +84,191 @@ final class VaultMethods {
         }
     }
 
-    /** Says what a declaration found; the outcome is given only while nothing was recorded. */
+    /** Reads the credential a declaration proposes, refusing a malformed one by name. */
+    static org.fuin.porelo.core.credential.Credential declaredCredential(
+            Map<String, Object> parameters) {
+        final org.fuin.porelo.core.credential.Credential.Source source;
+        final String said = text(parameters, "source");
+        try {
+            source =
+                    said.isEmpty()
+                            ? org.fuin.porelo.core.credential.Credential.Source.VAULT
+                            : org.fuin.porelo.core.credential.Credential.Source.valueOf(
+                                    said.toUpperCase(java.util.Locale.ROOT));
+        } catch (IllegalArgumentException ex) {
+            throw new VarlinkException(
+                    INTERFACE + ".Failed",
+                    Map.of("message", "source is VAULT, FILE, ENVIRONMENT or AGENT"));
+        }
+        final org.fuin.porelo.core.credential.Credential.Instance instance =
+                instanceOf(parameters.get("instance"));
+        final org.fuin.porelo.core.credential.Credential.Scope scope =
+                parameters.get("exception") instanceof Map<?, ?> exception
+                        ? new org.fuin.porelo.core.credential.Credential.Scope(
+                                given(exception, "exception.service", "service"),
+                                exception.get("functions") instanceof java.util.List<?> functions
+                                        ? functions.stream()
+                                                .map(
+                                                        function ->
+                                                                given(
+                                                                        function,
+                                                                        "exception.functions"))
+                                                .toList()
+                                        : java.util.List.of())
+                        : null;
+        final String account = text(parameters, "account");
+        final Map<String, String> values = new java.util.LinkedHashMap<>();
+        if (parameters.get("parameters") instanceof Map<?, ?> named) {
+            named.forEach(
+                    (name, value) ->
+                            values.put(
+                                    given(name, "parameters"), given(value, "parameters." + name)));
+        }
+        return new org.fuin.porelo.core.credential.Credential(
+                text(parameters, "id"),
+                instance,
+                scope,
+                holderOf(parameters.get("holder")),
+                account.isEmpty()
+                        ? null
+                        : new org.fuin.porelo.core.credential.Credential.Account(null, account),
+                text(parameters, "kind"),
+                values,
+                Map.of(),
+                source,
+                absent(parameters, "location"),
+                null,
+                false);
+    }
+
+    /** Reads a string the caller must give, refusing a missing or non-string one by its name. */
+    private static String given(Map<?, ?> from, String parameter, String field) {
+        return given(from.get(field), parameter);
+    }
+
+    private static String given(@org.jspecify.annotations.Nullable Object value, String parameter) {
+        if (value instanceof String text) return text;
+        throw new VarlinkException(
+                "org.varlink.service.InvalidParameter", Map.of("parameter", parameter));
+    }
+
+    /** Reads a need as the contract carries it. */
+    static org.fuin.porelo.app.CredentialNeeds.Need needOf(Map<String, Object> parameters) {
+        if (!(parameters.get("need") instanceof Map<?, ?> raw)) {
+            throw new VarlinkException(
+                    "org.varlink.service.InvalidParameter", Map.of("parameter", "need"));
+        }
+        final Map<String, Object> need = new java.util.LinkedHashMap<>();
+        raw.forEach((name, value) -> need.put(String.valueOf(name), value));
+        try {
+            return new org.fuin.porelo.app.CredentialNeeds.Need(
+                    need.get("instance") == null ? null : instanceOf(need.get("instance")),
+                    need.get("address") == null ? null : address(need, "address"),
+                    text(need, "service"),
+                    absent(need, "function"),
+                    holderOf(need.get("holder")),
+                    absent(need, "account"),
+                    absent(need, "kind"));
+        } catch (IllegalArgumentException ex) {
+            throw new VarlinkException(
+                    INTERFACE + ".Failed", Map.of("message", String.valueOf(ex.getMessage())));
+        }
+    }
+
+    private static org.fuin.porelo.core.credential.Credential.Instance instanceOf(
+            @org.jspecify.annotations.Nullable Object raw) {
+        if (!(raw instanceof Map<?, ?> instance)) {
+            throw new VarlinkException(
+                    "org.varlink.service.InvalidParameter", Map.of("parameter", "instance"));
+        }
+        try {
+            return new org.fuin.porelo.core.credential.Credential.Instance(
+                    given(instance, "instance.adapter", "adapter"),
+                    given(instance, "instance.address", "address"),
+                    instance.get("path") instanceof String path && !path.isEmpty() ? path : null);
+        } catch (org.fuin.porelo.core.credential.CredentialException ex) {
+            throw new VarlinkException(
+                    INTERFACE + ".Failed", Map.of("message", String.valueOf(ex.getMessage())));
+        }
+    }
+
+    private static org.fuin.porelo.core.credential.Credential.Holder holderOf(
+            @org.jspecify.annotations.Nullable Object raw) {
+        if (!(raw instanceof Map<?, ?> holder)) {
+            throw new VarlinkException(
+                    "org.varlink.service.InvalidParameter", Map.of("parameter", "holder"));
+        }
+        try {
+            return new org.fuin.porelo.core.credential.Credential.Holder(
+                    given(holder, "holder.kind", "kind"),
+                    holder.get("identity") instanceof String identity && !identity.isEmpty()
+                            ? identity
+                            : null);
+        } catch (org.fuin.porelo.core.credential.CredentialException ex) {
+            throw new VarlinkException(
+                    INTERFACE + ".Failed", Map.of("message", String.valueOf(ex.getMessage())));
+        }
+    }
+
+    /** Answers a declaration whose record could not be built, echoing what was proposed. */
+    static Map<String, Object> refusedDeclaration(
+            Map<String, Object> parameters,
+            org.fuin.porelo.core.credential.CredentialRefusal refusal) {
+        final Map<String, Object> record = new LinkedHashMap<>();
+        record.put("id", text(parameters, "id"));
+        for (final String name : List.of("instance", "exception", "holder")) {
+            if (parameters.get(name) instanceof Map<?, ?> given) record.put(name, given);
+        }
+        if (!text(parameters, "account").isEmpty()) {
+            record.put("account", Map.of("login", text(parameters, "account")));
+        }
+        record.put("kind", text(parameters, "kind"));
+        record.put(
+                "parameters",
+                parameters.get("parameters") instanceof Map<?, ?> named ? named : Map.of());
+        record.put("carried", List.of());
+        record.put(
+                "source",
+                text(parameters, "source").isEmpty() ? "VAULT" : text(parameters, "source"));
+        record.put("protected", false);
+        record.put("present", false);
+        record.put("confirmed", false);
+        final Map<String, Object> answer = new LinkedHashMap<>();
+        answer.put("record", record);
+        answer.put("storeCommand", List.of());
+        answer.put("storeStdin", "");
+        answer.put("replaced", false);
+        answer.put("recorded", false);
+        answer.put("outcome", refusal.outcome());
+        answer.put("identity", "");
+        answer.put("detail", String.valueOf(refusal.getMessage()));
+        return answer;
+    }
+
+    /** Says what a declaration found, in the contract's shape; nothing in it is a secret. */
     static Map<String, Object> declared(
             PoreloContext context, org.fuin.porelo.app.CredentialDeclaring.Result result) {
         final Map<String, Object> answer = new LinkedHashMap<>();
-        final var connection = result.connection();
         answer.put(
-                "connection",
-                connection == null
-                        ? Map.of()
-                        : connectionAsMap(
-                                new org.fuin.porelo.app.CredentialDeclarations(context),
-                                connection));
-        if (!result.recorded()) answer.put("outcome", result.outcome());
+                "record",
+                new org.fuin.porelo.app.CredentialDeclarations(context).asMap(result.record()));
         answer.put(
                 "storeCommand",
                 org.fuin.porelo.app.CredentialDeclarations.argumentsOf(result.storeCommand()));
-        answer.put("storeStdin", result.storeCommand().contains("<") ? "the private key file" : "");
-        answer.put("identity", result.identity());
-        answer.put("detail", result.detail());
+        answer.put(
+                "storeStdin",
+                org.fuin.porelo.app.CredentialDeclarations.stdinFor(
+                        result.record(),
+                        org.fuin.porelo.app.CredentialDeclarations.argumentsOf(
+                                result.storeCommand())));
         answer.put("replaced", result.replaced());
         answer.put("recorded", result.recorded());
+        answer.put("outcome", result.outcome());
+        if (result.collidesWith() != null) {
+            answer.put("collidesWith", result.collidesWith());
+        }
+        answer.put("identity", result.identity());
+        answer.put("detail", result.detail());
         return answer;
     }
 
@@ -133,6 +297,10 @@ final class VaultMethods {
             throw new VarlinkException(
                     INTERFACE + ".CredentialRefused",
                     Map.of("reason", ex.reason().name(), "name", ex.name(), "tasks", ex.tasks()));
+        } catch (org.fuin.porelo.core.credential.CredentialException ex) {
+            // The records file cannot be read: its message names the file, never a value.
+            throw new VarlinkException(
+                    INTERFACE + ".Failed", Map.of("message", String.valueOf(ex.getMessage())));
         } catch (org.fuin.porelo.vault.VaultException ex) {
             // A damaged file or a wrong passphrase held: its message names the vault, never a
             // value.
@@ -570,7 +738,7 @@ final class VaultMethods {
                     // "a credential for this host is configured, unlock the vault" and "nothing is
                     // here" look the same.
                     answer.put(
-                            "connections",
+                            "records",
                             new org.fuin.porelo.app.CredentialDeclarations(context).asMaps());
                     // Empty because it is locked and empty because it holds nothing are different
                     // things an interface has to show apart. Asked of the vault rather than
@@ -663,89 +831,22 @@ final class VaultMethods {
                 (parameters, replies) -> {
                     // No secret crosses this socket. What is written here is the readable half, and
                     // 'storeCommand' says what to type on the machine for the value.
-                    final org.fuin.porelo.core.credential.Credential.Source source;
-                    final org.fuin.porelo.core.credential.Credential.Kind kind;
-                    try {
-                        final String said = text(parameters, "source");
-                        source =
-                                said.isEmpty()
-                                        ? org.fuin.porelo.core.credential.Credential.Source.VAULT
-                                        : org.fuin.porelo.core.credential.Credential.Source.valueOf(
-                                                said.toUpperCase(java.util.Locale.ROOT));
-                        kind =
-                                org.fuin.porelo.core.credential.Credential.Kind.valueOf(
-                                        text(parameters, "kind")
-                                                .toUpperCase(java.util.Locale.ROOT)
-                                                .replace('-', '_'));
-                    } catch (IllegalArgumentException ex) {
-                        throw new VarlinkException(
-                                INTERFACE + ".Failed",
-                                Map.of(
-                                        "message",
-                                        "kind is SSH_KEY, TOKEN, BASIC or OAUTH and source is VAULT, FILE,"
-                                                + " ENVIRONMENT or AGENT"));
-                    }
-                    final String match = text(parameters, "match");
-                    if (match.isEmpty()) {
-                        throw new VarlinkException(
-                                INTERFACE + ".Failed",
-                                Map.of(
-                                        "message",
-                                        "a credential has to say which destinations it covers"));
-                    }
-                    final String purpose = text(parameters, "purpose");
-                    final String normalised =
-                            org.fuin.porelo.core.credential.CredentialRegistry.normalise(match);
-                    final String id = text(parameters, "id");
-                    // 'id' is optional in the contract, and a client that leaves it out for the
-                    // vault means "you name it". Named by CredentialDeclarations, which is the one
-                    // place that does it - the terminal path had its own copy of this and did not
-                    // have the fix.
-                    final org.fuin.porelo.core.credential.Credential declared;
-                    try {
-                        declared =
-                                new org.fuin.porelo.core.credential.Credential(
-                                        id,
-                                        kind,
-                                        normalised,
-                                        text(parameters, "user").isEmpty()
-                                                ? null
-                                                : text(parameters, "user"),
-                                        purpose.isEmpty()
-                                                ? org.fuin.porelo.core.credential.Credential.ANY
-                                                : purpose,
-                                        source);
-                    } catch (org.fuin.porelo.core.credential.CredentialException ex) {
-                        throw new VarlinkException(
-                                INTERFACE + ".Failed",
-                                Map.of("message", String.valueOf(ex.getMessage())));
-                    }
                     final org.fuin.porelo.app.CredentialDeclaring.Result result;
                     try {
+                        final org.fuin.porelo.core.credential.Credential declared =
+                                declaredCredential(parameters);
                         result =
-                                new org.fuin.porelo.app.CredentialDeclaring(
-                                                context,
-                                                credential -> {
-                                                    final org.fuin.porelo.app.ForgeIdentity.Answer
-                                                            answer =
-                                                                    org.fuin.porelo.app
-                                                                            .ForgeIdentity.ask(
-                                                                            context,
-                                                                            credential.match(),
-                                                                            "declare",
-                                                                            credential);
-                                                    return answer == null
-                                                            ? null
-                                                            : new org.fuin.porelo.app
-                                                                    .CredentialDeclaring.Identity(
-                                                                    answer.said(),
-                                                                    answer.refused());
-                                                })
+                                new org.fuin.porelo.app.CredentialDeclaring(context)
                                         .declare(
                                                 new org.fuin.porelo.app.CredentialDeclaring.Request(
                                                         declared,
                                                         text(parameters, "fromFile"),
                                                         flag(parameters, "dryRun")));
+                    } catch (org.fuin.porelo.core.credential.CredentialRefusal ex) {
+                        // An id or a kind the record cannot hold is an outcome, as every other
+                        // refusal of a declaration is.
+                        replies.last(refusedDeclaration(parameters, ex));
+                        return;
                     } catch (org.fuin.porelo.core.credential.CredentialException ex) {
                         throw new VarlinkException(
                                 INTERFACE + ".Failed",
@@ -755,7 +856,7 @@ final class VaultMethods {
                                 INTERFACE + ".Failed",
                                 Map.of(
                                         "message",
-                                        FileFailure.said("the connection cannot be recorded", ex)));
+                                        FileFailure.said("the credential cannot be recorded", ex)));
                     }
                     replies.last(declared(context, result));
                 });
@@ -767,14 +868,14 @@ final class VaultMethods {
                             new org.fuin.porelo.app.CredentialDeclarations(context);
                     final String left;
                     try {
-                        left = declarations.forget(text(parameters, "match"));
+                        left = declarations.forget(text(parameters, "id"));
                     } catch (java.io.IOException ex) {
                         throw new VarlinkException(
                                 INTERFACE + ".Failed",
                                 Map.of(
                                         "message",
                                         FileFailure.said(
-                                                "the connection cannot be forgotten", ex)));
+                                                "the credential cannot be forgotten", ex)));
                     }
                     // The secret is not removed: a key in somebody's own directory is theirs, and a
                     // vault entry is removed by a person at the machine.
@@ -846,27 +947,9 @@ final class VaultMethods {
         server.method(
                 "CredentialCheck",
                 (parameters, replies) -> {
-                    final String purpose = text(parameters, "purpose");
-                    final org.fuin.porelo.app.CredentialDeclarations declarations =
-                            new org.fuin.porelo.app.CredentialDeclarations(context);
-                    final org.fuin.porelo.app.CredentialDeclarations.Check check =
-                            declarations.check(
-                                    address(parameters, "url"),
-                                    purpose.isEmpty() ? "git" : purpose);
                     replies.last(
-                            Map.of(
-                                    "outcome",
-                                    check.outcome().name(),
-                                    "connection",
-                                    check.credential() == null
-                                            ? Map.<String, Object>of()
-                                            : connectionAsMap(declarations, check.credential()),
-                                    "storeCommand",
-                                    check.storeArguments(),
-                                    "storeStdin",
-                                    check.storeStdin(),
-                                    "detail",
-                                    check.detail()));
+                            new org.fuin.porelo.app.CredentialNeeds(context)
+                                    .check(needOf(parameters)));
                 });
 
         // What a person has to authorize before work can use it: a start refused for want of a

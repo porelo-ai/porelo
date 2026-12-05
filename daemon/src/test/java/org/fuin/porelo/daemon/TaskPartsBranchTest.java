@@ -27,14 +27,14 @@ import org.junit.jupiter.api.Test;
 /**
  * Keeps what a task's parts decide in {@link TaskParts} alone: every other main class of Porelo,
  * the daemon included, asks it a question and never reads a part's raw value. A class that names a
- * kind of workspace or an account, reads the raw workspace, account or set of rights, walks the
- * rights by ordinal or values, or spells one of the old role words fails here. It lives in the
- * daemon's tests because only the daemon sees every module.
+ * kind of workspace, reads the raw workspace or set of rights, walks the rights by ordinal or
+ * values, or spells one of the old role words fails here. It lives in the daemon's tests because
+ * only the daemon sees every module.
  */
 class TaskPartsBranchTest {
 
     /** The record's accessors that hand out a raw part. */
-    private static final Set<String> RAW = Set.of("workspace", "account", "rights");
+    private static final Set<String> RAW = Set.of("workspace", "rights");
 
     /** What a walk or a switch over the rights compiles to. */
     private static final Set<String> WALKING = Set.of("ordinal", "values", "valueOf");
@@ -44,11 +44,10 @@ class TaskPartsBranchTest {
 
     private static final DescribedPredicate<JavaAccess<?>> ON_A_RAW_PART =
             DescribedPredicate.describe(
-                    "a kind of workspace, an account, a raw part, or a walk over the rights",
+                    "a kind of workspace, a raw part, or a walk over the rights",
                     access -> {
                         final JavaClass owner = access.getTargetOwner();
                         return owner.isEquivalentTo(TaskParts.Workspace.class)
-                                || owner.isEquivalentTo(TaskParts.Account.class)
                                 || owner.isEquivalentTo(TaskParts.class)
                                         && RAW.contains(access.getName())
                                 || owner.isEquivalentTo(Right.class)
@@ -85,12 +84,10 @@ class TaskPartsBranchTest {
     @Test
     void theRuleFindsAPlantedSwitchComparisonAndRawRead() {
         final JavaClasses planted =
-                new ClassFileImporter()
-                        .importClasses(Switches.class, Compares.class, ReadsRaw.class, Walks.class);
+                new ClassFileImporter().importClasses(Switches.class, ReadsRaw.class, Walks.class);
         assertThatThrownBy(() -> rule().check(planted))
                 .as("the rule on classes that branch on a part's raw value")
                 .hasMessageContaining(Switches.class.getSimpleName())
-                .hasMessageContaining(Compares.class.getSimpleName())
                 .hasMessageContaining(ReadsRaw.class.getSimpleName())
                 .hasMessageContaining(Walks.class.getSimpleName());
     }
@@ -164,13 +161,6 @@ class TaskPartsBranchTest {
                 case OWN, FOREIGN -> true;
                 case READ_ONLY, ALL_REPOSITORIES, NONE -> false;
             };
-        }
-    }
-
-    /** Compares an account with {@code ==}, as no main class may. */
-    static final class Compares {
-        static boolean opener(final TaskParts.Account account) {
-            return account == TaskParts.Account.AUTHOR;
         }
     }
 

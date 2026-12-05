@@ -1106,16 +1106,6 @@ public final class FirstStart {
                                                     printable(one.source()),
                                                     true,
                                                     "")));
-            proposal.credentialIds()
-                    .forEach(
-                            id ->
-                                    found.add(
-                                            new Found(
-                                                    "credential needed",
-                                                    printable(id),
-                                                    "",
-                                                    false,
-                                                    "")));
             if (!proposal.applies() && found.isEmpty()) {
                 return Answer.plain(Outcome.NOTHING_RECOGNIZED, "", "", notes);
             }
@@ -1262,12 +1252,8 @@ public final class FirstStart {
         final Map<String, Object> map = new LinkedHashMap<>();
         map.put("name", plugin.name());
         map.put("executable", printable(plugin.executable().toString()));
-        // Absent rather than "", as Describe leaves out a version nobody said.
-        if (plugin.version() != null) {
-            map.put("version", printable(plugin.version()));
-        }
-        if (plugin.protocolVersion() != null) {
-            map.put("protocolVersion", plugin.protocolVersion());
+        if (plugin.description() != null) {
+            map.putAll(org.fuin.porelo.wire.AdapterWords.shownMap(plugin.description().asMap()));
         }
         if (plugin.refusal() != null) {
             map.put("refusal", printable(plugin.refusal()));

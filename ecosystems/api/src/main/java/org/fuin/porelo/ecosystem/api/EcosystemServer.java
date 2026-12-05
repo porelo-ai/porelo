@@ -4,11 +4,13 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
+import org.fuin.porelo.wire.adapter.AdapterDescription;
+import org.fuin.porelo.wire.adapter.AdapterProtocol;
+import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 
@@ -28,11 +30,18 @@ public class EcosystemServer implements AutoCloseable {
      */
     public EcosystemServer(final Ecosystem ecosystem, final Path socket) {
 
-        this.server = new VarlinkServer(socket, EcosystemProtocol.INTERFACE).describedBy(idl());
+        final AdapterDescription description =
+                ecosystem.describe().checked(EcosystemContracts.KNOWN);
+        this.server =
+                new VarlinkServer(socket, AdapterProtocol.INTERFACE)
+                        .describedBy(idl(AdapterProtocol.class, AdapterProtocol.INTERFACE));
 
-        server.method("Describe", (parameters, replies) -> replies.last(description(ecosystem)));
+        server.method("Describe", (parameters, replies) -> replies.last(description.asMap()));
+        server.serving(EcosystemProtocol.INTERFACE, idl());
 
-        server.method(
+        method(
+                description,
+                "detect",
                 "Detect",
                 (parameters, replies) -> {
                     final Path directory = path(parameters, "directory");
@@ -40,28 +49,53 @@ public class EcosystemServer implements AutoCloseable {
                     replies.last(answering(() -> ecosystem.detect(directory, home)).asMap());
                 });
 
-        server.method(
+        method(
+                description,
+                "resolve",
                 "Resolve",
                 (parameters, replies) -> {
                     final Path directory = path(parameters, "directory");
                     final Path home = path(parameters, "home");
                     final List<Finding> findings = findings(parameters);
                     final List<Finding> resolved =
-                            answering(() -> ecosystem.resolve(directory, home, findings))
-                                    .orElseThrow(
-                                            // The answer of a plugin built before Resolve: it
-                                            // cannot say, which is never "nothing found".
-                                            () ->
-                                                    new VarlinkException(
-                                                            "org.varlink.service.MethodNotFound",
-                                                            Map.of(
-                                                                    "method",
-                                                                    EcosystemProtocol.RESOLVE)));
+                            answering(() -> ecosystem.resolve(directory, home, findings));
                     replies.last(
                             Map.of("findings", resolved.stream().map(Finding::asMap).toList()));
                 });
 
-        server.method(
+        method(
+                description,
+                "offered-credentials",
+                "OfferedCredentials",
+                (parameters, replies) -> {
+                    final Path directory = path(parameters, "directory");
+                    final Path home = path(parameters, "home");
+                    final Offers offers =
+                            answering(() -> ecosystem.offeredCredentials(directory, home));
+                    replies.last(
+                            Map.of(
+                                    "offers",
+                                    offers.offers().stream().map(Offer::asMap).toList(),
+                                    "notOffered",
+                                    offers.notOffered().stream().map(NotOffered::asMap).toList()));
+                });
+
+        method(
+                description,
+                "offered-secret",
+                "OfferedSecret",
+                (parameters, replies) -> {
+                    final Path directory = path(parameters, "directory");
+                    final Path home = path(parameters, "home");
+                    final String id = id(parameters);
+                    final String value =
+                            answering(() -> ecosystem.offeredSecret(directory, home, id));
+                    replies.last(Map.of("value", value));
+                });
+
+        method(
+                description,
+                "configure",
                 "Configure",
                 (parameters, replies) -> {
                     final List<Repository> repositories = repositories(parameters);
@@ -104,18 +138,10 @@ public class EcosystemServer implements AutoCloseable {
      * Returns what {@code Describe} answers, which {@code describe} on the command line prints too.
      *
      * @param ecosystem The plugin.
-     * @return The contract's version, the ecosystem, and the plugin's own version when it says one.
+     * @return The adapter's common describe answer.
      */
     static Map<String, Object> description(final Ecosystem ecosystem) {
-        final Map<String, Object> answer = new LinkedHashMap<>();
-        answer.put("protocolVersion", Integer.valueOf(EcosystemProtocol.VERSION));
-        answer.put("ecosystem", ecosystem.ecosystem());
-        final String version = ecosystem.version();
-        // Absent rather than "", so that a reader never shows a version nobody said.
-        if (!version.isBlank()) {
-            answer.put("version", version);
-        }
-        return answer;
+        return ecosystem.describe().checked(EcosystemContracts.KNOWN).asMap();
     }
 
     /**
@@ -124,24 +150,45 @@ public class EcosystemServer implements AutoCloseable {
      * @return The IDL.
      */
     static String idl() {
-        try (InputStream in =
-                EcosystemServer.class.getResourceAsStream(
-                        EcosystemProtocol.INTERFACE + ".varlink")) {
+        return idl(EcosystemServer.class, EcosystemProtocol.INTERFACE);
+    }
+
+    private static String idl(final Class<?> owner, final String iface) {
+        try (InputStream in = owner.getResourceAsStream(iface + ".varlink")) {
             if (in == null) {
-                throw new IllegalStateException(
-                        "The jar has no " + EcosystemProtocol.INTERFACE + ".varlink");
+                throw new IllegalStateException("The jar has no " + iface + ".varlink");
             }
             return new String(in.readAllBytes(), StandardCharsets.UTF_8);
         } catch (IOException ex) {
-            throw new IllegalStateException(
-                    "Cannot read " + EcosystemProtocol.INTERFACE + ".varlink", ex);
+            throw new IllegalStateException("Cannot read " + iface + ".varlink", ex);
         }
+    }
+
+    private void method(
+            final AdapterDescription description,
+            final String function,
+            final String name,
+            final VarlinkServer.Method method) {
+        server.method(
+                EcosystemProtocol.INTERFACE,
+                name,
+                (parameters, replies) -> {
+                    try {
+                        description.requireServes(EcosystemContracts.BUILD_TOOL.name(), function);
+                        method.call(parameters, replies);
+                    } catch (FunctionNotSupported ex) {
+                        throw new VarlinkException(
+                                EcosystemProtocol.NOT_SUPPORTED, Map.of("function", ex.function()));
+                    }
+                });
     }
 
     /** A refusal travels as the contract's error of that name, never as an empty answer. */
     private static <T> T answering(final Supplier<T> call) {
         try {
             return call.get();
+        } catch (OfferGone ex) {
+            throw new VarlinkException(EcosystemProtocol.OFFER_GONE, Map.of("id", ex.id()));
         } catch (EcosystemRefused ex) {
             throw new VarlinkException(
                     EcosystemProtocol.error(ex.reason()),
@@ -157,6 +204,14 @@ public class EcosystemServer implements AutoCloseable {
         } catch (IllegalArgumentException ex) {
             // InvalidPathException is one too: a name no path can hold.
             throw invalid(name);
+        }
+    }
+
+    private static String id(final Map<String, Object> parameters) {
+        try {
+            return Wire.required(parameters, "id");
+        } catch (IllegalArgumentException ex) {
+            throw invalid("id");
         }
     }
 

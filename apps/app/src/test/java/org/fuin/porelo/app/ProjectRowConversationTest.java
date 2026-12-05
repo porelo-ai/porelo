@@ -108,7 +108,7 @@ class ProjectRowConversationTest {
                 "project: {name: demo, security_class: online, central:"
                         + " \"https://forge.example.org/demo.git\"}\n"
                         + "image: {from: \"ubuntu:24.04\"}\n"
-                        + "builds: {forge: forge, credential: builds, api:"
+                        + "builds: {adapter: forge, address: \"https://forge.example.org/\", api:"
                         + " \"http://u:example-password@forge.example.org\"}\n");
         final ProjectInventory.Summary refused =
                 new ProjectInventory.Summary("demo", null, file.toString(), null, 0, 0, 0);

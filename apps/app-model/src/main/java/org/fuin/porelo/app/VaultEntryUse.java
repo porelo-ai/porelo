@@ -31,14 +31,11 @@ final class VaultEntryUse {
                         ? "none"
                         : String.join(", ", new java.util.TreeSet<>(providers));
         if (agents.contains(name)) {
-            // A task running this agent still finds it, as the fallback for vaults written before
-            // credentials were keyed by provider - so "nothing will find it" would be untrue.
+            // Said as a refusal of the name: no provider's call is answered by an agent's name.
             return "'"
                     + name
-                    + "' is an agent's name, not a provider's. A task running "
-                    + name
-                    + " still finds this credential, but it belongs under the provider that issued"
-                    + " it: store it with 'porelo vault put <provider>' (declared: "
+                    + "' is an agent's name, not a provider's, so no task finds this credential"
+                    + " under it: store it with 'porelo vault put <provider>' (declared: "
                     + declared
                     + "; 'porelo providers' shows which agent uses which), then 'porelo vault"
                     + " remove "
@@ -100,23 +97,21 @@ final class VaultEntryUse {
                     || !credential.id().equals(name)) {
                 continue;
             }
-            matches.add(credential.match());
-            final boolean wantsKey =
-                    credential.kind() == org.fuin.porelo.core.credential.Credential.Kind.SSH_KEY;
+            matches.add(credential.prefix());
+            final boolean wantsKey = "ssh-key".equals(credential.kind());
             final boolean isKey = "ssh-key".equals(type);
             // Said now rather than at a start days later, which refuses it as unusable. A private
             // key is always recognised, so one stated as nothing is no key; a token is not, so no
             // kind stated is no sign of a misfit there.
             if (misfit == null && wantsKey != isKey && (type != null || wantsKey)) {
                 misfit =
-                        credential.match()
+                        credential.prefix()
                                 + " is declared to take "
                                 + (wantsKey
                                         ? "an ssh key"
                                         : "a "
                                                 + credential
                                                         .kind()
-                                                        .name()
                                                         .toLowerCase(java.util.Locale.ROOT)
                                                         .replace('_', '-'))
                                 + ", and what was stored is "
@@ -139,12 +134,12 @@ final class VaultEntryUse {
 
     /**
      * Returns the vault entries the projects on this machine ask for, with what each is for: a
-     * project's {@code builds.credential}, as its file or its host names it, and the entries under
+     * project's build reader entry, as its file or its host names the builds, and the entries under
      * its {@code credentials:}.
      *
-     * <p>A credential is commonly stored for a placed project's build reader, which no provider and
-     * no declaration names: without these, storing it was told nothing would find it (found on
-     * 2026-11-04 with {@code builds.credential: github-actions}).
+     * <p>An entry is commonly stored for a placed project's build reader, which no provider names:
+     * without these, storing it was told nothing would find it. The reader's is the vault entry of
+     * the credential that answers what the builds need.
      *
      * @param context The machine.
      * @return By entry name, what reads it, such as {@code sluice-dry's build reader}.
@@ -188,8 +183,16 @@ final class VaultEntryUse {
                 // A file that does not read is the start's to report, as above.
             }
             if (builds != null) {
-                asked.computeIfAbsent(builds.credential(), any -> new java.util.ArrayList<>())
-                        .add(project + "'s build reader");
+                try {
+                    final org.fuin.porelo.core.credential.Credential reads =
+                            BuildsNeed.credential(new NeedCredentials(context), builds);
+                    if (reads.source() == org.fuin.porelo.core.credential.Credential.Source.VAULT) {
+                        asked.computeIfAbsent(reads.vaultName(), any -> new java.util.ArrayList<>())
+                                .add(project + "'s build reader");
+                    }
+                } catch (final org.fuin.porelo.core.credential.CredentialRefusal ex) {
+                    // No credential answers or two do; the start reports it.
+                }
             }
         }
         return asked;
@@ -243,8 +246,7 @@ final class VaultEntryUse {
                 err.flush();
             }
         }
-        if (GitCredentialNames.isOne(name)
-                || name.matches("[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?\\.(central|person)")) {
+        if (name.startsWith("git.") || name.equals("ssh.default")) {
             // Not a provider's name and not meant to be: these are read by the git commands this
             // machine runs. Warning that "no provider is declared" for one sent people looking for
             // a mistake they had not made.

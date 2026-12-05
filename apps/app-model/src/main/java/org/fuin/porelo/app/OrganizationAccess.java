@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.UnaryOperator;
 import org.fuin.porelo.core.credential.Credential;
-import org.fuin.porelo.core.credential.CredentialRegistry;
 import org.fuin.porelo.organization.gittree.FetchAccess;
 import org.fuin.porelo.organization.gittree.ForgeAddress;
 import org.fuin.porelo.vault.VaultEntry;
@@ -23,6 +22,9 @@ import org.jspecify.annotations.Nullable;
  * carry the agent itself: over ssh, a person with no key in the vault has no other way to it.
  */
 public final class OrganizationAccess {
+
+    /** The git function an organization administration call needs. */
+    static final String ADMIN = "admin";
 
     /** The variable naming the agent. */
     public static final String AGENT = "SSH_AUTH_SOCK";
@@ -149,51 +151,124 @@ public final class OrganizationAccess {
      */
     public static @Nullable String forgeToken(
             final PoreloContext context, final ForgeAddress address) {
+        final NeedCredentials needs = new NeedCredentials(context);
         return forgeToken(
-                context.readableCredentials().orElseGet(Map::of),
-                context.credentialRegistry(),
+                found -> {
+                    try {
+                        return needs.secretOf(found);
+                    } catch (org.fuin.porelo.core.credential.CredentialRefusal ex) {
+                        // An ended sign-in lends no token, as an unreadable secret does not.
+                        return null;
+                    }
+                },
+                url -> needs.git(url, "fetch"),
                 context.environment(),
                 address);
     }
 
     /**
-     * The token of {@link #forgeToken(PoreloContext, ForgeAddress)}, from what the vault holds. An
-     * address that names a port is another server than the one the forge's name stands for: only a
-     * token declared for that host and port goes there.
+     * The token of {@link #forgeToken(PoreloContext, ForgeAddress)}, from what answers git's need
+     * at the address. An address that names a port is another server than the one the forge's name
+     * stands for: only a token declared for that host and port goes there.
      *
-     * @param held What the vault holds.
-     * @param registry The credentials declared for destinations.
+     * @param secrets A vault credential's secret, checked against its record, or {@code null}.
+     * @param declared The credential that answers git's need at an address, or {@code null}.
      * @param environment The person's environment.
      * @param address The organization's address.
      * @return The token, or {@code null}.
      */
     static @Nullable String forgeToken(
-            final Map<String, VaultEntry> held,
-            final CredentialRegistry registry,
+            final java.util.function.Function<Credential, @Nullable VaultEntry> secrets,
+            final java.util.function.Function<String, @Nullable Credential> declared,
             final UnaryOperator<String> environment,
             final ForgeAddress address) {
-        final Credential found = registry.forUrl("git", https(address));
-        final Credential declared =
-                found != null && found.kind() == Credential.Kind.TOKEN ? found : null;
-        final @Nullable String name;
-        if (declared == null) {
-            name =
-                    address.port() < 0
-                            ? GitCredentialNames.impliedName(
-                                    GitCredentialNames.Kind.TOKEN, address.forge().toString())
-                            : null;
-        } else if (address.port() >= 0 && !namesPort(declared.match(), address)) {
+        return tokenOf(declared.apply(https(address)), secrets, environment, address);
+    }
+
+    /**
+     * Finds the token an organization owner declared for administering the organization at its
+     * forge: making repositories, deploy keys and memberships. Only a credential whose scope names
+     * git's {@code admin} function answers: a sign-in token, or one declared for fetching and
+     * pushing, never does.
+     *
+     * @param context The machine.
+     * @param address The organization's address.
+     * @return The token, or {@code null} for none; {@link #adminMissing} says what to do then.
+     */
+    public static @Nullable String adminToken(
+            final PoreloContext context, final ForgeAddress address) {
+        final NeedCredentials needs = new NeedCredentials(context);
+        return adminToken(
+                found -> {
+                    try {
+                        return needs.secretOf(found);
+                    } catch (org.fuin.porelo.core.credential.CredentialRefusal ex) {
+                        return null;
+                    }
+                },
+                url -> needs.git(url, ADMIN),
+                context.environment(),
+                address);
+    }
+
+    /**
+     * The token of {@link #adminToken(PoreloContext, ForgeAddress)}, from what answers git's admin
+     * need at the address.
+     *
+     * @param secrets A vault credential's secret, checked against its record, or {@code null}.
+     * @param declared The credential that answers git's admin need at an address, or {@code null}.
+     * @param environment The person's environment.
+     * @param address The organization's address.
+     * @return The token, or {@code null}.
+     */
+    static @Nullable String adminToken(
+            final java.util.function.Function<Credential, @Nullable VaultEntry> secrets,
+            final java.util.function.Function<String, @Nullable Credential> declared,
+            final UnaryOperator<String> environment,
+            final ForgeAddress address) {
+        final Credential found = declared.apply(https(address));
+        final Credential.@Nullable Scope scope = found == null ? null : found.exception();
+        if (scope == null || !"git".equals(scope.service()) || !scope.functions().contains(ADMIN)) {
             return null;
-        } else {
-            if (declared.source() == Credential.Source.ENVIRONMENT) {
-                return blankless(environment.apply(declared.id()));
-            }
-            if (declared.source() == Credential.Source.FILE) {
-                return blankless(file(Path.of(declared.id())));
-            }
-            name = declared.source() == Credential.Source.VAULT ? declared.id() : null;
         }
-        final VaultEntry entry = name == null ? null : held.get(name);
+        return tokenOf(found, secrets, environment, address);
+    }
+
+    /**
+     * Says that no admin token is declared for the organization's forge, and how to declare one.
+     *
+     * @param address The organization's address.
+     * @return The reason, naming the line that declares the token.
+     */
+    public static String adminMissing(final ForgeAddress address) {
+        return "this needs an organization owner's admin token for "
+                + address.forge()
+                + ", and none is declared (a sign-in token or one for fetching and pushing is not"
+                + " one); declare it, the token on standard input: porelo credentials declare --id"
+                + " <id> --instance git@"
+                + address.forge()
+                + "/ --holder PERSON --service git:admin --kind token";
+    }
+
+    private static @Nullable String tokenOf(
+            final @Nullable Credential found,
+            final java.util.function.Function<Credential, @Nullable VaultEntry> secrets,
+            final UnaryOperator<String> environment,
+            final ForgeAddress address) {
+        if (found == null || !"token".equals(found.kind())) {
+            return null;
+        }
+        if (address.port() >= 0 && !namesPort(found.prefix(), address)) {
+            return null;
+        }
+        if (found.source() == Credential.Source.ENVIRONMENT) {
+            return blankless(environment.apply(found.location()));
+        }
+        if (found.source() == Credential.Source.FILE) {
+            return blankless(file(Path.of(java.util.Objects.requireNonNull(found.location()))));
+        }
+        final VaultEntry entry =
+                found.source() == Credential.Source.VAULT ? secrets.apply(found) : null;
         return entry == null ? null : blankless(entry.value());
     }
 

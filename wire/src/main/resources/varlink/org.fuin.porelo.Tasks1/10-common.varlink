@@ -205,8 +205,8 @@ type ClearedItem (
 # A deploy key this machine made for one repository: the public half, for a person or an interface to
 # register at the forge. The secret half never leaves this machine's vault.
 type MachineDeployKey (
-  # Its vault entry.
-  entry: string,
+  # The id of the credential that holds its secret half.
+  credential: string,
   repository: string,
   # The repository's upstream it is declared for.
   upstream: string,

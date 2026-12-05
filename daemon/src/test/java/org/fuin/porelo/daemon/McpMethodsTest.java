@@ -185,7 +185,8 @@ class McpMethodsTest {
     void aTasksSectionNamingAMethodNotMeantForAgentsIsRefusedWithTheReason() {
         assertThat(McpTaskSockets.refusals(List.of("Approve", "List", "Prepare")))
                 .containsExactly(
-                        "mcp.methods: 'Approve' is not meant for agents: the person's own judgement",
+                        "mcp.methods: 'Approve' is not meant for agents: the person's own"
+                                + " judgement",
                         "mcp.methods: 'Prepare' is not meant for agents: reaches the network or"
                                 + " the person's forge with the person's credentials, and builds"
                                 + " for minutes");
@@ -259,11 +260,11 @@ class McpMethodsTest {
     void aTasksSocketIsNeverOfferedTheHeldItemsOrTheForgeInstances() {
         // A task deciding its own held items would release its own words; choosing how a forge's
         // comments are read would choose what it is shown.
-        final List<String> methods = List.of("HeldItems", "DecideItem", "Forges", "ForgeSet");
+        final List<String> methods = List.of("HeldItems", "DecideItem");
         assertThat(McpMethods.NEVER).as("never offered").containsAll(methods);
         assertThat(McpTaskSockets.refusals(methods))
                 .as("a task's section naming one is refused")
-                .hasSize(4)
+                .hasSize(2)
                 .allSatisfy(refusal -> assertThat(refusal).contains("is never offered to MCP"));
     }
 

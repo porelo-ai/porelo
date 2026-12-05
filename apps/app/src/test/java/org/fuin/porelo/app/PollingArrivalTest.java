@@ -46,7 +46,9 @@ class PollingArrivalTest {
                 "#!/bin/sh\n"
                         + "if [ \"$1\" = --limits ]; then shift 2; fi\n"
                         + "case \"$1\" in\n"
-                        + "  describe) echo '{\"scheme\":\"spool\",\"poll\":true,\"attests\":[\"owner\"]}' ;;\n"
+                        + "  describe) echo '{"
+                        + TransportFixture.SCRIPT_SERVICES
+                        + "\"scheme\":\"spool\",\"poll\":true,\"attests\":[\"owner\"]}' ;;\n"
                         + "  poll) shift; cp "
                         + dir.resolve("m-1.json")
                         + " \"$2/m-1.json\";"
@@ -139,7 +141,9 @@ class PollingArrivalTest {
                 "#!/bin/sh\n"
                         + "if [ \"$1\" = --limits ]; then shift 2; fi\n"
                         + "case \"$1\" in\n"
-                        + "  describe) echo '{\"scheme\":\"spool\",\"poll\":true,\"attests\":[\"owner\"]}' ;;\n"
+                        + "  describe) echo '{"
+                        + TransportFixture.SCRIPT_SERVICES
+                        + "\"scheme\":\"spool\",\"poll\":true,\"attests\":[\"owner\"]}' ;;\n"
                         + "  poll) echo '{\"received\":0}' ;;\n"
                         + "esac\n");
         Files.setPosixFilePermissions(

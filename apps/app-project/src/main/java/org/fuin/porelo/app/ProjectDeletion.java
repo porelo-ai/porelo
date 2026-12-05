@@ -535,6 +535,8 @@ public final class ProjectDeletion {
             deleteTree(context.paths().projects().organizationClone(project));
             OrganizationProjects.of(context).forget(project);
             removeWritten(project);
+            // What this machine allowed its repositories' own files to add is the project's too.
+            new RepositoryAllowance(context, project).forgetAll();
             Files.deleteIfExists(context.paths().projects().projectRegistry().resolve(project));
             // Each under its lock and after the mirror and file it was measured from, so a measure
             // still running writes nothing back.

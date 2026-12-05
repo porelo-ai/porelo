@@ -158,7 +158,7 @@ class FileExamplesTest {
                             assertThat(entry.url()).startsWith("https://maven.corp.example/");
                             assertThat(entry.credential()).isNull();
                         },
-                        entry -> assertThat(entry.credential()).isEqualTo("repository/corp-nexus"));
+                        entry -> assertThat(entry.credential()).isEqualTo("corp-nexus"));
         assertThat(file.extensions())
                 .as("the block documented for its adapter")
                 .containsOnlyKeys("maven");

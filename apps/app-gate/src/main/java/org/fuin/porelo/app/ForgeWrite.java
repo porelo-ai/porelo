@@ -95,7 +95,8 @@ public final class ForgeWrite {
         }
         try {
             return java.util.Objects.requireNonNull(
-                    forge.post(ref, submission, credential), "an adapter's post answers");
+                    forge.post(ref, submission, held.item() instanceof ReviewComment, credential),
+                    "an adapter's post answers");
         } catch (RuntimeException ex) {
             // It may have gone out, a post that answered nothing too; sending it again could write
             // it twice, and the failure's text is the adapter's, which is neither kept nor shown.

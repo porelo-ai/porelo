@@ -103,7 +103,22 @@ final class FileBinder {
                 mcp(b, top.get("mcp")),
                 providers,
                 toolRepositories,
-                extensions);
+                extensions,
+                serviceAt(b, top.get("git"), "git"),
+                serviceAt(b, top.get("reviews"), "reviews"));
+    }
+
+    private static @Nullable ServiceAt serviceAt(
+            final Binding b, final @Nullable Node node, final String section) {
+        final Map<String, Node> s = b.section(node, section, section);
+        if (s == null) {
+            return null;
+        }
+        return new ServiceAt(
+                b.word(s.get("adapter"), Binding.join(section, "adapter")),
+                b.text(s.get("address"), Binding.join(section, "address")),
+                b.word(s.get("credential"), Binding.join(section, "credential")),
+                b.word(s.get("comments"), Binding.join(section, "comments")));
     }
 
     private static @Nullable ProviderEntry provider(
@@ -296,10 +311,11 @@ final class FileBinder {
             return null;
         }
         return new Builds(
-                b.text(s.get("forge"), "builds.forge"),
-                b.text(s.get("credential"), "builds.credential"),
+                b.word(s.get("adapter"), "builds.adapter"),
+                b.text(s.get("address"), "builds.address"),
                 b.text(s.get("api"), "builds.api"),
-                b.text(s.get("logs"), "builds.logs"));
+                b.text(s.get("logs"), "builds.logs"),
+                b.word(s.get("credential"), "builds.credential"));
     }
 
     private static @Nullable Mcp mcp(final Binding b, final @Nullable Node node) {

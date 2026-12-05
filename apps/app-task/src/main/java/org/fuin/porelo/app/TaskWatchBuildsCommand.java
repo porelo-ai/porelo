@@ -9,9 +9,12 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.build.api.Build;
+import org.fuin.porelo.build.api.ForgeAccess;
 import org.fuin.porelo.build.api.InstalledBuildReader;
+import org.fuin.porelo.build.api.InstalledReviewReader;
 import org.fuin.porelo.build.api.PullRequest;
 import org.fuin.porelo.build.api.Target;
+import org.fuin.porelo.core.project.Builds;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
@@ -21,7 +24,8 @@ import picocli.CommandLine.Spec;
 
 /**
  * The helper that tells a task what the build of its push did. A task's launch starts it; it asks
- * the forge from the host, with the vault's credential, and hands each verdict into the task.
+ * the forge from the host, with the credential the builds need, and hands each verdict into the
+ * task.
  */
 @Command(
         name = "watch-builds",
@@ -57,7 +61,8 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
             paramLabel = "<name>",
             required = true,
             description =
-                    "The build reader to ask, as the project or host names it under builds.forge.")
+                    "The build reader to ask, as the project or host names it under"
+                            + " builds.adapter.")
     private String forge;
 
     @Option(
@@ -70,7 +75,8 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
             names = "--logs",
             paramLabel = "<which>",
             description =
-                    "Which jobs' logs reach the task: failure (each failed one) or all. Default: ${DEFAULT-VALUE}")
+                    "Which jobs' logs reach the task: failure (each failed one) or all. Default:"
+                            + " ${DEFAULT-VALUE}")
     private String logs = "failure";
 
     @Option(
@@ -81,17 +87,25 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
     @Option(
             names = "--from-host",
             description =
-                    "The builds come from the host's file: a missing entry is stored with the host's"
-                            + " own command.")
+                    "The builds come from the host's file: the pull request is opened as the task.")
     private boolean fromHost;
 
     @Option(
-            names = "--credential",
-            paramLabel = "<entry>",
+            names = "--address",
+            paramLabel = "<url>",
             required = true,
             description =
-                    "The vault entry the forge is read with; its value never leaves this process.")
-    private String credential;
+                    "The builds' instance, as the project or host names it under builds.address.")
+    private String address;
+
+    @Option(
+            names = "--credential",
+            paramLabel = "<id>",
+            description =
+                    "The credential, by its id, that a person settled on for reading the builds;"
+                            + " without it the one that answers what the builds need is used."
+                            + " Its value never leaves this process.")
+    private @Nullable String credential;
 
     @Option(
             names = "--pid-file",
@@ -142,10 +156,23 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
         final Build.Logs policy = Build.Logs.of(logs);
         // Closed by a signal too, not only on return: the reader's close ends its process and
         // removes its socket, which a signal to this helper alone would leave behind.
+        // The review service of the same adapter opens the pull request, started at the first
+        // opening: an adapter that serves builds alone is still watched.
+        final ReviewSide review =
+                new ReviewSide(
+                        () -> new ReviewAdapter(executable, forge),
+                        state.resolve("review.sock"),
+                        context.limits());
         try (InstalledBuildReader reader =
                         new InstalledBuildReader(
                                 executable, forge, state.resolve("builds.sock"), context.limits());
-                Teardown closing = Teardown.arm(reader::close)) {
+                ReviewSide closingReview = review;
+                Teardown closing =
+                        Teardown.arm(
+                                () -> {
+                                    reader.close();
+                                    review.close();
+                                })) {
             final BuildWatch.Forge asked =
                     new BuildWatch.Forge() {
                         @Override
@@ -160,8 +187,13 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
 
                         @Override
                         public @Nullable PullRequest openPullRequest(final String name) {
-                            // No title: the forge's reader takes the newest commit's subject.
-                            return reader.openPullRequest(pullRequestTarget(), name, null);
+                            return fromHost
+                                    ? openedThrough(
+                                            reader.description(),
+                                            review::opening,
+                                            pullRequestTarget(),
+                                            name)
+                                    : projectPullRequest(name, state);
                         }
                     };
             final BuildWatch watch =
@@ -207,6 +239,147 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
             err.println("porelo: " + ex.getMessage());
             said(paths, String.valueOf(ex.getMessage()));
             return 1;
+        }
+    }
+
+    /** What opens a pull request: the adapter's review service, as far as opening goes. */
+    interface Opening {
+
+        /**
+         * Tells whether the adapter serves a review function.
+         *
+         * @param function The function, as the contract spells it.
+         * @return Whether its describe names it.
+         */
+        boolean serves(String function);
+
+        /**
+         * Opens a pull request, or answers the open one.
+         *
+         * @param access The API and the token.
+         * @param upstream The repository as the project file names it.
+         * @param branch The branch.
+         * @param title Its title, or null for the newest commit's subject.
+         * @return The pull request.
+         */
+        PullRequest open(
+                ForgeAccess access, String upstream, String branch, @Nullable String title);
+    }
+
+    /**
+     * Opens a task's pull request through the adapter's review service, started only now and only
+     * when the build reader's own describe, which is the same executable's, names the review
+     * service and its {@code open} function: an adapter that serves builds alone is not started a
+     * second time.
+     *
+     * @param described The adapter's describe, as the build reader got it.
+     * @param review Starts the review service.
+     * @param at Where and with what.
+     * @param branch The branch.
+     * @return The pull request; {@code null} when the adapter does not serve {@code open}, which
+     *     opens nothing.
+     */
+    static @Nullable PullRequest openedThrough(
+            final org.fuin.porelo.wire.adapter.AdapterDescription described,
+            final java.util.function.Supplier<Opening> review,
+            final Target at,
+            final String branch) {
+        if (!described.serves("review", "open")) {
+            return null;
+        }
+        final Opening opening = review.get();
+        if (!opening.serves("open")) {
+            return null;
+        }
+        // No title: the adapter takes the newest commit's subject.
+        return opening.open(new ForgeAccess(at.api(), at.token()), at.upstream(), branch, null);
+    }
+
+    /** Opens through the project's review adapter; a missing function reads no secret. */
+    static @Nullable PullRequest openedThrough(
+            final java.util.function.Supplier<Opening> review,
+            final java.util.function.Supplier<Target> target,
+            final String branch) {
+        final Opening opening = review.get();
+        if (!opening.serves("open")) return null;
+        final Target at = target.get();
+        return opening.open(new ForgeAccess(at.api(), at.token()), at.upstream(), branch, null);
+    }
+
+    /** Resolves once so a project change cannot send a token to the previous adapter. */
+    private @Nullable PullRequest projectPullRequest(final String name, final Path state) {
+        final var instance = BuildTarget.reviewInstance(context, upstream, container);
+        final Path executable =
+                InstalledBuildReader.find(
+                        instance.adapter(),
+                        List.of(
+                                context.paths().xdg().data().resolve("builds"),
+                                PoreloPaths.packaged(InstalledBuildReader.PACKAGED)));
+        try (ReviewSide side =
+                new ReviewSide(
+                        () -> new ReviewAdapter(executable, instance.adapter()),
+                        state.resolve("review.sock"),
+                        context.limits())) {
+            return openedThrough(
+                    side::opening,
+                    () -> BuildTarget.pullRequest(context, upstream, instance),
+                    name);
+        }
+    }
+
+    private record ReviewAdapter(Path executable, String name) {}
+
+    /** The adapter's review service, started when it is first asked and ended with the watch. */
+    private static final class ReviewSide implements AutoCloseable {
+
+        private final java.util.function.Supplier<ReviewAdapter> adapters;
+
+        private final Path socket;
+
+        private final org.fuin.porelo.wire.LimitFactors limits;
+
+        private @Nullable InstalledReviewReader started;
+
+        ReviewSide(
+                final java.util.function.Supplier<ReviewAdapter> adapters,
+                final Path socket,
+                final org.fuin.porelo.wire.LimitFactors limits) {
+            this.adapters = adapters;
+            this.socket = socket;
+            this.limits = limits;
+        }
+
+        synchronized Opening opening() {
+            if (started == null) {
+                final ReviewAdapter adapter = adapters.get();
+                started =
+                        new InstalledReviewReader(
+                                adapter.executable(), adapter.name(), socket, limits);
+            }
+            final InstalledReviewReader reader = started;
+            return new Opening() {
+                @Override
+                public boolean serves(final String function) {
+                    return reader.serves(function);
+                }
+
+                @Override
+                public PullRequest open(
+                        final ForgeAccess access,
+                        final String upstream,
+                        final String branch,
+                        final @Nullable String title) {
+                    return reader.open(access, upstream, branch, title);
+                }
+            };
+        }
+
+        @Override
+        public synchronized void close() {
+            if (started != null) {
+                started.close();
+                started = null;
+            }
         }
     }
 
@@ -258,15 +431,20 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
         }
     }
 
+    /** The builds this helper follows, as the project or host names them. */
+    private Builds builds() {
+        return new Builds(forge, address, api, logs, credential);
+    }
+
     /**
-     * Returns what a question to the forge carries, the credential read from the vault for this one
-     * question.
+     * Returns what a question to the forge carries, the credential that answers the builds' need,
+     * read for this one question.
      *
-     * @throws BuildWatch.NotNow When the vault is shut or does not hold the entry, which the task
-     *     is told as it is.
+     * @throws BuildWatch.NotNow When no credential answers, the vault is shut or does not hold the
+     *     value, which the task is told as it is.
      */
     private Target target() {
-        return BuildTarget.of(context, upstream, api, credential, fromHost);
+        return BuildTarget.of(context, upstream, api, builds());
     }
 
     /**
@@ -276,6 +454,6 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
      * @throws BuildWatch.NotNow When the vault is shut, or the task's own token is not kept.
      */
     private Target pullRequestTarget() {
-        return BuildTarget.pullRequest(context, upstream, api, credential, fromHost, container);
+        return BuildTarget.pullRequest(context, upstream, api, fromHost, container);
     }
 }

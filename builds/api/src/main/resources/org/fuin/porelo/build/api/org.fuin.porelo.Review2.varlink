@@ -1,0 +1,121 @@
+# Version 2 of the review service: what a forge adapter answers Porelo about one pull request's review: its facts,
+# the open pull request from a branch, its whole conversation one page at a time, a pull request opened, one released
+# result written, one thread resolved, an approval and a merge. Nothing of a forge's own
+# format crosses: a conversation and a submission are review profile 2 documents. No method reaches a verdict; the
+# adapter reads what the forge says and writes what Porelo released, and decides nothing.
+# The token comes with each call over the owner-only socket, lent for that call alone; an adapter keeps no secret of
+# its own, never logs the token and never puts it in an error. An adapter names this service, its version and the
+# functions it serves in org.fuin.porelo.Adapter1's Describe; this interface has no Describe of its own, and one
+# adapter executable serves it beside org.fuin.porelo.Build3 on one socket. Functions: read (PullRequest,
+# PullRequestOf, Comments; mandatory), account (Account), sign-in (SignIn), open (OpenPullRequest), comment (Post answering a thread), thread-open (Post
+# opening a thread), thread-resolve (Resolve), approve (Approve) and merge (Merge), each optional. A call needing a
+# function the adapter does not serve answers NotSupported, before any request to the forge.
+# api is the instance's address as the credential names it (such as https://github.com/, or https://host/prefix/ for a
+# forge below a path), never ""; the adapter derives its REST base from it (api.github.com for https://github.com/,
+# /api/v3 for a GitHub Enterprise Server, /api/v1 for Forgejo), and a call whose api it cannot place answers Failed
+# before any request, so a token never reaches a host other than its instance's.
+interface org.fuin.porelo.Review2
+
+# How the instance grants a token to a person's sign-in; optional function sign-in. It is asked before any token exists,
+# so it takes none. kind is device (a code shown on the person's machine and typed in any browser, RFC 8628) or browser
+# (the browser is sent to the forge and comes back to the machine's loopback). authorizationUrl is the device
+# authorization address or the browser authorization address, tokenUrl the address where the grant becomes a token and a
+# token is renewed, scopes those the services need, separated by spaces. clientId is the client's public id: an adapter
+# answers the clientId it was given, which Porelo reads from the person's settings for the instance; given none, an
+# adapter that ships a client of its own for that instance answers it, and any other answers none. A client secret never crosses.
+# authorizationUrl and tokenUrl lie at the instance's own host (over its scheme, and its port where it names one); Porelo
+# refuses a grant that sends the person elsewhere.
+method SignIn(api: string, clientId: ?string)
+    -> (kind: (device, browser), authorizationUrl: string, tokenUrl: string, clientId: ?string, scopes: string)
+
+# The account the lent token stands for at the instance. Optional function account, called only when described.
+method Account(api: string, token: string) -> (id: string, login: string)
+
+# A pull request's facts, by its https address. head is the commit reviewed, for a merged one the head that merged;
+# base the base branch's commit and mergeBase the merge base of the two, each a full commit id. mergeCommit and
+# mergedHead (the branch the merge commit went onto) are given exactly when merged. decidedAt is when the forge
+# merged or closed it, an RFC 3339 time in UTC ending in Z (the forge's merged_at for merged, its closed_at for
+# closed), given exactly when merged or closed. approved is the forge's observed verdict at head, read only, never
+# one this adapter reaches. repository is the https address of the repository the head is read from. account is
+# the forge account the given token stands for (for GitHub what GET /user answers), absent only when the forge
+# does not say.
+method PullRequest(api: string, token: string, url: string)
+    -> (repository: string, head: string, base: string, mergeBase: string, state: (open, merged, closed),
+        approved: bool, mergeCommit: ?string, mergedHead: ?string, decidedAt: ?string, account: ?ForgeAccount)
+
+# An account at the forge, bounded as review profile 2 bounds porelo/forgeAccountId and porelo/forgeAccountName:
+# id is the forge's id of the account, which a renamed account keeps, 1 to 64 characters (for GitHub its numeric id
+# as a decimal string); login its name as shown, 1 to 256 characters. Neither holds a control character.
+type ForgeAccount (id: string, login: string)
+
+# The open pull request from a branch of the repository upstream names, as the project file names it; absent when
+# none is open. Read only: it opens none.
+method PullRequestOf(api: string, token: string, upstream: string, branch: string) -> (url: ?string)
+
+# Opens a pull request from a branch of the repository upstream names into its default branch, or answers the one
+# already open from it: url is its https address, opened whether this call opened it. Absent, the title is the
+# subject of the branch's newest commit. A call cut off after the forge opened it finds it open the next time.
+method OpenPullRequest(api: string, token: string, upstream: string, branch: string, title: ?string)
+    -> (url: string, opened: bool)
+
+# One page of a pull request's whole conversation: document is one profile 2 document of porelo/documentKind page,
+# which states its own completeness, at most 100 results and 1 MiB. cursor is absent for the first page; the answer's
+# cursor is absent after the last one.
+method Comments(api: string, token: string, url: string, cursor: ?string)
+    -> (document: string, cursor: ?string)
+
+# Writes one released result: document is one profile 2 submission of exactly one result. opens says which function
+# the call needs: true, a new thread (thread-open); false, an answer in a thread (comment). An adapter that does not
+# serve that function answers NotSupported with it, before any request. A document that disagrees with opens (a result
+# naming porelo/replyTo with opens true, or none with opens false) is refused NotInProfile naming that field, before
+# any request; Porelo never sends one. thread is the thread answered, or the id of
+# the new thread's root. A thread id is the forge's native id as a decimal string; for GitHub its root comment's REST id.
+method Post(api: string, token: string, url: string, document: string, opens: bool) -> (thread: string)
+
+# Marks one thread of the pull request resolved, as the account the token stands for. thread is the thread's id as
+# Comments and Post give it. A thread the forge already shows resolved is answered as done, so a second call for
+# the same thread changes nothing. A thread the pull request does not hold is NoSuchThread.
+method Resolve(api: string, token: string, url: string, thread: string) -> ()
+
+# Approves the pull request at head, as the account the token stands for; head is the full commit id approved, and a
+# pull request whose head has moved is HeadMoved, approving nothing. An approval already given at head is done.
+method Approve(api: string, token: string, url: string, head: string) -> ()
+
+# Merges the pull request at head into its base, as the forge's default merge does, as the account the token stands
+# for; a pull request whose head has moved is HeadMoved, merging nothing. mergeCommit is the commit the base points at
+# after it; a pull request already merged at head answers its merge commit.
+method Merge(api: string, token: string, url: string, head: string) -> (mergeCommit: string)
+
+# The forge limits how often it is asked; retryAfter is in seconds, 0 when it did not say.
+error RateLimited(retryAfter: int)
+
+# The forge refused the token: expired, revoked, wrong, or without the scope it needs.
+error CredentialRefused()
+
+# The forge knows no pull request at that address, or the token may not see it.
+error NoSuchPullRequest()
+
+# A submission answers a thread the pull request does not hold.
+error NoSuchThread()
+
+# The forge did not answer, or answered something that is not an answer.
+error Unreachable()
+
+# A Post or Resolve was sent and no answer says whether it was written. Porelo never sends a Post again. It
+# sends a Resolve again only after the pull request's conversation, read anew, still shows the thread open.
+error WriteOutcomeUnknown()
+
+# The adapter does not serve the function the call needs; function names it as Describe spells it. Nothing was
+# asked of the forge.
+error NotSupported(function: string)
+
+# The pull request's head is no longer the commit the call names; nothing was written.
+error HeadMoved(head: string)
+
+# What the forge holds or was asked to write is something profile 2 cannot carry, such as a general or a file
+# comment; field names the first point of it.
+error NotInProfile(field: string)
+
+# The adapter itself failed; message says why, never the token.
+error Failed(message: string)
+

@@ -111,9 +111,7 @@ class OrganizationOverSshTest {
         final Path file = machine.paths().vault().credentialRegistry();
         Files.createDirectories(file.getParent());
         Files.writeString(
-                file,
-                "credentials:\n  - match: ssh://forge.example.invalid\n"
-                        + "    kind: ssh-key\n    source: agent\n");
+                file, TestCredentials.yaml("ssh://forge.example.invalid", "ssh-key", "agent", ""));
     }
 
     private int run(final PoreloContext machine, final String... args) {

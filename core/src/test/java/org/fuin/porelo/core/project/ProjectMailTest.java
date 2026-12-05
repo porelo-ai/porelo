@@ -236,8 +236,8 @@ class ProjectMailTest {
                 .hasMessageContaining(
                         "'mail.peers.r.trusted' is not a setting; did you mean 'trust'?");
         // Unknown everywhere: refused, saying this Porelo may be older than the file.
-        assertThatThrownBy(() -> read(HEAD + "gate:\n  on: true\n"))
-                .hasMessageContaining("'gate' is not a setting this Porelo knows")
+        assertThatThrownBy(() -> read(HEAD + "orbit:\n  on: true\n"))
+                .hasMessageContaining("'orbit' is not a setting this Porelo knows")
                 .hasMessageContaining("older than the file");
     }
 

@@ -24,13 +24,7 @@ import org.junit.jupiter.api.io.TempDir;
 class NoAgentTaskTest {
     private static final String TASK = "porelo-p-t";
     private static final TaskParts PARTS =
-            new TaskParts(
-                    TaskParts.Workspace.FOREIGN,
-                    List.of(),
-                    true,
-                    TaskParts.Account.AUTHOR,
-                    Set.of(),
-                    true);
+            new TaskParts(TaskParts.Workspace.FOREIGN, List.of(), true, Set.of(), true);
     private static final String REFUSAL =
             "NoAgent: task " + TASK + " was started without an agent; attach a shell";
     private static final String PROJECT =

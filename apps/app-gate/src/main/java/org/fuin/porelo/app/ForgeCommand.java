@@ -6,6 +6,6 @@ import picocli.CommandLine.Command;
 @Command(
         name = "forge",
         mixinStandardHelpOptions = true,
-        description = "Lists and sets the forge instances this machine reads pull requests from.",
-        subcommands = {ForgeAddCommand.class, ForgeCommentsCommand.class, ForgeListCommand.class})
+        description = "Lists installed adapters and the services they describe.",
+        subcommands = {ForgeListCommand.class})
 public class ForgeCommand {}

@@ -41,7 +41,6 @@ class AnotherTasksPushCheckTest {
                     Set.of(Right.REPLY, Right.OPEN_THREADS),
                     null,
                     null,
-                    null,
                     false,
                     false,
                     false,
@@ -237,7 +236,6 @@ class AnotherTasksPushCheckTest {
                                                 Set.of(Right.REJECT),
                                                 null,
                                                 null,
-                                                null,
                                                 false,
                                                 false,
                                                 false,
@@ -263,7 +261,7 @@ class AnotherTasksPushCheckTest {
                 refused(
                         null,
                         WAITING,
-                        new TaskParts.Asked(null, null, null, null, true, false, false, false));
+                        new TaskParts.Asked(null, null, null, true, false, false, false));
 
         assertThat(refused.name()).as("the refusal").isEqualTo("NotTheTasksPush");
         assertThat(refused.fields().get("head")).as("the head that waits").isEqualTo(head);
@@ -314,7 +312,9 @@ class AnotherTasksPushCheckTest {
                 context,
                 new RunPlaceCheck.Forges() {
                     @Override
-                    public Optional<ForgeInstance> of(final URI url) {
+                    public Optional<ForgeInstance> of(
+                            final URI url,
+                            final org.fuin.porelo.core.project.ServiceInstance named) {
                         return Optional.empty();
                     }
 
@@ -324,7 +324,8 @@ class AnotherTasksPushCheckTest {
                     }
 
                     @Override
-                    public Optional<Boolean> holds(final String entry) {
+                    public Optional<Boolean> holds(
+                            final org.fuin.porelo.gate.review.ReviewNeed need) {
                         return Optional.of(false);
                     }
                 },

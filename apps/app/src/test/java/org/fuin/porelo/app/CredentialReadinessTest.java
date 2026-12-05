@@ -16,22 +16,22 @@ class CredentialReadinessTest {
 
     private final FakeCommandRunner runner = new FakeCommandRunner();
 
+    private PoreloContext context;
+
     private CredentialDeclarations declarations(final boolean socket) {
-        return new CredentialDeclarations(
+        context =
                 new PoreloContext(
                         runner,
                         new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),
                         arguments -> 0,
-                        name ->
-                                socket && name.equals("SSH_AUTH_SOCK")
-                                        ? "/test/agent.sock"
-                                        : null));
+                        name -> socket && name.equals("SSH_AUTH_SOCK") ? "/test/agent.sock" : null);
+        return new CredentialDeclarations(context);
     }
 
     private Credential agent() {
-        return new Credential(
-                "",
-                Credential.Kind.SSH_KEY,
+        return TestCredentials.of(
+                "agent-key",
+                "ssh-key",
                 "ssh://forge.example.org",
                 null,
                 "git",
@@ -41,9 +41,10 @@ class CredentialReadinessTest {
     @Test
     void anAbsentAgentDoesNotPromiseAKey() throws Exception {
         final CredentialDeclarations declarations = declarations(false);
-        declarations.declare(agent());
+        declarations.recordOnly(agent());
 
-        final var check = declarations.check("git@forge.example.org:team/repo.git", "git");
+        final var check =
+                new NeedCredentials(context).checkGit("git@forge.example.org:team/repo.git");
 
         assertThat(check.outcome())
                 .as("no agent can offer a key")
@@ -61,9 +62,10 @@ class CredentialReadinessTest {
     void anEmptyOrLockedAgentDoesNotPromiseAKey() throws Exception {
         runner.failing("ssh-add -l", 1, "untrusted agent output");
         final CredentialDeclarations declarations = declarations(true);
-        declarations.declare(agent());
+        declarations.recordOnly(agent());
 
-        final var check = declarations.check("git@forge.example.org:team/repo.git", "git");
+        final var check =
+                new NeedCredentials(context).checkGit("git@forge.example.org:team/repo.git");
 
         assertThat(check.outcome())
                 .as("an identity request with no keys is not ready")
@@ -81,9 +83,10 @@ class CredentialReadinessTest {
     void anAgentThatCannotBeInspectedDoesNotExposeToolOutput() throws Exception {
         runner.failing("ssh-add -l", 2, "untrusted agent output");
         final CredentialDeclarations declarations = declarations(true);
-        declarations.declare(agent());
+        declarations.recordOnly(agent());
 
-        final var check = declarations.check("git@forge.example.org:team/repo.git", "git");
+        final var check =
+                new NeedCredentials(context).checkGit("git@forge.example.org:team/repo.git");
 
         assertThat(check.outcome())
                 .as("a failed check cannot establish readiness")
@@ -110,9 +113,9 @@ class CredentialReadinessTest {
     void aProposedExpiredCredentialIsRefusedEvenWhenItsFileExists() throws Exception {
         final Path file = Files.createFile(dir.resolve("token"));
         final Credential expired =
-                new Credential(
+                TestCredentials.of(
                         file.toString(),
-                        Credential.Kind.TOKEN,
+                        "token",
                         "https://forge.example.org",
                         null,
                         "git",

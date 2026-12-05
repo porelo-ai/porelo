@@ -663,7 +663,7 @@ class AgentLoginTest {
         final java.util.Map<String, org.fuin.porelo.vault.VaultEntry> before =
                 new java.util.LinkedHashMap<>();
         before.put("alpha", new org.fuin.porelo.vault.VaultEntry("alphas-own", "api-key"));
-        context.vault().write(before, PASSPHRASE);
+        ProviderRecords.write(context, before, PASSPHRASE);
         final AgentDefinition brokered =
                 AgentDefinitionReader.read(
                         new java.io.StringReader(
@@ -696,12 +696,29 @@ class AgentLoginTest {
         assertThat(result.name())
                 .as("kept under the provider it is for: " + result.detail())
                 .isEqualTo("beta");
-        assertThat(context.vault().read(PASSPHRASE))
-                .as("the sign-in under its provider, the default's credential untouched")
-                .hasEntrySatisfying(
-                        "beta", entry -> assertThat(entry.value()).isEqualTo("at-for-beta"))
-                .hasEntrySatisfying(
-                        "alpha", entry -> assertThat(entry.value()).isEqualTo("alphas-own"));
+        final PoreloContext machine = context.asking(prompt -> PASSPHRASE.clone());
+        try {
+            machine.openerAsking(false, new java.io.PrintWriter(java.io.Writer.nullWriter()));
+            final ProviderCredentials credentials = new ProviderCredentials(machine);
+            assertThat(
+                            credentials
+                                    .held(machine.providers().get("beta"), "oauth", List.of())
+                                    .orElseThrow()
+                                    .view()
+                                    .value())
+                    .as("the sign-in under its provider")
+                    .isEqualTo("at-for-beta");
+            assertThat(
+                            credentials
+                                    .held(machine.providers().get("alpha"), "api-key", List.of())
+                                    .orElseThrow()
+                                    .view()
+                                    .value())
+                    .as("the default's credential untouched")
+                    .isEqualTo("alphas-own");
+        } finally {
+            PoreloContext.forgetAsked();
+        }
     }
 
     @Test

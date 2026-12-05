@@ -33,7 +33,7 @@ class AgentMainLimitsTest {
     private final List<LimitFactors> handed = new ArrayList<>();
 
     private final Agent agent =
-            new Agent() {
+            new TestAgent() {
                 @Override
                 public AgentDefinition definition() {
                     return DEFINITION;
@@ -67,7 +67,7 @@ class AgentMainLimitsTest {
                 .containsExactly(LimitFactors.parse("services=2.0,retries=3.0"));
         assertThat(out.toString(StandardCharsets.UTF_8))
                 .as("the mode after the line runs as without it")
-                .contains("\"protocolVersion\"");
+                .contains("\"services\"");
     }
 
     @Test
@@ -76,6 +76,16 @@ class AgentMainLimitsTest {
         assertThat(run()).as("no mode is describe, as before").isZero();
 
         assertThat(handed).containsExactly(LimitFactors.DEFAULT, LimitFactors.DEFAULT);
+    }
+
+    @Test
+    void theDefinitionModePrintsTheDefinitionAsJsonBesideTheDescription() {
+        assertThat(run("definition")).isZero();
+
+        assertThat(out.toString(StandardCharsets.UTF_8))
+                .as("what an operator or a test reads where the describe no longer carries it")
+                .contains("\"name\"")
+                .doesNotContain("\"services\"");
     }
 
     @Test
@@ -93,7 +103,7 @@ class AgentMainLimitsTest {
     @Test
     void anAgentThatCannotTakeItsFactorsEndsWithSeventyNamingWhy() {
         final Agent refusing =
-                new Agent() {
+                new TestAgent() {
                     @Override
                     public AgentDefinition definition() {
                         return DEFINITION;

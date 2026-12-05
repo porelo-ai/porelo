@@ -179,34 +179,30 @@ class PullRequestReviewTest {
     void aRunIsATaskStartWithItsAgentRightsPlaceAndAPromptQuoted() {
         assertThat(
                         PullRequestReviewSteps.runCommand(
-                                "reviewer",
-                                "reviewed",
-                                "review",
-                                List.of("reply", "openThreads"),
-                                URL))
+                                "reviewer", "reviewed", List.of("reply", "openThreads"), URL))
                 .as("the run's command")
                 .startsWith(PullRequestReviewSteps.certified("t='reviewer'; "))
                 .contains("porelo task stop \"$t\"")
                 .endsWith(
                         "porelo task start \"$t\" --project 'reviewed' --repository 'reviewed'"
                                 + " --agent stub --right 'reply' --right 'openThreads'"
-                                + " --write-as 'review' --place '"
+                                + " --place '"
                                 + URL
                                 + "' --prompt review")
                 .doesNotContain("task run");
-        assertThat(PullRequestReviewSteps.runCommand("reviewer", null, null, List.of(), URL))
+        assertThat(PullRequestReviewSteps.runCommand("reviewer", null, List.of(), URL))
                 .as("a scenario that gave its reviewer no project of its own")
                 .contains(" --project 'default' --repository 'default' --agent stub --place '");
         assertThat(
                         PullRequestReviewSteps.runCommand(
-                                "porelo-shop_authored", "reviewed", null, List.of(), URL))
+                                "porelo-shop_authored", "reviewed", List.of(), URL))
                 .as("a task named by its container carries its own project and names no right")
                 .contains("porelo task start \"$t\" --agent stub --place '")
                 .doesNotContain("--project", "--right", "--role", "--write-as");
         assertThatThrownBy(
                         () ->
                                 PullRequestReviewSteps.runCommand(
-                                        "reviewer", "x'; rm -rf ~; '", null, List.of(), URL))
+                                        "reviewer", "x'; rm -rf ~; '", List.of(), URL))
                 .as("a project that is more than a name")
                 .isInstanceOf(IllegalArgumentException.class);
         assertThat(ScenarioTasks.words(" reply,  openThreads "))
@@ -414,7 +410,6 @@ class PullRequestReviewTest {
                                     PullRequestReviewSteps.runCommand(
                                             "reviewer",
                                             "reviewed",
-                                            "review",
                                             List.of("reply", "openThreads"),
                                             URL))
                             .redirectErrorStream(true);

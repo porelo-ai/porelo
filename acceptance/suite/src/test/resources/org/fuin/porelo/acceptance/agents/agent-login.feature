@@ -27,8 +27,37 @@ Feature: An agent's login is stored, through the same chain a real login takes
             timeout 300 porelo task start early --agent stub --detach --clearance deny; echo "exit $?"
             porelo project default remove "$repo" > /dev/null 2>&1
             """
-        Then its output contains "Sign in first with 'porelo vault login stub'"
+        Then its output contains "Sign in with 'porelo vault login stub'"
         And its output contains "exit 69"
+
+    # A provider's credential is a record found by its kind: a key kept first and the stub's sign-in after it are two
+    # records of one provider side by side, and a start that names no kind is refused naming both, not given one.
+    Scenario: a key and a subscription of one provider are both kept and a start naming no kind is refused naming both
+        Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
+        And a vault of this scenario's own, unlocked with the passphrase "acceptance"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And a terminal on the machine
+        When I run "porelo vault login stub"
+        Then within 600 seconds the terminal shows "stub: logged in"
+        And within 120 seconds the terminal shows "Signed in - the credential is stored as 'anthropic'"
+        When a script runs:
+            """
+            base=$(mktemp -d)
+            repo="kinds$(basename "$base" | tr 'A-Z' 'a-z' | tr -dc 'a-z0-9')"
+            git init -q --bare --initial-branch=main "$base/$repo.git"
+            git init -q --initial-branch=main "$base/seed"
+            git -C "$base/seed" -c user.name=T -c user.email=t@example.org commit -q --allow-empty -m first
+            git -C "$base/seed" push -q "$base/$repo.git" HEAD:main
+            git clone -q "$base/$repo.git" "$base/$repo"
+            cd "$base/$repo"
+            timeout 300 porelo task start kinds --agent stub --detach --clearance deny 2>&1; echo "exit $?"
+            porelo project default remove "$repo" > /dev/null 2>&1
+            """
+        Then its output contains "credentials of two kinds answer"
+        And its output contains "'anthropic-api-key' is a api-key"
+        And its output contains "'anthropic-oauth' is a oauth"
+        And its output contains "name the kind"
+        And its output does not contain "exit 0"
 
     Scenario: a login is stored the moment it is written, while the agent still runs
         Given a vault of this scenario's own, unlocked with the passphrase "acceptance"

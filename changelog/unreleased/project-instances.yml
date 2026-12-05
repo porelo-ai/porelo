@@ -1,0 +1,2 @@
+title: "A project file names the adapter instance its repositories are fetched and pushed at (`git`) and the one its pull requests are reviewed at (`reviews`); unset, each is the instance whose adapter's git addresses cover the upstream, and two that cover it are refused by name. The daemon's `Adapters` lists every adapter's describe with the instances the project files use"
+type: added

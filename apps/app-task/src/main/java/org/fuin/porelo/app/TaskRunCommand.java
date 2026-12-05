@@ -411,16 +411,6 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
     private boolean json;
 
     @Option(
-            names = "--write-as",
-            paramLabel = "author|review",
-            description =
-                    "At a pull request, the account its items are written as: author, the one"
-                            + " that opened it, or review, the forge instance's, your own. At the"
-                            + " task's own pull request author when absent; at any other review"
-                            + " when absent, and author is refused there.")
-    private @Nullable String writeAs;
-
-    @Option(
             names = "--place",
             paramLabel = "<url>|own|push:<name>[@<commit>]",
             description =
@@ -2281,17 +2271,13 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                                                                 + TerminalText.line(each))));
             }
         }
-        if (writeAs != null && !"author".equals(writeAs) && !"review".equals(writeAs)) {
-            throw new IllegalArgumentException(
-                    "--write-as takes author or review, not " + TerminalText.line(writeAs));
-        }
         if (noAgent) {
             // Named, and none: a start without an agent holds no right, which --right is refused
             // beside before this.
             named = java.util.EnumSet.noneOf(org.fuin.porelo.gate.review.Right.class);
         }
         return new org.fuin.porelo.gate.review.TaskParts.Asked(
-                named, readLanded, writeAs, null, noGate, readOnly, allRepositories, noAgent);
+                named, readLanded, null, noGate, readOnly, allRepositories, noAgent);
     }
 
     /**
@@ -2325,7 +2311,6 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                     "--minutes",
                     "--read-landed",
                     "--right",
-                    "--write-as",
                     "--no-agent",
                     "--caller-key",
                     "--upstream",

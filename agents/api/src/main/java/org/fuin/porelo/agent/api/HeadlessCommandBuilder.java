@@ -12,13 +12,20 @@ import java.util.List;
  * silently wrong. Here the differences are flags, and an agent whose shape genuinely differs
  * overrides {@link Agent#headlessCommand(RunRequest)} in its own module.
  */
-final class HeadlessCommandBuilder {
+public final class HeadlessCommandBuilder {
 
     private HeadlessCommandBuilder() {
         throw new UnsupportedOperationException("Utility class");
     }
 
-    static List<String> build(AgentDefinition definition, RunRequest request) {
+    /**
+     * Builds a sandboxed command using the definition's flags and resume settings.
+     *
+     * @param definition The agent's declared data.
+     * @param request What to run.
+     * @return Command and arguments.
+     */
+    public static List<String> build(AgentDefinition definition, RunRequest request) {
 
         final HeadlessFlags flags = definition.headless();
         // Starts from the sandboxed command rather than the bare binary, so the flags that turn the

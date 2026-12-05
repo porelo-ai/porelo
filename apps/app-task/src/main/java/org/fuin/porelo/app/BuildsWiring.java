@@ -68,9 +68,9 @@ final class BuildsWiring {
                                 "--upstream",
                                 upstream,
                                 "--forge",
-                                builds.forge(),
-                                "--credential",
-                                builds.credential(),
+                                builds.adapter(),
+                                "--address",
+                                builds.address(),
                                 "--logs",
                                 builds.logs(),
                                 "--pid-file",
@@ -78,6 +78,10 @@ final class BuildsWiring {
         if (!builds.api().isEmpty()) {
             command.add("--api");
             command.add(builds.api());
+        }
+        if (builds.credential() != null) {
+            command.add("--credential");
+            command.add(builds.credential());
         }
         return List.copyOf(command);
     }
@@ -113,10 +117,11 @@ final class BuildsWiring {
         final Builds builds =
                 project.securityClass() == SecurityClass.GUARDED
                         ? new Builds(
-                                selected.forge(),
-                                selected.credential(),
+                                selected.adapter(),
+                                selected.address(),
                                 selected.api(),
-                                Builds.FAILURE)
+                                Builds.FAILURE,
+                                selected.credential())
                         : selected;
         final String upstream =
                 repository.upstream() != null ? repository.upstream() : project.upstream();
@@ -126,29 +131,48 @@ final class BuildsWiring {
             err.flush();
             return false;
         }
-        final List<String> command =
-                new ArrayList<>(command(context, container, branch, upstream, builds));
+        final List<String> command;
+        try {
+            command = new ArrayList<>(command(context, container, branch, upstream, builds));
+        } catch (org.fuin.porelo.core.project.ProjectException ex) {
+            // Fail closed: nothing reads these builds, and a person is told which fix is theirs.
+            err.println(
+                    "porelo: " + ex.getMessage() + ". This task is not told what its builds did.");
+            err.flush();
+            said(container, selected.adapter(), String.valueOf(ex.getMessage()));
+            return false;
+        }
         if (project.securityClass() == SecurityClass.GUARDED) {
             command.add("--builds-only");
         }
         if (own == null) {
-            // A start with the vault shut cannot see the entry is missing: the helper, once the
-            // vault opens without it, names the host's command and not 'porelo vault put'.
+            // A start with the vault shut cannot see the value is missing: the helper, once the
+            // vault opens without it, names the host's command and not a declaration.
             command.add("--from-host");
         }
         // Said only where a token would help: a task without a branch is told no builds anyway.
-        final MissingCredential missing =
-                own == null ? missing(context, selected, "restart") : null;
+        final MissingCredential missing;
+        try {
+            missing = own == null ? missing(context, selected, "restart") : null;
+        } catch (org.fuin.porelo.core.project.ProjectException ex) {
+            // The host's forge settings do not read, or two credentials answer: the task runs
+            // without its builds and a person is told which fix is theirs.
+            err.println(
+                    "porelo: " + ex.getMessage() + ". This task is not told what its builds did.");
+            err.flush();
+            said(container, selected.adapter(), String.valueOf(ex.getMessage()));
+            return false;
+        }
         if (missing != null) {
             final String problem = problem(project, missing);
             err.println("porelo: " + problem);
             err.flush();
-            said(container, selected.forge(), problem, missing, command);
+            said(container, selected.adapter(), problem, missing, command);
             return false;
         }
         try {
             InstalledBuildReader.find(
-                    builds.forge(),
+                    builds.adapter(),
                     List.of(
                             context.paths().xdg().data().resolve("builds"),
                             PoreloPaths.packaged(InstalledBuildReader.PACKAGED)));
@@ -157,7 +181,7 @@ final class BuildsWiring {
             err.println(
                     "porelo: " + ex.getMessage() + " This task is not told what its builds did.");
             err.flush();
-            said(container, builds.forge(), String.valueOf(ex.getMessage()));
+            said(container, builds.adapter(), String.valueOf(ex.getMessage()));
             return false;
         }
         final Path state = context.paths().tasks().containerState(container);
@@ -171,13 +195,14 @@ final class BuildsWiring {
                             .start();
             owned.accept(started.toHandle());
             recorder.record(HELPER, command, Map.of(), TaskHelpers.AFTER);
-            said(container, builds.forge(), "");
+            said(container, builds.adapter(), "");
             out.println(
                     "builds         "
-                            + builds.forge()
-                            + ", read with '"
-                            + builds.credential()
-                            + "'; each verdict arrives in /porelo/files");
+                            + builds.adapter()
+                            + " at "
+                            + builds.address()
+                            + ", read with the person's credential; each verdict arrives in"
+                            + " /porelo/files");
             if (project.securityClass() == SecurityClass.ONLINE) {
                 // Said at the start, since the person who approves it must not be its author.
                 out.println(
@@ -186,7 +211,8 @@ final class BuildsWiring {
                                 + " at the task's first push, "
                                 + (own == null
                                         ? "as the task's own forge account, never the person's"
-                                        : "as the forge account of '" + builds.credential() + "'"));
+                                        : "as the forge account of the person's credential at "
+                                                + builds.address()));
             }
             out.flush();
             return true;
@@ -198,7 +224,7 @@ final class BuildsWiring {
                             + " what its builds did");
             said(
                     container,
-                    builds.forge(),
+                    builds.adapter(),
                     "the helper that follows them did not start: " + ex.getMessage());
         }
         out.flush();
@@ -235,25 +261,28 @@ final class BuildsWiring {
         return hosted == null ? null : hosted.builds();
     }
 
-    /** A shut vault cannot establish that an entry is missing. */
+    /** A shut vault cannot establish that a value is missing. */
     static @Nullable MissingCredential missing(
             final PoreloContext context, final Builds builds, final String afterStore) {
-        return context.readableCredentials()
-                .filter(entries -> !entries.containsKey(builds.credential()))
-                .map(
-                        entries ->
-                                MissingCredential.hostBuilds(
-                                        builds.credential(), builds.forge(), afterStore))
-                .orElse(null);
+        return missing(context, builds, afterStore, HostCentral.ATTRIBUTES);
+    }
+
+    /** As above, with the host's forge settings read through the given ownership check. */
+    static @Nullable MissingCredential missing(
+            final PoreloContext context,
+            final Builds builds,
+            final String afterStore,
+            final org.fuin.porelo.wire.RootOwnedFile.Attributes attributes) {
+        return BuildsNeed.missing(context, builds, afterStore, attributes);
     }
 
     /** The sentence and the structured remedy take their command from the same value. */
     static String problem(final Project project, final MissingCredential missing) {
         return "the builds of "
                 + project.name()
-                + " on this host are read with '"
-                + missing.credential()
-                + "', which your vault does not hold; run "
+                + " cannot be read: "
+                + missing.words()
+                + "; run "
                 + String.join(" ", missing.storeCommand())
                 + " on this host, then start the task again to be told its builds";
     }

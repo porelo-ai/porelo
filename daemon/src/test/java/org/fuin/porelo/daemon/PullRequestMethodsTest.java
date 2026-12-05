@@ -281,14 +281,23 @@ class PullRequestMethodsTest {
     }
 
     @Test
-    void aMissingPersonTokenIsANamedWireErrorWithTheStorageCommand() {
+    void aMissingPersonTokenIsANamedWireErrorWithTheNeedAndTheStorageCommand() {
         // A client must be able to repair a missing token without parsing a diagnostic sentence.
+        final org.fuin.porelo.core.credential.CredentialNeed need =
+                new org.fuin.porelo.core.credential.CredentialNeed(
+                        new org.fuin.porelo.core.credential.Credential.Instance(
+                                "forgejo", "http://127.0.0.1:3001/", null),
+                        "review",
+                        "read",
+                        new org.fuin.porelo.core.credential.Credential.Holder("PERSON", null),
+                        null,
+                        null);
         assertThatThrownBy(
                         () ->
                                 GateMethods.pullRequestRound(
                                         () -> {
                                             throw new HostPullRequestReader.MissingToken(
-                                                    "forge.example.person");
+                                                    need, "host-forge-example-person");
                                         }))
                 .isInstanceOfSatisfying(
                         VarlinkException.class,
@@ -297,11 +306,13 @@ class PullRequestMethodsTest {
                                     .as("a typed missing-token error")
                                     .isEqualTo(PoreloDaemon.INTERFACE + ".MissingHostForgeToken");
                             assertThat(error.getParameters())
-                                    .as("the exact entry and available command")
+                                    .as("the need, the credential found and the available command")
                                     .isEqualTo(
                                             Map.of(
+                                                    "need",
+                                                    org.fuin.porelo.app.NeedMaps.asMap(need),
                                                     "credential",
-                                                    "forge.example.person",
+                                                    "host-forge-example-person",
                                                     "storeCommand",
                                                     List.of(
                                                             "porelo",

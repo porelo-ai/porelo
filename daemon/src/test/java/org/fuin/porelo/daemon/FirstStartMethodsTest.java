@@ -54,8 +54,16 @@ class FirstStartMethodsTest {
         }
 
         @Override
-        public String ecosystem() {
-            return "maven";
+        public org.fuin.porelo.wire.adapter.AdapterDescription describe() {
+            return org.fuin.porelo.wire.adapter.AdapterDescription.of(
+                    "maven",
+                    List.of(),
+                    org.fuin.porelo.wire.adapter.AdapterDescription.Service.of(
+                            org.fuin.porelo.ecosystem.api.EcosystemContracts.BUILD_TOOL,
+                            List.of("basic", "header"),
+                            "detect",
+                            "configure",
+                            "resolve"));
         }
 
         @Override
@@ -86,7 +94,7 @@ class FirstStartMethodsTest {
         }
 
         @Override
-        public java.util.Optional<List<Finding>> resolve(
+        public List<Finding> resolve(
                 final Path directory, final Path home, final List<Finding> findings) {
             try {
                 // Counted where the test reads it: a lookup made twice may answer twice.
@@ -111,7 +119,7 @@ class FirstStartMethodsTest {
                             Finding.Origin.CHECKOUT,
                             false,
                             ""));
-            return java.util.Optional.of(resolved);
+            return resolved;
         }
 
         @Override

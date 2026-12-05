@@ -152,7 +152,7 @@ class StartProgressReviewTest {
                 #!/bin/sh
                 if [ "$1" = --limits ]; then shift 2; fi
                 case "$1" in
-                  describe) echo '{"scheme":"room","lifecycle":["setup","enroll"]}'; exit 0;;
+                  describe) echo '{"adapter":"'"${0##*porelo-message-transport-}"'","services":[{"name":"transport","contract":"Transport","version":1,"functions":["send","poll","receipt","read","setup","enroll","retire","join","part","members","clear","settings","admit","dismiss"],"credentialKinds":["token"]}],"scheme":"room","lifecycle":["setup","enroll"]}'; exit 0;;
                 esac
                 if [ "$1" = '%s' ]; then
                   printf 'https://example.test/?a=%%s&b=%%s&c=%%s&public=%%s\n' "$SHORT" "$LONG" "$OTHER" "$PUBLIC" >&2
@@ -457,7 +457,9 @@ class StartProgressReviewTest {
                 stoppedMachine()
                         .answering(
                                 "describe",
-                                "{\"scheme\":\"room\",\"lifecycle\":[\"setup\",\"enroll\"],\"waitsOn\":\"the room server\"}")
+                                "{"
+                                        + TransportFixture.SERVICES
+                                        + "\"scheme\":\"room\",\"lifecycle\":[\"setup\",\"enroll\"],\"waitsOn\":\"the room server\"}")
                         .failing(" setup ", 75, "first line\nresume refused");
         final PoreloContext context =
                 context(machine).asking(shown -> "test passphrase".toCharArray());

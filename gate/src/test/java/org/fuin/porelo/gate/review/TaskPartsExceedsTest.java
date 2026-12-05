@@ -14,9 +14,8 @@ class TaskPartsExceedsTest {
             final TaskParts.Workspace workspace,
             final List<String> landed,
             final boolean services,
-            final TaskParts.Account account,
             final Right... rights) {
-        return new TaskParts(workspace, landed, services, account, Set.of(rights), false);
+        return new TaskParts(workspace, landed, services, Set.of(rights), false);
     }
 
     private static Optional<String> detail(final TaskParts child, final TaskParts parent) {
@@ -35,7 +34,6 @@ class TaskPartsExceedsTest {
                         TaskParts.Workspace.OWN,
                         List.of("earlier"),
                         true,
-                        TaskParts.Account.AUTHOR,
                         Right.PUSH,
                         Right.REPLY,
                         Right.START);
@@ -50,41 +48,15 @@ class TaskPartsExceedsTest {
 
     @Test
     void eachPartBeyondTheParentsIsNamed() {
-        final TaskParts parent =
-                parts(
-                        TaskParts.Workspace.OWN,
-                        List.of(),
-                        true,
-                        TaskParts.Account.AUTHOR,
-                        Right.REPLY);
+        final TaskParts parent = parts(TaskParts.Workspace.OWN, List.of(), true, Right.REPLY);
 
         assertThat(detail(TaskParts.ownWork(), parent)).contains("rights push");
-        assertThat(
-                        detail(
-                                parts(
-                                        TaskParts.Workspace.OWN,
-                                        List.of("other"),
-                                        true,
-                                        TaskParts.Account.AUTHOR),
-                                parent))
+        assertThat(detail(parts(TaskParts.Workspace.OWN, List.of("other"), true), parent))
                 .contains("readLanded other");
         assertThat(
                         detail(
-                                parts(
-                                        TaskParts.Workspace.OWN,
-                                        List.of(),
-                                        true,
-                                        TaskParts.Account.REVIEW),
-                                parent))
-                .contains("writeAs review");
-        assertThat(
-                        detail(
                                 TaskParts.withoutGate(false, false),
-                                parts(
-                                        TaskParts.Workspace.NONE,
-                                        List.of(),
-                                        false,
-                                        TaskParts.Account.AUTHOR)))
+                                parts(TaskParts.Workspace.NONE, List.of(), false)))
                 .contains("projectServices");
     }
 

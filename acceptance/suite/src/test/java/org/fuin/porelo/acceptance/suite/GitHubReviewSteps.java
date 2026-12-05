@@ -95,18 +95,30 @@ public final class GitHubReviewSteps {
     }
 
     /**
+     * Makes a guarded project whose upstream is the scratch repository on GitHub, and has the
+     * scenario's reviewers start in it: a task is started only at a pull request of a repository
+     * its project names.
+     *
+     * @param name The project's name and directory.
+     * @throws IOException If the machine cannot be reached.
+     */
+    @Given("a guarded project called {string} whose upstream is the scratch repository on GitHub")
+    public void aProjectAtTheScratch(String name) throws IOException {
+        review.aReviewersProject(name, StubReview.repositoryOf(github().url()) + ".git");
+    }
+
+    /**
      * Runs a task at the pull request on GitHub with the stub agent.
      *
      * @param task The task's name.
-     * @param account The account its items are written as, {@code author} or {@code review}.
      * @param rights The rights it names, separated by commas.
      * @throws IOException If the machine cannot be reached.
      */
     @When(
-            "the task {string} is run by the stub agent as {word} with the rights {string} at the"
+            "the task {string} is run by the stub agent with the rights {string} at the"
                     + " pull request on GitHub")
-    public void aRun(String task, String account, String rights) throws IOException {
-        review.aRun(task, account, rights, github().url());
+    public void aRun(String task, String rights) throws IOException {
+        review.aRun(task, rights, github().url());
     }
 
     /**
@@ -139,7 +151,19 @@ public final class GitHubReviewSteps {
     @Then("the task's thread on GitHub reads, in order:")
     public void theThreadReads(List<String> texts) throws IOException {
         final List<GitHubScratch.Comment> thread = github().thread(texts.size());
-        assertThat(thread).as("the comments of the task's thread on GitHub").hasSize(texts.size());
+        if (thread.size() != texts.size()) {
+            throw new AssertionError(
+                    "the task's thread on GitHub has "
+                            + thread.size()
+                            + " comments, not "
+                            + texts.size()
+                            + ": "
+                            + thread
+                            + "; the pull request's review comments: "
+                            + github().comments()
+                            + "\nwhat the task reviewer holds now: "
+                            + review.heldNow("reviewer"));
+        }
         for (int i = 0; i < texts.size(); i++) {
             assertThat(thread.get(i).body())
                     .as("comment %d of the task's thread on GitHub", i + 1)

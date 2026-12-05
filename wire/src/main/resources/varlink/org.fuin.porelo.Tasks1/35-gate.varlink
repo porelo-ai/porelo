@@ -1,6 +1,7 @@
 # The person's gathered release of approved host main, using the same flow as porelo host push.
 # Omitted or empty repositories select all from the person's checked push configuration, in order.
-# Reads <forge>.central from this account's vault; refreshes <forge>.person through the existing
+# Finds the person's token for pushing at the central by need (git: push, holder person) in this
+# account's vault; refreshes the person's credential at the host's forge through the existing
 # checked sudo -n host issuer. Never prompts, reads a passphrase, opens askpass or adds a privilege.
 # With more, progress contains only repository and stage: reading, pushing, pushed, up-to-date.
 # Without more, only the final result is sent. The final reply lists confirmed pushed and unchanged
@@ -25,13 +26,15 @@ method PushToCentral(project: string, repositories: ?[]string) -> (
 # or empty for the enrolled device flow. A host command's <host> is filled in by the person's client.
 error CentralVaultShut(unlock: string, unlockCommand: []string)
 
-# No usable central credential exists at this exact vault key; no process ran.
-error MissingCentralToken(credential: string, storeCommand: []string)
+# No usable central credential answers the need of the push (the person's token for pushing at the central's
+# instance); no process ran. credential is the id of the credential that was found and whose value is missing,
+# absent when none answers the need.
+error MissingCentralToken(need: Need, storeCommand: []string, credential: ?string)
 
 # Central refused authentication; forge and status carry checked HTTP evidence when available.
 # Every selected receive endpoint is checked before any push, including public repositories.
 # storeCommand is empty: this refusal never asks for a replacement token. No Git prompt text.
-error CentralTokenRefused(credential: string, storeCommand: []string, repository: string, pushed: []string, upToDate: []string, forge: ?string, status: ?int)
+error CentralTokenRefused(need: Need, credential: ?string, storeCommand: []string, repository: string, pushed: []string, upToDate: []string, forge: ?string, status: ?int)
 
 # Every selected repository was confirmed unchanged, rather than newly pushed.
 error NothingToPush(pushed: []string, upToDate: []string)
@@ -89,7 +92,8 @@ type HostPullRequestRefusal (
 )
 
 # Reads open reviews the daemon account's person token can see in this project's carried repositories.
-# Uses <name>.person from the vault, with name and git_port from the checked root-owned forge settings.
+# Uses the person's credential at the host's forge (need review: read), whose instance comes from
+# git_port in the checked root-owned forge settings.
 # Takes an unplaced carried project once before reading, checking its signed project file as a start does.
 # Missing mirror heads are fetched from their loopback copies into the reader's own state store.
 # The person token reaches git only in its environment; redirects stay off and the gate mirror is never written.
@@ -160,9 +164,10 @@ error PullRequestsReadingGone(project: string, reading: string)
 # x-mcp: false spends the person's forge identity on reviews awaiting human judgement
 method WatchPullRequests(project: string) -> (pullRequests: []HostPullRequest, ended: []HostPullRequest, refused: ?[]HostPullRequestRefusal, paged: ?PullRequestsPaged)
 
-# No usable person token exists under the exact entry written by the command on this host.
+# No usable person token answers the need (the person's token at the host forge's instance); credential is the
+# id of the one found whose value is missing, absent when none answers. The command on this host makes it.
 # storeCommand carries --if-forge, so it does nothing on a host without a forge.
-error MissingHostForgeToken(credential: string, storeCommand: []string)
+error MissingHostForgeToken(need: Need, credential: ?string, storeCommand: []string)
 
 # Safe diagnostic with no forge or process output. Taking may refuse with its project reason.
 # Read reasons: settings, vault-unreadable, not-carried,
@@ -682,7 +687,7 @@ method ReviewOpen(
   # complete is false for a missing time.
   decisionSince: ?string,
   # Open threads whose last item is not the asking task's: at a gate push not written by that task, on a
-  # pull request not by the account its start recorded. Resolved threads and held items are none.
+  # pull request not by the forge instance's account. Resolved threads and held items are none.
   points: []OpenPoint,
   # Findings no one answered, counted apart from points.
   findings: int,
@@ -809,37 +814,54 @@ error AlreadyDecided(id: string)
 # A later run of its task began at its place, so it can no longer be decided.
 error Lapsed(id: string)
 
-# A forge instance this machine knows. comments is EXTENDED (every comment through the message filter's
-# inbound check before a run sees it) or TRUSTED (format and size checks alone).
-type ForgeInstance (
-  # Its host, such as "github.com".
-  host: string,
-  # The forge adapter that reads it, such as "github".
-  adapter: string,
-  # EXTENDED or TRUSTED; absent when unreadable is set.
-  comments: ?string,
-  # Why this instance's entry could not be read; absent when it was.
-  unreadable: ?string
+# One service an adapter describes: the varlink interface it serves is org.fuin.porelo.<contract><version>.
+type AdapterService (
+  # Lower case: "review", "build", "git".
+  name: string,
+  # The contract's name: "Review", "Build", "Git".
+  contract: string,
+  version: int,
+  # The functions it serves, as the contract names them: review's read, open, comment, thread-open,
+  # thread-resolve, approve, merge, account; build's read-status, read-log; git's fetch, push.
+  functions: []string,
+  # The credential kinds it takes, lower case: token, ssh-key, basic, header, ...
+  credentialKinds: []string
 )
 
-# The forge instances this machine knows, in the order they were added, and the names of the forge adapters
-# installed. Never offered through MCP.
-# x-mcp: false how a forge's comments reach a run is the person's choice
-method Forges() -> (forges: []ForgeInstance, adapters: []string)
+# One instance of an adapter's service that a readable project file names.
+type AdapterInstance (
+  # The service, as AdapterService names it.
+  service: string,
+  # Scheme, host and port, ending in "/".
+  address: string,
+  # The projects whose files name it, by name.
+  projects: []string,
+  # How this project instance reads review comments; absent for another service.
+  comments: ?(EXTENDED, TRUSTED),
+  # Only where the review service serves sign-in: READY or NO_CLIENT_ID. Absent otherwise.
+  signIn: ?string
+)
 
-# Adds a forge instance, or changes the adapter or comment reading of one. comments absent means EXTENDED,
-# also for a host that was TRUSTED, so a call that leaves it out only makes the reading stricter. adapter is
-# one of Forges' adapters, whose names are the forge kinds they serve. A host that is not a DNS name is
-# org.varlink.service.InvalidParameter. The reply is empty. Never offered through MCP: how a forge's words
-# reach a run is the owner account's choice.
-# x-mcp: false how a forge's comments reach a run is the person's choice
-method ForgeSet(host: string, adapter: string, comments: ?(EXTENDED, TRUSTED)) -> ()
+# One adapter as it describes itself, or why it was refused.
+type AdapterInfo (
+  adapter: string,
+  # True only for Porelo's own adapter "git", which has no executable.
+  builtIn: bool,
+  # Empty for a refused adapter.
+  services: []AdapterService,
+  # The address forms under which its instances host git, each ending in "/"; "https://<host>/"
+  # stands for an instance's own host.
+  gitAddresses: []string,
+  instances: []AdapterInstance,
+  # The refusal's words, naming the adapter, where its describe was refused; absent otherwise.
+  refused: ?string
+)
 
-# No forge adapter of that name is installed; nothing was changed.
-error AdapterNotInstalled(adapter: string)
-
-# The machine's forge file could not be read or written; reason is for a person. Nothing was changed.
-error ForgeFileUnreadable(reason: string)
+# Every adapter on this machine with its describe, Porelo's built-in git first, and the instances the
+# readable project files name per service, so an interface can offer them when a credential is stored.
+# Reads no vault and asks no forge: a describe is the adapter's own answer.
+# x-mcp: false which credentials reach which forge is the person's choice
+method Adapters() -> (adapters: []AdapterInfo)
 
 # Comment, Reply, Comments, ResolveThread or ReviewSummary named no push that waits, or one whose task
 # container is not recorded; nothing was kept.

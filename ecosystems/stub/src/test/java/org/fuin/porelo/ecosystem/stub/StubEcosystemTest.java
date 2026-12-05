@@ -14,6 +14,10 @@ import org.fuin.porelo.ecosystem.api.EcosystemRefused;
 import org.fuin.porelo.ecosystem.api.File;
 import org.fuin.porelo.ecosystem.api.Finding;
 import org.fuin.porelo.ecosystem.api.InstalledEcosystem;
+import org.fuin.porelo.ecosystem.api.NotOffered;
+import org.fuin.porelo.ecosystem.api.Offer;
+import org.fuin.porelo.ecosystem.api.OfferGone;
+import org.fuin.porelo.ecosystem.api.Offers;
 import org.fuin.porelo.ecosystem.api.Repository;
 import org.fuin.porelo.ecosystem.api.Unplaced;
 import org.junit.jupiter.api.Test;
@@ -70,16 +74,17 @@ class StubEcosystemTest {
     @Test
     void resolvesAsItsFileSaysAndWithoutAResolveCannotSay() throws IOException {
         final StubEcosystem stub = new StubEcosystem(answers(ANSWERS));
-        assertThat(stub.resolve(directory, directory, List.of(FINDING)))
-                .as("a scenario without a resolve keeps what detect found")
-                .isEmpty();
+        assertThatThrownBy(() -> stub.resolve(directory, directory, List.of(FINDING)))
+                .as("unsupported resolution must not look like zero findings")
+                .isInstanceOf(org.fuin.porelo.wire.adapter.FunctionNotSupported.class)
+                .hasMessageContaining("resolve");
 
         answers(
                 """
                 {"resolve": {"findings": [{"part": "TOOLS", "key": "run.java", "value": "RUN true",
                   "file": "pom.xml", "line": 14, "origin": "CHECKOUT", "unknown": false, "note": ""}]}}
                 """);
-        assertThat(stub.resolve(directory, directory, List.of(FINDING)).orElseThrow())
+        assertThat(stub.resolve(directory, directory, List.of(FINDING)))
                 .as("the answer as the file holds it")
                 .containsExactly(
                         new Finding(
@@ -158,6 +163,126 @@ class StubEcosystemTest {
             assertThat(plugin.ecosystem()).isEqualTo(StubEcosystem.NAME);
             assertThat(plugin.detect(directory, directory).findings()).containsExactly(FINDING);
             assertThat(plugin.configure(REPOSITORIES)).containsExactly(FILE);
+        }
+    }
+
+    private static final String OFFERED =
+            """
+            {"offered": {"offers": [
+               {"id": "corp", "address": "https://127.0.0.1:8443/maven/", "kind": "basic", "login": "builder",
+                "header": "", "file": ".m2/settings.xml", "line": 7, "origin": "YOURS", "typed": false},
+               {"id": "corp", "address": "https://127.0.0.1:8443/gradle/", "kind": "basic", "login": "builder",
+                "header": "", "file": ".m2/settings.xml", "line": 7, "origin": "YOURS", "typed": false},
+               {"id": "locked", "address": "https://127.0.0.1:8443/", "kind": "header", "login": "",
+                "header": "X-Api-Key", "file": "", "line": 0, "origin": "MACHINE", "typed": true}],
+             "notOffered": [{"id": "old", "reason": "it names no login", "file": ".m2/settings.xml",
+                             "line": 12, "origin": "YOURS"}],
+             "secrets": {"corp": "a plain secret", "locked": "never given"}}}
+            """;
+
+    @Test
+    void offersAndAnswersTheSecretOfAnOfferAsItsFileSays() throws IOException {
+        final StubEcosystem stub = new StubEcosystem(answers(ANSWERS));
+        assertThat(stub.offeredCredentials(directory, directory))
+                .as("without an offered section it offers none and leaves none out")
+                .isEqualTo(Offers.none());
+        assertThatThrownBy(() -> stub.offeredSecret(directory, directory, "corp"))
+                .isInstanceOf(OfferGone.class);
+
+        answers(OFFERED);
+        final Offers offers = stub.offeredCredentials(directory, directory);
+        assertThat(offers.offers())
+                .extracting(Offer::id, Offer::kind, Offer::address, Offer::origin, Offer::typed)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple(
+                                "corp",
+                                Offer.Kind.BASIC,
+                                "https://127.0.0.1:8443/maven/",
+                                Offer.Origin.YOURS,
+                                false),
+                        org.assertj.core.groups.Tuple.tuple(
+                                "corp",
+                                Offer.Kind.BASIC,
+                                "https://127.0.0.1:8443/gradle/",
+                                Offer.Origin.YOURS,
+                                false),
+                        org.assertj.core.groups.Tuple.tuple(
+                                "locked",
+                                Offer.Kind.HEADER,
+                                "https://127.0.0.1:8443/",
+                                Offer.Origin.MACHINE,
+                                true));
+        assertThat(offers.notOffered())
+                .containsExactly(
+                        new NotOffered(
+                                "old",
+                                "it names no login",
+                                ".m2/settings.xml",
+                                12,
+                                Offer.Origin.YOURS));
+        assertThat(stub.offeredSecret(directory, directory, "corp"))
+                .as("one id, however many offers share it")
+                .isEqualTo("a plain secret");
+        assertThatThrownBy(() -> stub.offeredSecret(directory, directory, "locked"))
+                .as("a typed id is gone for a plain secret even where the file holds one")
+                .isInstanceOfSatisfying(
+                        OfferGone.class, gone -> assertThat(gone.id()).isEqualTo("locked"));
+        assertThatThrownBy(() -> stub.offeredSecret(directory, directory, "removed"))
+                .as("an id the settings no longer hold")
+                .isInstanceOf(OfferGone.class);
+    }
+
+    @Test
+    void servesItsOffersAndTheirGoneOverTheSocket() throws IOException {
+        answers(OFFERED);
+        final Path executable =
+                Files.createDirectories(directory.resolve("bin")).resolve(StubEcosystem.NAME);
+        Files.writeString(
+                executable,
+                "#!/bin/sh\nexport "
+                        + StubEcosystem.ANSWERS
+                        + "='"
+                        + directory.resolve("stub.json")
+                        + "'\nexec '"
+                        + Path.of(System.getProperty("java.home"), "bin", "java")
+                        + "' -cp '"
+                        + System.getProperty("java.class.path")
+                        + "' "
+                        + StubEcosystem.class.getName()
+                        + " \"$@\"\n");
+        Files.setPosixFilePermissions(executable, PosixFilePermissions.fromString("rwx------"));
+
+        try (InstalledEcosystem plugin = new InstalledEcosystem(executable, directory)) {
+
+            assertThat(plugin.description().serves("build-tool", "offered-credentials")).isTrue();
+            final Offers offers = plugin.offeredCredentials(directory, directory);
+            assertThat(offers.offers())
+                    .extracting(Offer::id, Offer::address, Offer::line, Offer::file)
+                    .containsExactly(
+                            org.assertj.core.groups.Tuple.tuple(
+                                    "corp", "https://127.0.0.1:8443/maven/", 7, ".m2/settings.xml"),
+                            org.assertj.core.groups.Tuple.tuple(
+                                    "corp",
+                                    "https://127.0.0.1:8443/gradle/",
+                                    7,
+                                    ".m2/settings.xml"),
+                            org.assertj.core.groups.Tuple.tuple(
+                                    "locked", "https://127.0.0.1:8443/", 0, ""));
+            assertThat(offers.notOffered())
+                    .as("what was left out crosses the socket with its reason and place")
+                    .singleElement()
+                    .satisfies(
+                            left -> {
+                                assertThat(left.id()).isEqualTo("old");
+                                assertThat(left.reason()).isEqualTo("it names no login");
+                                assertThat(left.line()).isEqualTo(12);
+                            });
+            assertThat(plugin.offeredSecret(directory, directory, "corp"))
+                    .isEqualTo("a plain secret");
+            assertThatThrownBy(() -> plugin.offeredSecret(directory, directory, "locked"))
+                    .as("the contract's own error, never a failure of the adapter")
+                    .isInstanceOfSatisfying(
+                            OfferGone.class, gone -> assertThat(gone.id()).isEqualTo("locked"));
         }
     }
 

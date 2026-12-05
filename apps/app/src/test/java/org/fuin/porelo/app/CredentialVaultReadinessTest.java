@@ -22,9 +22,9 @@ class CredentialVaultReadinessTest {
     }
 
     private Credential credential() {
-        return new Credential(
+        return TestCredentials.of(
                 "forge",
-                Credential.Kind.TOKEN,
+                "token",
                 "https://forge.example.org",
                 null,
                 "git",
@@ -32,28 +32,35 @@ class CredentialVaultReadinessTest {
     }
 
     @Test
-    void declaringACredentialDoesNotSendItsOwnerToStoreIntoAShutVault() {
+    void declaringACredentialIntoAShutVaultSendsItsOwnerToUnlockAndRecordsNothing() {
         final PoreloContext context = context();
         context.vault().write(Map.of(), "unit-test-passphrase".toCharArray());
         final var cli = PoreloCli.commandLine(context);
-        final var output = new java.io.StringWriter();
-        cli.setOut(new java.io.PrintWriter(output, true));
+        final var errors = new java.io.StringWriter();
+        cli.setErr(new java.io.PrintWriter(errors, true));
 
         assertThat(
                         cli.execute(
                                 "credentials",
                                 "declare",
-                                "https://forge.example.org",
+                                "--id",
+                                "forge",
+                                "--instance",
+                                "git@https://forge.example.org/",
+                                "--holder",
+                                "PERSON",
                                 "--kind",
-                                "token",
-                                "--vault",
-                                "forge"))
-                .as("the declaration itself is written without needing a value")
-                .isZero();
-        assertThat(output.toString())
+                                "token"))
+                .as("nothing is stored into a shut vault")
+                .isNotZero();
+        assertThat(errors.toString())
                 .as("unlock before deciding whether to store")
+                .contains("VAULT_LOCKED")
                 .contains("porelo vault unlock")
                 .doesNotContain("porelo vault put");
+        assertThat(context.credentialRegistry().all())
+                .as("a record whose secret could not be stored is not recorded")
+                .isEmpty();
     }
 
     @Test
@@ -61,9 +68,10 @@ class CredentialVaultReadinessTest {
         final PoreloContext context = context();
         context.vault().write(Map.of(), "unit-test-passphrase".toCharArray());
         final CredentialDeclarations declarations = new CredentialDeclarations(context);
-        declarations.declare(credential());
+        declarations.recordOnly(credential());
 
-        final var check = declarations.check("https://forge.example.org/repo.git", "git");
+        final var check =
+                new NeedCredentials(context).checkGit("https://forge.example.org/repo.git");
 
         assertThat(check.outcome())
                 .as("an unread vault proves no entry is missing")
@@ -74,20 +82,6 @@ class CredentialVaultReadinessTest {
         assertThat(declarations.wouldDeclare(credential()).storeArguments())
                 .as("the proposed declaration has the same unlock action")
                 .isEqualTo(check.storeArguments());
-    }
-
-    @Test
-    void anUndeclaredCredentialInALockedVaultAlsoNamesUnlock() {
-        final PoreloContext context = context();
-        context.vault().write(Map.of(), "unit-test-passphrase".toCharArray());
-
-        final var check =
-                new CredentialDeclarations(context)
-                        .check("https://forge.example.org/repo.git", "git");
-
-        assertThat(check.storeArguments())
-                .as("inspection cannot proceed before unlocking")
-                .containsExactly("porelo", "vault", "unlock");
     }
 
     @Test
@@ -114,9 +108,10 @@ class CredentialVaultReadinessTest {
                                 });
         context.vault().write(Map.of(), new byte[32]);
         final CredentialDeclarations declarations = new CredentialDeclarations(context);
-        declarations.declare(credential());
+        declarations.recordOnly(credential());
 
-        final var check = declarations.check("https://forge.example.org/repo.git", "git");
+        final var check =
+                new NeedCredentials(context).checkGit("https://forge.example.org/repo.git");
 
         assertThat(check.outcome())
                 .as("the owner's share is absent")

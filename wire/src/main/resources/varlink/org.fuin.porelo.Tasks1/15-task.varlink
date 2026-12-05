@@ -435,9 +435,6 @@ type Task (
   rights: []Right,
   # The tasks whose landed work it reads, as its start recorded them; [] for none.
   readLanded: []string,
-  # The account its start recorded for a pull request; for a start that named none, author at its own
-  # work and review at another task's.
-  writeAs: (author, review),
   # Whether it has the project's services, as its start recorded it.
   projectServices: bool,
   # Where the task's current or last run works, as Start's place took it. A start that named none
@@ -1014,13 +1011,6 @@ method Start(
   # Absent and empty both mean none. A name that is not a plain task name is refused with
   # org.varlink.service.InvalidParameter.
   readLanded: ?[]string,
-  # The account the run's released items are written as at a pull request: author, the account that
-  # opened it, or review, the forge instance's account. Taken only where the place is a pull request;
-  # at a gate push or without a place it is refused as org.varlink.service.InvalidParameter("writeAs"),
-  # never ignored. At the pull request open from the task's own branch, absent is author. At any other
-  # pull request, absent is review, the starting person's own account, and author is refused as
-  # org.varlink.service.InvalidParameter("writeAs") before anything is made.
-  writeAs: ?(author, review),
   # Whether the task gets the project's services: its credentials, package repositories, host services
   # and egress, as one switch. Absent is true for own work, read only and no workspace. At another
   # task's work it is always off, and true there is refused as StartRuleBroken with the rule
@@ -1406,14 +1396,19 @@ type RemovedSetting (
   by: string
 )
 
-# A credential this machine's vault lacks for something beside the agent: what it is for, the vault key,
-# and what to run ON THAT MACHINE to make it. storeCommand reads nothing on standard input.
+# A credential this machine lacks for something beside the agent: what it is for, what is needed, and what to run
+# ON THAT MACHINE to make it. storeCommand reads nothing on standard input.
 type MissingCredential (
   # "builds" for now; show an unknown one as it comes.
   for: string,
-  credential: string,
-  # The forge whose builds the entry reads, by the name the project's builds.forge gives it ("github"
-  # for one); "" for a task whose record was kept before this field.
+  # The id of the credential that answers the need and whose value this machine does not hold, or that the
+  # project file names. Absent when no credential answers the need.
+  credential: ?string,
+  # What is needed: the instance of the adapter that reads the builds, the service "build" and the function
+  # "read-status", the holder (the person), as a credential is found by.
+  need: Need,
+  # The adapter that reads the builds, by the name the project's builds.adapter gives it ("github" for one); ""
+  # for a task whose record was kept before this field.
   forge: string,
   storeCommand: []string,
   # What it takes after storeCommand ran: "ask-again" (CanStart answers anew) or "restart" (a running task
@@ -1491,8 +1486,6 @@ method CanStart(
   rights: ?[]Right,
   # The tasks whose landed work the run would read, as Start takes them.
   readLanded: ?[]string,
-  # The account the run would write as at a pull request, as Start takes it; refused by the same errors.
-  writeAs: ?(author, review),
   # Whether the run would get the project's services, as Start takes it; refused by the same errors.
   projectServices: ?bool,
   # Where the run would work, as Start takes it; refused by the same errors.
@@ -2027,8 +2020,7 @@ error NoAgent(task: string)
 error RightsChanged()
 # A Start or CanStart named a place that could not be read; nothing was made. 'detail' is for a person.
 error PlaceUnreadable(
-  reason: (NoSuchPush, NotInProject, MovedSinceReview, MissingForgeToken, ForgeAdapterMissing, Unreachable, HeadNotFetched,
-    ForgeFileUnreadable),
+  reason: (NoSuchPush, NotInProject, MovedSinceReview, MissingForgeToken, ForgeAdapterMissing, Unreachable, HeadNotFetched),
   detail: string
 )
 
@@ -2172,11 +2164,10 @@ type TaskRecord (
   toolCallsNext: ?int,
   # The unattended runs whose calls the record holds; absent in older records.
   runs: ?int,
-  # As Task.workspace, rights, readLanded, writeAs and projectServices, for the record's start.
+  # As Task.workspace, rights, readLanded and projectServices, for the record's start.
   workspace: (own, foreign, readOnly, allRepositories, none),
   rights: []Right,
   readLanded: []string,
-  writeAs: (author, review),
   projectServices: bool,
   # As Task.place, for the record's last run; absent in older records.
   place: ?Place,

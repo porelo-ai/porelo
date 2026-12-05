@@ -60,10 +60,17 @@ class FirstStartEcosystemsTest {
         return plugin;
     }
 
+    private static String described(final String name, final int version) {
+        return "{\"adapter\":\""
+                + name
+                + "\",\"services\":[{\"name\":\"build-tool\",\"contract\":\"Ecosystem\",\"version\":"
+                + version
+                + ",\"functions\":[\"detect\",\"configure\",\"resolve\"],"
+                + "\"credentialKinds\":[\"basic\",\"header\"]}]}";
+    }
+
     private Path plugin(final String name) throws IOException {
-        return plugin(
-                name,
-                "{\"protocolVersion\":2,\"ecosystem\":\"" + name + "\",\"version\":\"1.4.0\"}");
+        return plugin(name, described(name, 4));
     }
 
     /** Answers by the plugin's name, recording where each was asked. */
@@ -98,9 +105,9 @@ class FirstStartEcosystemsTest {
     }
 
     @Test
-    void listsEveryInstalledPluginWithItsVersionsAndWhyOneIsRefused() throws Exception {
+    void listsEveryInstalledPluginWithItsServiceVersionAndWhyOneIsRefused() throws Exception {
         final Path maven = plugin("maven");
-        final Path old = plugin("old", "{\"protocolVersion\":0,\"ecosystem\":\"old\"}");
+        final Path old = plugin("old", described("old", 3));
 
         final FirstStart.Ecosystems answer = firstStart().ecosystems(null);
 
@@ -109,12 +116,17 @@ class FirstStartEcosystemsTest {
                 .extracting(
                         InstalledEcosystems.Description::name,
                         InstalledEcosystems.Description::executable,
-                        InstalledEcosystems.Description::version,
-                        InstalledEcosystems.Description::protocolVersion)
+                        each ->
+                                each.description() == null
+                                        ? null
+                                        : each.description()
+                                                .service("build-tool")
+                                                .orElseThrow()
+                                                .version())
                 .containsExactly(
                         org.assertj.core.groups.Tuple.tuple(
-                                maven.getFileName().toString(), maven, "1.4.0", 2),
-                        org.assertj.core.groups.Tuple.tuple("old", old, null, null));
+                                maven.getFileName().toString(), maven, 4),
+                        org.assertj.core.groups.Tuple.tuple("old", old, null));
         assertThat(answer.plugins().getLast().refusal()).as("why it is not used").isNotNull();
         assertThat(answer.placing()).as("no checkout, nothing asked").isNull();
         assertThat(asked).as("listing asks no plugin about a directory").isEmpty();
@@ -239,8 +251,7 @@ class FirstStartEcosystemsTest {
     void aFindingsAndAFilesWordsAreMadePrintable() {
         final FirstStart.Placing placing =
                 new FirstStart.Placing(
-                        new InstalledEcosystems.Description(
-                                "maven", root.resolve("maven"), null, "1.4.0", 2),
+                        new InstalledEcosystems.Description("maven", root.resolve("maven"), null),
                         FirstStart.Asking.DETECTED,
                         new Detection(
                                 List.of(
@@ -283,8 +294,7 @@ class FirstStartEcosystemsTest {
     void aPlacedFilesContentNeverAppearsInTheAnswer() {
         final FirstStart.Placing placing =
                 new FirstStart.Placing(
-                        new InstalledEcosystems.Description(
-                                "maven", root.resolve("maven"), null, "1.4.0", 2),
+                        new InstalledEcosystems.Description("maven", root.resolve("maven"), null),
                         FirstStart.Asking.DETECTED,
                         new Detection(List.of(), List.of()),
                         List.of(new File(".m2/settings.xml", "<password>hunter2</password>", true)),

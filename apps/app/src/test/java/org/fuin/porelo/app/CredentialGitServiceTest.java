@@ -1,0 +1,135 @@
+package org.fuin.porelo.app;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.util.List;
+import java.util.Map;
+import org.fuin.porelo.core.credential.Credential;
+import org.fuin.porelo.core.credential.CredentialRefusal;
+import org.fuin.porelo.wire.adapter.AdapterDescription;
+import org.junit.jupiter.api.Test;
+
+/**
+ * A forge instance serves {@code git} whenever its adapter's describe names a git address, so a
+ * record for it may be narrowed to git's functions without the adapter listing a service of that
+ * name.
+ */
+class CredentialGitServiceTest {
+
+    private static final AdapterDescription FORGE =
+            AdapterDescription.of(
+                    "github",
+                    List.of("https://github.com/"),
+                    new AdapterDescription.Service(
+                            "review", "Review", 1, List.of("comments"), List.of("token")));
+
+    private static Credential at(
+            final String adapter, final Credential.Scope scope, final String kind) {
+        return new Credential(
+                "gh-push",
+                Credential.Instance.at(adapter, "https://github.com/"),
+                scope,
+                new Credential.Holder("PERSON", null),
+                null,
+                kind,
+                "header".equals(kind) ? Map.of("header", "X-Key") : Map.of(),
+                Map.of(),
+                Credential.Source.ENVIRONMENT,
+                "GH_TOKEN",
+                null,
+                false);
+    }
+
+    @Test
+    void gitIsAServiceOfAForgeInstanceWhoseAdapterNamesAGitAddress() {
+        assertThatCode(
+                        () ->
+                                CredentialAdapters.validate(
+                                        FORGE,
+                                        at(
+                                                "github",
+                                                new Credential.Scope("git", List.of("push")),
+                                                "token")))
+                .as("git:push at github@https://github.com/ is no SERVICE_UNKNOWN")
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void gitHasItsOwnFunctionsAndKindsWhereTheAdapterListsNoSuchService() {
+        assertThatThrownBy(
+                        () ->
+                                CredentialAdapters.validate(
+                                        FORGE,
+                                        at(
+                                                "github",
+                                                new Credential.Scope("git", List.of("merge")),
+                                                "token")))
+                .isInstanceOf(CredentialRefusal.class)
+                .extracting(ex -> ((CredentialRefusal) ex).outcome())
+                .isEqualTo("FUNCTION_UNKNOWN");
+        assertThatThrownBy(
+                        () ->
+                                CredentialAdapters.validate(
+                                        FORGE,
+                                        at(
+                                                "github",
+                                                new Credential.Scope("git", List.of()),
+                                                "header")))
+                .isInstanceOf(CredentialRefusal.class)
+                .extracting(ex -> ((CredentialRefusal) ex).outcome())
+                .isEqualTo("KIND_REFUSED");
+    }
+
+    @Test
+    void anAdapterWithNoGitAddressHasNoGitService() {
+        final AdapterDescription noGit =
+                AdapterDescription.of(
+                        "tracker",
+                        List.of(),
+                        new AdapterDescription.Service(
+                                "review", "Review", 1, List.of("comments"), List.of("token")));
+        assertThatThrownBy(
+                        () ->
+                                CredentialAdapters.validate(
+                                        noGit,
+                                        at(
+                                                "tracker",
+                                                new Credential.Scope("git", List.of()),
+                                                "token")))
+                .isInstanceOf(CredentialRefusal.class)
+                .extracting(ex -> ((CredentialRefusal) ex).outcome())
+                .isEqualTo("SERVICE_UNKNOWN");
+        assertThat(noGit.gitAddresses()).isEmpty();
+    }
+
+    @Test
+    void anAdapterThatNamesItsInstancesServesNoRecordAtAnotherAddress() {
+        assertThatThrownBy(
+                        () ->
+                                CredentialAdapters.validate(
+                                        FORGE,
+                                        new Credential(
+                                                "gh-other",
+                                                Credential.Instance.at(
+                                                        "github", "https://evil.example/"),
+                                                null,
+                                                new Credential.Holder("PERSON", null),
+                                                null,
+                                                "token",
+                                                Map.of(),
+                                                Map.of(),
+                                                Credential.Source.ENVIRONMENT,
+                                                "GH_TOKEN",
+                                                null,
+                                                false)))
+                .as("github does not serve an instance it did not name")
+                .isInstanceOf(CredentialRefusal.class)
+                .extracting(refusal -> ((CredentialRefusal) refusal).outcome())
+                .isEqualTo("INSTANCE_UNKNOWN");
+        assertThatCode(() -> CredentialAdapters.validate(FORGE, at("github", null, "token")))
+                .as("its own address is served")
+                .doesNotThrowAnyException();
+    }
+}

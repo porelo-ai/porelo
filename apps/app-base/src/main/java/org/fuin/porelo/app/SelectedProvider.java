@@ -203,27 +203,15 @@ public record SelectedProvider(ProviderDefinition definition, ProviderRoute rout
      *
      * <p>The provider's name, because the credential is the provider's: two agents reaching the
      * same provider must find one entry, not store two copies of the same secret under their own
-     * names.
+     * names. The agent's name answers nothing for a provider: an entry stored under it is no
+     * provider's credential.
      *
-     * <p><strong>An older vault still works.</strong> An entry under the agent's own name is used
-     * when there is none under the provider's, so upgrading does not stop anyone authenticating.
-     * When neither exists the provider's name is returned, because that is where a new one belongs
-     * and it is the name the "no credential" message should say.
-     *
-     * @param stored Names the vault currently holds.
-     * @param agentName The agent's own name.
+     * @param agentName The agent's own name, the key of a task that brokers no provider.
      * @param providerName The provider serving this task, or {@code null} when it is not brokered.
      * @return Key to look the credential up by.
      */
-    public static String credentialKey(
-            java.util.Set<String> stored, String agentName, @Nullable String providerName) {
-        if (providerName == null) {
-            return agentName;
-        }
-        if (!stored.contains(providerName) && stored.contains(agentName)) {
-            return agentName;
-        }
-        return providerName;
+    public static String credentialKey(String agentName, @Nullable String providerName) {
+        return providerName == null ? agentName : providerName;
     }
 
     private static String names(Map<String, ProviderDefinition> declared) {

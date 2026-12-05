@@ -8,7 +8,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
-import org.fuin.porelo.core.credential.Credential;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -184,7 +183,6 @@ public final class DefaultProposal {
         wire.put(
                 "notPlaced",
                 listed(answer.get("not_placed")).stream().map(made::wireValue).toList());
-        wire.put("credentials", made.credentialIds().stream().map(this::credential).toList());
         wire.put("refused", listed(answer.get("refused")).stream().map(String::valueOf).toList());
         wire.put("notes", List.copyOf(notes));
         return wire;
@@ -305,26 +303,6 @@ public final class DefaultProposal {
         }
         return MirrorTree.export(context, entry.name())
                 .orElseThrow(() -> new NotProposable(NO_CHECKOUT));
-    }
-
-    /**
-     * A credential by its id, with what stores it here: its declared record's, else the vault's.
-     */
-    private Map<String, Object> credential(final String id) {
-        String command = "porelo vault put " + id;
-        for (final Credential declared : context.credentialRegistry().all()) {
-            if (declared.id().equals(id)) {
-                command = CredentialDeclarations.storeCommandFor(declared);
-                break;
-            }
-        }
-        return Map.of(
-                "id",
-                id,
-                "storeCommand",
-                CredentialDeclarations.argumentsOf(command),
-                "storeStdin",
-                command.contains("<") ? "the private key file" : "");
     }
 
     private static List<?> listed(final @Nullable Object value) {

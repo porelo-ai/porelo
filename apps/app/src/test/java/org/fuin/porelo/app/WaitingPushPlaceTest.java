@@ -229,22 +229,24 @@ class WaitingPushPlaceTest {
                 WaitingPushPlace.places(
                         parts,
                         (task, push) -> {},
-                        name -> {
-                            asked.add(name);
+                        (name, task, project) -> {
+                            asked.add(name + " " + task + " " + project);
                             return Optional.empty();
                         });
 
-        assertThat(places.named(place.name()).map(ReviewPlace::name))
+        assertThat(places.named(place.name(), READER, "demo").map(ReviewPlace::name))
                 .as("the place found again by its name")
                 .contains("demo/demo/foo-1");
-        assertThat(places.named("demo/../foo-1"))
+        assertThat(places.named("demo/../foo-1", READER, "demo"))
                 .as("a name that could leave the mirrors")
                 .isEmpty();
-        assertThat(places.named("demo/foo-1")).as("a name without its project").isEmpty();
-        places.named("https://forge.example.org/uc/web-app/pull/7");
+        assertThat(places.named("demo/foo-1", READER, "demo"))
+                .as("a name without its project")
+                .isEmpty();
+        places.named("https://forge.example.org/uc/web-app/pull/7", READER, "demo");
         assertThat(asked)
-                .as("asked of the pull requests")
-                .containsExactly("https://forge.example.org/uc/web-app/pull/7");
+                .as("the pull request lookup retains its task and project")
+                .containsExactly("https://forge.example.org/uc/web-app/pull/7 " + READER + " demo");
     }
 
     @Test

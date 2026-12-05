@@ -32,18 +32,22 @@ in order):
   use the packaged copy of that name.
 - A broken adapter stays in the discovery answer with its name and refusal reason; the other adapters are still
   checked.
-- Discovery invokes each executable with `describe` and reads a JSON object on standard output containing
-  `protocolVersion`, `ecosystem`, and optionally `version` (the adapter's own release, omitted when
-  `Ecosystem.version()` returns its default `""`; a non-string `version` is refused).
-- `ecosystem` must equal the executable's file name.
+- Discovery invokes each executable with `describe` and reads a JSON object on standard output with the members of
+  `org.fuin.porelo.Adapter1.Describe`: `adapter`, `services` and optionally `git`.
+- `adapter` must equal the executable's file name, the ecosystem it serves.
+- The describe names one service, `build-tool`, contract `Ecosystem`, version 4, the credential kinds `basic` and
+  `header`, and the functions it serves: `detect` and `configure` are mandatory, `resolve`, `offered-credentials` and
+  `offered-secret` are optional.
 - Limits: a description has ten seconds to finish and may contain at most 64 KB.
-- Protocol compatibility: a version below `EcosystemProtocol.LOWEST` is refused; a newer version is accepted because
-  Porelo asks only methods it knows.
+- Compatibility: an unknown contract, a version other than 4, an unknown function or a missing mandatory function is
+  refused by name; an older and a newer version are refused alike. Porelo never calls `Resolve` of an adapter whose
+  describe does not name `resolve`; the proposal then says that the program does not serve the function.
 
 ### CLI commands and proposal drafts
 
-- `porelo ecosystems --json` lists discovery as `ecosystems`, each entry holding `name`, `path`, and `refusal`
-  (null when usable).
+- `porelo ecosystems --json` lists discovery as `ecosystems`, each entry holding `name`, `path`, `refusal`
+  (null when usable) and, for a usable adapter, its `adapter` and `services`; the text listing shows each service's
+  contract, version and functions.
 - `porelo project init CHECKOUT --json` asks every usable adapter to detect settings in the checkout and the
   account's home. It reports refused and unreadable adapters without stopping the others. An adapter that does not
   recognize the checkout contributes no findings.
@@ -71,7 +75,7 @@ project reader checks the draft before printing.
 | `package.<name>` | Image installation lines |
 | `run.<name>` | Image lines (see `Resolve`) |
 | `env.<NAME>` | Image environment variable (see `Resolve`) |
-| `credential.<id>` | Names a credential needed in the vault, never its value |
+| `credential.<id>` | Ignored: a credential is offered by `OfferedCredentials` with its address and path, never by a bare name |
 | Other tools | Comments for a person to place |
 
 ## At a first start
@@ -131,19 +135,23 @@ project reader checks the draft before printing.
   `EcosystemMain` parses `--limits` before the mode; an adapter built on an `EcosystemMain` that does not accept it
   fails at start.
 - `serve` listens on the named Unix socket, prints `ready <socket>` after listening, and serves
-  `org.fuin.porelo.Ecosystem1`. Porelo ends the process when it closes the client.
+  `org.fuin.porelo.Ecosystem4`, beside `org.fuin.porelo.Adapter1`. Porelo ends the process when it closes the client.
 - The
-  [published interface](https://github.com/porelo-ai/porelo/blob/main/ecosystems/api/src/main/resources/org/fuin/porelo/ecosystem/api/org.fuin.porelo.Ecosystem1.varlink)
+  [published interface](https://github.com/porelo-ai/porelo/blob/main/ecosystems/api/src/main/resources/org/fuin/porelo/ecosystem/api/org.fuin.porelo.Ecosystem4.varlink)
   is the wire contract, implemented jointly by the API's server and client.
 
 ### `Describe()`
 
-`Describe()` returns the protocol version, the ecosystem name, and, when present, the adapter's own version. Both
-discovery and the running client's handshake check them.
+`org.fuin.porelo.Adapter1.Describe()` returns `adapter`, `services` and optionally `git`, shared with every kind of
+adapter. An implementation states it in `Ecosystem.describe()`, with the constant `EcosystemContracts.BUILD_TOOL`;
+nothing finds the overridden methods by reflection. Both discovery and the running client's handshake check it.
 
-- The interface only grows: optional additions let older adapters keep working.
-- A method missing from an older adapter means it cannot say, never that it found nothing.
-- A breaking change raises the lowest accepted version.
+- A mandatory function is an abstract method of `Ecosystem`: `detect` and `configure` (its overload with an extension
+  is a default that delegates).
+- The optional function `resolve` is `List<Finding> resolve(directory, home, findings)`, a default that throws
+  `FunctionNotSupported("resolve")`; the server answers `NotSupported(function)` for a function the describe does not
+  name, without calling the implementation. An empty list means no findings, not that resolving is unsupported.
+- A change that adds a function raises the contract's version.
 
 ### `Detect(directory, home)`
 
@@ -164,15 +172,41 @@ Do not execute a build file to learn what it would do.
 Three `RULES` keys carry what a first start's draft writes beside the image:
 
 - `repository.<name>`: a repository the tool reaches, its value the URL. Declared as a tool repository of that name
-  with its host in `egress`. The name matches `[A-Za-z0-9_-]` and is at most 64 characters. When a matching
-  `credential.<name>` is also found and the broker can hold the URL, the entry names that credential: the task
-  reaches the repository through its broker and `Configure` receives the broker's address. Once the draft is
-  accepted, starts call `Configure` for these repositories with this adapter's block.
+  with its host in `egress`. The name matches `[A-Za-z0-9_-]` and is at most 64 characters. A credential recorded
+  at the repository's address and path (with the same origin, port included) reads it, and the task reaches the
+  repository through its broker, to which `Configure` receives the address. Once the draft is accepted, starts
+  call `Configure` for these repositories with this adapter's block.
 - `extension.<key>`: a text value written under `extensions.<adapter>.<key>`, dots nesting, for this adapter's
   `Configure` to read (`extension.mirrorOf.corp` becomes `mirrorOf: {corp: ...}`).
-- `credential.<id>` (value is the id) beside `credential-kind.<id>`: `basic` (username and password),
-  `header:<Name>` (token in that header, the name only), or `unsupported`. Its note says what to store in the
-  Porelo-Vault. A value is never a secret.
+
+A key `credential.<id>` is not placed: a name alone stores nothing, and an adapter offers the credentials its tool's
+settings hold with `OfferedCredentials`.
+
+### `OfferedCredentials(directory, home)` and `OfferedSecret(directory, home, id)`
+
+Both are optional, named in the describe as `offered-credentials` and `offered-secret`, and asked only when a
+project file is made. `OfferedCredentials` reads the tool's own settings and answers `offers` and `notOffered`.
+An offer is one repository or mirror that holds a credential: `id` (the tool's own name for it, such as a Maven
+server id), `address` (the repository's or mirror's address with its path), `kind` (`basic` with its `login`, or
+`header` with its `header` name; the other field is `""`), `addressFrom` (`YOURS`, `MACHINE` or `CHECKOUT`: whose files name the
+address itself; Porelo offers nothing at an address only the checkout names, since a checkout may name any, and lists
+it as not offered), `file` and `line` (where the settings hold it, the file
+relative to the home), `origin` (`YOURS` the person's own settings, `MACHINE` the machine's, whose file may be
+absolute or `""`) and `typed`, true where the person types the secret: the tool keeps it encrypted with a
+password only the person knows, or takes it from the environment. Several offers may share an `id` at different
+addresses: one server serving several repositories with its one secret. `notOffered` lists each credential
+the settings hold that cannot be offered, with `id`, `reason` (in the adapter's words, never what the settings
+hold), `file`, `line` and `origin`. It answers no secret, opens no connection and writes nothing. Porelo turns
+each offer into a proposal to store a credential record of the person for the built-in adapter `packages` at that
+address and path, with the suggested id made from `id` (and, for each further offer of the same `id`, the
+address's host and a number where that is taken), shows the file and line in its question, and lists each
+`notOffered` one with its reason.
+
+`OfferedSecret` answers the plain secret of one server `id` (`value`, a password alone or a header's value) and
+is asked only after the person confirmed an offer of it, once however many offers share the id; Porelo stores it
+for each record. It writes it to the vault at once and never shows it, logs it or puts it on a command line. An id
+that is gone from the settings, that is `typed`, or that has no plain secret is answered with the error
+`OfferGone(id)`, which the draft says as "no longer in your settings".
 
 ### `Resolve(directory, home, findings)`
 
@@ -198,8 +232,8 @@ Additional rules:
 - **Timeouts:** Keep each request within 5 seconds (`EcosystemProtocol.RESOLVE_REQUEST_SECONDS`); Porelo waits 20
   seconds for the whole call (`RESOLVE_CALL_SECONDS`). Both are first figures, not yet measured. A value not looked
   up in time is `unknown`.
-- **Fallback:** An adapter that cannot say returns `MethodNotFound` (the default of `Ecosystem.resolve`). On
-  `MethodNotFound`, refusal, failure, or timeout, `Detect`'s findings stand, with a note naming what was asked and
+- **Fallback:** An adapter that cannot say leaves `resolve` out of its describe, and the default of
+  `Ecosystem.resolve` answers `NotSupported`. On `NotSupported`, refusal, failure, or timeout, `Detect`'s findings stand, with a note naming what was asked and
   never the adapter's own words.
 
 ### `Configure(repositories, extension)`

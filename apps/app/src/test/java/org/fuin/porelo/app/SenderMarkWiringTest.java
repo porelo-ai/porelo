@@ -151,7 +151,9 @@ class SenderMarkWiringTest {
                         .data()
                         .resolve("transports")
                         .resolve(TransportDirectory.PREFIX + "local"));
-        runner.answering("describe", "{\"scheme\":\"local\",\"shown\":true}");
+        runner.answering(
+                "describe",
+                "{" + TransportFixture.SERVICES + "\"scheme\":\"local\",\"shown\":true}");
         runner.answering(" send ", "{}");
         final Mailbox mailbox = new Mailbox(context.paths().messaging().mailbox("porelo-web_x"));
         mailbox.create();
@@ -208,7 +210,7 @@ class SenderMarkWiringTest {
         executable(filter);
         final Path transports = dir.resolve("transports");
         executable(transports.resolve(TransportDirectory.PREFIX + "local"));
-        runner.answering("describe", "{\"scheme\":\"local\"}");
+        runner.answering("describe", "{" + TransportFixture.SERVICES + "\"scheme\":\"local\"}");
         runner.answering(" send ", "{}");
         final Mailbox mailbox = new Mailbox(dir.resolve("mail").resolve("porelo-web_x"));
         mailbox.create();
@@ -485,7 +487,7 @@ class SenderMarkWiringTest {
         executable(filter);
         final Path transports = dir.resolve("transports");
         executable(transports.resolve(TransportDirectory.PREFIX + "local"));
-        runner.answering("describe", "{\"scheme\":\"local\"}");
+        runner.answering("describe", "{" + TransportFixture.SERVICES + "\"scheme\":\"local\"}");
         runner.answering(" send ", "{}");
         final Mailbox mailbox = releasedUnsigned(dir, "reviewer");
 
@@ -508,7 +510,7 @@ class SenderMarkWiringTest {
         executable(filter);
         final Path transports = dir.resolve("transports");
         executable(transports.resolve(TransportDirectory.PREFIX + "local"));
-        runner.answering("describe", "{\"scheme\":\"local\"}");
+        runner.answering("describe", "{" + TransportFixture.SERVICES + "\"scheme\":\"local\"}");
         runner.failing(" send ", 65, "no such peer");
         final Mailbox mailbox = releasedUnsigned(dir, "reviewer");
 

@@ -28,7 +28,7 @@ class EcosystemMainTest {
         assertThat(run("--limits", "services=2.0", "describe"))
                 .as("the mode after the line runs as without it")
                 .isZero();
-        assertThat(out.toString(StandardCharsets.UTF_8)).contains("\"ecosystem\"");
+        assertThat(out.toString(StandardCharsets.UTF_8)).contains("\"services\"");
 
         assertThat(run("--limits", "services=0", "describe")).isEqualTo(64);
         assertThat(err.toString(StandardCharsets.UTF_8))
@@ -39,22 +39,14 @@ class EcosystemMainTest {
     void describesItselfAsJson() {
         assertThat(run("describe")).isZero();
 
-        final Object said = Json.parse(out.toString(StandardCharsets.UTF_8));
+        final Object said = Json.parseExact(out.toString(StandardCharsets.UTF_8));
         assertThat(said)
                 .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.MAP)
-                .containsEntry("ecosystem", "fake");
-        assertThat(((Number) ((Map<?, ?>) said).get("protocolVersion")).intValue())
-                .isEqualTo(EcosystemProtocol.VERSION);
-    }
-
-    @Test
-    void describesItsOwnVersionBesideTheContractsVersion() {
-        assertThat(run("describe")).isZero();
-
-        assertThat(Json.parse(out.toString(StandardCharsets.UTF_8)))
-                .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.MAP)
-                .as("a person sees which release of an adapter answers")
-                .containsEntry("version", FakeEcosystem.VERSION);
+                .containsEntry("adapter", "fake");
+        assertThat(
+                        org.fuin.porelo.wire.adapter.AdapterDescription.parse(
+                                (Map<String, Object>) said, "fake"))
+                .isEqualTo(new FakeEcosystem().describe());
     }
 
     @Test
@@ -64,6 +56,18 @@ class EcosystemMainTest {
                     @Override
                     public String ecosystem() {
                         return "plain";
+                    }
+
+                    @Override
+                    public org.fuin.porelo.wire.adapter.AdapterDescription describe() {
+                        return org.fuin.porelo.wire.adapter.AdapterDescription.of(
+                                ecosystem(),
+                                java.util.List.of(),
+                                org.fuin.porelo.wire.adapter.AdapterDescription.Service.of(
+                                        EcosystemContracts.BUILD_TOOL,
+                                        java.util.List.of("basic", "header"),
+                                        "detect",
+                                        "configure"));
                     }
 
                     @Override

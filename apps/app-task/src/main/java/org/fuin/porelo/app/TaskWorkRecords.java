@@ -56,6 +56,9 @@ public record TaskWorkRecords(PoreloContext context) {
      */
     private static final String LOCK = ".lock";
 
+    /** What older records keep that the contract's task record no longer declares. */
+    private static final List<String> GONE = List.of("writeAs", "role", "reads");
+
     /**
      * Writes a new task's record.
      *
@@ -376,6 +379,7 @@ public record TaskWorkRecords(PoreloContext context) {
             if (record.get("work") instanceof Map<?, ?> pair) {
                 record.put("work", List.of(pair));
             }
+            answered(record);
             if (!file.getFileName().toString().contains(RETAINED)
                     && record.get("task") instanceof String task) {
                 live(record, task, holds);
@@ -389,6 +393,16 @@ public record TaskWorkRecords(PoreloContext context) {
                                         String.valueOf(record.get("startedAt")))
                         .thenComparing(record -> String.valueOf(record.get("task"))));
         return found;
+    }
+
+    /**
+     * Leaves out what an older record keeps and the contract's record no longer declares: the
+     * account a start named, the role and the reads. The stored file is not changed.
+     */
+    private static void answered(final Map<String, Object> record) {
+        for (final String gone : GONE) {
+            record.remove(gone);
+        }
     }
 
     /** Overlays what a task that is still there counts now: its totals and its held items. */
@@ -451,6 +465,7 @@ public record TaskWorkRecords(PoreloContext context) {
                         if (project.equals(record.get("project"))
                                 && task.equals(record.get("task"))
                                 && startedAt.equals(record.get("startedAt"))) {
+                            answered(record);
                             if (!file.getFileName().toString().contains(RETAINED)) {
                                 live(
                                         record,

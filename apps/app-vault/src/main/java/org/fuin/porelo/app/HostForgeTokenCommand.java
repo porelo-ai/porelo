@@ -14,9 +14,12 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
+import org.fuin.porelo.core.credential.Credential;
+import org.fuin.porelo.core.credential.CredentialNeed;
+import org.fuin.porelo.core.credential.CredentialRefusal;
+import org.fuin.porelo.core.credential.NoCredential;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
-import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.vault.VaultException;
 import org.fuin.porelo.vault.VaultFile;
 import org.fuin.porelo.wire.RootOwnedFile;
@@ -29,7 +32,8 @@ import picocli.CommandLine.Spec;
 
 /**
  * Mints a fresh forge token for this person on a host through {@code sudo -n /usr/sbin/porelo-host
- * forge issue-token} and stores it in this account's vault under {@code <forge>.person}.
+ * forge issue-token} and stores it in this account's vault as a credential held by the person at
+ * the host's forge instance.
  *
  * <p><strong>The token never touches a command line, log or exception message.</strong> It is read
  * from the child process's standard output as one bounded line and written straight into the vault,
@@ -40,8 +44,8 @@ import picocli.CommandLine.Spec;
         mixinStandardHelpOptions = true,
         exitCodeOnInvalidInput = 64,
         description =
-                "Mints this person's forge token on the host and stores it in the vault under"
-                        + " <forge>.person.")
+                "Mints this person's forge token on the host and stores it in the vault as a"
+                        + " credential held by the person at the host's forge.")
 public class HostForgeTokenCommand implements Callable<Integer>, PoreloFactory.ContextAware {
 
     /** The root-owned host program, invoked by this absolute path only. */
@@ -54,6 +58,7 @@ public class HostForgeTokenCommand implements Callable<Integer>, PoreloFactory.C
     static final int VAULT_SHUT = 77;
 
     private static final Pattern TOKEN_LINE = Pattern.compile("^[0-9a-f]{40}$");
+    private static final int TOKEN_LENGTH = 40;
 
     @Option(names = "--if-forge", description = "Does nothing when this host runs no local forge.")
     private boolean ifForge;
@@ -80,6 +85,12 @@ public class HostForgeTokenCommand implements Callable<Integer>, PoreloFactory.C
     /** Whether a terminal is present to ask a passphrase on; another check only in a test. */
     BooleanSupplier terminal = Offer::atTerminal;
 
+    /**
+     * Declares the credential and stores its value; asked nothing of the forge, as the token was
+     * minted a moment ago. Another only in a test.
+     */
+    Function<PoreloContext, CredentialDeclarations> declarations = HostForgeTokenCommand::declaring;
+
     /** A gathered transfer keeps the issued token even when its vault update fails. */
     java.util.function.Consumer<String> received = secret -> {};
 
@@ -98,8 +109,8 @@ public class HostForgeTokenCommand implements Callable<Integer>, PoreloFactory.C
         if (read != null && ifForge && read.accounts() <= 1 && read.account().isEmpty()) {
             return 0;
         }
-        // The token is the forge's own, so its port is not needed here.
-        final String refused = HostForgeSettings.refusal(read, forgeConf, false);
+        // The token is declared at the forge's instance on this host, so its port is needed.
+        final String refused = HostForgeSettings.refusal(read, forgeConf, true);
         if (refused != null) {
             err.println("porelo: " + refused);
             err.flush();
@@ -180,6 +191,24 @@ public class HostForgeTokenCommand implements Callable<Integer>, PoreloFactory.C
             Path sudo,
             Optional<VaultFile.Opener> opener,
             PrintWriter err) {
+        // Before the token is minted, which revokes the one in use: a record that cannot be kept
+        // (two credentials answering, the vault shut) refuses here and rotates nothing.
+        try {
+            declarations
+                    .apply(context)
+                    .store(personRecord(settings), "0".repeat(TOKEN_LENGTH), true);
+        } catch (final VaultException | IOException ex) {
+            err.println("porelo: the vault refused the person's forge token; unlock it and retry");
+            err.flush();
+            return 65;
+        } catch (final CredentialRefusal ex) {
+            err.println(
+                    "porelo: the person's forge token would be refused as a credential: "
+                            + ex.getMessage()
+                            + "; nothing was rotated");
+            err.flush();
+            return 65;
+        }
         final CommandResult issued;
         try {
             issued =
@@ -230,21 +259,71 @@ public class HostForgeTokenCommand implements Callable<Integer>, PoreloFactory.C
             err.flush();
             return 69;
         }
-        final String entryName = settings.personEntry();
         received.accept(secret);
         try {
-            context.vault()
-                    .update(
-                            opener.get(),
-                            entries ->
-                                    VaultPutting.replace(
-                                            entries, entryName, VaultEntry.of(secret)));
-        } catch (final VaultException ex) {
+            final CredentialDeclarations.Stored stored =
+                    declarations.apply(context).store(personRecord(settings), secret, false);
+            if (!"READY".equals(stored.outcome())) {
+                err.println(
+                        "porelo: the person's forge token was not stored ("
+                                + stored.detail()
+                                + "); fix that and retry");
+                err.flush();
+                return 65;
+            }
+        } catch (final VaultException | IOException ex) {
             err.println("porelo: the vault refused the person's forge token; unlock it and retry");
+            err.flush();
+            return 65;
+        } catch (final CredentialRefusal ex) {
+            err.println(
+                    "porelo: the person's forge token was refused as a credential: "
+                            + ex.getMessage());
             err.flush();
             return 65;
         }
         return 0;
+    }
+
+    /**
+     * The record the person's token at the host's forge is kept as: the one that already answers
+     * what the person's use of the forge needs, else a new one for the whole instance, held by the
+     * person. Replacing a record keeps its id, so nothing that names it changes.
+     */
+    private Credential personRecord(final HostForgeSettings settings) {
+        final Credential.Account account =
+                settings.account().isBlank()
+                        ? null
+                        : new Credential.Account(null, settings.account());
+        final CredentialNeed need = settings.personNeed("review", "read");
+        try {
+            final Credential held =
+                    new NeedCredentials(context).answerKinds(need, java.util.Set.of("token"));
+            if (held.exception() == null && held.source() == Credential.Source.VAULT) {
+                return held.account() == null && account != null
+                        ? held.withAccount(account, false)
+                        : held;
+            }
+        } catch (final NoCredential none) {
+            // None yet: one is declared below.
+        }
+        return new Credential(
+                settings.personId(),
+                settings.instance(),
+                null,
+                NeedCredentials.PERSON,
+                account,
+                "token",
+                java.util.Map.of(),
+                java.util.Map.of(),
+                Credential.Source.VAULT,
+                null,
+                null,
+                false);
+    }
+
+    static CredentialDeclarations declaring(final PoreloContext context) {
+        return new CredentialDeclarations(context, (record, value) -> null);
     }
 
     private boolean missingPlain(final Path file) {

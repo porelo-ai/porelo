@@ -1,86 +1,137 @@
 package org.fuin.porelo.app;
 
 import java.io.PrintWriter;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.core.credential.Credential;
-import org.fuin.porelo.core.credential.CredentialRegistry;
+import org.fuin.porelo.core.credential.CredentialException;
+import org.fuin.porelo.core.credential.CredentialRefusal;
+import org.fuin.porelo.vault.VaultException;
+import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Option;
-import picocli.CommandLine.Parameters;
 import picocli.CommandLine.Spec;
 
 /**
- * Records what a destination wants, without ever holding the value.
+ * Records a credential: which instance it is for, whose it is, and what it is, bound to its secret.
  *
- * <p>The value is typed separately - {@code vault put} for one this machine keeps, and nothing at
- * all for a key or a token that is already somewhere. That split is deliberate: it is what lets an
- * interface write this record over a socket no secret may cross.
+ * <p>The secret is read on standard input, never from the command line: it would stay in the shell
+ * history and in the process list. The instance is asked whose the credential is before anything is
+ * written, and the record and the secret are stored in one vault update, so a refused account
+ * leaves nothing behind.
  */
 @Command(
         name = "declare",
         mixinStandardHelpOptions = true,
-        description = "Records what a destination wants and where its value lives.")
+        description =
+                "Records a credential - its instance, holder and account - and stores its secret"
+                        + " from standard input.")
 public class CredentialsDeclareCommand implements Callable<Integer>, PoreloFactory.ContextAware {
 
-    @Parameters(
-            index = "0",
-            paramLabel = "<match>",
+    private static final int USAGE = 64;
+    private static final int REFUSED = 65;
+    private static final int FAILED = 70;
+
+    @Option(
+            names = "--id",
+            paramLabel = "<id>",
+            required = true,
             description =
-                    "The destinations this covers: a URL or its start, such as"
-                            + " 'https://gitlab.example/acme/'. The longest match wins.")
-    private String match;
+                    "The record's own name, [a-z][a-z0-9-]{0,62}. The same id again replaces its"
+                            + " record.")
+    private String id;
+
+    @Option(
+            names = "--instance",
+            paramLabel = "<adapter@address>",
+            required = true,
+            description =
+                    "Where it is used: the adapter and the instance's address, with a path below"
+                            + " it for a part, such as github@https://github.com/ or"
+                            + " github@https://github.com/acme/. Porelo's own git is 'git'.")
+    private String instance;
+
+    @Option(
+            names = "--service",
+            paramLabel = "<service[:functions]>",
+            description =
+                    "Narrow it to one service, and with a comma-separated list to some of its"
+                            + " functions. Absent: every service of the instance.")
+    private @Nullable String service;
+
+    @Option(
+            names = "--holder",
+            paramLabel = "<kind[:identity]>",
+            required = true,
+            description =
+                    "Whose it is: PERSON, HOST, ORGANIZATION, TASK:<task id> or"
+                            + " PROJECT:<project name>.")
+    private String holder;
+
+    @Option(
+            names = "--account",
+            paramLabel = "<login>",
+            description =
+                    "The login on the instance it must act as. The instance is asked whose the"
+                            + " credential is, and a different login refuses it.")
+    private @Nullable String account;
 
     @Option(
             names = "--kind",
             paramLabel = "<kind>",
             required = true,
             description =
-                    "ssh-key, token, basic or oauth. Said rather than guessed: https may be"
-                            + " either a token or a username and password.")
+                    "As the adapter spells it: token, ssh-key, basic, header, ... Said rather than"
+                            + " guessed.")
     private String kind;
 
     @Option(
-            names = "--vault",
-            paramLabel = "<entry>",
-            description = "Keep the value in this machine's vault, under this name.")
-    private @Nullable String vaultEntry;
+            names = "--parameter",
+            paramLabel = "<name=value>",
+            description = "A value of the kind that is not secret. Repeatable.")
+    private Map<String, String> parameters = new LinkedHashMap<>();
 
     @Option(
-            names = "--file",
+            names = "--source",
+            paramLabel = "<source>",
+            description =
+                    "Where the secret lives: vault (read from standard input and kept encrypted),"
+                            + " file, environment or agent. Default: vault.")
+    private String source = "vault";
+
+    @Option(
+            names = "--location",
+            paramLabel = "<location>",
+            description =
+                    "For file the path, for environment the variable, for agent one SHA256"
+                            + " fingerprint or public key line.")
+    private @Nullable String location;
+
+    @Option(
+            names = "--expires",
+            paramLabel = "<instant>",
+            description = "When the secret stops working, RFC 3339.")
+    private @Nullable String expires;
+
+    @Option(
+            names = "--from-file",
             paramLabel = "<path>",
             description =
-                    "Use a file that is already here, such as ~/.ssh/id_ed25519. Nothing is"
-                            + " copied, and this machine does not protect it.")
-    private @Nullable String file;
+                    "Read the secret from this file instead of standard input, such as an ssh key"
+                            + " that is already here. Only with the vault as the source.")
+    private @Nullable String fromFile;
 
     @Option(
-            names = "--env",
-            paramLabel = "<variable>",
-            description = "Use a value already in the environment. Not protected here either.")
-    private @Nullable String variable;
-
-    @Option(
-            names = "--agent",
-            description = "Use the ssh-agent this account already runs. Nothing is read or kept.")
-    private boolean agent;
-
-    @Option(names = "--key", description = "One agent key: SHA256 fingerprint or public key line.")
-    private @Nullable String agentKey;
-
-    @Option(
-            names = "--user",
-            paramLabel = "<name>",
-            description = "Username, for 'basic' and for a token that needs one.")
-    private @Nullable String user;
-
-    @Option(
-            names = "--purpose",
-            paramLabel = "<what>",
-            description = "What it may be used for. Default: ${DEFAULT-VALUE}")
-    private String purpose = Credential.ANY;
+            names = "--json",
+            description =
+                    "Answer with one JSON object on standard output. A refusal exits non-zero"
+                            + " with {\"outcome\",\"detail\"} there. No secret is ever printed.")
+    private boolean json;
 
     @Spec private CommandSpec spec;
 
@@ -95,113 +146,196 @@ public class CredentialsDeclareCommand implements Callable<Integer>, PoreloFacto
     public Integer call() {
         final PrintWriter out = spec.commandLine().getOut();
         final PrintWriter err = spec.commandLine().getErr();
-
-        final int said =
-                (vaultEntry == null ? 0 : 1)
-                        + (file == null ? 0 : 1)
-                        + (variable == null ? 0 : 1)
-                        + (agent ? 1 : 0);
-        if (said != 1) {
-            err.println(
-                    "porelo: say exactly one of --vault, --file, --env or --agent - where the"
-                            + " value lives is the one thing this record is for.");
-            err.flush();
-            return 64;
-        }
-        final Credential.Kind chosen;
+        final Credential given;
         try {
-            chosen =
-                    Credential.Kind.valueOf(
-                            kind.strip().toUpperCase(Locale.ROOT).replace('-', '_'));
-        } catch (final IllegalArgumentException ex) {
-            err.println("porelo: '" + kind + "' is not a kind: ssh-key, token, basic or oauth");
-            err.flush();
-            return 64;
-        }
-        if (agent && chosen != Credential.Kind.SSH_KEY) {
-            err.println(
-                    "porelo: an ssh-agent answers with a key, so --agent goes with"
-                            + " --kind ssh-key");
-            err.flush();
-            return 64;
-        }
-        if (agentKey != null && !agent) {
-            err.println("porelo: --key goes with --agent");
-            return 64;
-        }
-        final Credential.Source source =
-                agent
-                        ? Credential.Source.AGENT
-                        : file != null
-                                ? Credential.Source.FILE
-                                : variable != null
-                                        ? Credential.Source.ENVIRONMENT
-                                        : Credential.Source.VAULT;
-        // Blank rather than refused: a vault record with no name means "you name it", the same as
-        // over the socket, and it is named from the destination below.
-        final String id;
-        try {
-            id =
-                    agent
-                            ? agentKey == null ? "" : AgentPublicKeys.select(context, agentKey)
-                            : file != null
-                                    ? file
-                                    : variable != null
-                                            ? variable
-                                            : vaultEntry == null ? "" : vaultEntry;
-        } catch (final org.fuin.porelo.core.credential.CredentialException ex) {
+            given = given();
+        } catch (final CredentialRefusal ex) {
+            return refused(out, err, ex.outcome(), String.valueOf(ex.getMessage()), null, null);
+        } catch (final CredentialException | IllegalArgumentException ex) {
             err.println("porelo: " + ex.getMessage());
             err.flush();
-            return 70;
+            return USAGE;
         }
-        final Credential credential;
         try {
-            credential =
-                    CredentialDeclarations.named(
-                            new Credential(
-                                    id,
-                                    chosen,
-                                    CredentialRegistry.normalise(match),
-                                    user,
-                                    purpose,
-                                    source));
-            new CredentialDeclarations(context).declare(credential);
-        } catch (final org.fuin.porelo.core.credential.CredentialException ex) {
+            final CredentialDeclarations declarations = new CredentialDeclarations(context);
+            final Object secret = given.source() == Credential.Source.VAULT ? secret(given) : null;
+            final CredentialDeclarations.Stored stored = declarations.store(given, secret, false);
+            if (!stored.recorded()) {
+                if (!json && !stored.storeCommand().isEmpty()) {
+                    err.println("porelo: run first: " + String.join(" ", stored.storeCommand()));
+                }
+                return refused(out, err, stored.outcome(), stored.detail(), null, null);
+            }
+            report(out, stored);
+            return 0;
+        } catch (final CredentialRefusal ex) {
+            return refused(
+                    out,
+                    err,
+                    ex.outcome(),
+                    String.valueOf(ex.getMessage()),
+                    ex.collidesWith(),
+                    ex.identity());
+        } catch (final VaultException ex) {
             err.println("porelo: " + ex.getMessage());
             err.flush();
-            return 64;
+            return FAILED;
         } catch (final java.io.IOException ex) {
             err.println("porelo: cannot write the record: " + ex.getMessage());
             err.flush();
-            return 70;
+            return FAILED;
         }
-        // From the record, not from what was typed: when nobody gave a name, one was chosen here
-        // and this is where a person sees it. Reading it off the typed value printed "from vault"
-        // with no name, while the line below named it - two answers to "what is it called".
-        out.println(
-                "declared   "
-                        + credential.match()
-                        + "  "
-                        + chosen.name()
-                        + "  from "
-                        + source.name().toLowerCase(Locale.ROOT)
-                        + (credential.id().isEmpty() ? "" : " '" + credential.id() + "'"));
-        if (!credential.protectedHere()) {
-            out.println(
-                    "           this machine does not protect it - it is as safe as what"
-                            + " holds it");
+    }
+
+    private Credential given() {
+        final Credential.Source chosen;
+        try {
+            chosen = Credential.Source.valueOf(source.strip().toUpperCase(Locale.ROOT));
+        } catch (final IllegalArgumentException ex) {
+            throw new CredentialException("--source is vault, file, environment or agent");
         }
-        // Only when there is nothing to use yet. Telling somebody to store a value they already
-        // stored reads as though the declaration had not taken.
-        final CredentialDeclarations.Check check =
-                new CredentialDeclarations(context).check(match, purpose);
-        if (check.outcome() != CredentialDeclarations.Outcome.READY) {
-            out.println("           " + check.detail());
-            if (!check.storeCommand().isEmpty()) {
-                out.println("           " + check.storeCommand());
+        if (chosen == Credential.Source.AGENT
+                && location != null
+                && !location.isBlank()
+                && !location.startsWith("SHA256:")
+                && !location.startsWith("ssh-")
+                && !location.startsWith("ecdsa-")
+                && !location.startsWith("sk-")) {
+            // The value is not repeated: a mistyped location may be a secret.
+            throw new CredentialRefusal(
+                    "KEY_REFUSED",
+                    "--location for an agent key is a SHA256 fingerprint or a public key line");
+        }
+        if (chosen == Credential.Source.ENVIRONMENT
+                && (location == null || !location.matches("[A-Za-z_][A-Za-z0-9_]*"))) {
+            throw new CredentialException(
+                    "--location for an environment source is the name of a variable");
+        }
+        if (fromFile != null && chosen != Credential.Source.VAULT) {
+            throw new CredentialException("--from-file goes only with --source vault");
+        }
+        Credential.Scope scope = null;
+        if (service != null) {
+            final int colon = service.indexOf(':');
+            scope =
+                    colon < 0
+                            ? new Credential.Scope(service, List.of())
+                            : new Credential.Scope(
+                                    service.substring(0, colon),
+                                    List.of(service.substring(colon + 1).split(",")));
+        }
+        return new Credential(
+                id,
+                Credential.Instance.parse(instance),
+                scope,
+                Credential.Holder.parse(holder),
+                account == null ? null : new Credential.Account(null, account),
+                kind,
+                parameters,
+                Map.of(),
+                chosen,
+                location,
+                expires,
+                false);
+    }
+
+    /** Reads the secret, a private key checked by reading it back first. */
+    private @Nullable String secret(final Credential credential) throws java.io.IOException {
+        if (fromFile != null) {
+            if (fromFile.endsWith(".pub")) {
+                throw new CredentialRefusal(
+                        "KEY_REFUSED", fromFile + " is a public key; name its private half");
             }
+            final String content;
+            try {
+                content = java.nio.file.Files.readString(java.nio.file.Path.of(fromFile));
+            } catch (java.io.IOException | RuntimeException ex) {
+                throw new VaultException("cannot read the file named by --from-file: " + fromFile);
+            }
+            return checked(credential, VaultPutting.fileValue(content, credential.kind()));
+        }
+        final java.io.Console console = System.console();
+        if (context.input().terminal() && (console == null || !console.isTerminal())) {
+            throw new VaultException(
+                    "no console can hide the secret; pipe it on standard input to porelo"
+                            + " credentials declare");
+        }
+        final String value =
+                VaultPutCommand.valueFrom(
+                        credential.id(),
+                        context.input().terminal() && console != null
+                                ? VaultPutCommand.Typing.of(console)
+                                : null,
+                        context.input().stream(),
+                        credential.kind(),
+                        context.runner());
+        return value.isEmpty() ? null : checked(credential, value);
+    }
+
+    private @Nullable String checked(final Credential credential, final String value) {
+        if (!"ssh-key".equals(credential.kind())) {
+            return value.isEmpty() ? null : value;
+        }
+        return VaultPutting.checkedKey(
+                        VaultPutting.converted(context.runner(), value, read -> {}),
+                        credential.id())
+                .value();
+    }
+
+    private void report(final PrintWriter out, final CredentialDeclarations.Stored stored) {
+        final Credential record = stored.record();
+        if (json) {
+            final Map<String, Object> said = new LinkedHashMap<>();
+            said.put("id", record.id());
+            said.put("stored", true);
+            said.put("replaced", stored.replaced());
+            said.put("confirmed", record.confirmed());
+            if (record.account() != null) {
+                said.put("account", record.account().asMap());
+            }
+            out.println(Json.write(said));
+            out.flush();
+            return;
+        }
+        out.println(
+                (stored.replaced() ? "replaced   " : "declared   ")
+                        + CredentialLine.of(record)
+                        + "  "
+                        + CredentialLine.confirmation(record));
+        if (!record.confirmed()) {
+            out.println(
+                    "           the instance did not say whose it is, so the account is as named");
+        }
+        if (!record.protectedHere()) {
+            out.println(
+                    "           this machine does not protect it - it is as safe as what holds it");
         }
         out.flush();
-        return 0;
+    }
+
+    private int refused(
+            final PrintWriter out,
+            final PrintWriter err,
+            final String outcome,
+            final String detail,
+            final @Nullable String collidesWith,
+            final @Nullable String identity) {
+        if (json) {
+            final Map<String, Object> said = new LinkedHashMap<>();
+            said.put("outcome", outcome);
+            said.put("detail", detail);
+            if (collidesWith != null) {
+                said.put("collidesWith", collidesWith);
+            }
+            if (identity != null) {
+                said.put("identity", identity);
+            }
+            out.println(Json.write(said));
+            out.flush();
+        } else {
+            err.println("porelo: " + outcome + ": " + detail);
+            err.flush();
+        }
+        return REFUSED;
     }
 }

@@ -137,10 +137,10 @@ class FollowGitTrustTest {
         final String url = "https://forge.example/r.git";
         final Path token = Files.writeString(dir.resolve("token"), "test-token");
         new CredentialDeclarations(context)
-                .declare(
-                        new Credential(
+                .recordOnly(
+                        TestCredentials.of(
                                 token.toString(),
-                                Credential.Kind.TOKEN,
+                                "token",
                                 "https://forge.example",
                                 null,
                                 "git",
@@ -199,7 +199,7 @@ class FollowGitTrustTest {
                     case "environment" -> "PATH";
                     case "environment-missing" -> "PORELO_TEST_ABSENT_TOKEN";
                     case "file-missing" -> dir.resolve("missing-token").toString();
-                    default -> "git.token.forge.example";
+                    default -> "forge-token";
                 };
         final Credential.Source origin =
                 source.startsWith("environment")
@@ -216,6 +216,8 @@ class FollowGitTrustTest {
                     org.fuin.porelo.vault.KernelKeyring.available(),
                     "no kernel keyring here: libkeyutils is missing or the kernel refuses it");
         }
+        final Credential offered =
+                TestCredentials.of(id, "token", "https://forge.example", null, "git", origin);
         try {
             if (source.startsWith("vault-") && !source.equals("vault-missing")) {
                 context =
@@ -224,22 +226,17 @@ class FollowGitTrustTest {
                                         source.equals("vault-typed")
                                                 ? "test-passphrase".toCharArray()
                                                 : null);
+                // The secret is stored as a record's own, bound to its fields.
                 context.vault()
                         .write(
-                                Map.of(id, org.fuin.porelo.vault.VaultEntry.of("test-token")),
+                                Map.of(
+                                        offered.vaultName(),
+                                        CredentialSecrets.bind(offered, "test-token")),
                                 "test-passphrase".toCharArray());
                 if (source.equals("vault-token")) {
                     keyring.store("test-passphrase".toCharArray());
                 }
             }
-            final Credential offered =
-                    new Credential(
-                            id,
-                            Credential.Kind.TOKEN,
-                            "https://forge.example",
-                            null,
-                            "git",
-                            origin);
             try (FollowCredential credential =
                     FollowCredential.open(
                             context, "https://forge.example/r.git", "test", "git", offered)) {

@@ -195,7 +195,8 @@ public final class AgentEnding {
                         }
                         return lastEnd(installed::ended, fromEnd);
                     } catch (RuntimeException ex) {
-                        // An agent that cannot be asked says nothing about its end, as before.
+                        // An agent that cannot be asked, or leaves out the function ended, says
+                        // nothing about its end.
                         return null;
                     }
                 },

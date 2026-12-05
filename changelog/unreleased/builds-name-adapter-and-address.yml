@@ -1,0 +1,2 @@
+title: "A project's `builds` section names `adapter` (as `porelo forge list` shows it) and the instance's `address` in place of `forge`; a file still naming `builds.forge` is refused by name. An optional `credential` names a credential by its id, and an `api` at another host than the address is refused, whatever credential is named; a host writes `adapter` and `address` into the project files it follows and no credential"
+type: changed

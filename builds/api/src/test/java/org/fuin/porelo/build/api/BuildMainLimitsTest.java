@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import org.fuin.porelo.wire.LimitFactors;
+import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.junit.jupiter.api.Test;
 
 /** Tests for how a build reader takes {@code --limits} before its mode. */
@@ -24,8 +25,8 @@ class BuildMainLimitsTest {
         return BuildMain.execute(
                 new BuildReader() {
                     @Override
-                    public String forge() {
-                        return reader.forge();
+                    public AdapterDescription describe() {
+                        return reader.describe();
                     }
 
                     @Override
@@ -54,7 +55,7 @@ class BuildMainLimitsTest {
     void theLineBeforeTheModeReachesTheReaderAndABadOneEndsWithSixtyFour() {
         assertThat(run("--limits", "machines=3", "describe")).isZero();
         assertThat(handed).containsExactly(LimitFactors.parse("machines=3.0"));
-        assertThat(out.toString(StandardCharsets.UTF_8)).contains("\"forge\"");
+        assertThat(out.toString(StandardCharsets.UTF_8)).contains("\"adapter\":\"fake\"");
 
         assertThat(run("--limits", "machines=3,machines=4", "describe")).isEqualTo(64);
         assertThat(err.toString(StandardCharsets.UTF_8))

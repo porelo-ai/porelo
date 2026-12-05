@@ -1,0 +1,18 @@
+package org.fuin.porelo.daemon;
+
+/** The common members a transport stand-in's describe carries: every function of the contract. */
+final class TransportFixture {
+
+    /** A describe's common members, to be followed by the transport's own members. */
+    static final String SERVICES =
+            "\"adapter\":\"example\",\"services\":[{\"name\":\"transport\",\"contract\":\"Transport\","
+                    + "\"version\":1,\"functions\":[\"send\",\"poll\",\"receipt\",\"read\",\"setup\",\"enroll\",\"retire\",\"join\",\"part\",\"members\",\"clear\",\"settings\",\"admit\",\"dismiss\"],\"credentialKinds\":[\"token\"]}],";
+
+    /** The same, for a stand-in program of shell, which names itself after its own file. */
+    static final String SCRIPT_SERVICES =
+            SERVICES.replace(
+                    "\"adapter\":\"example\"",
+                    "\"adapter\":\"'\"${0##*porelo-message-transport-}\"'\"");
+
+    private TransportFixture() {}
+}

@@ -99,21 +99,9 @@ public class OrgHostRefreshCommand implements Callable<Integer>, PoreloFactory.C
             // The card first, read as every organization command reads it: the token is taken out
             // of the vault only for the one process it goes to.
             final Organization.Card card = card(machine);
-            token =
-                    OrganizationAccess.forgeToken(
-                            held.orElseThrow(),
-                            machine.credentialRegistry(),
-                            machine.environment(),
-                            address);
+            token = OrganizationAccess.adminToken(machine, address);
             if (token == null) {
-                return report(
-                        69,
-                        "no token for the organization's forge; store it with porelo vault put central-forge, then declare it with porelo credentials declare "
-                                + address.forge()
-                                + "/"
-                                + address.organization()
-                                + "/ --kind token --vault central-forge",
-                        null);
+                return report(69, OrganizationAccess.adminMissing(address), null);
             }
             if (token.length() > 65536 || !token.matches("[!-~]+")) {
                 return report(

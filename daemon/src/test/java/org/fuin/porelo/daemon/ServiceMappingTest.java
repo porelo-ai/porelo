@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.BackupDeleting;
 import org.fuin.porelo.app.CredentialDeclaring;
@@ -218,19 +217,41 @@ class ServiceMappingTest {
 
     private static CredentialDeclaring.Result declaration(boolean recorded) {
         return new CredentialDeclaring.Result(
-                null, "READY", "porelo vault put token", "", "the detail", false, recorded);
+                new org.fuin.porelo.core.credential.Credential(
+                        "forge",
+                        org.fuin.porelo.core.credential.Credential.Instance.at(
+                                "git", "https://forge.example.org/"),
+                        null,
+                        new org.fuin.porelo.core.credential.Credential.Holder("PERSON", null),
+                        null,
+                        "token",
+                        Map.of(),
+                        Map.of(),
+                        org.fuin.porelo.core.credential.Credential.Source.VAULT,
+                        null,
+                        null,
+                        false),
+                "READY",
+                "porelo credentials declare --id forge --instance git@https://forge.example.org/"
+                        + " --holder PERSON --kind token",
+                "",
+                "the detail",
+                false,
+                recorded,
+                null);
     }
 
     @Test
-    void theOutcomeIsAnsweredOnlyWhileNothingWasRecorded() {
-        assertThat(VaultMethods.declared(context(), declaration(false)))
-                .as("a dry run says what would be found")
+    void aDeclarationIsAnsweredWithItsRecordItsOutcomeAndTheCommandThatStoresIt() {
+        final Map<String, Object> answer = VaultMethods.declared(context(), declaration(false));
+        assertThat(answer)
                 .containsEntry("outcome", "READY")
                 .containsEntry("recorded", false)
-                .containsEntry("storeCommand", List.of("porelo", "vault", "put", "token"));
+                .containsEntry("storeStdin", "the secret alone");
+        assertThat(answer.get("storeCommand"))
+                .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.LIST)
+                .startsWith("porelo", "credentials", "declare");
         assertThat(VaultMethods.declared(context(), declaration(true)))
-                .as("a recorded declaration has no outcome to say")
-                .doesNotContainKey("outcome")
                 .containsEntry("recorded", true)
                 .containsEntry("detail", "the detail");
     }

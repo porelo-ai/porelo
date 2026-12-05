@@ -35,9 +35,9 @@ class CredentialPushTest {
     }
 
     private org.fuin.porelo.core.credential.Credential agentCredential(String key) {
-        return new org.fuin.porelo.core.credential.Credential(
+        return TestCredentials.of(
                 key,
-                org.fuin.porelo.core.credential.Credential.Kind.SSH_KEY,
+                "ssh-key",
                 "ssh://forge.example/team/repo.git",
                 null,
                 "git",
@@ -50,7 +50,7 @@ class CredentialPushTest {
         // A concurrent credential edit must not make a forward authenticate as another account.
         final PoreloContext context = isolated(dir, new FakeCommandRunner());
         final var declarations = new CredentialDeclarations(context);
-        declarations.declare(agentCredential(PUBLIC_KEY));
+        declarations.recordOnly(agentCredential(PUBLIC_KEY));
         final var credentials =
                 new VaultGitCredentials(
                         context,
@@ -58,7 +58,7 @@ class CredentialPushTest {
                         () -> {
                             final var snapshot = context.credentialRegistry();
                             try {
-                                declarations.declare(agentCredential(""));
+                                declarations.recordOnly(agentCredential(""));
                             } catch (java.io.IOException ex) {
                                 throw new java.io.UncheckedIOException(ex);
                             }
@@ -76,7 +76,7 @@ class CredentialPushTest {
         // An unavailable key still needs the chooser's identity metadata and next action.
         final PoreloContext context =
                 isolated(dir, new FakeCommandRunner().answering("ssh-add -L", PUBLIC_KEY));
-        new CredentialDeclarations(context).declare(agentCredential("SHA256:missing"));
+        new CredentialDeclarations(context).recordOnly(agentCredential("SHA256:missing"));
         org.assertj.core.api.Assertions.assertThatThrownBy(
                         () -> new VaultGitCredentials(context, "test").forPush(ADDRESS))
                 .as("key selection failure reaches both interfaces as the same named refusal")
@@ -118,7 +118,7 @@ class CredentialPushTest {
     void aSignedRefusalNeverSuggestsARemovedScratchCheckout(@TempDir Path dir) throws Exception {
         // Signed approval deletes its scratch checkout before returning its refusal.
         final PoreloContext context = isolated(dir, new FakeCommandRunner());
-        new CredentialDeclarations(context).declare(agentCredential(PUBLIC_KEY));
+        new CredentialDeclarations(context).recordOnly(agentCredential(PUBLIC_KEY));
         final Path scratch = java.nio.file.Files.createDirectory(dir.resolve("scratch"));
         final var command =
                 org.fuin.porelo.core.process.Command.of(
@@ -163,10 +163,10 @@ class CredentialPushTest {
                                 dir.resolve("bin")),
                         args -> 0);
         new CredentialDeclarations(context)
-                .declare(
-                        new org.fuin.porelo.core.credential.Credential(
+                .recordOnly(
+                        TestCredentials.of(
                                 key,
-                                org.fuin.porelo.core.credential.Credential.Kind.SSH_KEY,
+                                "ssh-key",
                                 "ssh://forge.example/team/repo.git",
                                 null,
                                 "git",
@@ -221,10 +221,10 @@ class CredentialPushTest {
         java.nio.file.Files.writeString(token, "not-a-real-token\n");
         final PoreloContext context = isolated(dir, new FakeCommandRunner());
         new CredentialDeclarations(context)
-                .declare(
-                        new org.fuin.porelo.core.credential.Credential(
+                .recordOnly(
+                        TestCredentials.of(
                                 token.toString(),
-                                org.fuin.porelo.core.credential.Credential.Kind.TOKEN,
+                                "token",
                                 "https://forge.example/team/repo.git",
                                 null,
                                 "git",
@@ -242,10 +242,11 @@ class CredentialPushTest {
                 .containsEntry("fingerprint", "");
         assertThat(details.get("command"))
                 .as("an action a person can take: the token is replaced where it is declared")
-                .isEqualTo(java.util.List.of("porelo", "credentials", "list"));
+                .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.LIST)
+                .startsWith("porelo", "credentials", "declare");
         assertThat(refusal.getMessage())
                 .as("what may be wrong with a token, without claiming which")
-                .contains("expired, revoked or missing access", "porelo' 'credentials' 'list")
+                .contains("expired, revoked or missing access", "porelo' 'credentials' 'declare")
                 .doesNotContain(
                         "echoed-private-value", "public half", "exit code", "git --git-dir");
     }
@@ -330,10 +331,10 @@ class CredentialPushTest {
                         new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),
                         args -> 0);
         new CredentialDeclarations(context)
-                .declare(
-                        new org.fuin.porelo.core.credential.Credential(
+                .recordOnly(
+                        TestCredentials.of(
                                 dir.resolve("absent-key").toString(),
-                                org.fuin.porelo.core.credential.Credential.Kind.SSH_KEY,
+                                "ssh-key",
                                 "ssh://forge.example/team/repo.git",
                                 null,
                                 "git",
@@ -406,18 +407,18 @@ class CredentialPushTest {
                                 dir.resolve("bin")),
                         args -> 0);
         new CredentialDeclarations(context)
-                .declare(
-                        new org.fuin.porelo.core.credential.Credential(
+                .recordOnly(
+                        TestCredentials.of(
                                 publicKey,
-                                org.fuin.porelo.core.credential.Credential.Kind.SSH_KEY,
+                                "ssh-key",
                                 "ssh://forge.example/team/repo.git",
                                 null,
                                 "git",
                                 org.fuin.porelo.core.credential.Credential.Source.AGENT));
         assertThat(
-                        context.credentialRegistry()
-                                .forUrl("git", "git@forge.example:team/repo.git")
-                                .id())
+                        new NeedCredentials(context)
+                                .git("git@forge.example:team/repo.git", null)
+                                .location())
                 .as("the exact public identity is kept in the readable record")
                 .isEqualTo(publicKey);
     }
@@ -495,7 +496,7 @@ class CredentialPushTest {
                 .as("every push is a dry run")
                 .anyMatch(line -> line.contains("push --dry-run"))
                 .allMatch(line -> !line.contains(" push ") || line.contains("--dry-run"));
-        assertThat(context.credentialRegistry().forUrl("git", "git@forge.example:team/repo.git"))
+        assertThat(new NeedCredentials(context).git("git@forge.example:team/repo.git", null))
                 .as("trying a key does not keep it")
                 .isNull();
     }

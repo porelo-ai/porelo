@@ -6,7 +6,6 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.core.credential.Credential;
-import org.fuin.porelo.core.credential.CredentialRegistry;
 import org.fuin.porelo.core.net.GitCertificates;
 import org.fuin.porelo.vault.SshAgentServer;
 import org.fuin.porelo.vault.VaultException;
@@ -161,62 +160,24 @@ public final class FollowCredential implements AutoCloseable {
     }
 
     /**
-     * Returns the vault entry holding the ssh key that reaches a URL, as {@link #open} would lend
-     * it: the credential declared for it, else the first of the names the address implies that the
-     * vault holds.
+     * Returns the id of the credential holding the ssh key that reaches a URL, as {@link #open}
+     * would lend it: the credential declared for it by what git needs there.
      *
      * @param context The machine.
      * @param url An ssh address.
-     * @return The entry's name, or {@code null} when the address takes no key or no key for it is
-     *     held.
+     * @return The credential's id, or {@code null} when the address takes no key or no key in the
+     *     vault is declared for it.
      */
     public static @Nullable String sshKeyFor(final PoreloContext context, final String url) {
         if (GitCredentialNames.kindOf(url) != GitCredentialNames.Kind.KEY) {
             return null;
         }
-        final Credential declared = context.credentialRegistry().forUrl("git", url);
-        if (declared != null) {
-            return declared.kind() == Credential.Kind.SSH_KEY
-                            && declared.source() == Credential.Source.VAULT
-                    ? declared.id()
-                    : null;
-        }
-        final Map<String, org.fuin.porelo.vault.VaultEntry> held =
-                context.readableCredentials().orElseGet(Map::of);
-        return GitCredentialNames.candidatesFor(url).stream()
-                .filter(held::containsKey)
-                .findFirst()
-                .orElse(null);
-    }
-
-    /**
-     * Says, for a fetch that failed with a key nobody declared for the address, which vault entry
-     * was lent and how to use the account's own agent instead: an entry such as {@code
-     * git.ssh.github.com} stands for every repository on its host, and a deploy key kept there
-     * answered a person's repository as somebody else's.
-     *
-     * @param context The machine.
-     * @param url The address that failed.
-     * @return The sentence, with a leading blank, or empty when a declaration chose the credential
-     *     or no vault key was lent.
-     */
-    static String impliedKeyNote(final PoreloContext context, final String url) {
-        if (context.credentialRegistry().forUrl("git", url) != null) {
-            return "";
-        }
-        final String entry = sshKeyFor(context, url);
-        if (entry == null) {
-            return "";
-        }
-        final String host = GitCredentialNames.hostOf(url);
-        return " The key lent was this account's vault entry '"
-                + entry
-                + "', which stands for every repository on "
-                + (host == null ? "every host" : host)
-                + "; if your own ssh agent holds the key for this one, use it with: 'porelo"
-                + " credentials declare "
-                + url
-                + " --kind=ssh-key --agent'.";
+        final Credential declared = new NeedCredentials(context).git(url, "push");
+        return declared != null
+                        && "ssh-key".equals(declared.kind())
+                        && declared.source() == Credential.Source.VAULT
+                ? declared.id()
+                : null;
     }
 
     /**
@@ -328,7 +289,11 @@ public final class FollowCredential implements AutoCloseable {
     public static Token tokenFor(final PoreloContext context, final String url) {
         if (GitCredentialNames.kindOf(url) != GitCredentialNames.Kind.TOKEN
                 || !GitCredentialNames.namesOneHost(url)
-                || GitCredentialNames.helperScopeOf(url) == null) {
+                || GitCredentialNames.helperScopeOf(url) == null
+                || url.replaceFirst("^[a-zA-Z][a-zA-Z0-9+.-]*://", "")
+                        .split("/", 2)[0]
+                        .contains("@")) {
+            // An address with a user part may be taken for two hosts, so it names no token.
             return new Token.None();
         }
         final Token chosen = chosen(context, url, "git", () -> {});
@@ -336,8 +301,7 @@ public final class FollowCredential implements AutoCloseable {
             return chosen;
         }
         final Credential credential = found.credential();
-        if (credential.kind() == Credential.Kind.SSH_KEY
-                || credential.source() == Credential.Source.AGENT) {
+        if ("ssh-key".equals(credential.kind()) || credential.source() == Credential.Source.AGENT) {
             return new Token.None();
         }
         if (credential.source() == Credential.Source.VAULT && vaultShut(context)) {
@@ -352,48 +316,18 @@ public final class FollowCredential implements AutoCloseable {
     }
 
     /**
-     * The one rule a URL's credential is chosen by: declared for it, else the first implied name
-     * the vault holds.
+     * The one rule a URL's credential is chosen by: the record declared for it, else none.
      *
-     * @param beforeTheVault Run before the vault is read for an implied name: a lend at a terminal
-     *     opens a shut vault there; git's helper asks nobody.
+     * @param beforeTheVault Run before a vault is read; unused while only records choose.
      */
     private static Token chosen(
             final PoreloContext context,
             final String url,
             final String purpose,
             final Runnable beforeTheVault) {
-        final Credential declared = context.credentialRegistry().forUrl(purpose, url);
+        final Credential declared = new NeedCredentials(context).git(url, null);
         if (declared != null) {
             return new Token.Found(declared, null);
-        }
-        // Nothing declared: the names a git URL implies, which is what a machine that has never
-        // written a registry has always used. Kept so that what somebody already stored is still
-        // found, and so a machine needs no configuration for the ordinary case.
-        final GitCredentialNames.Kind kind = GitCredentialNames.kindOf(url);
-        if (kind == GitCredentialNames.Kind.NONE) {
-            return new Token.None();
-        }
-        beforeTheVault.run();
-        if (vaultShut(context)) {
-            return new Token.Shut();
-        }
-        final Map<String, org.fuin.porelo.vault.VaultEntry> held =
-                context.readableCredentials().orElseGet(Map::of);
-        for (final String candidate : GitCredentialNames.candidatesFor(url)) {
-            if (held.containsKey(candidate)) {
-                return new Token.Found(
-                        new Credential(
-                                candidate,
-                                kind == GitCredentialNames.Kind.KEY
-                                        ? Credential.Kind.SSH_KEY
-                                        : Credential.Kind.TOKEN,
-                                CredentialRegistry.normalise(url),
-                                null,
-                                purpose,
-                                Credential.Source.VAULT),
-                        null);
-            }
         }
         return new Token.None();
     }
@@ -421,11 +355,13 @@ public final class FollowCredential implements AutoCloseable {
     }
 
     private static FollowCredential fromAgent(PoreloContext context, Credential credential) {
-        if (credential.id().isBlank()) {
+        if ((credential.location() == null || credential.location().isBlank())) {
             return new FollowCredential(
                     Map.of("GIT_SSH_COMMAND", sshCommand(context, null)), null, null, false);
         }
-        final String publicKey = AgentPublicKeys.select(context, credential.id());
+        final String publicKey =
+                AgentPublicKeys.select(
+                        context, java.util.Objects.requireNonNull(credential.location()));
         try {
             final Path directory = context.paths().xdg().runtime().resolve("porelo");
             Directories.create(directory);
@@ -450,20 +386,25 @@ public final class FollowCredential implements AutoCloseable {
 
     private static FollowCredential fromFile(
             final PoreloContext context, final Credential credential, final String url) {
-        if (!Files.isReadable(Path.of(credential.id()))) {
+        if (!Files.isReadable(Path.of(java.util.Objects.requireNonNull(credential.location())))) {
             return new FollowCredential(Map.of(), null, null, false);
         }
-        if (credential.kind() == Credential.Kind.SSH_KEY) {
+        if ("ssh-key".equals(credential.kind())) {
             // Named to ssh rather than read here. A key in somebody's own ~/.ssh is theirs: this
             // does not copy it, does not parse it, and does not care what algorithm it is -
             // IdentitiesOnly so that the one they named is the one offered.
             return new FollowCredential(
-                    Map.of("GIT_SSH_COMMAND", sshCommand(context, credential.id())),
+                    Map.of(
+                            "GIT_SSH_COMMAND",
+                            sshCommand(
+                                    context,
+                                    java.util.Objects.requireNonNull(credential.location()))),
                     null,
                     null,
                     false);
         }
-        final String secret = readOnce(Path.of(credential.id()));
+        final String secret =
+                readOnce(Path.of(java.util.Objects.requireNonNull(credential.location())));
         return secret == null
                 ? new FollowCredential(Map.of(), null, null, false)
                 : lendToken(context, credential, url, secret);
@@ -473,7 +414,7 @@ public final class FollowCredential implements AutoCloseable {
      * Reads a token file once: a regular file, not reached through a link, of a size a token has. A
      * FIFO is never opened, so one with no writer cannot hold the lease.
      */
-    private static @Nullable String readOnce(final Path file) {
+    static @Nullable String readOnce(final Path file) {
         try {
             final java.nio.file.attribute.BasicFileAttributes attributes =
                     Files.readAttributes(
@@ -521,11 +462,13 @@ public final class FollowCredential implements AutoCloseable {
             final PoreloContext context, final Credential credential, final String url) {
         // Asked of the machine: the helper git starts reads the same variable, which a caller
         // running git in an environment of its own passes on.
-        final String declared = context.environment().apply(credential.id());
+        final String declared =
+                context.environment()
+                        .apply(java.util.Objects.requireNonNull(credential.location()));
         if (declared == null) {
             return new FollowCredential(Map.of(), null, null, false);
         }
-        if (credential.kind() == Credential.Kind.SSH_KEY) {
+        if ("ssh-key".equals(credential.kind())) {
             // A key in a variable is not a thing ssh can be pointed at, and writing it to a file to
             // make one would be this creating the copy somebody asked it not to make.
             return new FollowCredential(Map.of(), null, null, false);
@@ -544,12 +487,38 @@ public final class FollowCredential implements AutoCloseable {
         if (context.vault().exists() && context.opener().isEmpty()) {
             return new FollowCredential(Map.of(), null, null, true);
         }
-        final org.fuin.porelo.vault.VaultEntry held =
-                context.readableCredentials().orElseGet(Map::of).get(credential.id());
+        org.fuin.porelo.vault.@Nullable VaultEntry held;
+        try {
+            held = new NeedCredentials(context).secretOf(credential);
+        } catch (VaultException | org.fuin.porelo.core.credential.CredentialRefusal ex) {
+            // A sign-in that ended or could not be renewed lends nothing: the use finds no secret
+            // and says so as it does for a vault without one.
+            held = null;
+        }
         if (held == null) {
             return new FollowCredential(Map.of(), null, null, false);
         }
-        if (credential.kind() != Credential.Kind.SSH_KEY) {
+        Credential use = credential;
+        if (!credential.confirmed()) {
+            // A credential moved from an old entry, or one whose instance could not be asked,
+            // is asked at its first use; another account refuses it by name.
+            try {
+                use = new CredentialDeclarations(context).confirm(credential, held, url);
+            } catch (IOException ex) {
+                // The check is left for the next use.
+            }
+        }
+        return fromEntry(context, use, url, label, held);
+    }
+
+    /** Lends a proposed secret in memory while its account is checked before storage. */
+    static FollowCredential fromEntry(
+            PoreloContext context,
+            Credential credential,
+            String url,
+            String label,
+            org.fuin.porelo.vault.VaultEntry held) {
+        if (!"ssh-key".equals(credential.kind())) {
             // git starts the helper as a process of its own, which a passphrase typed here does
             // not reach: lent, the fetch failed for no reason anybody was told.
             return opensOnlyHere(context)
@@ -832,7 +801,7 @@ public final class FollowCredential implements AutoCloseable {
      */
     private static @Nullable String userOf(
             final PoreloContext context, final Credential credential) {
-        final String said = credential.user();
+        final String said = credential.login();
         if (said == null || said.isBlank()) {
             return null;
         }

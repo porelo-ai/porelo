@@ -25,7 +25,9 @@ A start records four parts: workspace, landed work, equipment, and rights.
 
 - **`readLanded`:** lists other tasks whose landed work this task also reads, read only.
 - **`projectServices`:** one switch granting the project's credentials, package repositories, host services, and egress.
-- **`writeAs`:** the account used at a pull request (taken only at a pull request): `author` (the account that opened it) or `review` (the forge instance's own, the starting person's). At the task's own pull request, open from its branch, absent is `author`; at any other pull request absent is `review`, and `author` is refused.
+
+A task writes at every pull request as the forge instance's account, whoever opened the pull request; no start names
+another account.
 
 ### Rights
 
@@ -105,7 +107,7 @@ Regardless of place, two additional conditions hold a message addressed to the r
 - A finding of the message filter.
 - An unsigned message to the review that is neither a submission nor a reply.
 
-How a forge's comments are read before a run sees them is set per forge with `porelo forge comments` (see [Commands](commands.md)); held messages are in [Messages](messages.md).
+How review comments are read before a run sees them is set by the project's `reviews.comments`: `extended` by default, or `trusted` when explicitly chosen (see [the project file](project-file-details.md#git-and-review-instances)). Held messages are in [Messages](messages.md).
 
 ## The two borders outward
 

@@ -25,6 +25,8 @@ abstract class HostGatherCommand implements Callable<Integer>, PoreloFactory.Con
     PoreloContext context = PoreloContext.real();
     Path forgeConf = HostForgeSettings.FILE;
     RootOwnedFile.Attributes attributes = HostCentral.ATTRIBUTES;
+    java.util.function.Function<PoreloContext, CredentialDeclarations> declarations =
+            HostForgeTokenCommand::declaring;
     UnaryOperator<Path> taken = SystemProgram::at;
     Function<String, Path> found = SystemProgram::find;
     BooleanSupplier terminal = Offer::atTerminal;
@@ -42,6 +44,7 @@ abstract class HostGatherCommand implements Callable<Integer>, PoreloFactory.Con
         final HostGatherPush operation = new HostGatherPush(context);
         operation.forgeConf = forgeConf;
         operation.attributes = attributes;
+        operation.declarations = declarations;
         operation.taken = taken;
         operation.found = found;
         operation.terminal = terminal;

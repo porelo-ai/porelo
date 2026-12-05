@@ -119,7 +119,8 @@ class HostGiveUpCommandTest {
                 "adapter: git\nsettings:\n  repository: https://forge.example.org/acme/organization.git\n");
         Files.writeString(
                 context.paths().vault().credentialRegistry(),
-                "credentials:\n  - match: https://forge.example.org/acme/\n    kind: token\n    source: vault\n    vault: central\n");
+                TestCredentials.adminYaml(
+                        "https://forge.example.org/acme/", "token", "vault", "central"));
         keep(identity("https://forge.example.org/acme/app.git"), true);
         listed.put(
                 "/repos/acme/organization/keys",
@@ -165,7 +166,12 @@ class HostGiveUpCommandTest {
     private void keep(final String identity, final boolean withToken) {
         final Map<String, VaultEntry> entries = new LinkedHashMap<>();
         if (withToken) {
-            entries.put("central", new VaultEntry(TOKEN, "token"));
+            final org.fuin.porelo.core.credential.Credential record =
+                    org.fuin.porelo.core.credential.CredentialRegistry.read(
+                                    context.paths().vault().credentialRegistry())
+                            .all()
+                            .get(0);
+            entries.put(record.vaultName(), CredentialSecrets.bind(record, TOKEN));
         }
         entries.put(
                 HostGiveUpCommand.ENTRY_PREFIX + HOST, new VaultEntry(identity, "host-identity"));

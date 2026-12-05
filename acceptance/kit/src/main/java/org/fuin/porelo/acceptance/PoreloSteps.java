@@ -3,10 +3,12 @@ package org.fuin.porelo.acceptance;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.cucumber.java.After;
+import io.cucumber.java.Before;
 import io.cucumber.java.en.Given;
 import io.cucumber.java.en.When;
 import java.io.IOException;
 import org.fuin.porelo.machines.Ssh;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The Porelo-shaped setup a scenario needs before the thing it is about: an unlocked vault and a
@@ -23,7 +25,20 @@ import org.fuin.porelo.machines.Ssh;
  */
 public class PoreloSteps {
 
+    private static final String REGISTRY =
+            "\"${XDG_CONFIG_HOME:-$HOME/.config}/porelo/credentials.yml\"";
+
+    /**
+     * Forgets every credential record on the account, for a scenario that has a vault of its own.
+     * What the scenario found is noted before and put back after it, so nothing of the account's is
+     * lost, and no record an earlier scenario or run left reaches this one.
+     */
+    static final String FORGET_RECORDS = "rm -f " + REGISTRY;
+
     private final World world;
+
+    /** The account's records as the scenario found them, or {@code null} for none. */
+    private @Nullable String foundRecords;
 
     /**
      * Constructor with the scenario's state.
@@ -78,6 +93,12 @@ public class PoreloSteps {
                 .as("could not make a directory for the scenario's vault:%n%s", made.all())
                 .isZero();
         world.vault(made.out().strip() + "/vault.bin");
+        // The records are the account's, not the vault's: a vault of its own with the records of an
+        // earlier scenario answers a need twice, and a start is refused for naming no kind.
+        final Ssh.Output forgotten = world.machine().run(FORGET_RECORDS);
+        assertThat(forgotten.status())
+                .as("the account's credential records could not be set aside:%n%s", forgotten.all())
+                .isZero();
         // Made by 'vault init', typed twice at the prompt as a person does: an unlock only caches a
         // passphrase, and a scenario that believed it had a vault had none - 'vault devices' found
         // nothing, and an unlock with a wrong passphrase was accepted, there being nothing to open.
@@ -93,6 +114,41 @@ public class PoreloSteps {
         }
         final Ssh.Output exists = world.run("test -f \"$PORELO_VAULT\"");
         assertThat(exists.status()).as("'vault init' made no vault at %s", world.vault()).isZero();
+    }
+
+    /**
+     * Notes the account's credential records before the scenario, which may declare some. The
+     * records are the account's, not the scenario's vault's: a scenario that declares one and does
+     * not forget it shows it to every scenario after it. Nothing secret is in the file.
+     *
+     * @throws IOException If the machine cannot be reached.
+     */
+    @Before(order = 50)
+    public void noteTheAccountsRecords() throws IOException {
+        final Ssh.Output read =
+                world.machine()
+                        .run(
+                                "f="
+                                        + REGISTRY
+                                        + "; if [ -f \"$f\" ]; then cat \"$f\"; else exit 3; fi");
+        foundRecords = read.status() == 0 ? read.out() : null;
+    }
+
+    /**
+     * Puts the account's credential records back as the scenario found them, whether it passed or
+     * not, after the scenario's daemon is stopped.
+     *
+     * @throws IOException If the machine cannot be reached.
+     */
+    @After(order = 100)
+    public void restoreTheAccountsRecords() throws IOException {
+        final Ssh.Output done =
+                foundRecords == null
+                        ? world.machine().run("rm -f " + REGISTRY)
+                        : world.machine().run("cat > " + REGISTRY, foundRecords);
+        assertThat(done.status())
+                .as("the account's credential records could not be put back:%n%s", done.all())
+                .isZero();
     }
 
     /**

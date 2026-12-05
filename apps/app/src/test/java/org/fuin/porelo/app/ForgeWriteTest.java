@@ -198,6 +198,24 @@ class ForgeWriteTest {
     }
 
     @Test
+    void aNewCommentOpensAThreadAndAReplyAnswersOne() {
+        adapter.answer = new WriteOutcome.Delivered("1834527690");
+
+        write.write(REF, FACTS, held(HEAD, comment()), THREAD, LENT);
+        write.write(
+                REF,
+                FACTS,
+                held(HEAD, new ForgeReply("1834527690", new Body("Moved the check up."))),
+                THREAD,
+                LENT);
+
+        assertThat(adapter.posts)
+                .extracting(Post::opens)
+                .as("the adapter is asked for thread-open, then for comment")
+                .containsExactly(true, false);
+    }
+
+    @Test
     void anItemTheProfileCannotCarryIsRefusedUnposted() {
         writing.failure = new IllegalArgumentException("a suggestion profile 2 cannot carry");
 
@@ -270,7 +288,8 @@ class ForgeWriteTest {
     }
 
     /** One post as the adapter was handed it. */
-    private record Post(PullRequestRef ref, byte[] document, ForgeCredential credential) {}
+    private record Post(
+            PullRequestRef ref, byte[] document, boolean opens, ForgeCredential credential) {}
 
     /** One submission as the writer was asked for it. */
     private record Written(PullRequestFacts facts, ReviewItem item) {}
@@ -296,8 +315,11 @@ class ForgeWriteTest {
 
         @Override
         public WriteOutcome post(
-                final PullRequestRef ref, final byte[] document, final ForgeCredential credential) {
-            posts.add(new Post(ref, document.clone(), credential));
+                final PullRequestRef ref,
+                final byte[] document,
+                final boolean opens,
+                final ForgeCredential credential) {
+            posts.add(new Post(ref, document.clone(), opens, credential));
             if (failure != null) {
                 throw failure;
             }

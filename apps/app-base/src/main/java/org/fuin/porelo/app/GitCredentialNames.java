@@ -2,43 +2,24 @@ package org.fuin.porelo.app;
 
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Which vault entry a git URL reaches for, and what to call it.
+ * What an address git connects to says: the kind of credential its scheme takes, its host, and the
+ * scope git matches a credential helper by.
  *
  * <p><strong>The scheme decides the kind.</strong> An {@code https://} URL is opened by a token and
  * an {@code ssh://} or {@code git@host:} URL by a key; git itself asks for one or the other and
- * never both, so this is not a preference to configure but a fact to read off the URL.
- *
- * <p><strong>The host decides which one.</strong> A company GitLab and a public forge are two
- * different credentials, and a machine that offered the same token to both would hand a company's
- * token to whatever host a project file names. So an entry may be per host, with a plain one as the
- * fallback for a machine that has only one:
- *
- * <pre>
- *   git.ssh.github.com     a key for that host        git.token.github.com
- *   git.ssh                the key for anywhere else  git.token
- *   ssh.default            what a task already pushes with, still read for ssh
- * </pre>
- *
- * The names are the whole interface: {@code porelo vault put git.token.github.com} is what a person
- * types and what an interface shows them to type, and nothing else has to be configured for a
- * project that names that host.
+ * never both, so this is a fact to read off the URL. Which credential answers is not decided here:
+ * a credential is found by what the use needs, as {@code NeedCredentials} states it.
  */
 public final class GitCredentialNames {
 
-    /** What a task's ssh-agent has always read, kept as the last fallback for a key. */
-    public static final String LEGACY_SSH = "ssh.default";
-
-    private static final String SSH = "git.ssh";
-
-    private static final String TOKEN = "git.token";
-
     private static final String HTTPS = "https://";
+
+    private static final String HTTP = "http://";
 
     private static final String SSH_SCHEME = "ssh://";
 
@@ -202,19 +183,21 @@ public final class GitCredentialNames {
      *
      * @param url The repository.
      * @return The key, or {@code null} when the address is not {@code https://} - over {@code
-     *     http://} a token crosses the wire in the clear - or names no host that can stand in a
-     *     key, or a host other than the one {@link #hostOf} reads, or than a reader that ends the
-     *     authority only at its first {@code /} takes.
+     *     http://} off loopback a token crosses the wire in the clear - or names no host that can
+     *     stand in a key, or a host other than the one {@link #hostOf} reads, or than a reader that
+     *     ends the authority only at its first {@code /} takes.
      */
     public static @Nullable String helperScopeOf(final @Nullable String url) {
         if (url == null) {
             return null;
         }
         final String trimmed = url.strip();
-        if (!trimmed.startsWith(HTTPS)) {
+        final String scheme =
+                trimmed.startsWith(HTTPS) ? HTTPS : trimmed.startsWith(HTTP) ? HTTP : null;
+        if (scheme == null) {
             return null;
         }
-        final String rest = trimmed.substring(HTTPS.length());
+        final String rest = trimmed.substring(scheme.length());
         // Where git ends the authority: an '@' after any of these names no host.
         final Matcher end = AUTHORITY_END.matcher(rest);
         final String authority = end.find() ? rest.substring(0, end.start()) : rest;
@@ -225,8 +208,14 @@ public final class GitCredentialNames {
         return parts.matches()
                         && parts.group(1).equals(hostOf(trimmed))
                         && parts.group(1).equals(hostBeforeSlash(rest))
-                ? HTTPS + hostAndPort
+                        && (scheme == HTTPS || isLoopback(parts.group(1)))
+                ? scheme + hostAndPort
                 : null;
+    }
+
+    /** Whether a host is this machine's loopback, the only place a token may cross over http. */
+    private static boolean isLoopback(final String host) {
+        return host.equals("127.0.0.1") || host.equals("localhost") || host.equals("[::1]");
     }
 
     /** The host after the last '@' before the first '/', as a reader that ends it there takes. */
@@ -288,83 +277,31 @@ public final class GitCredentialNames {
     }
 
     /**
-     * Returns the entries to look in for a URL, most specific first.
-     *
-     * <p>Fails closed: an address that names no host, or that git and this class read as two hosts
-     * ({@link #namesOneHost}), names no entry, not even the plain one. An address taken by a token
-     * names none when it holds an {@code @}: in its user part, or outside its authority, as in
-     * {@code https://forge.example/x/@github.com/y}. A key's address keeps its user, as an ssh
-     * address normally carries one.
-     *
-     * @param url The repository.
-     * @return Names to try in order, empty when the URL needs no credential or names none.
-     */
-    public static List<String> candidatesFor(final @Nullable String url) {
-        final Kind kind = kindOf(url);
-        final String host = hostOf(url);
-        if (kind == Kind.NONE || host == null || !namesOneHost(url) || tokenWithAt(kind, url)) {
-            return List.of();
-        }
-        return kind == Kind.KEY
-                ? List.of(SSH + "." + host, SSH, LEGACY_SSH)
-                : List.of(TOKEN + "." + host, TOKEN);
-    }
-
-    /**
      * Returns what to tell somebody to type when nothing is stored for a URL.
      *
      * @param url The repository.
      * @return The command, naming the host when there is one.
      */
     public static String storeCommandFor(final @Nullable String url) {
-        final List<String> candidates = candidatesFor(url);
-        if (candidates.isEmpty()) {
+        if (url == null
+                || kindOf(url) == Kind.NONE
+                || hostOf(url) == null
+                || !namesOneHost(url)
+                || impliesNoToken(url)) {
             return "";
         }
-        return "porelo vault put "
-                + candidates.get(0)
-                + (kindOf(url) == Kind.KEY ? " < <the private key file>" : "");
-    }
-
-    /**
-     * Returns the name to store a credential under for a destination, when nobody said one.
-     *
-     * <p>The same name the fallback already looks in, so a credential declared without a name and
-     * one stored without a declaration are the same entry rather than two that shadow each other.
-     *
-     * <p>The host is {@link #hostOf}'s, and a destination names none where {@link #candidatesFor}
-     * offers none: one git reads as another host, or a token's that holds an {@code @}.
-     *
-     * @param kind What the destination wants.
-     * @param match The destination, normalised.
-     * @return The name, or {@code null} when the destination names no host to build one from, is
-     *     read as two hosts, or is a token's and holds an {@code @}.
-     */
-    public static @Nullable String impliedName(final Kind kind, final String match) {
-        final String host = hostOf(match);
-        if (host == null || !namesOneHost(match) || tokenWithAt(kind, match)) {
-            return null;
+        final String address;
+        try {
+            address = org.fuin.porelo.core.credential.Credential.Instance.at("git", url).address();
+        } catch (org.fuin.porelo.core.credential.CredentialException ex) {
+            return "";
         }
-        return switch (kind) {
-            case KEY -> SSH + "." + host;
-            case TOKEN -> TOKEN + "." + host;
-            case NONE -> null;
-        };
-    }
-
-    /**
-     * Tells whether a name is one of these rather than a provider's.
-     *
-     * @param name An entry name.
-     * @return {@code true} for a git credential.
-     */
-    public static boolean isOne(final @Nullable String name) {
-        return name != null
-                && (name.equals(LEGACY_SSH)
-                        || name.equals(SSH)
-                        || name.equals(TOKEN)
-                        || name.startsWith(SSH + ".")
-                        || name.startsWith(TOKEN + "."));
+        final boolean key = kindOf(url) == Kind.KEY;
+        return "porelo credentials declare --id <name> --instance git@"
+                + address
+                + " --holder PERSON --kind "
+                + (key ? "ssh-key" : "token")
+                + (key ? " < <the private key file>" : "");
     }
 
     private static int firstOf(final String text, final char one, final char other) {

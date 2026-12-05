@@ -45,15 +45,15 @@ class CredentialDryRunTest {
 
         final CredentialDeclarations.Check would =
                 declarations.wouldDeclare(
-                        new Credential(
+                        TestCredentials.of(
                                 "k",
-                                Credential.Kind.SSH_KEY,
+                                "ssh-key",
                                 "https://github.com/acme/",
                                 null,
                                 "git",
                                 Credential.Source.FILE));
 
-        assertThat(would.detail()).contains("reached over https");
+        assertThat(would.detail()).contains("HTTPS needs a token or basic");
         // Nothing written: the file is the record, and a check that recorded what it was asked
         // about would be the very thing it exists to avoid.
         assertThat(context.credentialRegistry().all()).isEmpty();
@@ -84,19 +84,21 @@ class CredentialDryRunTest {
             final CredentialDeclarations.Check would =
                     new CredentialDeclarations(context)
                             .wouldDeclare(
-                                    new Credential(
-                                            "",
-                                            Credential.Kind.TOKEN,
+                                    TestCredentials.of(
+                                            "forge-token",
+                                            "token",
                                             "https://forge.example/acme/",
                                             null,
                                             "git",
                                             Credential.Source.VAULT));
 
             assertThat(would.outcome()).isEqualTo(CredentialDeclarations.Outcome.MISSING_VALUE);
-            // Named, though nobody named it - so what a person is told to run is a command that
-            // works.
+            // The command a person runs to store it: the secret alone on its standard input.
             assertThat(would.storeCommand())
-                    .isEqualTo("porelo vault put git.token.forge.example --type token");
+                    .isEqualTo(
+                            "porelo credentials declare --id forge-token --instance"
+                                    + " git@https://forge.example/acme/ --holder PERSON --kind"
+                                    + " token --service git --json");
         } finally {
             context.forgetTyped();
         }
@@ -112,9 +114,9 @@ class CredentialDryRunTest {
         Files.writeString(key, "-----BEGIN OPENSSH PRIVATE KEY-----\n", StandardCharsets.UTF_8);
 
         final Credential declared =
-                new Credential(
-                        "",
-                        Credential.Kind.SSH_KEY,
+                TestCredentials.of(
+                        "github-key",
+                        "ssh-key",
                         "ssh://github.com",
                         null,
                         "git",
@@ -123,10 +125,16 @@ class CredentialDryRunTest {
         assertThat(
                         CredentialDeclarations.storeCommandFor(
                                 CredentialDeclarations.named(declared), key.toString()))
-                .isEqualTo("porelo vault put git.ssh.github.com --from-file " + key);
-        // And without it, the form that asks for the file to be piped in.
+                .isEqualTo(
+                        "porelo credentials declare --id github-key --instance"
+                                + " git@ssh://github.com/ --holder PERSON --kind ssh-key"
+                                + " --service git --from-file "
+                                + key
+                                + " --json");
+        // And without it, the form whose secret is piped in on standard input.
         assertThat(CredentialDeclarations.storeCommandFor(CredentialDeclarations.named(declared)))
-                .contains("< <the private key file>");
+                .doesNotContain("--from-file")
+                .endsWith("--kind ssh-key --service git --json");
     }
 
     @Test
@@ -149,16 +157,16 @@ class CredentialDryRunTest {
         final CredentialDeclarations.Check would =
                 new CredentialDeclarations(context(dir))
                         .wouldDeclare(
-                                new Credential(
-                                        "",
-                                        Credential.Kind.TOKEN,
+                                TestCredentials.of(
+                                        "forge-token",
+                                        "token",
                                         "https://forge.example/",
                                         null,
                                         "git",
                                         Credential.Source.VAULT));
 
         assertThat(would.outcome()).isEqualTo(CredentialDeclarations.Outcome.NO_VAULT);
-        assertThat(would.detail()).contains("no vault yet");
+        assertThat(would.detail()).contains("no vault");
         assertThat(would.storeCommand()).isEqualTo("porelo vault init");
     }
 }

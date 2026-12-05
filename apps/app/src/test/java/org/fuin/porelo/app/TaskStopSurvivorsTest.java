@@ -365,7 +365,11 @@ class TaskStopSurvivorsTest {
         final Path adapter = adapters.resolve(TransportDirectory.PREFIX + "room");
         Files.writeString(adapter, "#!/bin/sh\n");
         adapter.toFile().setExecutable(true);
-        runner.answering("describe", "{\"scheme\":\"room\",\"lifecycle\":[\"retire\"]}");
+        runner.answering(
+                "describe",
+                "{"
+                        + TransportFixture.SERVICES
+                        + "\"scheme\":\"room\",\"lifecycle\":[\"retire\"]}");
         runner.answering(" retire ", "{}");
         Files.createDirectories(context.vault().path().getParent());
         context.vault()

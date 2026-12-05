@@ -3,18 +3,10 @@ package org.fuin.porelo.agent.api;
 /**
  * Base class for an agent whose definition lives in its own module's resources.
  *
- * <p>This is what reduces a well-behaved agent to a YAML file and a constructor:
- *
- * <pre>
- * public final class ExampleAgent extends YamlAgent {
- *     public ExampleAgent() {
- *         super("example");
- *     }
- * }
- * </pre>
- *
- * The definition is read once, when the class is constructed, so a malformed one fails at discovery
- * rather than in the middle of a task.
+ * <p>The definition is read once, when the class is constructed, so a malformed one fails at
+ * discovery rather than in the middle of a task. A subclass supplies its explicit {@link
+ * Agent#describe()} and {@link Agent#headlessCommand(RunRequest)} implementations and overrides the
+ * optional functions it serves, calling the definition's helpers where they fit.
  */
 public abstract class YamlAgent implements Agent {
 

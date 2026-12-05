@@ -329,9 +329,9 @@ public static void main(String[] args) {
 ```
 
 Copy the `native` profile from `agents/stub/pom.xml` and change the image
-name. The binary answers two modes: `serve <socket>` for Porelo, and `describe`
+name. The binary answers three modes: `serve <socket>` for Porelo, `describe`
 for a human — `porelo-agent-example describe | jq` is what to reach for when
-Porelo will not use an agent that looks installed.
+Porelo will not use an agent that looks installed — and `definition`, the agent's definition as JSON.
 
 ### 6. `agents/pom.xml`
 
@@ -401,16 +401,16 @@ classpath, so it covers every agent that will ever exist.
 
 ## When YAML is not enough
 
-Override a method on `Agent`, **in your own module**:
+Override a method on `Agent`, **in your own module**, and name its function in `describe()`:
 
-| Method | Default | Override when |
+| Method | Without an override | Override when |
 |---|---|---|
-| `credentialExtractor()` | finds nothing | the login credential is not a dotenv variable or a JSON field |
-| `logFormatter()` | passes lines through | the agent emits a structured stream worth rendering |
-| `ended(String line)` | finds no end | the agent's output says how its run ended (finished, or an error and whose), so `task status` can say it |
-| `toolEvents(String line)` | reads no tool calls | the agent's output shows its tool calls, so a task's record can hold them |
-| `imageLayer()` | the `install:` block | the build needs more than fragments |
-| `headlessCommand(RunRequest)` | the shared builder | the command line is genuinely a different shape |
+| `credentialExtractor()` | not served | the login credential is not a dotenv variable or a JSON field |
+| `logFormatter()` | not served | the agent emits a structured stream worth rendering |
+| `ended(String line)` | not served | the agent's output says how its run ended (finished, or an error and whose), so `task status` can say it |
+| `toolEvents(String line)` | not served | the agent's output shows its tool calls, so a task's record can hold them |
+| `imageLayer()` | not served | the build needs more than fragments |
+| `headlessCommand(RunRequest)` | abstract | always: call the shared builder unless the command line is genuinely a different shape |
 
 `EnvFileExtractor` and `JsonFieldExtractor` in the agent API already cover most
 credential layouts. Reach for an override only when they do not.
@@ -418,7 +418,7 @@ credential layouts. Reach for an override only when they do not.
 Porelo asks `ended` line by line from the end of the task's log, once the log has been quiet for a while; the first
 line answered for is how the run ended.
 
-`ToolEvents(lines)` (protocol version 5) answers, for a batch of lines of an unattended run's output, one
+`ToolEvents(lines)` (optional function `tool-events`) answers, for a batch of lines of an unattended run's output, one
 `ToolEvent` per moment of a tool call: `line` (the line's index in the batch, set by the server), `id`, `phase`
 (`START` or `END`), `tool` (the agent's own name), `kind`, `command`, `background`, `jobId`, `at`, `name`,
 `parent`, `durationMs` and `usage`. `kind` is the
@@ -434,8 +434,7 @@ from it before it stamps a line's arrival, so a burst of lines read together sti
 `usage` is, on a `sub-agent` call's `END`, the tokens the sub-agent spent as the stream counts them (`input`,
 `cacheRead`, `cacheWrite`, `output`, `reasoning`, each a whole number from 0 up and left out where the stream gives
 none); an agent whose stream says nothing leaves it out, never zero. Porelo takes a sub-agent's first end's
-`usage` alone. An event whose `durationMs` or token count is no whole number from 0 up is no event. An agent built before version 5
-answers `MethodNotFound`, and Porelo records that it cannot say, never that no tool ran.
+`usage` alone. An event whose `durationMs` or token count is no whole number from 0 up is no event. An agent that leaves the function `tool-events` out is never asked, and Porelo records that it cannot say, never that no tool ran.
 
 **Never** add a branch outside your module that tests an agent's name. That is
 the failure this structure exists to prevent: the next agent falls into the
@@ -500,44 +499,63 @@ Snapshot builds render as `1.0.0~SNAPSHOT`, because `~` sorts *below* everything
 in both Debian and RPM ordering. Left as `-SNAPSHOT` it would sort above the
 release and `apt` would refuse to upgrade from a snapshot to the real thing.
 
-## Protocol versions
+## What an agent describes
 
-`AgentProtocol.VERSION` is what an agent reports, the contract it was built
-against. `AgentProtocol.LOWEST` is the lowest this Porelo needs. Porelo and the
-agents ship as separate packages, so an untested combination is a matter of time:
-an agent below `LOWEST` is refused, naming both numbers, and any other is accepted,
-a newer one included, since Porelo calls only methods it knows.
+An agent answers `org.fuin.porelo.Adapter1.Describe`, as every adapter does: its `adapter` name and the `services`
+it offers, each with its contract, its version, the functions it serves and the credential kinds it takes. An agent
+offers one service, `agent`, contract `Agent`, version 7, served as `org.fuin.porelo.Agent7`; the contract's
+constants are `AgentContracts.AGENT` in the agent API. `<agent> describe` prints the same answer as JSON, and
+`<agent> definition` prints the agent's definition, which the describe no longer carries (the varlink method
+`Definition` answers it to Porelo).
 
-**`Agent1` only grows.** A method or an optional field may be added, which raises
-`VERSION` and no agent has to release for it. A method an agent lacks answers
-`org.varlink.service.MethodNotFound`, and Porelo says of that "this agent cannot
-say", never "nothing found". Any other error is an error, not an old agent. A
-renamed, removed or reinterpreted method or field raises `LOWEST`, and so does a change
-to how Porelo starts an agent: since protocol 6 the start is `<agent> --limits <line>
-serve <socket>`, which an agent built before it refuses.
+| Function | Mandatory | Kit method |
+|---|---|---|
+| `definition` | yes | `definition()` |
+| `build-command` | yes | `headlessCommand(RunRequest)`; `HeadlessCommandBuilder.build(definition(), request)` is the shared builder |
+| `extract-credential` | no | `credentialExtractor()` |
+| `find` | no | `finder()` |
+| `container-setup` | no | `containerSetup()` |
+| `format-log` | no | `logFormatter()` |
+| `ended` | no | `ended(String)` |
+| `tool-events` | no | `toolEvents(String)` |
+| `image-layer` | no | `imageLayer()` |
+| `headless` | no | `headless()` |
+
+An agent states its describe in `describe()`; no reflection finds the methods it overrides, so a native image needs no
+metadata for it. A mandatory function is an abstract method. An optional function is a default method that throws
+`FunctionNotSupported(function)`; the kit's server answers `NotSupported(function)` for a function the describe does
+not name, without calling the implementation. Where the definition supplies the answer, an agent calls the helper
+itself: `CredentialExtractor.none()`, `Finder.cannotSay()`, `ContainerSetup.none()`, `LogFormatter.plain()`,
+`definition().imageLayer()` and `definition().headless()`.
+
+**Porelo refuses by name.** Before it calls anything, Porelo checks the describe against the contracts it speaks and
+refuses an agent that names an unknown contract or a version other than 7, a function the contract does not know, or
+that lacks a mandatory function. An older and a newer version are refused alike; the refusal names the program,
+the service and the point. Porelo calls no optional function the describe leaves out: what an agent finds of itself says which function of which
+program is missing, and a run's end or tool calls are left unsaid. An agent that does not serve `format-log` has its
+lines shown as they are, and one that does not serve `container-setup` gets no file placed and starts, attended or not.
+A credential of a kind the describe's `credentialKinds` leaves out is refused by name before it is lent to the agent,
+and one the agent reads of a kind it does not name is refused before it is stored. `porelo agents --verbose` shows each agent's services, contracts, versions and
+functions.
+
+**`Agent7` is the contract's version.** A change that adds a function raises it, and every agent is built against
+the version it serves; the old `protocolVersion` and the lowest-version policy are gone. Porelo's `.deb` and `.rpm`
+provide `porelo-agent-protocol` at exactly that version (`Provides: porelo-agent-protocol (= 7)` on Debian,
+`porelo-agent-protocol = 7` on Fedora), and an agent's package requires it at exactly its own version - on Debian
+`Depends: porelo-agent-protocol (= 7)`, on Fedora `porelo-agent-protocol = 7`; no rich dependency, which the rpm
+plugin the adapters build with refuses.
 
 **How long Porelo waits for an answer** is counted from a call's first byte
 sent: 120 s for `ContainerSetup` and for `Format`, which is asked for a batch of
 lines, 10 s for `Describe` and `Find`, and 30 s for any other call answered
 once. A call past its bound fails and its connection is closed; an agent
-declares no bound of its own.
-
-**What an agent's package depends on.** Porelo's `.deb` and `.rpm` provide
-`porelo-agent-protocol` at one version, its `LOWEST`: `Provides: porelo-agent-protocol
-(= 6)` on Debian, `porelo-agent-protocol = 6` on Fedora. An agent's package requires
-it at least at `AgentProtocol.LOWEST` at its build and at most at its own `VERSION` -
-on Debian `Depends: porelo-agent-protocol (>= 6), porelo-agent-protocol (<= 6)`, on
-Fedora the two requires `porelo-agent-protocol >= 6` and `porelo-agent-protocol <= 6`;
-no rich dependency, which the rpm plugin the adapters build with refuses. The package
-manager then refuses a pairing Porelo itself would refuse, and also a Porelo whose
-`LOWEST` is older than the agent's: the agent was built after a break that Porelo
-predates.
+declares no bound of its own. Since contract version 6 the start is `<agent> --limits <line> serve <socket>`.
 
 ## What an agent finds of itself
 
 `Find(configDirectory)` answers what the agent's tool holds on this machine, so a start without
-`--agent` can take the one the person already uses. `Agent.finder()` answers it, and the default
-cannot say. A finding is `configuration` or `sign-in`, with a path, and a sign-in says `SIGNED_IN`,
+`--agent` can take the one the person already uses. `Agent.finder()` answers it, and an agent that
+leaves the function `find` out cannot say. A finding is `configuration` or `sign-in`, with a path, and a sign-in says `SIGNED_IN`,
 `NOT_SIGNED_IN` or `CANNOT_SAY`, whether `vault import` can take that route, and its provider and
 kind where known. They come first the route the tool itself would use.
 

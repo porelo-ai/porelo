@@ -8,7 +8,11 @@ import java.util.regex.Pattern;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
+import org.fuin.porelo.wire.AdapterWords;
 import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.wire.adapter.AdapterDescription;
+import org.fuin.porelo.wire.adapter.AdapterRefused;
+import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -43,11 +47,34 @@ public record TransportDescription(
         List<String> lifecycle,
         List<String> takes,
         String waitsOn,
-        Map<String, List<String>> lent) {
+        Map<String, List<String>> lent,
+        @Nullable AdapterDescription description) {
 
     /** What is assumed of a transport that cannot be asked: the least, so nothing is granted. */
     public static final TransportDescription UNKNOWN =
             new TransportDescription("", false, List.of(), "", List.of(), List.of(), "");
+
+    /** Constructs trusted local transport data without a borrowed credential. */
+    public TransportDescription(
+            String scheme,
+            boolean polls,
+            List<String> attests,
+            String confirms,
+            List<String> lifecycle,
+            List<String> takes,
+            String waitsOn,
+            Map<String, List<String>> lent) {
+        this(scheme, polls, attests, confirms, lifecycle, takes, waitsOn, lent, null);
+    }
+
+    /** Refuses a function before a transport verb is launched. */
+    public void requireServes(String function) {
+        if (description == null) {
+            throw new FunctionNotSupported(
+                    scheme.isBlank() ? "unreadable transport" : scheme, "transport", function);
+        }
+        description.requireServes("transport", function);
+    }
 
     /** What a credential a transport borrows is called: a variable's name, and nothing else. */
     private static final Pattern LENT_NAME = Pattern.compile("[A-Z][A-Z0-9_]*");
@@ -125,6 +152,44 @@ public record TransportDescription(
     }
 
     /**
+     * Says why a transport's description cannot be used, for a feature that needs a function of it.
+     *
+     * @param verbs How the transport is run.
+     * @param adapter The transport's executable.
+     * @return The refusal, bounded and naming the program, or empty when the description is not
+     *     refused (it could not be run, or it is fine and simply leaves the function out).
+     */
+    static java.util.Optional<String> refusal(final TransportVerbs verbs, final Path adapter) {
+        try {
+            named(verbs, adapter);
+            return java.util.Optional.empty();
+        } catch (final AdapterRefused ex) {
+            return java.util.Optional.of(shown(ex, adapter));
+        }
+    }
+
+    /**
+     * Asks a transport to describe itself and refuses one that cannot be used, by name.
+     *
+     * @param verbs How the transport is run.
+     * @param adapter The transport's executable.
+     * @return What it said, checked against the transport contract, or {@link #UNKNOWN} when it
+     *     could not be run.
+     * @throws AdapterRefused When its description names no service, an unknown contract or version,
+     *     an unknown function, or lacks the mandatory one.
+     */
+    static TransportDescription named(final TransportVerbs verbs, final Path adapter) {
+        try {
+            return required(verbs, adapter, verbs.limits());
+        } catch (final AdapterRefused ex) {
+            throw ex;
+        } catch (final RuntimeException ex) {
+            // It could not be run at all: nothing is granted, and the verb's own failure says why.
+            return UNKNOWN;
+        }
+    }
+
+    /**
      * Asks a transport to describe itself through verbs that carry their starter's factors.
      *
      * @param verbs How the transport is run.
@@ -160,8 +225,19 @@ public record TransportDescription(
         if (!result.successful()) {
             throw new org.fuin.porelo.core.process.CommandException(result.command(), result);
         }
+        return read(adapter, result.standardOutput());
+    }
+
+    /** Reads the executable's description before any capability is granted. */
+    static TransportDescription read(Path adapter, String json) {
         try {
-            if (Json.parse(result.standardOutput()) instanceof Map<?, ?> said) {
+            if (Json.parseExact(json) instanceof Map<?, ?> said) {
+                final Map<String, Object> common = new LinkedHashMap<>();
+                said.forEach((key, value) -> common.put(String.valueOf(key), value));
+                final AdapterDescription description =
+                        AdapterDescription.parse(common, adapter.toString())
+                                .checked(TransportContracts.KNOWN);
+                requireNamedByFile(adapter, description);
                 final List<String> attests =
                         said.get("attests") instanceof List<?> listed
                                 ? listed.stream().map(String::valueOf).toList()
@@ -196,22 +272,111 @@ public record TransportDescription(
                         takes.add(flag);
                     }
                 }
+                final boolean polls = Boolean.TRUE.equals(said.get("poll"));
+                final String confirms = said.get("confirms") instanceof String c ? c : "";
+                requireAgreement(adapter, description, polls, confirms, lifecycle);
                 return new TransportDescription(
                         said.get("scheme") instanceof String scheme ? scheme : "",
-                        Boolean.TRUE.equals(said.get("poll")),
+                        polls,
                         attests,
-                        said.get("confirms") instanceof String confirms ? confirms : "",
+                        confirms,
                         lifecycle,
                         takes,
                         said.get("waitsOn") instanceof String wait
                                 ? StartStep.cleanWaitingOn(wait)
                                 : "",
-                        lent(said.get("credentials")));
+                        lent(said.get("credentials")),
+                        description);
             }
+        } catch (final AdapterRefused ex) {
+            throw ex;
         } catch (final RuntimeException ex) {
-            return UNKNOWN;
+            throw new AdapterRefused(
+                    AdapterRefused.Reason.DESCRIBE_MALFORMED,
+                    "The transport " + adapter + " did not describe itself as a JSON object");
         }
-        return UNKNOWN;
+        throw new AdapterRefused(
+                AdapterRefused.Reason.DESCRIBE_MALFORMED,
+                "The transport " + adapter + " did not describe itself as a JSON object");
+    }
+
+    /** Refuses a description that calls the transport by another name than its file's. */
+    private static void requireNamedByFile(
+            final Path adapter, final AdapterDescription description) {
+        final String file = String.valueOf(adapter.getFileName());
+        final String name =
+                file.startsWith(TransportDirectory.PREFIX)
+                        ? file.substring(TransportDirectory.PREFIX.length())
+                        : file;
+        if (!name.equals(description.adapter())) {
+            throw new AdapterRefused(
+                    AdapterRefused.Reason.DESCRIBE_MALFORMED,
+                    AdapterWords.shown(
+                            "The transport "
+                                    + adapter
+                                    + " calls itself '"
+                                    + description.adapter()
+                                    + "', and its file is named '"
+                                    + name
+                                    + "'"));
+        }
+    }
+
+    /**
+     * Says a refusal in words a person can read: the program's own text made plain and bounded.
+     *
+     * @param ex The refusal.
+     * @return Its message, as one bounded printable line.
+     */
+    static String shown(final RuntimeException ex) {
+        return AdapterWords.shown(String.valueOf(ex.getMessage()));
+    }
+
+    /**
+     * Says a refusal as {@link #shown(RuntimeException)} does, naming the program it is about.
+     *
+     * @param ex The refusal.
+     * @param program The transport's executable.
+     * @return Its message and the program, as one bounded printable line.
+     */
+    static String shown(final RuntimeException ex, final Path program) {
+        return AdapterWords.shown(ex.getMessage() + " (" + program + ")");
+    }
+
+    /**
+     * Refuses a description whose transport-specific members claim what its functions leave out.
+     */
+    private static void requireAgreement(
+            final Path adapter,
+            final AdapterDescription description,
+            final boolean polls,
+            final String confirms,
+            final List<String> lifecycle) {
+        final List<String> missing = new java.util.ArrayList<>();
+        if (polls && !description.serves("transport", "poll")) {
+            missing.add("poll");
+        }
+        if (("receipt".equals(confirms) || "read".equals(confirms))
+                && !description.serves("transport", "receipt")) {
+            missing.add("receipt");
+        }
+        if ("read".equals(confirms) && !description.serves("transport", "read")) {
+            missing.add("read");
+        }
+        for (final String verb : lifecycle) {
+            if (!description.serves("transport", verb)) {
+                missing.add(verb);
+            }
+        }
+        if (!missing.isEmpty()) {
+            throw new AdapterRefused(
+                    AdapterRefused.Reason.DESCRIBE_MALFORMED,
+                    "The transport "
+                            + adapter
+                            + " announces "
+                            + String.join(", ", missing)
+                            + " without naming the function in its transport service");
+        }
     }
 
     /**
@@ -268,7 +433,7 @@ public record TransportDescription(
      * @return {@code true} when it offers {@code setup}.
      */
     public boolean keepsConversation() {
-        return lifecycle.contains("setup");
+        return offers("setup");
     }
 
     /**
@@ -278,7 +443,8 @@ public record TransportDescription(
      * @return {@code true} when it listed it.
      */
     public boolean offers(String verb) {
-        return lifecycle.contains(verb);
+        return lifecycle.contains(verb)
+                && (description == null || description.serves("transport", verb));
     }
 
     /**

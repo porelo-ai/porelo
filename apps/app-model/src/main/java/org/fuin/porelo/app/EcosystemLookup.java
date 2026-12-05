@@ -98,6 +98,11 @@ public final class EcosystemLookup {
         final Optional<List<Finding>> answered;
         try {
             answered = detector.resolve(plugin, checkout, home, detected.findings(), proxies);
+        } catch (org.fuin.porelo.wire.adapter.FunctionNotSupported ex) {
+            return stands(
+                    plugin,
+                    detected,
+                    "the program " + plugin.name() + " does not serve the function resolve");
         } catch (EcosystemRefused ex) {
             return stands(plugin, detected, "it refused");
         } catch (IOException | RuntimeException ex) {

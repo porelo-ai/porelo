@@ -5,6 +5,8 @@ import java.nio.ByteBuffer;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import org.fuin.porelo.core.credential.Credential;
+import org.fuin.porelo.core.credential.CredentialNeed;
 import org.fuin.porelo.wire.RootOwnedFile;
 import org.jspecify.annotations.Nullable;
 
@@ -12,13 +14,16 @@ import org.jspecify.annotations.Nullable;
  * The host's root-owned forge settings, read in this one place for every person's host command:
  * {@code porelo host push | pull}, {@code porelo host forge-token} and the pull-request reader.
  *
- * @param name the forge's name, which names its vault entries
+ * @param name the forge's name, which forms the id its credentials are declared under
  * @param account the forge's account
  * @param accounts how many {@code account=} lines the file holds
  * @param port the forge's {@code git_port}, or 0 when the file names none, names it more than once
  *     or names no valid port
  */
 public record HostForgeSettings(String name, String account, int accounts, int port) {
+    /** The adapter the host's follow names for the forge it runs. */
+    public static final String ADAPTER = "forgejo";
+
     /** The host's root-owned forge settings. */
     public static final Path FILE = Path.of("/etc/porelo-host/forge.conf");
 
@@ -85,7 +90,9 @@ public record HostForgeSettings(String name, String account, int accounts, int p
         return accounts == 1 && account.matches("[a-z_][a-z0-9_-]{0,31}");
     }
 
-    /** Whether the name can form the vault entries the person's host commands use. */
+    /**
+     * Whether the name can form the id the person's host commands declare their credentials under.
+     */
     public boolean validName() {
         return name.matches("[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?");
     }
@@ -95,13 +102,48 @@ public record HostForgeSettings(String name, String account, int accounts, int p
         return port > 0;
     }
 
-    /** The person's own forge token, written by {@code porelo host forge-token}. */
-    public String personEntry() {
-        return name + ".person";
+    /**
+     * The forge's address on this host, where the person's, the lent and every task's token reach
+     * it alike.
+     *
+     * @return {@code http://127.0.0.1:<git_port>/}.
+     */
+    public String address() {
+        return "http://127.0.0.1:" + port + "/";
     }
 
-    /** The person's token at the central forge, which push and pull read. */
-    public String centralEntry() {
-        return name + ".central";
+    /**
+     * The forge as an instance credentials are declared at: the adapter the host's follow names for
+     * it, at the address above.
+     *
+     * @return The instance.
+     */
+    public Credential.Instance instance() {
+        return new Credential.Instance(ADAPTER, address(), null);
+    }
+
+    /**
+     * Returns what the person's use of the forge's API needs: their token at the host's forge, for
+     * the service and function given.
+     *
+     * @param service The service, such as {@code build} or {@code review}.
+     * @param function Its function, or {@code null} for the whole service.
+     * @return The need, held by the person.
+     */
+    public CredentialNeed personNeed(final String service, final @Nullable String function) {
+        return new CredentialNeed(
+                instance(), service, function, NeedCredentials.PERSON, null, null);
+    }
+
+    /**
+     * The id the person's token at the host's forge is declared under: after the forge's name, so
+     * that two hosts' forges keep two records.
+     *
+     * @return An id of the form credentials take.
+     */
+    public String personId() {
+        final String id =
+                ("host-" + name.replaceAll("[^a-z0-9-]", "-") + "-person").replaceAll("-{2,}", "-");
+        return id.length() > 63 ? id.substring(0, 63).replaceAll("-+$", "") : id;
     }
 }

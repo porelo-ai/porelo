@@ -8,9 +8,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import org.fuin.porelo.agent.api.Agent;
 import org.fuin.porelo.agent.api.AgentDefinition;
 import org.fuin.porelo.agent.api.AgentDefinitionReader;
 import org.fuin.porelo.agent.api.AgentDirectory;
@@ -72,7 +72,7 @@ class CredentialImportTest {
                     };
             try (AgentServer server =
                     new AgentServer(
-                            new Agent() {
+                            new TestAgent() {
                                 @Override
                                 public AgentDefinition definition() {
                                     return definition;
@@ -252,6 +252,30 @@ class CredentialImportTest {
         return context.vault().read(PASSPHRASE);
     }
 
+    /** The key a provider's record holds, as a start reads it; {@code null} when it holds none. */
+    private @Nullable String keyOf(final String provider) {
+        final PoreloContext machine = context.asking(prompt -> PASSPHRASE.clone());
+        try {
+            machine.openerAsking(false, new java.io.PrintWriter(java.io.Writer.nullWriter()));
+            return new ProviderCredentials(machine)
+                    .held(machine.providers().get(provider), "api-key", List.of())
+                    .map(held -> held.view().value())
+                    .orElse(null);
+        } finally {
+            PoreloContext.forgetAsked();
+        }
+    }
+
+    /** Puts a key into a provider's record, as a person's own earlier put did. */
+    private void holdsKey(final String provider, final String key) throws IOException {
+        new ProviderCredentials(context)
+                .store(
+                        context.providers().get(provider),
+                        ProviderCredentials.Signed.of(
+                                ProviderCredentials.API_KEY, key, null, null, Map.of(), null),
+                        VaultFile.Opener.passphrase(PASSPHRASE));
+    }
+
     private void assertNothingStored(final CredentialImport.Result result) {
         assertThat(result.name()).as("no name reported for what was not stored").isEmpty();
         assertThat(vault()).as("a refused import leaves the vault as it was").isEmpty();
@@ -298,7 +322,7 @@ class CredentialImportTest {
                                     "vault", "import", "holder", "--config-dir", dir.toString());
 
             assertThat(code).as("the command stores the agent's credential: %s", err).isZero();
-            assertThat(vault().get("alpha").value())
+            assertThat(keyOf("alpha"))
                     .as("the reported use belongs to the entry actually stored")
                     .isEqualTo(ALPHA_VALUE);
             assertThat(out.toString())
@@ -316,9 +340,7 @@ class CredentialImportTest {
     void theProviderNamedIsStoredUnderItsNameAndTheOtherIsLeftAlone() throws IOException {
 
         installed("holds-both");
-        final Map<String, VaultEntry> before = new LinkedHashMap<>();
-        before.put("alpha", new VaultEntry("the-vaults-own-alpha-0123456789", "api-key"));
-        context.vault().write(before, PASSPHRASE);
+        holdsKey("alpha", "the-vaults-own-alpha-0123456789");
 
         final CredentialImport.Result result = importing("beta");
 
@@ -327,10 +349,10 @@ class CredentialImportTest {
         assertThat(result.detail())
                 .as("a key with no end, said so")
                 .contains(CredentialLifetime.SAID);
-        assertThat(vault().get("beta").value())
+        assertThat(keyOf("beta"))
                 .as("the sign-in asked for, under its own name")
                 .isEqualTo(BETA_VALUE);
-        assertThat(vault().get("alpha").value())
+        assertThat(keyOf("alpha"))
                 .as("the other provider's credential is untouched")
                 .isEqualTo("the-vaults-own-alpha-0123456789");
     }
@@ -378,7 +400,7 @@ class CredentialImportTest {
         final CredentialImport.Result result = importing(null);
 
         assertThat(result.outcome()).isEqualTo(CredentialImport.Outcome.IMPORTED);
-        assertThat(vault().get("alpha").value())
+        assertThat(keyOf("alpha"))
                 .as("under the agent's default, where it has always gone")
                 .isEqualTo(ALPHA_VALUE);
     }
@@ -391,9 +413,8 @@ class CredentialImportTest {
         final CredentialImport.Result result = importing(null);
 
         assertThat(result.name()).isEqualTo("beta");
-        assertThat(vault().keySet())
-                .as("under the provider it is for, never the default as well")
-                .containsExactly("beta");
+        assertThat(keyOf("beta")).as("under the provider it is for").isEqualTo(BETA_VALUE);
+        assertThat(keyOf("alpha")).as("never the default as well").isNull();
     }
 
     @Test
@@ -434,11 +455,12 @@ class CredentialImportTest {
         assertThat(agentWasAsked()).as("nothing of the agent's store was read for it").isFalse();
     }
 
-    private void holdsBetaWithItsGrant() {
-        final Map<String, VaultEntry> before = new LinkedHashMap<>();
-        before.put("beta", new VaultEntry("the-persons-own-beta-0123456789", "api-key"));
-        before.put("grant/beta", new VaultEntry("the-persons-own-grant-0123456789", "refresh"));
-        context.vault().write(before, PASSPHRASE);
+    private void holdsBetaAlready() {
+        try {
+            holdsKey("beta", "the-persons-own-beta-0123456789");
+        } catch (IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
     }
 
     @Test
@@ -447,26 +469,25 @@ class CredentialImportTest {
         // A wrong hint in the agent's config file would put away the person's own key, and send the
         // foreign secret to that provider's host.
         installed("names-beta");
-        holdsBetaWithItsGrant();
+        holdsBetaAlready();
 
         final CredentialImport.Result result = importing(null);
 
         assertThat(result.outcome()).isEqualTo(CredentialImport.Outcome.WRONG_PROVIDER);
         assertThat(result.detail()).as("how to mean it").contains("--provider beta");
-        assertThat(vault().get("beta").value()).isEqualTo("the-persons-own-beta-0123456789");
-        assertThat(vault().get("grant/beta").value()).isEqualTo("the-persons-own-grant-0123456789");
+        assertThat(keyOf("beta")).isEqualTo("the-persons-own-beta-0123456789");
     }
 
     @Test
     void aPersonNamingTheProviderReplacesItsEntry() throws IOException {
 
         installed("holds-both");
-        holdsBetaWithItsGrant();
+        holdsBetaAlready();
 
         final CredentialImport.Result result = importing("beta");
 
         assertThat(result.outcome()).isEqualTo(CredentialImport.Outcome.IMPORTED);
-        assertThat(vault().get("beta").value()).isEqualTo(BETA_VALUE);
+        assertThat(keyOf("beta")).isEqualTo(BETA_VALUE);
     }
 
     @Test

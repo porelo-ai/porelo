@@ -1,6 +1,7 @@
 package org.fuin.porelo.app;
 
 import java.io.PrintWriter;
+import java.util.LinkedHashMap;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.vault.VaultException;
 import picocli.CommandLine.Command;
@@ -36,7 +37,11 @@ public class VaultListCommand implements Callable<Integer>, PoreloFactory.Contex
                 return 0;
             }
             final var all = context.vault().read(context.requireOpener());
-            final var entries = TaskSecrets.credentialsOnly(all);
+            final var entries = new LinkedHashMap<>(TaskSecrets.credentialsOnly(all));
+            // A provider's sign-in or key is a record, not an entry under the provider's name: it
+            // is listed by its id, with its end and renewal client as settings, never what renews
+            // it or what a call carries beside the token.
+            entries.putAll(ProviderListing.of(context, all));
             if (entries.isEmpty()) {
                 out.println("the vault is empty");
             } else {

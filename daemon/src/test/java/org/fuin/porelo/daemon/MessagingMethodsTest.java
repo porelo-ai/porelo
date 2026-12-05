@@ -365,7 +365,9 @@ class MessagingMethodsTest {
         final PoreloContext context = context();
         runner.answering(
                 "describe",
-                "{\"scheme\":\"room\",\"lifecycle\":[\"setup\",\"admit\",\"dismiss\","
+                "{"
+                        + TransportFixture.SERVICES
+                        + "\"scheme\":\"room\",\"lifecycle\":[\"setup\",\"admit\",\"dismiss\","
                         + "\"settings\"]}");
         runner.answering(
                 " admit ",
@@ -545,7 +547,9 @@ class MessagingMethodsTest {
         adapter.toFile().setExecutable(true);
         runner.answering(
                 "describe",
-                "{\"scheme\":\"room\",\"poll\":true,\"takes\":[\"login\"],\"lifecycle\":[\"setup\",\"join\",\"part\"]}");
+                "{"
+                        + TransportFixture.SERVICES
+                        + "\"scheme\":\"room\",\"poll\":true,\"takes\":[\"login\"],\"lifecycle\":[\"setup\",\"join\",\"part\"]}");
         runner.answering(
                 " setup ", "{\"account\":{\"ADMIN\":\"a-1\"},\"secrets\":{\"POLLER\":\"p-1\"}}");
         runner.answering(" join ", "{\"login\":{\"user\":\"@alice\"}}");

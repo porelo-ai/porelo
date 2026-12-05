@@ -5,13 +5,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Map;
+import org.fuin.porelo.wire.adapter.AdapterProtocol;
 import org.fuin.porelo.wire.varlink.VarlinkClient;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
  * A build server as an image runs it, built with the jars' own metadata and nobody else's: it
- * serves both interface descriptions the jar carries; that the jar registers them is held by {@link
+ * serves every interface description the jars carry; that the jars register them is held by {@link
  * InterfaceDescriptionMetadataTest}.
  */
 class NativeBuildServerTest {
@@ -19,11 +20,15 @@ class NativeBuildServerTest {
     @TempDir Path directory;
 
     @Test
-    void anImageServesBothInterfaceDescriptions() throws IOException {
+    void anImageServesEveryInterfaceDescription() throws IOException {
         try (BuildServer server =
                 new BuildServer(new FakeReviewReader(), directory.resolve("r.sock"))) {
             Thread.ofPlatform().daemon().start(server::serve);
             try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+                assertThat(description(client, AdapterProtocol.INTERFACE))
+                        .as("the describe contract served as the wire jar carries it")
+                        .asString()
+                        .contains("interface " + AdapterProtocol.INTERFACE);
                 assertThat(description(client, BuildProtocol.INTERFACE))
                         .as("the build contract served as the jar carries it")
                         .asString()

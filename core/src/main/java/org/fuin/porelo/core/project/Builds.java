@@ -4,21 +4,28 @@ import java.net.URI;
 
 /**
  * How an {@code online} project's tasks learn what the build of their own push did: which forge
- * runs it, and the vault entry that reads it there.
+ * runs it, and, where a person settled the choice, the credential that reads it there.
  *
  * <p>Only {@code online}: there a task pushes to the upstream and a build starts within seconds. In
  * {@code guarded} the forge builds nothing until a person approves the work at the gate, so
  * watching a build is waiting on a person; in {@code offline} there is no build at all.
  *
- * @param forge Which forge, by the name an installed build reader declares; Porelo names none
- *     itself.
- * @param credential The vault entry holding the forge token. It stays on the host and never enters
- *     a task.
+ * @param adapter The adapter that reads the builds, by the name {@code porelo forge list} shows.
+ * @param address The forge instance's address: {@code https://host[:port]/}, or {@code http://} on
+ *     this machine's loopback.
  * @param api The forge API's address; "" for the forge's own public one.
  * @param logs Which jobs' logs reach the task: {@link #FAILURE}, each failed one, or {@link #ALL},
  *     every one once the verdict is final.
+ * @param credential The id of the credential that reads the builds, where a person settled the
+ *     choice; {@code null} lets the person's credential that answers the builds' need be used. It
+ *     stays on the host and never enters a task.
  */
-public record Builds(String forge, String credential, String api, String logs) {
+public record Builds(
+        String adapter,
+        String address,
+        String api,
+        String logs,
+        @org.jspecify.annotations.Nullable String credential) {
 
     /**
      * The log of each failed job: what a task needs to fix its push, at the fewest questions to the
@@ -32,22 +39,32 @@ public record Builds(String forge, String credential, String api, String logs) {
     /**
      * Constructor with checks.
      *
-     * @param forge Which forge.
-     * @param credential The vault entry.
+     * @param adapter The adapter.
+     * @param address The instance's address.
      * @param api The API's address, or "".
      * @param logs Which logs.
+     * @param credential The credential's id, or {@code null}.
      */
     public Builds {
-        if (!forge.matches("[a-z][a-z0-9-]{0,62}")) {
+        if (!adapter.matches("[a-z][a-z0-9-]{0,62}")) {
             throw new ProjectException(
-                    "'builds.forge' must name a build reader, such as the one its package"
-                            + " installs, not '"
-                            + forge
+                    "'builds.adapter' must name an adapter, as 'porelo forge list' shows it, not '"
+                            + adapter
                             + "'");
         }
-        if (credential.isBlank()) {
+        if (!ServiceInstance.isInstanceAddress(address)) {
             throw new ProjectException(
-                    "'builds.credential' must name the vault entry that reads the builds");
+                    "'builds.address' must be the instance's https://host[:port]/ address, or"
+                            + " http:// on this machine's loopback, ending in '/', not '"
+                            + address
+                            + "'");
+        }
+        if (credential != null && !credential.matches("[a-z][a-z0-9-]{0,62}")) {
+            throw new ProjectException(
+                    "'builds.credential' names a credential by its id, as 'porelo credentials list' shows it, in"
+                            + " the form [a-z][a-z0-9-]{0,62}, not '"
+                            + credential
+                            + "'");
         }
         if (!FAILURE.equals(logs) && !ALL.equals(logs)) {
             throw new ProjectException(
@@ -59,6 +76,50 @@ public record Builds(String forge, String credential, String api, String logs) {
                             + " loopback (127.0.0.1, ::1, localhost), not '"
                             + api
                             + "'");
+        }
+        final String elsewhere = apiElsewhere(address, api);
+        if (elsewhere != null) {
+            throw new ProjectException(elsewhere);
+        }
+    }
+
+    /**
+     * Says why an API at another host than the instance's is refused: the token that reads the
+     * builds is the instance's, and no credential is sent to another host, named or not.
+     *
+     * @param address The instance's address.
+     * @param api The API's address, or empty.
+     * @return The refusal, or {@code null} when the API is acceptable.
+     */
+    public static @org.jspecify.annotations.Nullable String apiElsewhere(
+            final String address, final String api) {
+        if (api.isEmpty() || sameHostOrPublic(address, api)) {
+            return null;
+        }
+        return "'builds.api' is at another host than 'builds.address', and the token that reads the"
+                + " builds is the instance's own, which is sent to no other host; name the API at"
+                + " the address's host (or leave it out)";
+    }
+
+    /**
+     * Whether the API is at the instance's own host, or at the known API host of the public forge
+     * served at that address.
+     */
+    private static boolean sameHostOrPublic(final String address, final String api) {
+        final String instance = host(address);
+        final String reached = host(api);
+        return instance != null
+                && reached != null
+                && (instance.equals(reached)
+                        || ("github.com".equals(instance) && "api.github.com".equals(reached)));
+    }
+
+    private static @org.jspecify.annotations.Nullable String host(final String address) {
+        try {
+            final String host = URI.create(address).getHost();
+            return host == null ? null : host.toLowerCase(java.util.Locale.ROOT);
+        } catch (final IllegalArgumentException ex) {
+            return null;
         }
     }
 

@@ -156,13 +156,8 @@ public class ProjectCreateRepositoryCommand extends OrgWriting {
         final ForgeAddress origin = ForgeAddress.of(organization);
         final String at =
                 state.getProjectRepository(project).orElseGet(() -> beside(organization, project));
-        @Nullable String chosen =
-                review == null
-                        ? (ProjectRepositoryCommand.hasSecondAdmin(
-                                        state.getProjectMembers(project).orElse(List.of()))
-                                ? null
-                                : Repository.REVIEW_OPTIONAL)
-                        : ProjectRepositoryCommand.review(review);
+        final @Nullable String chosen =
+                review == null ? null : ProjectRepositoryCommand.review(review);
         final String first = firstFile(project, chosen);
         try {
             try {
@@ -171,14 +166,6 @@ public class ProjectCreateRepositoryCommand extends OrgWriting {
                 if (Refused.NO_REPOSITORY.equals(refused.reason())) {
                     maker.make(machine, origin, project);
                     opened.files().found(change, OrgAccess.reached(organization, at), first);
-                } else if (review == null && Refused.USAGE.equals(refused.reason())) {
-                    // Membership may have changed since this id's first signed commit.
-                    chosen = chosen == null ? Repository.REVIEW_OPTIONAL : null;
-                    opened.files()
-                            .found(
-                                    change,
-                                    OrgAccess.reached(organization, at),
-                                    firstFile(project, chosen));
                 } else {
                     throw refused;
                 }
@@ -198,7 +185,7 @@ public class ProjectCreateRepositoryCommand extends OrgWriting {
         return new Created(
                 opened.writes().changeProjectRepository(filing, project, at),
                 at,
-                note(state, project, chosen == null ? Repository.REVIEW_REQUIRED : chosen));
+                note(state, project, chosen == null ? Repository.REVIEW_OPTIONAL : chosen));
     }
 
     @Override
@@ -255,7 +242,7 @@ public class ProjectCreateRepositoryCommand extends OrgWriting {
     }
 
     static void made(final PoreloContext machine, final ForgeAddress origin, final String name) {
-        final String token = OrganizationAccess.forgeToken(machine, origin);
+        final String token = OrganizationAccess.adminToken(machine, origin);
         if (token == null) {
             if (machine.readableCredentials().isEmpty()) {
                 throw new Refused(
@@ -263,10 +250,7 @@ public class ProjectCreateRepositoryCommand extends OrgWriting {
                         "the vault is shut, and the token to make the repository may be in it",
                         null);
             }
-            throw new Refused(
-                    Refused.CANNOT_SAY,
-                    "no token for " + origin.forge() + " to make the repository with",
-                    null);
+            throw new Refused(Refused.CANNOT_SAY, OrganizationAccess.adminMissing(origin), null);
         }
         final URI forge = origin.forge();
         new ForgeRepositoryMaker(OrganizationAccess.http(machine))

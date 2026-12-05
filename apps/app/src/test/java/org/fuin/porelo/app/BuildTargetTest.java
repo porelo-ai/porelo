@@ -11,6 +11,8 @@ import java.nio.file.Path;
 import java.util.Map;
 import org.fuin.porelo.build.api.Target;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.credential.Credential;
+import org.fuin.porelo.core.project.Builds;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.KernelKeyring;
 import org.fuin.porelo.vault.VaultEntry;
@@ -19,7 +21,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import picocli.CommandLine;
 
-/** Holds the watch and the manual query to the same vault entry and target. */
+/** Holds the watch and the manual query to the same credential and target. */
 class BuildTargetTest {
     private static final String UPSTREAM = "https://forge.example/acme/code.git";
     private static final String API = "https://forge.example/api";
@@ -45,14 +47,46 @@ class BuildTargetTest {
                                 new PoreloPaths(xdg, directory.resolve("bin")),
                                 args -> 0)
                         .asking(prompt -> "test passphrase".toCharArray());
+        store(token, "wrong-entry");
+    }
+
+    private static final String ADDRESS = "https://forge.example/";
+
+    private static Credential record(final String id, final String address) {
+        return new Credential(
+                id,
+                new Credential.Instance("test-forge", address, null),
+                null,
+                NeedCredentials.PERSON,
+                null,
+                "token",
+                Map.of(),
+                Map.of(),
+                Credential.Source.VAULT,
+                null,
+                null,
+                false);
+    }
+
+    /** The person's credential for the instance, and another for an instance nothing asks. */
+    private void store(final String selected, final String other) throws Exception {
+        final CredentialDeclarations declarations = new CredentialDeclarations(context);
+        final Credential chosen = record("selected", ADDRESS);
+        final Credential elsewhere = record("other", "https://other.example/");
+        declarations.recordOnly(chosen);
+        declarations.recordOnly(elsewhere);
         context.vault()
                 .write(
                         Map.of(
-                                "selected",
-                                VaultEntry.of(token),
-                                "other",
-                                VaultEntry.of("wrong-entry")),
+                                chosen.vaultName(),
+                                CredentialSecrets.bind(chosen, selected),
+                                elsewhere.vaultName(),
+                                CredentialSecrets.bind(elsewhere, other)),
                         "test passphrase".toCharArray());
+    }
+
+    private static Builds builds(final String address) {
+        return new Builds("test-forge", address, API, Builds.FAILURE, null);
     }
 
     @AfterEach
@@ -82,7 +116,7 @@ class BuildTargetTest {
                                 "--upstream=" + UPSTREAM,
                                 "--api=" + API,
                                 "--forge=test-forge",
-                                "--credential=selected"));
+                                "--address=" + ADDRESS));
         arguments.addAll(java.util.List.of(more));
         new CommandLine(watch).parseArgs(arguments.toArray(String[]::new));
         final var method = TaskWatchBuildsCommand.class.getDeclaredMethod(which);
@@ -95,7 +129,7 @@ class BuildTargetTest {
     }
 
     @Test
-    void theWatchAndTheQueryReadExactlyTheNamedCredentialForEachQuestion() throws Throwable {
+    void theWatchAndTheQueryReadExactlyTheCredentialTheNeedPicksForEachQuestion() throws Throwable {
         // Sharing target construction must not change the repository, API or credential a watch
         // uses.
         try {
@@ -103,16 +137,13 @@ class BuildTargetTest {
             final Target watched = watchTarget();
             assertThat(watched)
                     .as("watch and query ask the same target")
-                    .isEqualTo(BuildTarget.of(context, UPSTREAM, API, "selected"));
+                    .isEqualTo(BuildTarget.of(context, UPSTREAM, API, builds(ADDRESS)));
             assertThat(watched.upstream()).as("the upstream is preserved").isEqualTo(UPSTREAM);
             assertThat(watched.api()).as("the configured API is preserved").isEqualTo(API);
             assertThat(watched.token().equals(token))
-                    .as("only the named credential was read")
+                    .as("only the credential that answers the need was read")
                     .isTrue();
-            context.vault()
-                    .write(
-                            Map.of("selected", VaultEntry.of("replacement-entry")),
-                            "test passphrase".toCharArray());
+            store("replacement-entry", "wrong-entry");
             assertThat(watchTarget().token().equals("replacement-entry"))
                     .as("a later question reads the replacement")
                     .isTrue();
@@ -132,39 +163,47 @@ class BuildTargetTest {
     }
 
     @Test
-    void aMissingEntryKeepsTheWatchWaitingForTheNamedEntry() {
-        // A watch must not fall back to another credential when its configured entry disappears.
+    void aCredentialWithoutItsValueKeepsTheWatchWaitingAndNamesTheNeedAndTheCredential() {
+        // A watch must not fall back to another credential when the value of its own is gone.
         try {
             context.openIfShut(true, true, new PrintWriter(new StringWriter()));
             context.vault()
                     .write(
-                            Map.of("other", VaultEntry.of("wrong-entry")),
+                            Map.of("credential/other", VaultEntry.of("wrong-entry")),
                             "test passphrase".toCharArray());
             assertThatThrownBy(this::watchTarget)
-                    .as("the watch names the entry to store")
+                    .as("the watch names what is needed, the credential and the command")
                     .isInstanceOf(BuildWatch.NotNow.class)
-                    .hasMessageContaining("porelo vault put selected");
+                    .hasMessageContaining("build: read-status")
+                    .hasMessageContaining("test-forge@" + ADDRESS)
+                    .hasMessageContaining("person")
+                    .hasMessageContaining("credential 'selected'")
+                    .hasMessageContaining("porelo credentials declare --id selected");
         } finally {
             new KernelKeyring(context.paths().vault().vaultKeyringKey()).forget();
         }
     }
 
     @Test
-    void aMissingEntryTheHostsFileNamesIsStoredWithTheHostsCommand() {
-        // A start with the vault shut could not see the entry was missing, so the helper started;
-        // once the vault opened without it, it said to store it with 'porelo vault put', which
-        // stores no token the host's forge gives.
+    void noCredentialForTheInstanceKeepsTheWatchWaitingAndNamesTheNeed() {
         try {
             context.openIfShut(true, true, new PrintWriter(new StringWriter()));
-            context.vault()
-                    .write(
-                            Map.of("other", VaultEntry.of("wrong-entry")),
-                            "test passphrase".toCharArray());
-            assertThatThrownBy(() -> watchTarget("--from-host"))
-                    .as("the watch names the host's command")
+            assertThatThrownBy(
+                            () ->
+                                    BuildTarget.of(
+                                            context,
+                                            UPSTREAM,
+                                            "",
+                                            new Builds(
+                                                    "test-forge",
+                                                    "https://unknown.example/",
+                                                    "",
+                                                    Builds.FAILURE,
+                                                    null)))
                     .isInstanceOf(BuildWatch.NotNow.class)
-                    .hasMessageContaining("'selected'")
-                    .hasMessageContaining("porelo host forge-token")
+                    .hasMessageContaining("test-forge@https://unknown.example/")
+                    .hasMessageContaining("build: read-status")
+                    .hasMessageContaining("porelo credentials declare")
                     .hasMessageNotContaining("porelo vault put");
         } finally {
             new KernelKeyring(context.paths().vault().vaultKeyringKey()).forget();
@@ -172,18 +211,61 @@ class BuildTargetTest {
     }
 
     @Test
-    void aHostsPullRequestIsOpenedWithTheTasksOwnTokenAndItsBuildsReadWithTheNamedOne()
+    void aMissingCredentialAtTheHostsOwnForgeIsMadeWithTheHostsCommandAndNoOldName()
+            throws Exception {
+        // 'porelo vault put' stores no token the host's forge gives: the person's token at the
+        // host's own forge is made with the host's command, and any other credential is declared.
+        final Path program = context.paths().hostProgram();
+        Files.createDirectories(program.getParent());
+        Files.writeString(program, "");
+        Files.createDirectories(context.paths().hostDirectory());
+        Files.writeString(
+                context.paths().hostDirectory().resolve("forge.conf"),
+                "name=forge.example\naccount=f\ngit_port=3001\n");
+        final Builds own =
+                new Builds("forgejo", "http://127.0.0.1:3001/", "", Builds.FAILURE, null);
+        try {
+            context.openIfShut(true, true, new PrintWriter(new StringWriter()));
+            assertThatThrownBy(
+                            () ->
+                                    BuildTarget.of(
+                                            context,
+                                            UPSTREAM,
+                                            "",
+                                            own,
+                                            path ->
+                                                    Map.of(
+                                                            "uid",
+                                                            0,
+                                                            "mode",
+                                                            Files.isDirectory(path)
+                                                                    ? 0040755
+                                                                    : 0100644)))
+                    .as("the watch names the host's command for the person's token at its forge")
+                    .isInstanceOf(BuildWatch.NotNow.class)
+                    .hasMessageContaining("forgejo@http://127.0.0.1:3001/")
+                    .hasMessageContaining("porelo host forge-token")
+                    .hasMessageNotContaining("porelo credentials declare")
+                    .hasMessageNotContaining(".person");
+        } finally {
+            new KernelKeyring(context.paths().vault().vaultKeyringKey()).forget();
+        }
+    }
+
+    @Test
+    void aHostsPullRequestIsOpenedWithTheTasksOwnTokenAndItsBuildsReadWithThePersonsCredential()
             throws Throwable {
         // On a host the builds credential is the person's own token: a pull request opened with it
         // names the person as its author, who then cannot approve it.
         TaskIdentityFixture.record(context.paths(), CONTAINER, "p", "task", "a".repeat(64));
         try {
             context.openIfShut(true, true, new PrintWriter(new StringWriter()));
+            final Credential chosen = record("selected", ADDRESS);
             context.vault()
                     .write(
                             Map.of(
-                                    "selected",
-                                    VaultEntry.of(token),
+                                    chosen.vaultName(),
+                                    CredentialSecrets.bind(chosen, token),
                                     TaskSecrets.PREFIX + CONTAINER + "/forge-token",
                                     VaultEntry.of("task-made")),
                             "test passphrase".toCharArray());
@@ -191,7 +273,7 @@ class BuildTargetTest {
                     .as("the task's own token opens its pull request")
                     .isTrue();
             assertThat(watchTarget("--from-host").token().equals(token))
-                    .as("the builds are still read with the named entry")
+                    .as("the builds are still read with the person's credential")
                     .isTrue();
         } finally {
             new KernelKeyring(context.paths().vault().vaultKeyringKey()).forget();
@@ -216,15 +298,94 @@ class BuildTargetTest {
     }
 
     @Test
-    void offAHostThePullRequestIsOpenedWithTheNamedEntryAsBefore() throws Throwable {
+    void openingUsesTheReviewCredentialInsteadOfTheBuildEntry() throws Throwable {
+        final var picked =
+                new org.fuin.porelo.core.credential.Credential(
+                        "review-only",
+                        new org.fuin.porelo.core.credential.Credential.Instance(
+                                "test-forge", "https://forge.example/", null),
+                        null,
+                        NeedCredentials.PERSON,
+                        null,
+                        "token",
+                        Map.of(),
+                        Map.of(),
+                        org.fuin.porelo.core.credential.Credential.Source.VAULT,
+                        null,
+                        null,
+                        false);
+        new CredentialDeclarations(context).recordOnly(picked);
+        final Path executable = context.paths().xdg().data().resolve("builds/test-forge");
+        Files.createDirectories(executable.getParent());
+        final var described =
+                org.fuin.porelo.wire.adapter.AdapterDescription.of(
+                        "test-forge",
+                        java.util.List.of(),
+                        org.fuin.porelo.wire.adapter.AdapterDescription.Service.of(
+                                org.fuin.porelo.build.api.ForgeContracts.REVIEW,
+                                java.util.List.of("token"),
+                                "read",
+                                "open"));
+        Files.writeString(
+                executable,
+                "#!/bin/sh\ncat <<'DESCRIPTION'\n"
+                        + org.fuin.porelo.wire.Json.write(described.asMap())
+                        + "\nDESCRIPTION\n");
+        Files.setPosixFilePermissions(
+                executable, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
         try {
+            context.vault()
+                    .write(
+                            Map.of(
+                                    "selected",
+                                    VaultEntry.of(token),
+                                    picked.vaultName(),
+                                    CredentialSecrets.bind(picked, "review-only-value")),
+                            "test passphrase".toCharArray());
             context.openIfShut(true, true, new PrintWriter(new StringWriter()));
-            assertThat(pullRequestTarget().token().equals(token))
-                    .as("the person's own forge and entry, as today")
+            final Target at =
+                    BuildTarget.pullRequest(
+                            context,
+                            UPSTREAM,
+                            new org.fuin.porelo.core.project.ServiceInstance(
+                                    "test-forge", "https://forge.example/", picked.id()));
+            assertThat(at.token().equals("review-only-value"))
+                    .as("only the review credential is lent")
                     .isTrue();
+            assertThat(at.upstream())
+                    .as("the review path stays at its instance")
+                    .isEqualTo("https://forge.example/acme/code");
+            assertThat(at.api())
+                    .as("the token goes to the instance's own API, never the forge's public one")
+                    .isEqualTo("https://forge.example/")
+                    .isNotEmpty()
+                    .isNotEqualTo(API);
         } finally {
             new KernelKeyring(context.paths().vault().vaultKeyringKey()).forget();
         }
+    }
+
+    @Test
+    void anUnresolvedReviewInstanceStopsOnlyOpeningInsteadOfTheBuildWatcher() {
+        assertThatThrownBy(() -> BuildTarget.reviewInstance(context, UPSTREAM, "unrecorded-task"))
+                .as("the build watcher handles this refusal and continues reporting builds")
+                .isInstanceOf(BuildWatch.NotNow.class);
+    }
+
+    @Test
+    void aMissingReviewCredentialNeverBorrowsTheBuildEntry() {
+        assertThatThrownBy(
+                        () ->
+                                BuildTarget.pullRequest(
+                                        context,
+                                        UPSTREAM,
+                                        new org.fuin.porelo.core.project.ServiceInstance(
+                                                "test-forge",
+                                                "https://forge.example/",
+                                                "review-only")))
+                .as("a builds entry cannot authorize a review")
+                .isInstanceOf(BuildWatch.NotNow.class)
+                .hasMessageContaining("review: open");
     }
 
     @Test

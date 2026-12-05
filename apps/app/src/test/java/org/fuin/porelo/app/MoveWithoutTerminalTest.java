@@ -230,17 +230,23 @@ class MoveWithoutTerminalTest {
                                                         terminal)),
                                 "credentials",
                                 "declare",
-                                "git@forge.example:acme/",
+                                "--id",
+                                "forge-key",
+                                "--instance",
+                                "git@ssh://forge.example/acme/",
+                                "--holder",
+                                "PERSON",
                                 "--kind",
                                 "ssh-key",
-                                "--agent",
-                                "--key",
+                                "--source",
+                                "agent",
+                                "--location",
                                 "SHA256:" + "a".repeat(43)))
-                .as("agent-key selection keeps the former unhandled-failure code")
-                .isEqualTo(70);
+                .as("an agent that does not serve the key is a refusal")
+                .isEqualTo(65);
         assertThat(err.toString())
                 .as("how to make the key available")
-                .contains("SSH_AUTH_SOCK", "key", "agent");
+                .contains("SSH_AUTH_SOCK", "agent");
     }
 
     @ParameterizedTest
@@ -256,14 +262,20 @@ class MoveWithoutTerminalTest {
                                                         terminal)),
                                 "credentials",
                                 "declare",
-                                "git@forge.example:acme/",
+                                "--id",
+                                "forge-key",
+                                "--instance",
+                                "git@ssh://forge.example/acme/",
+                                "--holder",
+                                "PERSON",
                                 "--kind",
                                 "ssh-key",
-                                "--agent",
-                                "--key",
+                                "--source",
+                                "agent",
+                                "--location",
                                 "no public key"))
-                .as("public-key selection keeps the former unhandled-failure code")
-                .isEqualTo(70);
+                .as("a malformed public key is a refusal")
+                .isEqualTo(65);
         assertThat(err.toString())
                 .as("the expected public input")
                 .contains("public key", "fingerprint");

@@ -159,9 +159,7 @@ class IdentityProposeCommandTest {
         Files.createDirectories(registry.paths.xdg().config());
         Files.writeString(
                 registry.paths.xdg().config().resolve("credentials.yml"),
-                "credentials:\n  - match: "
-                        + forge
-                        + "/\n    kind: token\n    source: env\n    env: PROPOSAL_TOKEN\n");
+                TestCredentials.yaml(forge + "/", "token", "env", "PROPOSAL_TOKEN"));
         final String secret = "proposal-test-credential";
         registry.variables.put("PROPOSAL_TOKEN", secret);
         replies.put("/api/v1/user", "{\"login\":\"alice\"}");

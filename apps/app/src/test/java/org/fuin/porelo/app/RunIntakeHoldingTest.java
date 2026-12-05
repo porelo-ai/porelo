@@ -125,15 +125,17 @@ class RunIntakeHoldingTest {
     @BeforeEach
     void wire() {
         holds = new HoldJournal(dir.resolve("holds"));
-        final ReviewPlaces named = name -> Optional.ofNullable(places.get(name));
+        final ReviewPlaces named =
+                (name, lookupTask, project) -> Optional.ofNullable(places.get(name));
         sender =
                 new ReleasedSender(
                         holds,
                         named,
                         rights,
-                        entry -> new ForgeCredential(entry, "secret"),
+                        entry -> new ForgeCredential(ReviewStandIns.id(entry), "secret"),
                         Clock.systemUTC(),
-                        this::classOf);
+                        this::classOf,
+                        lookupTask -> "uc");
         intake =
                 new RunIntake(
                         reading,
@@ -887,9 +889,14 @@ class RunIntakeHoldingTest {
         }
 
         @Override
-        public String postingEntry(final String task, final ReviewPlace place) {
+        public org.fuin.porelo.gate.review.ReviewNeed postingNeed(
+                final String task,
+                final ReviewPlace place,
+                final String function,
+                final @org.jspecify.annotations.Nullable String account) {
             lentFor.add(task);
-            return "git.token.github.com";
+            return ReviewStandIns.need("git.token.github.com", place.name(), function)
+                    .asAccount(account);
         }
 
         @Override

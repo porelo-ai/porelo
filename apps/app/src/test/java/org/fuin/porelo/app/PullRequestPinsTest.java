@@ -58,7 +58,8 @@ class PullRequestPinsTest {
 
     private static final String TOKEN = "ghp-read-5d1e";
 
-    private static final String ENTRY = "git.token.forge.example";
+    /** What the stand-in lent for the read: its function and instance. */
+    private static final String ENTRY = ReviewStandIns.id("read", "https://forge.example/");
 
     @TempDir Path mirror;
 
@@ -127,38 +128,44 @@ class PullRequestPinsTest {
                         null,
                         "shop-2")
                 .writeTo(state);
-        pins =
-                new PullRequestPins(
-                        adapter,
-                        entry -> {
-                            lent.add(entry);
-                            return new ForgeCredential(entry, TOKEN);
-                        },
-                        task ->
-                                new PullRequestPins.TaskGate(
-                                        mirror,
-                                        state,
-                                        record,
-                                        pinned.resolve("review-shop.git"),
-                                        "review-shop",
-                                        "shop",
-                                        "app",
-                                        "shop-2"),
-                        git,
-                        url -> Map.of("GIT_SSL_CAINFO", "/trusted.pem"),
-                        Duration.ofMinutes(2));
+        pins = pinsWith(ReviewStandIns.git(TOKEN));
+    }
+
+    private PullRequestPins pinsWith(final org.fuin.porelo.gate.GitCredentials fetchCredentials) {
+        return new PullRequestPins(
+                adapter,
+                entry -> {
+                    lent.add(ReviewStandIns.id(entry));
+                    return new ForgeCredential(ReviewStandIns.id(entry), "review-only-value");
+                },
+                task ->
+                        new PullRequestPins.TaskGate(
+                                mirror,
+                                state,
+                                record,
+                                pinned.resolve("review-shop.git"),
+                                "review-shop",
+                                "shop",
+                                "app",
+                                "shop-2"),
+                git,
+                url -> Map.of("GIT_SSL_CAINFO", "/trusted.pem"),
+                Duration.ofMinutes(2),
+                fetchCredentials);
     }
 
     @Test
     void aRunFetchesTheHeadWithTheTokenInGitsEnvironmentAloneAndPinsIt() throws Exception {
-        final Push push = pins.pin(REF, TASK);
+        final Push push =
+                pins.pin(
+                        REF, TASK, ReviewStandIns.need("read-token", REF.url().toString(), "read"));
 
         assertThat(push)
                 .as("the run's push: the head reviewed against its merge base")
                 .isEqualTo(new Push("shop", "app", "shop-2", HEAD, MERGE_BASE, TASK));
         assertThat(lent)
-                .as("the owner's read credential, lent once for the facts and once for the fetch")
-                .containsExactly(ENTRY, ENTRY);
+                .as("the review credential is lent for the API read alone")
+                .containsExactly(ENTRY);
         assertThat(adapter.asked).as("the facts read for the pull request").containsExactly(REF);
         final Command fetch = fetch();
         assertThat(fetch.arguments())
@@ -187,10 +194,13 @@ class PullRequestPinsTest {
                 .doesNotContain(TOKEN)
                 .contains(
                         "credential.https://forge.example.helper=!",
-                        "vault credential --env " + PullRequestPins.TOKEN_VARIABLE);
+                        "vault credential --env " + ReviewStandIns.FETCH_TOKEN);
+        assertThat(fetch.environment().values())
+                .as("a git fetch never receives the review token")
+                .doesNotContain("review-only-value");
         assertThat(fetch.environment())
                 .as("the token in git's chosen environment, under its one variable")
-                .containsEntry(PullRequestPins.TOKEN_VARIABLE, TOKEN)
+                .containsEntry(ReviewStandIns.FETCH_TOKEN, TOKEN)
                 .containsEntry("GIT_CONFIG_GLOBAL", "/dev/null")
                 .containsEntry("GIT_TERMINAL_PROMPT", "0")
                 .containsEntry("GIT_SSL_CAINFO", "/trusted.pem");
@@ -236,7 +246,13 @@ class PullRequestPinsTest {
             final String repository) {
         adapter.repository = repository;
 
-        assertThatThrownBy(() -> pins.pin(REF, TASK))
+        assertThatThrownBy(
+                        () ->
+                                pins.pin(
+                                        REF,
+                                        TASK,
+                                        ReviewStandIns.need(
+                                                "read-token", REF.url().toString(), "read")))
                 .as("the owner's token is never sent to %s", repository)
                 .isInstanceOfSatisfying(
                         PlaceUnreadable.class,
@@ -277,7 +293,13 @@ class PullRequestPinsTest {
     void aTaskThatIsNoReviewerIsRefusedBeforeAnyTokenIsLent() throws IOException {
         new RunPlace(TaskParts.ownWork(), null, "shop-2").writeTo(state);
 
-        assertThatThrownBy(() -> pins.pin(REF, TASK))
+        assertThatThrownBy(
+                        () ->
+                                pins.pin(
+                                        REF,
+                                        TASK,
+                                        ReviewStandIns.need(
+                                                "read-token", REF.url().toString(), "read")))
                 .as("an author's task is never pinned")
                 .isInstanceOfSatisfying(
                         PlaceUnreadable.class,
@@ -294,7 +316,13 @@ class PullRequestPinsTest {
     void aTaskWithoutARecordedRunIsRefusedBeforeAnyTokenIsLent() throws IOException {
         RunPlace.clear(state);
 
-        assertThatThrownBy(() -> pins.pin(REF, TASK))
+        assertThatThrownBy(
+                        () ->
+                                pins.pin(
+                                        REF,
+                                        TASK,
+                                        ReviewStandIns.need(
+                                                "read-token", REF.url().toString(), "read")))
                 .as("a task with no recorded role")
                 .isInstanceOfSatisfying(
                         PlaceUnreadable.class,
@@ -311,7 +339,7 @@ class PullRequestPinsTest {
         final PullRequestPins steered =
                 new PullRequestPins(
                         adapter,
-                        entry -> new ForgeCredential(entry, TOKEN),
+                        entry -> new ForgeCredential(ReviewStandIns.id(entry), TOKEN),
                         task ->
                                 new PullRequestPins.TaskGate(
                                         mirror,
@@ -324,9 +352,16 @@ class PullRequestPinsTest {
                                         "shop-2"),
                         git,
                         url -> Map.of("GIT_CONFIG_GLOBAL", "/home/someone/.gitconfig"),
-                        Duration.ofMinutes(2));
+                        Duration.ofMinutes(2),
+                        ReviewStandIns.git(TOKEN));
 
-        assertThatThrownBy(() -> steered.pin(REF, TASK))
+        assertThatThrownBy(
+                        () ->
+                                steered.pin(
+                                        REF,
+                                        TASK,
+                                        ReviewStandIns.need(
+                                                "read-token", REF.url().toString(), "read")))
                 .as("trust that would steer git's configuration")
                 .isInstanceOf(IllegalArgumentException.class);
         assertThat(ran).as("no git run").isEmpty();
@@ -336,7 +371,13 @@ class PullRequestPinsTest {
     void aFailedFetchIsUnreachableAndSaysNothingTheForgeSaid() {
         fetchExit = 128;
 
-        assertThatThrownBy(() -> pins.pin(REF, TASK))
+        assertThatThrownBy(
+                        () ->
+                                pins.pin(
+                                        REF,
+                                        TASK,
+                                        ReviewStandIns.need(
+                                                "read-token", REF.url().toString(), "read")))
                 .as("the forge refused the fetch")
                 .isInstanceOfSatisfying(
                         PlaceUnreadable.class,
@@ -361,7 +402,13 @@ class PullRequestPinsTest {
     void aFetchThatDidNotEndByItselfIsUnreachableAndSaysWhy(final String how, final String detail) {
         fetchThrows = how;
 
-        assertThatThrownBy(() -> pins.pin(REF, TASK))
+        assertThatThrownBy(
+                        () ->
+                                pins.pin(
+                                        REF,
+                                        TASK,
+                                        ReviewStandIns.need(
+                                                "read-token", REF.url().toString(), "read")))
                 .as("the fetch did not end by itself: %s", how)
                 .isInstanceOfSatisfying(
                         PlaceUnreadable.class,
@@ -378,7 +425,13 @@ class PullRequestPinsTest {
     void aHeadTheFetchDidNotBringIsRefusedByItsCommit() {
         headExit = 1;
 
-        assertThatThrownBy(() -> pins.pin(REF, TASK))
+        assertThatThrownBy(
+                        () ->
+                                pins.pin(
+                                        REF,
+                                        TASK,
+                                        ReviewStandIns.need(
+                                                "read-token", REF.url().toString(), "read")))
                 .as("the forge's repository lacks the head its adapter named")
                 .isInstanceOfSatisfying(
                         PlaceUnreadable.class,
@@ -396,7 +449,13 @@ class PullRequestPinsTest {
         fetchExit = 128;
         fetchSaid = "fatal: remote error: upload-pack: not our ref " + HEAD;
 
-        assertThatThrownBy(() -> pins.pin(REF, TASK))
+        assertThatThrownBy(
+                        () ->
+                                pins.pin(
+                                        REF,
+                                        TASK,
+                                        ReviewStandIns.need(
+                                                "read-token", REF.url().toString(), "read")))
                 .as("the forge holds no such commit")
                 .isInstanceOfSatisfying(
                         PlaceUnreadable.class,
@@ -415,7 +474,13 @@ class PullRequestPinsTest {
     void aMergeBaseNotUnderTheHeadIsRefusedByItsCommit() {
         ancestorExit = 1;
 
-        assertThatThrownBy(() -> pins.pin(REF, TASK))
+        assertThatThrownBy(
+                        () ->
+                                pins.pin(
+                                        REF,
+                                        TASK,
+                                        ReviewStandIns.need(
+                                                "read-token", REF.url().toString(), "read")))
                 .as("the merge base the adapter named is not under the head")
                 .isInstanceOfSatisfying(
                         PlaceUnreadable.class,
@@ -432,7 +497,13 @@ class PullRequestPinsTest {
         adapter.refusal =
                 new PlaceUnreadable(PlaceUnreadable.Reason.NO_SUCH_PULL_REQUEST, "no such");
 
-        assertThatThrownBy(() -> pins.pin(REF, TASK))
+        assertThatThrownBy(
+                        () ->
+                                pins.pin(
+                                        REF,
+                                        TASK,
+                                        ReviewStandIns.need(
+                                                "read-token", REF.url().toString(), "read")))
                 .as("the adapter's refusal")
                 .isInstanceOfSatisfying(
                         PlaceUnreadable.class,
@@ -476,12 +547,22 @@ class PullRequestPinsTest {
                             () ->
                                     new PullRequestPins(
                                                     adapter,
-                                                    entry -> new ForgeCredential(entry, TOKEN),
+                                                    entry ->
+                                                            new ForgeCredential(
+                                                                    ReviewStandIns.id(entry),
+                                                                    TOKEN),
                                                     PullRequestPins.gatesOn(machine),
                                                     git,
                                                     url -> Map.of("GIT_SSL_CAINFO", "/trusted.pem"),
-                                                    Duration.ofMinutes(2))
-                                            .pin(REF, id))
+                                                    Duration.ofMinutes(2),
+                                                    ReviewStandIns.git(TOKEN))
+                                            .pin(
+                                                    REF,
+                                                    id,
+                                                    ReviewStandIns.need(
+                                                            "read-token",
+                                                            REF.url().toString(),
+                                                            "read")))
                     .as("a pin whose saved record could not be written")
                     .isInstanceOfSatisfying(
                             PlaceUnreadable.class,
@@ -516,12 +597,13 @@ class PullRequestPinsTest {
         new TaskState(machine).save(container);
         new PullRequestPins(
                         adapter,
-                        entry -> new ForgeCredential(entry, TOKEN),
+                        entry -> new ForgeCredential(ReviewStandIns.id(entry), TOKEN),
                         PullRequestPins.gatesOn(machine),
                         git,
                         url -> Map.of("GIT_SSL_CAINFO", "/trusted.pem"),
-                        Duration.ofMinutes(2))
-                .pin(REF, id);
+                        Duration.ofMinutes(2),
+                        ReviewStandIns.git(TOKEN))
+                .pin(REF, id, ReviewStandIns.need("read-token", REF.url().toString(), "read"));
         final Path runtime = machine.paths().tasks().containerState(container);
         // A reboot empties the runtime directory.
         try (java.util.stream.Stream<Path> tree = Files.walk(runtime)) {
@@ -634,8 +716,41 @@ class PullRequestPinsTest {
 
         @Override
         public WriteOutcome post(
-                final PullRequestRef ref, final byte[] document, final ForgeCredential credential) {
+                final PullRequestRef ref,
+                final byte[] document,
+                final boolean opens,
+                final ForgeCredential credential) {
             throw new UnsupportedOperationException("a pin posts nothing");
         }
+    }
+
+    @Test
+    void aFetchCredentialThatCannotBeNamedRefusesThePinWithItsWordsAndFetchesNothing() {
+        final String words = "no credential answers git: fetch at git@https://forge.example/";
+        pins =
+                pinsWith(
+                        url -> {
+                            throw new org.fuin.porelo.core.credential.CredentialRefusal(
+                                    "NO_CREDENTIAL", words);
+                        });
+
+        final PlaceUnreadable refused =
+                org.assertj.core.api.Assertions.catchThrowableOfType(
+                        PlaceUnreadable.class,
+                        () ->
+                                pins.pin(
+                                        REF,
+                                        TASK,
+                                        ReviewStandIns.need(null, REF.url().toString(), "read")));
+
+        assertThat(refused).as("refused as unreadable, not as a crash").isNotNull();
+        assertThat(refused.reason())
+                .as("a credential is what is missing")
+                .isEqualTo(PlaceUnreadable.Reason.MISSING_FORGE_TOKEN);
+        assertThat(refused.getMessage()).as("its words").isEqualTo(words);
+        assertThat(ran).as("no git run").isEmpty();
+        assertThat(lent)
+                .as("only the read was lent, the review token is no fetch credential")
+                .containsExactly(ENTRY);
     }
 }

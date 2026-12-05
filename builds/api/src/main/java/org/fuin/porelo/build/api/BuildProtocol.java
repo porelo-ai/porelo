@@ -1,5 +1,7 @@
 package org.fuin.porelo.build.api;
 
+import org.fuin.porelo.wire.adapter.FunctionNotSupported;
+
 /**
  * The contract between Porelo and a build reader.
  *
@@ -11,7 +13,7 @@ package org.fuin.porelo.build.api;
 public final class BuildProtocol {
 
     /** Varlink interface both sides implement. */
-    public static final String INTERFACE = "org.fuin.porelo.Build2";
+    public static final String INTERFACE = ForgeContracts.BUILD.varlinkInterface();
 
     /**
      * Version of this contract.
@@ -19,10 +21,7 @@ public final class BuildProtocol {
      * <p>Raised when a change would make an older Porelo misread a newer reader, or the reverse.
      * Adding an optional field does not qualify; renaming or removing one does.
      */
-    public static final int VERSION = 2;
-
-    /** Returns the forge a reader reads and the protocol version it speaks. */
-    public static final String DESCRIBE = INTERFACE + ".Describe";
+    public static final int VERSION = ForgeContracts.BUILD.version();
 
     /** Returns the commit a branch points at on the forge. */
     public static final String HEAD = INTERFACE + ".Head";
@@ -30,11 +29,8 @@ public final class BuildProtocol {
     /** Returns what the build of one commit did. */
     public static final String BUILD = INTERFACE + ".Build";
 
-    /**
-     * Opens a pull request from a branch, or answers the open one. Not raising {@link #VERSION}: a
-     * method a reader may not serve misreads nothing, it is answered as missing.
-     */
-    public static final String OPEN_PULL_REQUEST = INTERFACE + ".OpenPullRequest";
+    /** The error of a call needing a function the adapter does not serve. */
+    public static final String NOT_SUPPORTED = INTERFACE + "." + FunctionNotSupported.ERROR;
 
     private BuildProtocol() {
         throw new UnsupportedOperationException("Constants");

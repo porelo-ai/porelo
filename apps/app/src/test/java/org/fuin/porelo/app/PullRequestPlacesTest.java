@@ -21,9 +21,7 @@ import org.fuin.porelo.gate.review.Decision;
 import org.fuin.porelo.gate.review.Direction;
 import org.fuin.porelo.gate.review.ForgeAccount;
 import org.fuin.porelo.gate.review.ForgeCredential;
-import org.fuin.porelo.gate.review.ForgeFileUnreadable;
 import org.fuin.porelo.gate.review.ForgeInstance;
-import org.fuin.porelo.gate.review.ForgeInstances;
 import org.fuin.porelo.gate.review.ForgePages;
 import org.fuin.porelo.gate.review.ForgeReply;
 import org.fuin.porelo.gate.review.ForgeReview;
@@ -59,32 +57,29 @@ class PullRequestPlacesTest {
 
     private static final PullRequestRef REF = PullRequestRef.of(URI.create(URL));
 
+    /** What the stand-ins lend for the facts and the conversation: a read at the instance. */
+    private static final String READ = ReviewStandIns.id("read", "https://review.stub.invalid/");
+
+    /** What a write's credential is: a comment at the instance. */
+    private static final String COMMENT =
+            ReviewStandIns.id("comment", "https://review.stub.invalid/");
+
+    /** What a resolve's credential is: a thread-resolve at the instance. */
+    private static final String RESOLVE =
+            ReviewStandIns.id("thread-resolve", "https://review.stub.invalid/");
+
     private static final String HEAD = "a".repeat(40);
 
     private static final Push PINNED =
             new Push("uc", "shop", "pr-42", HEAD, "b".repeat(40), "c".repeat(64));
 
     /** Answers a fixed list of instances. */
-    private static final class Forges implements ForgeInstances {
+    private static final class Forges implements PullRequestPlaces.Instances {
         final List<ForgeInstance> known = new ArrayList<>();
-        boolean unreadable;
 
         @Override
-        public Optional<ForgeInstance> of(final URI url) throws ForgeFileUnreadable {
-            if (unreadable) {
-                throw new ForgeFileUnreadable("not owner-only");
-            }
+        public Optional<ForgeInstance> of(final URI url, final String project) {
             return known.stream().filter(each -> each.host().equals(url.getHost())).findFirst();
-        }
-
-        @Override
-        public List<ForgeInstance> all() {
-            return known;
-        }
-
-        @Override
-        public void set(final String host, final String adapter, final CommentReading reading) {
-            throw new UnsupportedOperationException();
         }
     }
 
@@ -111,7 +106,10 @@ class PullRequestPlacesTest {
 
         @Override
         public WriteOutcome post(
-                final PullRequestRef ref, final byte[] document, final ForgeCredential credential) {
+                final PullRequestRef ref,
+                final byte[] document,
+                final boolean opens,
+                final ForgeCredential credential) {
             asked.add(
                     "post "
                             + credential.entry()
@@ -177,7 +175,7 @@ class PullRequestPlacesTest {
                     installed::contains,
                     adapter -> forge,
                     review ->
-                            (ref, task) -> {
+                            (ref, task, need) -> {
                                 pinnedFor.add(task + " " + ref.url());
                                 return PINNED;
                             },
@@ -191,7 +189,7 @@ class PullRequestPlacesTest {
                     },
                     new ReviewStandIns.Check(),
                     new Writing(),
-                    entry -> new ForgeCredential(entry, "t"),
+                    entry -> new ForgeCredential(ReviewStandIns.id(entry), "t"),
                     task ->
                             roles.getOrDefault(
                                             task,
@@ -213,14 +211,20 @@ class PullRequestPlacesTest {
                     });
 
     private void known(final CommentReading reading) {
-        forges.known.add(new ForgeInstance("review.stub.invalid", "stub-forge", reading, null));
+        forges.known.add(
+                new ForgeInstance(
+                        "review.stub.invalid",
+                        "stub-forge",
+                        reading,
+                        new org.fuin.porelo.core.project.ServiceInstance(
+                                "stub-forge", "https://" + "review.stub.invalid" + "/", null)));
     }
 
     @Test
     void aPullRequestAtAKnownForgeIsAPlaceNamedByItsAddress() {
         known(CommentReading.EXTENDED);
 
-        final Optional<ReviewPlace> place = places.named(URL);
+        final Optional<ReviewPlace> place = places.named(URL, "task", "uc");
 
         assertThat(place).as("found").isPresent();
         assertThat(place.get().name()).as("its name").isEqualTo(URL);
@@ -233,15 +237,15 @@ class PullRequestPlacesTest {
     void aTrustedForgesPlaceReadsItsCommentsAsTrusted() {
         known(CommentReading.TRUSTED);
 
-        assertThat(places.named(URL).orElseThrow().reading())
+        assertThat(places.named(URL, "task", "uc").orElseThrow().reading())
                 .as("the setting")
                 .isEqualTo(CommentReading.TRUSTED);
     }
 
     @Test
     void aForgeTheMachineDoesNotKnowIsUnknownForge() {
-        assertThat(places.named(URL)).as("no place").isEmpty();
-        assertThatThrownBy(() -> places.place(REF))
+        assertThat(places.named(URL, "task", "uc")).as("no place").isEmpty();
+        assertThatThrownBy(() -> places.place(REF, "uc"))
                 .as("why")
                 .isInstanceOfSatisfying(
                         PlaceUnreadable.class,
@@ -256,7 +260,7 @@ class PullRequestPlacesTest {
         known(CommentReading.EXTENDED);
         installed.clear();
 
-        assertThatThrownBy(() -> places.place(REF))
+        assertThatThrownBy(() -> places.place(REF, "uc"))
                 .as("no adapter")
                 .isInstanceOfSatisfying(
                         PlaceUnreadable.class,
@@ -267,31 +271,17 @@ class PullRequestPlacesTest {
     }
 
     @Test
-    void anUnreadableForgeFileIsSaidSo() {
-        forges.unreadable = true;
-
-        assertThatThrownBy(() -> places.place(REF))
-                .as("the file")
-                .isInstanceOfSatisfying(
-                        PlaceUnreadable.class,
-                        ex ->
-                                assertThat(ex.reason())
-                                        .as("the reason")
-                                        .isEqualTo(PlaceUnreadable.Reason.FORGE_FILE_UNREADABLE));
-    }
-
-    @Test
     void aNameThatIsNoPullRequestsAddressIsNoPlace() {
         known(CommentReading.EXTENDED);
 
-        assertThat(places.named("shop/pr-42")).as("a gate push's name").isEmpty();
+        assertThat(places.named("shop/pr-42", "task", "uc")).as("a gate push's name").isEmpty();
     }
 
     @Test
     void aPinIsThePinnedPushWithTheFactsReadWithTheForgesCredential() throws Exception {
         known(CommentReading.EXTENDED);
 
-        final Pinned pinned = places.place(REF).pin("porelo-uc-shop-2");
+        final Pinned pinned = places.place(REF, "uc").pin("porelo-uc-shop-2");
 
         assertThat(pinnedFor)
                 .as("pinned into the task's gate")
@@ -300,7 +290,7 @@ class PullRequestPlacesTest {
         assertThat(pinned.facts()).as("the facts").isEqualTo(factsAt(HEAD));
         assertThat(forge.asked)
                 .as("read with the forge's own entry")
-                .containsExactly("facts git.token.review.stub.invalid");
+                .containsExactly("facts " + READ);
     }
 
     @Test
@@ -308,7 +298,7 @@ class PullRequestPlacesTest {
         known(CommentReading.EXTENDED);
         forge.head = "d".repeat(40);
 
-        assertThatThrownBy(() -> places.place(REF).pin("porelo-uc-shop-2"))
+        assertThatThrownBy(() -> places.place(REF, "uc").pin("porelo-uc-shop-2"))
                 .as("a head that moved")
                 .isInstanceOfSatisfying(
                         PlaceUnreadable.class,
@@ -321,7 +311,7 @@ class PullRequestPlacesTest {
     @Test
     void theConversationsPagesAreWrittenAtThePinnedHead() throws Exception {
         known(CommentReading.EXTENDED);
-        final PullRequestPlace place = places.place(REF);
+        final PullRequestPlace place = places.place(REF, "uc");
         final Pinned pinned = place.pin("porelo-uc-shop-2");
 
         final List<byte[]> pages =
@@ -365,19 +355,14 @@ class PullRequestPlacesTest {
         known(CommentReading.EXTENDED);
 
         final WriteOutcome outcome =
-                places.place(REF)
-                        .write(
-                                released(HEAD),
-                                new ForgeCredential("git.token.review.stub.invalid", "w"));
+                places.place(REF, "uc").write(released(HEAD), new ForgeCredential(COMMENT, "w"));
 
         assertThat(outcome).as("written").isEqualTo(new WriteOutcome.Delivered("9100000001"));
         assertThat(forge.asked)
                 .as("the facts read, then one post against the held commit")
                 .containsExactly(
-                        "facts git.token.review.stub.invalid",
-                        "post git.token.review.stub.invalid submission "
-                                + HEAD
-                                + " src/Shop.java:3");
+                        "facts " + READ,
+                        "post " + COMMENT + " submission " + HEAD + " src/Shop.java:3");
     }
 
     @Test
@@ -386,10 +371,7 @@ class PullRequestPlacesTest {
         forge.head = "d".repeat(40);
 
         final WriteOutcome outcome =
-                places.place(REF)
-                        .write(
-                                released(HEAD),
-                                new ForgeCredential("git.token.review.stub.invalid", "w"));
+                places.place(REF, "uc").write(released(HEAD), new ForgeCredential(COMMENT, "w"));
 
         assertThat(outcome)
                 .as("refused")
@@ -402,7 +384,7 @@ class PullRequestPlacesTest {
         known(CommentReading.EXTENDED);
         roles.put("porelo-uc-shop-1", TaskParts.ownWork());
 
-        final Pinned pinned = places.place(REF).pin("porelo-uc-shop-1");
+        final Pinned pinned = places.place(REF, "uc").pin("porelo-uc-shop-1");
 
         assertThat(pinnedFor).as("nothing fetched into its gate").isEmpty();
         assertThat(authorsPinned)
@@ -418,7 +400,7 @@ class PullRequestPlacesTest {
         roles.put("porelo-uc-shop-1", TaskParts.ownWork());
         forge.head = "d".repeat(40);
 
-        assertThatThrownBy(() -> places.place(REF).pin("porelo-uc-shop-1"))
+        assertThatThrownBy(() -> places.place(REF, "uc").pin("porelo-uc-shop-1"))
                 .as("a head its gate never forwarded")
                 .isInstanceOf(PlaceUnreadable.class);
         assertThat(pinnedFor).as("nothing fetched").isEmpty();
@@ -463,20 +445,16 @@ class PullRequestPlacesTest {
         forgeShows("9100000007", new LineAnchor("src/Cart.java", Side.NEW, 11, 11));
 
         final WriteOutcome outcome =
-                places.place(REF)
-                        .write(
-                                releasedReply("9100000007"),
-                                new ForgeCredential("git.token.review.stub.invalid", "w"));
+                places.place(REF, "uc")
+                        .write(releasedReply("9100000007"), new ForgeCredential(COMMENT, "w"));
 
         assertThat(outcome).as("written").isEqualTo(new WriteOutcome.Delivered("9100000001"));
         assertThat(forge.asked)
                 .as("the facts and the conversation read, then one post at the thread's place")
                 .containsExactly(
-                        "facts git.token.review.stub.invalid",
-                        "conversation git.token.review.stub.invalid",
-                        "post git.token.review.stub.invalid submission "
-                                + HEAD
-                                + " src/Cart.java:11");
+                        "facts " + READ,
+                        "conversation " + READ,
+                        "post " + COMMENT + " submission " + HEAD + " src/Cart.java:11");
     }
 
     @Test
@@ -486,7 +464,7 @@ class PullRequestPlacesTest {
         // then one, sent with the write credential lent for it after the head was read.
         known(CommentReading.EXTENDED);
         forgeShows("9100000007", new LineAnchor("src/Cart.java", Side.NEW, 11, 11));
-        final PullRequestPlace place = places.place(REF);
+        final PullRequestPlace place = places.place(REF, "uc");
         final HoldJournal holds = new HoldJournal(dir.resolve("holds"));
         final String task = "porelo-uc-shop-2";
         final Run run =
@@ -498,14 +476,15 @@ class PullRequestPlacesTest {
         final ReleasedSender sender =
                 new ReleasedSender(
                         holds,
-                        name -> Optional.of(place),
+                        (name, lookupTask, project) -> Optional.of(place),
                         rights,
-                        entry -> new ForgeCredential(entry, "w"),
+                        entry -> new ForgeCredential(ReviewStandIns.id(entry), "w"),
                         Clock.systemUTC(),
                         project -> {
                             throw new IllegalStateException(
                                     "an item the owner account released never asks the class");
-                        });
+                        },
+                        lookupTask -> "uc");
 
         sender.send();
         assertThat(forge.asked).as("nothing before the release").isEmpty();
@@ -519,9 +498,9 @@ class PullRequestPlacesTest {
                         "the head and the thread read with the forge's read credential, then one"
                                 + " resolve as the account")
                 .containsExactly(
-                        "facts git.token.review.stub.invalid",
-                        "conversation git.token.review.stub.invalid",
-                        "resolve " + Rights.ENTRY + " 9100000007");
+                        "facts " + READ,
+                        "conversation " + READ,
+                        "resolve " + RESOLVE + " 9100000007");
         assertThat(holds.find(task, held.id()))
                 .as("delivered")
                 .hasValueSatisfying(now -> assertThat(now.state()).isEqualTo(HeldState.DELIVERED));
@@ -538,7 +517,7 @@ class PullRequestPlacesTest {
         final String other = "https://review.stub.invalid/shop/app/pull/43";
         forge.pagesAt.put(URL, forge.pages);
         forge.pagesAt.put(other, List.of());
-        final PullRequestPlace place = places.place(PullRequestRef.of(URI.create(other)));
+        final PullRequestPlace place = places.place(PullRequestRef.of(URI.create(other)), "uc");
         final HoldJournal holds = new HoldJournal(dir.resolve("holds"));
         final String task = "porelo-uc-shop-2";
         final Run run =
@@ -552,14 +531,15 @@ class PullRequestPlacesTest {
         final ReleasedSender sender =
                 new ReleasedSender(
                         holds,
-                        name -> Optional.of(place),
+                        (name, lookupTask, project) -> Optional.of(place),
                         new Rights(),
-                        entry -> new ForgeCredential(entry, "w"),
+                        entry -> new ForgeCredential(ReviewStandIns.id(entry), "w"),
                         Clock.systemUTC(),
                         project -> {
                             throw new IllegalStateException(
                                     "an item the owner account released never asks the class");
-                        });
+                        },
+                        lookupTask -> "uc");
         holds.decide(task, held.id(), held.digest(), Decision.RELEASE);
 
         sender.send();
@@ -576,7 +556,7 @@ class PullRequestPlacesTest {
     void aReleasedResolveOfATaskThatLostTheRightOrForAMovedHeadIsNeverSent(
             @TempDir final java.nio.file.Path dir) throws Exception {
         known(CommentReading.EXTENDED);
-        final PullRequestPlace place = places.place(REF);
+        final PullRequestPlace place = places.place(REF, "uc");
         final HoldJournal holds = new HoldJournal(dir.resolve("holds"));
         final String task = "porelo-uc-shop-2";
         final Run run =
@@ -587,14 +567,15 @@ class PullRequestPlacesTest {
         final ReleasedSender sender =
                 new ReleasedSender(
                         holds,
-                        name -> Optional.of(place),
+                        (name, lookupTask, project) -> Optional.of(place),
                         rights,
-                        entry -> new ForgeCredential(entry, "w"),
+                        entry -> new ForgeCredential(ReviewStandIns.id(entry), "w"),
                         Clock.systemUTC(),
                         project -> {
                             throw new IllegalStateException(
                                     "an item the owner account released never asks the class");
-                        });
+                        },
+                        lookupTask -> "uc");
         holds.decide(task, lost.id(), lost.digest(), Decision.RELEASE);
         rights.resolving = false;
 
@@ -623,7 +604,7 @@ class PullRequestPlacesTest {
 
     /** Names one write entry and grants a resolve or not, counting each entry it named. */
     private static final class Rights implements org.fuin.porelo.gate.review.TaskRights {
-        static final String ENTRY = "git.token.review.stub.invalid.write";
+        static final String ENTRY = "write-token";
         boolean resolving = true;
         int lent;
 
@@ -640,13 +621,17 @@ class PullRequestPlacesTest {
         @Override
         public org.fuin.porelo.gate.review.Producer postingAccount(
                 final String task, final ReviewPlace place) {
-            throw new UnsupportedOperationException();
+            return new ForgeAccount("review.stub.invalid", "person", "person");
         }
 
         @Override
-        public String postingEntry(final String task, final ReviewPlace place) {
+        public org.fuin.porelo.gate.review.ReviewNeed postingNeed(
+                final String task,
+                final ReviewPlace place,
+                final String function,
+                final @org.jspecify.annotations.Nullable String account) {
             lent++;
-            return ENTRY;
+            return ReviewStandIns.need(ENTRY, place.name(), function).asAccount(account);
         }
 
         @Override
@@ -681,10 +666,8 @@ class PullRequestPlacesTest {
         forgeShows("9100000007", new LineAnchor("src/Cart.java", Side.NEW, 11, 11));
 
         final WriteOutcome outcome =
-                places.place(REF)
-                        .write(
-                                releasedReply("9100000008"),
-                                new ForgeCredential("git.token.review.stub.invalid", "w"));
+                places.place(REF, "uc")
+                        .write(releasedReply("9100000008"), new ForgeCredential(COMMENT, "w"));
 
         assertThat(outcome)
                 .as("refused")

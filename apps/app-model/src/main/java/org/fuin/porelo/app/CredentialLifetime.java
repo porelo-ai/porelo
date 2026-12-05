@@ -17,7 +17,7 @@ import org.jspecify.annotations.Nullable;
 public final class CredentialLifetime {
 
     /** The setting saying when the credential ends, as an ISO-8601 instant. */
-    public static final String EXPIRES_AT = "expires_at";
+    public static final String EXPIRES_AT = ProviderViews.EXPIRES_AT;
 
     /** The type of a grant that holds an access token that never expires. */
     public static final String HELD = "access-token";

@@ -27,7 +27,7 @@ public interface TaskRights {
 
     /**
      * Returns who the task's released items are written as at a place: at a gate push the task
-     * itself, at a pull request the account its start recorded.
+     * itself, at a pull request the forge instance's account.
      *
      * @param task The task's name.
      * @param place The place.
@@ -36,16 +36,22 @@ public interface TaskRights {
     Producer postingAccount(String task, ReviewPlace place);
 
     /**
-     * Returns the vault entry of the write credential its released items are written with at a
-     * place, the one of {@link #postingAccount}'s account.
+     * States the need of a released write at the project's review instance.
      *
      * @param task The task's name.
-     * @param place The place.
-     * @return The entry's name; never the credential itself.
-     * @throws PlaceUnreadable As {@code MissingForgeToken}, naming the entry, when the vault holds
-     *     none.
+     * @param place The resolved place.
+     * @param function The review function.
+     * @param account The account the write must be made as, or null to resolve the task's posting
+     *     account.
+     * @return The complete need and the project credential choice.
+     * @throws PlaceUnreadable When the need cannot be answered.
      */
-    String postingEntry(String task, ReviewPlace place) throws PlaceUnreadable;
+    ReviewNeed postingNeed(
+            String task,
+            ReviewPlace place,
+            String function,
+            @org.jspecify.annotations.Nullable String account)
+            throws PlaceUnreadable;
 
     /**
      * Whether the task may open a thread at a place.

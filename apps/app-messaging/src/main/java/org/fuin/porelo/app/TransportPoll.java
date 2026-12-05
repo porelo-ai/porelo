@@ -102,7 +102,12 @@ public final class TransportPoll {
             }
             final TransportDescription described;
             try {
-                described = TransportDescription.of(verbs, transport.getValue());
+                described = TransportDescription.named(verbs, transport.getValue());
+            } catch (final org.fuin.porelo.wire.adapter.AdapterRefused ex) {
+                // Whether it would poll is what its description says, and that was refused: it is
+                // not a failure of a poll, and a record line per pass would grow without end for
+                // it. The doctor's transports check names it, with the reason.
+                continue;
             } catch (final RuntimeException ex) {
                 failures.put(transport.getKey(), String.valueOf(ex.getMessage()));
                 continue;

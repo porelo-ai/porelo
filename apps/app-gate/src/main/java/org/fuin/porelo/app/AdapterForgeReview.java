@@ -26,6 +26,7 @@ import org.fuin.porelo.gate.review.PullRequestRef;
 import org.fuin.porelo.gate.review.PullRequestState;
 import org.fuin.porelo.gate.review.WriteOutcome;
 import org.fuin.porelo.wire.Directories;
+import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -72,9 +73,10 @@ public final class AdapterForgeReview implements ForgeReview {
          * @param access The API and the lent token.
          * @param url The pull request.
          * @param document The submission.
+         * @param opens Whether it opens a thread or answers one.
          * @return The thread's native id.
          */
-        String post(ForgeAccess access, String url, byte[] document);
+        String post(ForgeAccess access, String url, byte[] document, boolean opens);
 
         /**
          * As {@link InstalledReviewReader#resolve}.
@@ -129,7 +131,7 @@ public final class AdapterForgeReview implements ForgeReview {
             throws PlaceUnreadable {
         final ReviewFacts facts;
         try (Session session = open()) {
-            facts = session.pullRequest(access(credential), ref.url().toString());
+            facts = session.pullRequest(access(ref, credential), ref.url().toString());
         } catch (ForgeReviewRefused ex) {
             throw unreadable(ex, ref);
         } catch (RuntimeException ex) {
@@ -172,7 +174,7 @@ public final class AdapterForgeReview implements ForgeReview {
             throws PlaceUnreadable {
         final List<byte[]> pages = new ArrayList<>();
         try (Session session = open()) {
-            final ForgeAccess access = access(credential);
+            final ForgeAccess access = access(ref, credential);
             String cursor = null;
             do {
                 if (pages.size() == MOST_PAGES) {
@@ -204,7 +206,10 @@ public final class AdapterForgeReview implements ForgeReview {
 
     @Override
     public WriteOutcome post(
-            final PullRequestRef ref, final byte[] document, final ForgeCredential credential) {
+            final PullRequestRef ref,
+            final byte[] document,
+            final boolean opens,
+            final ForgeCredential credential) {
         final Session session;
         try {
             session = open();
@@ -214,7 +219,7 @@ public final class AdapterForgeReview implements ForgeReview {
         }
         try (session) {
             return new WriteOutcome.Delivered(
-                    session.post(access(credential), ref.url().toString(), document));
+                    session.post(access(ref, credential), ref.url().toString(), document, opens));
         } catch (ForgeReviewRefused ex) {
             return switch (ex.reason()) {
                 case RATE_LIMITED ->
@@ -222,6 +227,10 @@ public final class AdapterForgeReview implements ForgeReview {
                 case WRITE_OUTCOME_UNKNOWN -> new WriteOutcome.OutcomeUnknown();
                 default -> new WriteOutcome.Refused(ex.reason().wire());
             };
+        } catch (FunctionNotSupported ex) {
+            // The adapter writes no such result (a reply where it serves no comment): nothing was
+            // sent, and what profile 2 cannot carry to this forge is said so.
+            return new WriteOutcome.Refused(ForgeWrite.NOT_IN_PROFILE);
         } catch (IllegalArgumentException ex) {
             // Refused before it was sent: too large or not UTF-8.
             return new WriteOutcome.Refused(ForgeWrite.NOT_IN_PROFILE);
@@ -242,16 +251,19 @@ public final class AdapterForgeReview implements ForgeReview {
             return new WriteOutcome.Refused(PlaceUnreadable.Reason.UNREACHABLE.wireName());
         }
         try (session) {
-            session.resolve(access(credential), ref.url().toString(), thread);
+            session.resolve(access(ref, credential), ref.url().toString(), thread);
             return new WriteOutcome.Delivered(thread);
         } catch (ForgeReviewRefused ex) {
             return switch (ex.reason()) {
                 case RATE_LIMITED ->
                         new WriteOutcome.RateLimited(Duration.ofSeconds(ex.retryAfterSeconds()));
                 case WRITE_OUTCOME_UNKNOWN -> new WriteOutcome.OutcomeUnknown();
-                // ResolveUnsupported among them: the thread stays open and it is not sent again.
                 default -> new WriteOutcome.Refused(ex.reason().wire());
             };
+        } catch (FunctionNotSupported ex) {
+            // The adapter serves no thread-resolve: nothing was sent, the thread stays open and it
+            // is not sent again.
+            return new WriteOutcome.Refused(ForgeReview.RESOLVE_UNSUPPORTED);
         } catch (IllegalArgumentException ex) {
             // Refused before it was sent: no thread id of the contract's shape.
             return new WriteOutcome.Refused(ForgeWrite.NO_SUCH_THREAD);
@@ -265,9 +277,12 @@ public final class AdapterForgeReview implements ForgeReview {
         return sessions.open();
     }
 
-    /** The forge's own API: the adapter knows its forge's address. */
-    private static ForgeAccess access(final ForgeCredential credential) {
-        return new ForgeAccess("", credential.token());
+    /**
+     * The API of the instance the pull request is at, whose credential this is: a token is never
+     * handed over with the forge's own public API, which a self-hosted instance is not.
+     */
+    private static ForgeAccess access(final PullRequestRef ref, final ForgeCredential credential) {
+        return new ForgeAccess(NeedCredentials.origin(ref.url()), credential.token());
     }
 
     private static PlaceUnreadable unreadable(
@@ -342,8 +357,12 @@ public final class AdapterForgeReview implements ForgeReview {
             }
 
             @Override
-            public String post(final ForgeAccess access, final String url, final byte[] document) {
-                return reader.post(access, url, document);
+            public String post(
+                    final ForgeAccess access,
+                    final String url,
+                    final byte[] document,
+                    final boolean opens) {
+                return reader.post(access, url, document, opens);
             }
 
             @Override

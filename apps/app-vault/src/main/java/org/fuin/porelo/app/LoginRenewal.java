@@ -3,24 +3,21 @@ package org.fuin.porelo.app;
 import java.io.PrintWriter;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.LinkedHashMap;
-import java.util.Map;
 import org.fuin.porelo.supervisor.TokenPurchase;
 import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.vault.VaultFile;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Keeps a sign-in or service grant working past its access token's end, on the host, for the
- * broker.
+ * Keeps a service grant working past its access token's end, on the host, for the broker. A model
+ * provider's sign-in is a record, renewed by {@link RecordRenewal}.
  *
- * <p><strong>The stored token is used until shortly before it ends</strong>, so a task started
- * right after a sign-in renews nothing. Then the renewal happens <strong>inside one update of the
- * vault</strong>, under its lock, which spans processes: every running task has a broker of its
- * own, the service rotates the refresh token on each renewal, and two brokers renewing with the
- * same one would spend it for each other. So whoever takes the lock first renews and writes the new
- * token, its end and the rotated refresh token back; whoever comes second finds a token that is
- * good and takes it.
+ * <p>The grant's access token is bought with its refresh token when first asked for, and used until
+ * shortly before it ends. The renewal happens <strong>inside one update of the vault</strong>,
+ * under its lock, which spans processes: every running task has a broker of its own, the service
+ * rotates the refresh token on each renewal, and two brokers renewing with the same one would spend
+ * it for each other. So whoever takes the lock first renews and writes the new token, its end and
+ * the rotated refresh token back; whoever comes second finds a token that is good and takes it.
  *
  * <p>The task never sees any of it: it holds its phantom token, and a renewal it asks for itself is
  * refused by the proxy.
@@ -62,7 +59,7 @@ final class LoginRenewal implements org.fuin.porelo.supervisor.TokenSource {
      * Constructor, starting from what the vault holds.
      *
      * @param name The credential.
-     * @param entry Its entry: the access token, when it ends, where and as whom it is renewed.
+     * @param entry Its entry: the client and its endpoints.
      * @param vault The vault it is kept in.
      * @param opener What opens it, for writing a renewal back.
      * @param http How the service is reached.
@@ -88,8 +85,8 @@ final class LoginRenewal implements org.fuin.porelo.supervisor.TokenSource {
         this.err = err;
         this.limits = limits;
         this.failureHeld = limits.polling(FAILURE_HELD);
-        this.token = org.fuin.porelo.supervisor.Grants.isGrant(entry.type()) ? null : entry.value();
-        this.good = goodUntil(entry);
+        this.token = null;
+        this.good = Instant.MIN;
     }
 
     /**
@@ -142,20 +139,9 @@ final class LoginRenewal implements org.fuin.porelo.supervisor.TokenSource {
                                         "the vault no longer holds '" + name + "'");
                         return entries;
                     }
-                    final boolean serviceGrant =
-                            org.fuin.porelo.supervisor.Grants.isGrant(entry.type());
-                    if (!serviceGrant && clock.instant().isBefore(goodUntil(entry))) {
-                        // Renewed by another task's broker while this one waited for the lock: its
-                        // token is good.
-                        token = entry.value();
-                        good = goodUntil(entry);
-                        return entries;
-                    }
                     final String remedy =
-                            serviceGrant
-                                    ? "authorize again with 'porelo vault authorize " + name + "'"
-                                    : "sign in again with 'porelo vault login'";
-                    if (refresh == null || (!serviceGrant && !LoginCredentials.renewable(entry))) {
+                            "authorize again with 'porelo vault authorize " + name + "'";
+                    if (refresh == null) {
                         refused[0] =
                                 new TokenPurchase.Ended(
                                         "the sign-in for '"
@@ -165,21 +151,9 @@ final class LoginRenewal implements org.fuin.porelo.supervisor.TokenSource {
                                                 + remedy);
                         return entries;
                     }
-                    final VaultEntry clientSecret =
-                            entries.get(TaskSecrets.CLIENT_SECRET_PREFIX + name);
                     final org.fuin.porelo.supervisor.Grants.Service client =
-                            serviceGrant
-                                    ? org.fuin.porelo.supervisor.Grants.service(
-                                            entry.type(), entry.value(), entry.settings())
-                                    : new org.fuin.porelo.supervisor.Grants.Service(
-                                            java.util.Objects.requireNonNull(
-                                                    entry.settings()
-                                                            .get(LoginCredentials.TOKEN_URL)),
-                                            java.util.Objects.requireNonNull(
-                                                    entry.settings()
-                                                            .get(LoginCredentials.CLIENT_ID)),
-                                            clientSecret == null ? null : clientSecret.value(),
-                                            null);
+                            org.fuin.porelo.supervisor.Grants.service(
+                                    entry.type(), entry.value(), entry.settings());
                     final String[] rotated = {refresh.value()};
                     final TokenPurchase purchase =
                             new TokenPurchase(
@@ -208,12 +182,7 @@ final class LoginRenewal implements org.fuin.porelo.supervisor.TokenSource {
                         refused[0] = ex;
                         return entries;
                     }
-                    final Map<String, String> settings = new LinkedHashMap<>(entry.settings());
                     final Instant ends = purchase.goodUntil().plus(TokenPurchase.MARGIN);
-                    settings.put(LoginCredentials.EXPIRES_AT, ends.toString());
-                    if (!serviceGrant) {
-                        entries.put(name, new VaultEntry(renewed, entry.type(), settings));
-                    }
                     entries.put(
                             TaskSecrets.GRANT_PREFIX + name,
                             new VaultEntry(rotated[0], refresh.type(), refresh.settings()));
@@ -229,22 +198,6 @@ final class LoginRenewal implements org.fuin.porelo.supervisor.TokenSource {
                             + "' on the host; it now ends "
                             + renewedEnd[0]);
             err.flush();
-        }
-    }
-
-    /**
-     * Returns until when an entry's token is used: a margin before it ends, or never past now when
-     * its end is not known - a sign-in from before the end was kept is renewed at its first use.
-     */
-    private Instant goodUntil(final VaultEntry entry) {
-        final String ends = entry.settings().get(LoginCredentials.EXPIRES_AT);
-        if (ends == null) {
-            return Instant.MIN;
-        }
-        try {
-            return Instant.parse(ends).minus(TokenPurchase.MARGIN);
-        } catch (final java.time.format.DateTimeParseException ex) {
-            return Instant.MIN;
         }
     }
 }

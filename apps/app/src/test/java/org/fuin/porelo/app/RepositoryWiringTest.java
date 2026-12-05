@@ -12,6 +12,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.project.ToolRepository;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.junit.jupiter.api.Test;
@@ -59,8 +60,13 @@ class RepositoryWiringTest {
                 wiring(dir)
                         .startRepositories(
                                 List.of(
-                                        new ToolRepository(
-                                                "maven", "public", "https://repo.example.org/m/")),
+                                        new PackagesNeed.Resolved(
+                                                new ToolRepository(
+                                                        "maven",
+                                                        "public",
+                                                        "https://repo.example.org/m/"),
+                                                null,
+                                                null)),
                                 "porelo-uc-work",
                                 new PrintWriter(out, true),
                                 new PrintWriter(new StringWriter(), true));
@@ -70,6 +76,26 @@ class RepositoryWiringTest {
         assertThat(out.toString()).isEmpty();
     }
 
+    private static final ToolRepository CORP =
+            new ToolRepository(
+                    "maven", "corp", "https://nexus.corp.example/repository/maven/", null);
+
+    private static Credential nexus() {
+        return new Credential(
+                "corp-nexus",
+                Credential.Instance.at("packages", "https://nexus.corp.example/"),
+                null,
+                NeedCredentials.PERSON,
+                new Credential.Account(null, "builder"),
+                "basic",
+                java.util.Map.of(),
+                java.util.Map.of(),
+                Credential.Source.VAULT,
+                null,
+                null,
+                false);
+    }
+
     @Test
     void aRepositoryWhoseCredentialTheVaultLacksIsSaidAndNotServed(@TempDir final Path dir) {
         final StringWriter out = new StringWriter();
@@ -77,12 +103,7 @@ class RepositoryWiringTest {
         final CredentialWiring.RepositoryPlumbing plumbing =
                 wiring(dir)
                         .startRepositories(
-                                List.of(
-                                        new ToolRepository(
-                                                "maven",
-                                                "corp",
-                                                "https://nexus.corp.example/repository/maven/",
-                                                "repository/corp-nexus")),
+                                List.of(new PackagesNeed.Resolved(CORP, nexus(), null)),
                                 "porelo-uc-work",
                                 new PrintWriter(out, true),
                                 new PrintWriter(new StringWriter(), true));
@@ -91,8 +112,66 @@ class RepositoryWiringTest {
         assertThat(recorded).isEmpty();
         assertThat(out.toString())
                 .contains(
-                        "repository corp none - the vault holds no credential for"
-                                + " 'repository/corp-nexus'");
+                        "repository corp none - the credential 'corp-nexus' holds no secret the"
+                                + " vault, a variable or a file can give");
+    }
+
+    @Test
+    void aPasswordTooShortToKeepOutOfAnswersLeavesOnlyItsOwnRepositoryOut(@TempDir final Path dir)
+            throws java.io.IOException {
+        final Path secret = Files.writeString(dir.resolve("short"), "short-0123");
+        final Credential shortOne =
+                new Credential(
+                        "corp-nexus",
+                        Credential.Instance.at("packages", "https://nexus.corp.example/"),
+                        null,
+                        NeedCredentials.PERSON,
+                        new Credential.Account(null, "builder"),
+                        "basic",
+                        java.util.Map.of(),
+                        java.util.Map.of(),
+                        Credential.Source.FILE,
+                        secret.toString(),
+                        null,
+                        false);
+        final StringWriter out = new StringWriter();
+
+        final CredentialWiring.RepositoryPlumbing plumbing =
+                wiring(dir)
+                        .startRepositories(
+                                List.of(new PackagesNeed.Resolved(CORP, shortOne, null)),
+                                "porelo-uc-work",
+                                new PrintWriter(out, true),
+                                new PrintWriter(new StringWriter(), true));
+
+        assertThat(plumbing)
+                .as("said and left out, not handed to a broker that would stop")
+                .isNull();
+        assertThat(recorded).isEmpty();
+        assertThat(out.toString())
+                .contains("repository corp none - the credential 'corp-nexus' is of kind basic")
+                .contains("shorter than 12 characters")
+                .doesNotContain("short-0123");
+    }
+
+    @Test
+    void aRepositoryWhoseCredentialNothingAnswersIsSaidAndNotServed(@TempDir final Path dir) {
+        final StringWriter out = new StringWriter();
+
+        final CredentialWiring.RepositoryPlumbing plumbing =
+                wiring(dir)
+                        .startRepositories(
+                                List.of(
+                                        new PackagesNeed.Resolved(
+                                                CORP, null, "no credential 'ghost' is declared")),
+                                "porelo-uc-work",
+                                new PrintWriter(out, true),
+                                new PrintWriter(new StringWriter(), true));
+
+        assertThat(plumbing).as("the repository is the broker's and cannot be served").isNull();
+        assertThat(recorded).isEmpty();
+        assertThat(out.toString())
+                .contains("repository corp none - no credential 'ghost' is declared");
     }
 
     @Test
@@ -141,13 +220,8 @@ class RepositoryWiringTest {
         System.setProperty(PoreloBinary.NAMED, program.toString());
         final StringWriter err = new StringWriter();
         try {
-            final List<ToolRepository> declared =
-                    List.of(
-                            new ToolRepository(
-                                    "maven",
-                                    "corp",
-                                    "https://nexus.corp.example/repository/maven/",
-                                    "corp-nexus"));
+            final List<PackagesNeed.Resolved> declared =
+                    List.of(new PackagesNeed.Resolved(CORP, nexus(), null));
             if (recordsItsPid) {
                 final CredentialWiring.RepositoryPlumbing plumbing =
                         held.startRepositories(
@@ -201,8 +275,8 @@ class RepositoryWiringTest {
         context.vault()
                 .write(
                         java.util.Map.of(
-                                "corp-nexus",
-                                new org.fuin.porelo.vault.VaultEntry("test-secret", "api-key")),
+                                nexus().vaultName(),
+                                CredentialSecrets.bind(nexus(), "a-test-password-0123")),
                         "test-passphrase".toCharArray());
         // Opened for this command only, as a start's own asking opens it.
         assertThat(context.openerAsking(false, new PrintWriter(new StringWriter(), true)))

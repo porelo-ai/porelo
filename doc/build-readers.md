@@ -10,7 +10,7 @@ This page is for writing a reader for a forge Porelo does not read yet.
 
 [`porelo build status`](commands.md#build) asks the same installed reader by hand for a branch or a full commit.
 
-- **Configuration:** Repository, API address, and credential entry come from the project's `builds:` declaration.
+- **Configuration:** The adapter, the instance's address, the API address and, where a person settled it, the credential's id in `credential` come from the project's `builds:` declaration. Without a credential the builds state a need, the service `build` with the function `read-status` or `read-log` at the instance, held by the person, and the credential that answers it reads them as git's and a review's are answered; an organization that reads builds with a token of its own stores it as an exception for `build`, held by the person like any other (a credential held by a task or a project is not asked). A named credential must fit that need and is refused by name when it does not.
 - **Socket and token:** Each query starts the reader with a socket in a new owner-only directory under the
   account's runtime directory and removes that directory when it finishes, including after a refusal. The token
   travels only in the socket call.
@@ -30,30 +30,42 @@ public static void main(String[] arguments) {
 }
 ```
 
-- `BuildMain` answers `describe` with the forge's name and protocol version, and `serve <socket>` with the varlink
-  interface `org.fuin.porelo.Build2`.
-- Porelo starts a reader as `--limits <line> serve <socket>`, passing its [time factors](limits.md). `BuildMain`
-  takes `--limits` before the mode, so a reader built on a `BuildMain` that does not accept it fails at start.
-- Before asking anything, Porelo refuses a reader whose protocol version it does not know or that reads another
-  forge than the project names.
-- If the reader does not serve `org.fuin.porelo.Build2`, the refusal names its executable, the build interfaces it
-  serves, and the interface Porelo requires.
+- **Describe first:** an adapter implements `describe()`, which names the adapter (the name a project file gives
+  under `builds.adapter` and the name its executable is installed under: `/usr/libexec/porelo/builds/<adapter>`, or
+  `$XDG_DATA_HOME/porelo/builds/<adapter>` for one account), the services it offers with every function it serves
+  of each and the credential kinds each takes, and the address forms under which its instances host git (each
+  ending in `/`, `https://<host>/` standing for an instance's own host). The types are `AdapterDescription` and
+  `ServiceContract` in `porelo-wire`; `ForgeContracts` names the review and build contracts.
+- `BuildMain` answers `describe` with that describe as JSON, and `serve <socket>` with the varlink interface
+  `org.fuin.porelo.Adapter1` (its `Describe`) beside each service it names: `org.fuin.porelo.Build3` and, for an
+  adapter that also implements `ReviewReader`, `org.fuin.porelo.Review2`. A describe Porelo would refuse is refused
+  by `BuildMain` too, before it serves.
+- Porelo starts an adapter as `--limits <line> serve <socket>`, passing its [time factors](limits.md). `BuildMain`
+  takes `--limits` before the mode, so an adapter built on a `BuildMain` that does not accept it fails at start.
+- **Refused by name before any call:** a service lacking a mandatory function (`AdapterLacksFunction`), naming a
+  contract or version Porelo does not speak (`AdapterVersionUnknown`, older and newer alike), or naming a function
+  its contract does not know (`AdapterFunctionUnknown`); an adapter that serves no `Adapter1`, describes another
+  adapter than the one named, or offers no service the caller needs. Porelo lends every call a token, so a build
+  or review service that takes no credential of kind `token` is refused when it starts (`CredentialKindRefused`),
+  before any token is read or sent. Text an adapter gives (its name, a service, contract, function or credential
+  kind: 1 to 64 of letters, digits, `.`, `_`, `-`; a git address of at most 256 characters without whitespace or
+  control characters) and a version that is no whole number within an int are refused as a malformed describe
+  (`AdapterDescribeMalformed`), without echoing what was given.
+- **Functions:** `build` has `read-status` (mandatory: `head`, and `build` with no logs) and `read-log` (`build`
+  with logs); `review` has `read` (mandatory: `pullRequest`, `pullRequestOf`, `comments`), `open`, `comment`,
+  `thread-open`, `thread-resolve`, `approve`, `merge`, `account` and `sign-in`. Porelo calls no function an adapter does not
+  name: it asks a build without logs of an adapter without `read-log` and says in the verdict's detail that the logs
+  were not read, and says which function of which adapter is missing
+  where a feature needs one. The server answers a call to a function the describe leaves out with
+  `NotSupported(function)` without calling the adapter; an optional method an adapter does not implement throws
+  `FunctionNotSupported` by default.
+- `porelo forge list` shows each adapter as it describes itself, Porelo's built-in `git` (service `git`, functions
+  `fetch` and `push`, kinds `token`, `ssh-key` and `basic`) first, and a refused one with its refusal.
 
 ## What it answers
 
-- **`forge()`**: the name a project file gives under `builds.forge`, and the name the executable is installed
-  under: `/usr/libexec/porelo/builds/<forge>`, or `$XDG_DATA_HOME/porelo/builds/<forge>` for one account.
 - **`head(target, branch)`**: the commit a branch points at, or "" when the forge has no such branch.
 - **`build(target, commit, logs)`**: what the build of one commit did, across everything the forge ran for it.
-- **`openPullRequest(target, branch, title)`** (optional): opens a pull request from the branch into the
-  repository's default branch, or returns the one already open from it (asking twice opens one). Without a title,
-  it takes the subject of the branch's newest commit.
-  - The task's builds helper asks it once at an `online` task's first push as the forge account whose token
-    `builds:` names, never the person's (who approves it).
-  - On a host whose builds credential is the person's own token, it asks with the task's own forge token made by
-    the host for the task's account at its start, and no other; without it no pull request is opened, builds are
-    still told, and `task status` says why.
-  - Leaving the default in place opens none; Porelo says so in `task status`, and the task runs as before.
 
 ### Target and secrets
 
@@ -65,12 +77,11 @@ public static void main(String[] arguments) {
 
 ## Answering a pull request's review
 
-The same executable can answer Porelo about a pull request's review over a second varlink interface,
-`org.fuin.porelo.Review1`, on the same socket. A reader that also implements `ReviewReader` serves it beside
-`Build2` through the same `BuildMain`; one that does not serves `Build2` alone. Porelo refuses an adapter that
-serves no review interface, or another review version, before asking it anything.
+The same executable can serve the review service over `org.fuin.porelo.Review2` on the same socket. An adapter
+that also implements `ReviewReader` and names `review` in its describe serves it beside `Build3` through the same
+`BuildMain`; one that does not serves `Build3` alone.
 
-The contract is `org.fuin.porelo.Review1.varlink` in `porelo-build-api`:
+The contract is `org.fuin.porelo.Review2.varlink` in `porelo-build-api`:
 
 - **`pullRequest(access, url)`**: a pull request's facts — the head repository, the reviewed head, the base, the
   merge base, its state, whether the forge shows it approved at the head, the merge commit and target branch
@@ -80,12 +91,37 @@ The contract is `org.fuin.porelo.Review1.varlink` in `porelo-build-api`:
 - **`comments(access, url, cursor)`**: one page of the whole conversation, one [review profile 2](review-profile.md)
   document of kind `page` that states its own completeness (at most 100 results and 1 MiB), and the cursor of the
   next page.
-- **`post(access, url, document)`**: writes one released result (a profile 2 submission of exactly one result) and
+- **`open(access, upstream, branch, title)`** (`open`): opens a pull request from the branch into the repository's
+  default branch, or returns the one already open from it (asking twice opens one). Without a title, it takes the
+  subject of the branch's newest commit. The task's builds helper asks it once at an `online` task's first push;
+  on a host whose builds credential is the person's own token, it asks with the task's own forge token made by
+  the host for the task's account at its start, and no other; off a host it asks with the person's credential
+  that answers the need `review: open` at the instance, which a credential held only for reading builds does not.
+  An adapter that does not serve `open` opens none;
+  Porelo says so in `task status`, naming the function, and the task runs as before.
+- **`post(access, url, document, opens)`** (`thread-open` when `opens` is true, a new thread; `comment` when it is
+  false, an answer in a thread): the server calls it only when the describe names that one function, and Porelo
+  sends it only to an adapter that names it; the other function answers `NotSupported(function)`. Writes
+  one released result (a profile 2 submission of exactly one result) and
   returns the thread it answered or the id of the new thread's root (the forge's native id in decimal).
-- **`resolve(access, url, thread)`**: marks one thread resolved as the account the token stands for and answers
-  nothing; a thread already resolved is a no-op. A forge with no way to resolve a thread answers
-  `ResolveUnsupported` and writes nothing: the thread stays open, and Porelo marks the item not delivered for that
-  reason and never sends it again.
+- **`account(access)`** (`account`, optional): answers the account id and login the lent token belongs to. Porelo asks it when a
+  token is stored, to refuse one that is not the named account's; an adapter that does not name `account` is never asked
+  and the record is stored as not confirmed.
+- **`signIn(api, clientId)`** (`sign-in`, optional): answers how the instance grants a token to a person's sign-in: the
+  `kind` (`device` or `browser`), the `authorizationUrl` (the device authorization address or the browser one), the
+  `tokenUrl` (where the grant becomes a token and a token is renewed), the `scopes` and the client's public
+  `clientId`. It is asked before any token exists, so it is lent none. `clientId` is the one the person's settings name
+  for the instance (`sign_in.clients`), or none: an adapter answers the one it was given; given none, an adapter that
+  ships a client of its own for that instance answers that one, and any other answers none, which Porelo refuses by
+  naming the setting. A client secret never crosses. An adapter that does not name `sign-in` is never asked and
+  `porelo credentials sign-in` refuses it by name, naming the paste of `porelo credentials declare`.
+- **`resolve(access, url, thread)`** (`thread-resolve`): marks one thread resolved as the account the token stands
+  for and answers nothing; a thread already resolved is a no-op. Of an adapter that does not serve
+  `thread-resolve` nothing is asked: the thread stays open, and Porelo marks the item not delivered as
+  `ResolveUnsupported` and never sends it again.
+- **`approve(access, url, head)`** (`approve`) and **`merge(access, url, head)`** (`merge`): approve or merge the
+  pull request at that head as the account the token stands for; a pull request whose head has moved is
+  `HeadMoved`, nothing written. `merge` answers the commit the base points at after it.
 
 ### Review access and refusals
 
@@ -101,7 +137,8 @@ passes every document as bytes without parsing here. An adapter never logs the t
 | `NoSuchThread` | the thread does not exist |
 | `Unreachable` | the forge could not be reached |
 | `NotInProfile` | a general or file comment, or anything profile 2 cannot carry, naming the field |
-| `ResolveUnsupported` | the forge has no way to resolve a thread |
+| `NotSupported` | the adapter does not serve the function the call needs, naming it; nothing was asked of the forge |
+| `HeadMoved` | an approval or merge named a head the pull request no longer has, naming the head it has |
 | `WriteOutcomeUnknown` | a post or resolve was sent with no answer saying whether it was written; Porelo never sends such a post again (the contract allows retrying a resolve once a fresh conversation read still shows the thread open, and this Porelo never sends it again either) |
 
 ### Validation of review answers

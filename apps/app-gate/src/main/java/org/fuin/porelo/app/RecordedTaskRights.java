@@ -9,13 +9,11 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 import org.fuin.porelo.gate.review.ForgeAccount;
-import org.fuin.porelo.gate.review.ForgeFileUnreadable;
-import org.fuin.porelo.gate.review.ForgeInstance;
-import org.fuin.porelo.gate.review.ForgeInstances;
 import org.fuin.porelo.gate.review.PlaceUnreadable;
 import org.fuin.porelo.gate.review.Producer;
 import org.fuin.porelo.gate.review.PullRequestRef;
 import org.fuin.porelo.gate.review.PushEnd;
+import org.fuin.porelo.gate.review.ReviewNeed;
 import org.fuin.porelo.gate.review.ReviewPlace;
 import org.fuin.porelo.gate.review.Right;
 import org.fuin.porelo.gate.review.Task;
@@ -33,9 +31,7 @@ import org.jspecify.annotations.Nullable;
  *   <li>A task that works on its own is pinned only to a head its own gate took; one that reads
  *       another task's work may be pinned to any head.
  *   <li>At a gate push every task's items are the task's own, shown as "task NAME", and no account
- *       is used. At a pull request they go out under the account its start recorded: the account
- *       that opened it (the project's builds credential's account when the project names one, else
- *       on a host the task's own forge account, never the person's), or the forge instance's.
+ *       is used. At a pull request they go out under the forge instance's account.
  * </ul>
  *
  * <p>No task approves. Answers name vault entries, never a credential.
@@ -45,16 +41,13 @@ public final class RecordedTaskRights implements TaskRights {
     /** Why a task at a gate push is lent no entry: its items are written as the task itself. */
     private static final String NO_ACCOUNT_AT_GATE = "a gate push uses no forge account";
 
-    /** Where the entry of the account that opened a pull request is, in the vault's name space. */
-    public static final String AUTHOR_PREFIX = "git.author.";
-
     private final Function<String, Path> states;
 
     private final Function<String, Path> records;
 
     private final Entries entries;
 
-    private final ForgeInstances forges;
+    private final Reviews reviews;
 
     private final Accounts accounts;
 
@@ -70,35 +63,34 @@ public final class RecordedTaskRights implements TaskRights {
     public interface Entries {
 
         /**
-         * Whether this machine is a host, whose builds credential is the person's own.
-         *
-         * @return True on a host.
-         */
-        boolean onHost();
-
-        /**
-         * Returns the entry of the forge token a host made for the task's own account.
-         *
-         * @param task The task's name.
-         * @return The entry, as {@link RecordedTaskRights#taskForgeEntry} names it.
-         */
-        String taskAccount(String task);
-
-        /**
-         * Returns the builds credential the task's project names itself.
-         *
-         * @param task The task's name.
-         * @return The entry, or empty when the project names no builds of its own.
-         */
-        Optional<String> projectBuilds(String task);
-
-        /**
          * Whether the vault holds an entry.
          *
-         * @param entry The entry's name.
+         * @param need The complete review need and project credential choice.
          * @return False for one it does not hold, and when the vault cannot tell.
          */
-        boolean held(String entry);
+        boolean held(ReviewNeed need) throws PlaceUnreadable;
+    }
+
+    /**
+     * Finds the credential a task's items go out under at a pull request, by what the write needs.
+     *
+     * <p>A stand-in answers a fixed id.
+     */
+    @FunctionalInterface
+    public interface Reviews {
+
+        /**
+         * Returns the id of the credential that answers the need {@code review: comment} at a pull
+         * request's instance, held by the person.
+         *
+         * @param pullRequest The pull request the items go out at.
+         * @return The credential's id.
+         * @throws PlaceUnreadable As {@code UnknownForge} when no instance is named for it or two
+         *     are, and as {@code MissingForgeToken} when no credential answers the need or two
+         *     answer it equally; the message names the need.
+         */
+        ReviewNeed credentialFor(PullRequestRef pullRequest, ReviewPlace place, String function)
+                throws PlaceUnreadable;
     }
 
     /** Names the forge account an entry's token belongs to, as the forge adapter answered it. */
@@ -109,11 +101,11 @@ public final class RecordedTaskRights implements TaskRights {
          * Returns the account an entry's token is at a pull request's forge.
          *
          * @param pullRequest The pull request the items go out at, whose forge is asked.
-         * @param entry The entry's name.
+         * @param need The complete review need and project credential choice.
          * @return The account.
          * @throws PlaceUnreadable When the forge cannot be asked or does not say.
          */
-        ForgeAccount of(PullRequestRef pullRequest, String entry) throws PlaceUnreadable;
+        ForgeAccount of(PullRequestRef pullRequest, ReviewNeed need) throws PlaceUnreadable;
     }
 
     /** Reads where a task's last push stands at its own gate, as the gate kept it. */
@@ -157,17 +149,17 @@ public final class RecordedTaskRights implements TaskRights {
      *
      * @param states A task's state directory, by the task's name, where its parts are kept.
      * @param entries The vault entries a task's items may go out under.
-     * @param forges The forges this machine knows, whose credential is the owner account's there.
+     * @param reviews Which credential a write at a pull request needs.
      * @param accounts The forge account an entry's token is.
      * @param ends Where a task's last push stands at its gate.
      */
     public RecordedTaskRights(
             final Function<String, Path> states,
             final Entries entries,
-            final ForgeInstances forges,
+            final Reviews reviews,
             final Accounts accounts,
             final Ends ends) {
-        this(states, task -> states.apply(task), entries, forges, accounts, ends, Forwarded.NONE);
+        this(states, task -> states.apply(task), entries, reviews, accounts, ends, Forwarded.NONE);
     }
 
     /**
@@ -177,7 +169,7 @@ public final class RecordedTaskRights implements TaskRights {
      * @param records A task's durable record, by the task's name, which holds its parts while its
      *     state directory is gone, as after a reboot.
      * @param entries The vault entries a task's items may go out under.
-     * @param forges The forges this machine knows, whose credential is the owner account's there.
+     * @param reviews Which credential a write at a pull request needs.
      * @param accounts The forge account an entry's token is.
      * @param ends Where a task's last push stands at its gate.
      * @param forwarded What a task's gate last forwarded to an upstream branch.
@@ -186,7 +178,7 @@ public final class RecordedTaskRights implements TaskRights {
             final Function<String, Path> states,
             final Function<String, Path> records,
             final Entries entries,
-            final ForgeInstances forges,
+            final Reviews reviews,
             final Accounts accounts,
             final Ends ends,
             final Forwarded forwarded) {
@@ -194,31 +186,9 @@ public final class RecordedTaskRights implements TaskRights {
         this.states = Objects.requireNonNull(states, "states");
         this.records = Objects.requireNonNull(records, "records");
         this.entries = Objects.requireNonNull(entries, "entries");
-        this.forges = Objects.requireNonNull(forges, "forges");
+        this.reviews = Objects.requireNonNull(reviews, "reviews");
         this.accounts = Objects.requireNonNull(accounts, "accounts");
         this.ends = Objects.requireNonNull(ends, "ends");
-    }
-
-    /**
-     * Returns the vault entry of the forge token a host made for a task, as the task's secrets keep
-     * it.
-     *
-     * @param container The task's container.
-     * @return The entry's name.
-     */
-    public static String taskForgeEntry(final String container) {
-        return TaskSecrets.PREFIX + container + TaskSecrets.FORGE;
-    }
-
-    /**
-     * Returns the vault entry a task off a host writes under at a pull request it opened: the token
-     * of the account that opened it, apart from the forge's own credential.
-     *
-     * @param ref The pull request.
-     * @return {@code git.author.<forge host>}.
-     */
-    public static String authorEntry(final PullRequestRef ref) {
-        return AUTHOR_PREFIX + ref.forge();
     }
 
     /**
@@ -255,19 +225,34 @@ public final class RecordedTaskRights implements TaskRights {
                 // At a gate push every task's items go into Porelo's review journal as its own.
                 return new Task(task);
             }
-            posting = posting(task, place);
+            posting = posting(task, place, "read", null);
             final PullRequestRef ref =
                     Objects.requireNonNull(
                             posting.ref(), "only a task at a gate push posts with no pull request");
-            return accounts.of(ref, posting.entry());
+            return accounts.of(ref, posting.need());
         } catch (PlaceUnreadable ex) {
             throw new IllegalStateException(ex.getMessage(), ex);
         }
     }
 
     @Override
-    public String postingEntry(final String task, final ReviewPlace place) throws PlaceUnreadable {
-        return posting(task, place).entry();
+    public ReviewNeed postingNeed(
+            final String task,
+            final ReviewPlace place,
+            final String function,
+            final @Nullable String account)
+            throws PlaceUnreadable {
+        final String login;
+        if (account == null) {
+            final Posting reading = posting(task, place, "read", null);
+            final PullRequestRef ref =
+                    Objects.requireNonNull(
+                            reading.ref(), "a review credential names a pull request");
+            login = accounts.of(ref, reading.need()).name();
+        } else {
+            login = account;
+        }
+        return posting(task, place, function, login).need();
     }
 
     @Override
@@ -360,84 +345,30 @@ public final class RecordedTaskRights implements TaskRights {
      * @param ref The pull request, or null for a gate push.
      * @param entry The vault entry, which the vault holds.
      */
-    private record Posting(@Nullable PullRequestRef ref, String entry) {}
+    private record Posting(@Nullable PullRequestRef ref, ReviewNeed need) {}
 
-    private Posting posting(final String task, final ReviewPlace place) throws PlaceUnreadable {
+    private Posting posting(
+            final String task,
+            final ReviewPlace place,
+            final String function,
+            final @Nullable String account)
+            throws PlaceUnreadable {
         final PullRequestRef ref = pullRequest(place);
         if (ref == null) {
             throw new PlaceUnreadable(
                     PlaceUnreadable.Reason.FORGE_ADAPTER_MISSING, NO_ACCOUNT_AT_GATE);
         }
-        final String entry =
-                parts(task).writesAsOpener() ? openerEntry(task, ref) : instanceEntry(ref);
-        if (!entries.held(entry)) {
+        // A task whose record does not read is refused here too, as for every other answer.
+        parts(task);
+        final ReviewNeed need = reviews.credentialFor(ref, place, function).asAccount(account);
+        if (!entries.held(need)) {
             throw new PlaceUnreadable(
                     PlaceUnreadable.Reason.MISSING_FORGE_TOKEN,
-                    "the vault holds no '"
-                            + entry
-                            + "' to write this task's items with"
-                            + (entry.startsWith(AUTHOR_PREFIX)
-                                    ? "; store the token of the account that opened the pull"
-                                            + " request with 'porelo vault put "
-                                            + entry
-                                            + "'"
-                                    : ""));
+                    "no secret answers "
+                            + need.need().words()
+                            + (need.credential() == null ? "" : " (" + need.credential() + ")"));
         }
-        return new Posting(ref, entry);
-    }
-
-    /**
-     * The account that opened the task's pull request: the project's own builds, else a host's,
-     * else off a host the entry {@code git.author.<forge host>} a person keeps for it.
-     */
-    private String openerEntry(final String task, final PullRequestRef ref) throws PlaceUnreadable {
-        final Optional<String> own = entries.projectBuilds(task);
-        final String entry;
-        if (own.isPresent()) {
-            entry = own.get();
-        } else if (entries.onHost()) {
-            // On a host the builds credential is the person's, whose approval the forge then
-            // refuses.
-            entry = entries.taskAccount(task);
-        } else {
-            // Off a host, the account that opened the pull request, under a name of its own:
-            // never the forge's own credential, which is the owner account's there.
-            entry = authorEntry(ref);
-        }
-        if (entry.startsWith(ForgeInstance.CREDENTIAL_PREFIX)) {
-            // A forge's credential is the owner account's there; its entry is not repeated.
-            throw new PlaceUnreadable(
-                    PlaceUnreadable.Reason.MISSING_FORGE_TOKEN,
-                    "the entry named for this task's items is a forge's own credential, which"
-                            + " the account that opened a pull request never is");
-        }
-        return entry;
-    }
-
-    private String instanceEntry(final PullRequestRef ref) throws PlaceUnreadable {
-        final Optional<ForgeInstance> instance;
-        try {
-            instance = forges.of(ref.url());
-        } catch (ForgeFileUnreadable ex) {
-            throw new PlaceUnreadable(
-                    PlaceUnreadable.Reason.FORGE_FILE_UNREADABLE,
-                    "the machine's forge file cannot be read: " + ex.getMessage());
-        }
-        if (instance.isEmpty()) {
-            throw new PlaceUnreadable(
-                    PlaceUnreadable.Reason.UNKNOWN_FORGE,
-                    "the machine knows no forge at " + ref.forge());
-        }
-        final String unreadable = instance.get().unreadable();
-        if (unreadable != null) {
-            throw new PlaceUnreadable(
-                    PlaceUnreadable.Reason.UNKNOWN_FORGE,
-                    "the machine's entry of the forge at "
-                            + ref.forge()
-                            + " cannot be read: "
-                            + unreadable);
-        }
-        return instance.get().credential();
+        return new Posting(ref, need);
     }
 
     private boolean tookAtGate(final String task, final String head) {

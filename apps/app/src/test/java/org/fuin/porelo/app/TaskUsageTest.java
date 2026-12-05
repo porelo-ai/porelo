@@ -396,7 +396,7 @@ class TaskUsageTest {
         record(context);
         // A stand-in adapter's stream: one shell call in the background, joined by its job's id.
         final org.fuin.porelo.agent.api.Agent adapter =
-                new org.fuin.porelo.agent.api.Agent() {
+                new TestAgent() {
                     @Override
                     public org.fuin.porelo.agent.api.AgentDefinition definition() {
                         throw new UnsupportedOperationException();

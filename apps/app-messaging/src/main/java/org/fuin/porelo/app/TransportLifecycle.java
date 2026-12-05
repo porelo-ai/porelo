@@ -8,6 +8,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import org.fuin.porelo.core.credential.Credential;
+import org.fuin.porelo.core.credential.CredentialException;
+import org.fuin.porelo.core.credential.CredentialNeed;
+import org.fuin.porelo.core.credential.CredentialRefusal;
+import org.fuin.porelo.core.credential.NoCredential;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.runtime.ContainerName;
@@ -1174,6 +1180,14 @@ final class TransportLifecycle {
                             + " transport's description could not run fenced; "
                             + "check pasta, nftables and the transport, then retry cleanup",
                     77);
+        } catch (final org.fuin.porelo.wire.adapter.AdapterRefused ex) {
+            throw new Refused(
+                    "the "
+                            + scheme
+                            + " transport's description was refused: "
+                            + TransportDescription.shown(ex, adapter)
+                            + "; fix the transport, then retry cleanup",
+                    77);
         }
         if (adapter != null && described == TransportDescription.UNKNOWN) {
             throw new Refused(
@@ -1397,7 +1411,13 @@ final class TransportLifecycle {
         login(person);
         final Path adapter = transports.find(scheme);
         if (adapter == null || !TransportDescription.of(verbs, adapter).offers("part")) {
-            throw new Refused("the " + scheme + " transport does not offer part", 0);
+            throw new Refused(
+                    adapter == null
+                            ? "the " + scheme + " transport does not offer part"
+                            : TransportDescription.refusal(verbs, adapter)
+                                    .map(why -> "the " + scheme + " transport was refused: " + why)
+                                    .orElse("the " + scheme + " transport does not offer part"),
+                    0);
         }
         final Map<String, String> given = given(scheme, project);
         return run(
@@ -1443,7 +1463,14 @@ final class TransportLifecycle {
         final TransportDescription described = TransportDescription.of(verbs, adapter);
         if (!described.offers("members") || !described.takes(TransportInput.INPUT)) {
             throw new Refused(
-                    "the " + scheme + " transport must offer members with secrets on stdin", 78);
+                    TransportDescription.refusal(verbs, adapter)
+                            .map(why -> "the " + scheme + " transport was refused: " + why)
+                            .orElse(
+                                    "the "
+                                            + scheme
+                                            + " transport must offer members with secrets on"
+                                            + " stdin"),
+                    78);
         }
         final Map<?, ?> said;
         try {
@@ -1744,7 +1771,17 @@ final class TransportLifecycle {
         if (adapter == null) {
             throw new Refused("no transport for '" + scheme + "' is installed", 0);
         }
-        if (!TransportDescription.of(verbs, adapter).offers(verb)) {
+        final TransportDescription description;
+        try {
+            description = TransportDescription.named(verbs, adapter);
+            if (description != TransportDescription.UNKNOWN) {
+                description.requireServes(verb);
+            }
+        } catch (final org.fuin.porelo.wire.adapter.AdapterRefused
+                | org.fuin.porelo.wire.adapter.FunctionNotSupported ex) {
+            throw new Refused(TransportDescription.shown(ex, adapter), 69);
+        }
+        if (!description.offers(verb)) {
             throw new Refused("the " + scheme + " transport does not offer " + verb, 69);
         }
     }
@@ -1807,8 +1844,12 @@ final class TransportLifecycle {
      * person's other credentials - {@code porelo vault put anthropic} - are simple names too, and
      * naming one in {@code describe} must not be enough to be handed it.
      */
-    private static List<String> borrows(
-            String scheme, TransportDescription described, String verb) {
+    static List<String> borrows(String scheme, TransportDescription described, String verb) {
+        // The registration token is what a transport registers an account with, and only setup and
+        // enroll do: whatever else its describe lists, no other verb is lent it.
+        if (!LENDING_VERBS.contains(verb)) {
+            return List.of();
+        }
         return described.lentOn(verb).stream()
                 .filter(name -> lentEntry(name).startsWith(scheme + "-"))
                 .toList();
@@ -1849,15 +1890,16 @@ final class TransportLifecycle {
     }
 
     /**
-     * Reads what a verb borrows from the person's vault, for this one run: under each name's entry
-     * for the server the settings name, and only there, since a project's file names that server
-     * and a plain entry would go to any it chose. Not found, it goes without and the transport
-     * refuses for itself. Handed back by no verb and kept by none: {@link #own} takes it out of
-     * what a verb prints.
+     * Reads what a verb borrows from the person's vault, for this one run: the credential that
+     * answers the need the borrowed name states - a registration token, {@code chat} function
+     * {@code register}, of the person's, at the instance of the server the settings name - and
+     * nothing else, since a project's file names that server and any other credential would go to
+     * whatever it chose. Not found, it goes without and the transport refuses for itself. Handed
+     * back by no verb and kept by none: {@link #own} takes it out of what a verb prints.
      *
      * @return Name to value, as the transport named them.
-     * @throws Refused If the vault is shut or cannot be read: that is not the same as not holding
-     *     it.
+     * @throws Refused If the vault is shut or cannot be read, which is not the same as not holding
+     *     it, or if two credentials answer the need equally.
      */
     private Map<String, String> borrowed(
             String scheme,
@@ -1866,18 +1908,59 @@ final class TransportLifecycle {
             Map<String, Object> settings)
             throws Refused {
         final List<String> names = borrows(scheme, described, verb);
-        if (names.isEmpty()) {
+        if (names.isEmpty() || !context.vault().exists()) {
             return Map.of();
         }
-        final Map<String, VaultEntry> held =
-                context.readableCredentials().orElseThrow(() -> shut(scheme, verb));
+        final VaultFile.Opener opener = context.opener().orElseThrow(() -> shut(scheme, verb));
+        final String address = LentEntry.instance(settings.get(LENT_SERVER));
+        if (address == null) {
+            return Map.of();
+        }
+        final CredentialNeed need;
+        try {
+            need =
+                    new CredentialNeed(
+                            Credential.Instance.at(scheme, address),
+                            CredentialAdapters.CHAT,
+                            CredentialAdapters.REGISTER,
+                            NeedCredentials.PERSON,
+                            null,
+                            "token");
+        } catch (CredentialException ex) {
+            return Map.of();
+        }
+        final Credential answering;
+        try {
+            answering = new NeedCredentials(context).answerKinds(need, Set.of("token"));
+        } catch (NoCredential none) {
+            return Map.of();
+        } catch (CredentialRefusal ex) {
+            throw new Refused(
+                    "the "
+                            + scheme
+                            + " transport borrows a credential for "
+                            + need.words()
+                            + ": "
+                            + ex.getMessage(),
+                    77);
+        }
+        if (!answering.instance().address().equals(need.instance().address())) {
+            // One origin or none: a record that names no port stands for its host on any port, and
+            // another port of a loopback host is another listener.
+            return Map.of();
+        }
+        final String lent;
+        try {
+            lent = new NeedCredentials(context).value(answering, opener);
+        } catch (org.fuin.porelo.vault.VaultException ex) {
+            throw shut(scheme, verb);
+        }
+        if (lent == null) {
+            return Map.of();
+        }
         final Map<String, String> found = new LinkedHashMap<>();
         for (final String name : names) {
-            final String entry = LentEntry.name(lentEntry(name), settings.get(LENT_SERVER));
-            final VaultEntry lent = entry == null ? null : held.get(entry);
-            if (lent != null) {
-                found.put(name, lent.value());
-            }
+            found.put(name, lent);
         }
         return found;
     }
@@ -2074,6 +2157,9 @@ final class TransportLifecycle {
 
     /** What a transport that takes this account's login lists in its {@code takes}. */
     static final String LOGIN = "login";
+
+    /** The verbs that register an account, the only ones a registration token is lent to. */
+    private static final Set<String> LENDING_VERBS = Set.of("setup", "enroll");
 
     /** What a borrowed credential's name begins with, which its vault entry does not. */
     private static final String LENT_PREFIX = "porelo_";

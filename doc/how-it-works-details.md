@@ -218,9 +218,8 @@ No other task's work is shown.
 
 ### Run rights
 
-What a task may do is set by its four parts, recorded at its first start and kept: `rights`
-(push, reply, open or resolve threads, start, stop, done, report, reject), `readLanded`, the
-account it writes as at a pull request (`writeAs`), and whether it gets the project's services
+What a task may do is set by its parts, recorded at its first start and kept: `rights`
+(push, reply, open or resolve threads, start, stop, done, report, reject), `readLanded`, and whether it gets the project's services
 (`projectServices`). Porelo decides from the place whether a task works on its own work or on
 another task's, and holds every start to its own rules: a task at another task's work names its
 rights, never pushes and never gets the project's services.

@@ -82,7 +82,9 @@ class MessageWatchLoopsTest {
         adapter.toFile().setExecutable(true);
         runner.answering(
                 "describe",
-                "{\"scheme\":\"room\",\"poll\":true,\"waits\":true,\"direct\":true,"
+                "{"
+                        + TransportFixture.SERVICES
+                        + "\"scheme\":\"room\",\"poll\":true,\"waits\":true,\"direct\":true,"
                         + "\"lifecycle\":[\"setup\",\"enroll\",\"retire\",\"join\"]}");
         runner.answering(
                 "setup",
@@ -264,7 +266,9 @@ class MessageWatchLoopsTest {
     @Test
     void aTaskOfAProjectWhoseAccessFileIsNotAppliedIsNeitherPolledNorWaitedFor() throws Exception {
         // A transport a pass asks for what arrived, besides the conversation's: answered first.
-        runner.answering("transport-spool describe", "{\"scheme\":\"spool\",\"poll\":true}");
+        runner.answering(
+                "transport-spool describe",
+                "{" + TransportFixture.SERVICES + "\"scheme\":\"spool\",\"poll\":true}");
         machine("porelo-p-held\tUp 4 minutes\t1700000000\t0\tp\tguarded\n");
         final Path spool =
                 context.paths()

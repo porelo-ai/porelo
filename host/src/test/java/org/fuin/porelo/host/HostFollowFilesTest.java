@@ -52,6 +52,32 @@ class HostFollowFilesTest {
                 .containsEntry("apply_to_admins", true);
     }
 
+    // Harm: a person's merge is blocked by a second approval the project never asked for.
+    @ParameterizedTest
+    @ValueSource(strings = {"", "optional", "required"})
+    void onlyAnExplicitReviewRequiresASecondPersonsApproval(String review) throws Exception {
+        f.verified.remove("project_review");
+        if (!review.isEmpty()) {
+            f.verified.put("project_review", review);
+        }
+        f.run();
+        assertThat(f.rules.get("main"))
+                .as("the forge requires another approval only when the file asks for it")
+                .containsEntry("required_approvals", review.equals("required") ? 1L : 0L);
+    }
+
+    @Test
+    void aKeptVerifiedFileWithoutReviewAlsoNeedsNoSecondApproval() throws Exception {
+        f.run();
+        final var kept = file();
+        kept.remove("review");
+        item("file", kept);
+        f.run();
+        assertThat(f.rules.get("main"))
+                .as("a verified file naming no review must not strand the person's merge")
+                .containsEntry("required_approvals", 0L);
+    }
+
     @Test
     void verificationReadsAPrivateCopyAsItsOwnerWithOnlySignersExposed() throws Exception {
         f.run();
@@ -675,6 +701,44 @@ class HostFollowFilesTest {
                                 call.method().equals("POST")
                                         && call.path()
                                                 .contains("/repos/alpha/extra/branch_protections"));
+    }
+
+    // Harm: a project that asks for a second person's approval leaves its other repositories open.
+    @ParameterizedTest
+    @ValueSource(strings = {"", "optional", "required"})
+    void aRepositoryTheFileDoesNotListTakesTheProjectsReview(String review) throws Exception {
+        f.project.repositories.put(
+                "alpha/extra",
+                new LinkedHashMap<>(
+                        Map.of(
+                                "name",
+                                "extra",
+                                "original_url",
+                                "https://forge.example.org/acme/extra.git")));
+        f.verified.remove("project_review");
+        if (!review.isEmpty()) {
+            f.verified.put("project_review", review);
+        }
+        f.run();
+        final long wanted = review.equals("required") ? 1L : 0L;
+        assertThat(
+                        f.project.calls.stream()
+                                .filter(
+                                        call ->
+                                                call.path()
+                                                                .contains(
+                                                                        "/repos/alpha/extra/branch_protections")
+                                                        && !call.method().equals("GET")))
+                .as("an unlisted repository's protection follows the project's review")
+                .allSatisfy(
+                        call ->
+                                assertThat(
+                                                ((Number)
+                                                                ((Map<?, ?>) call.body())
+                                                                        .get("required_approvals"))
+                                                        .longValue())
+                                        .isEqualTo(wanted));
+        assertThat(f.rules.get("main")).containsEntry("required_approvals", wanted);
     }
 
     @Test

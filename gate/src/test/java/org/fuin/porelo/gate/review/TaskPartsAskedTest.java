@@ -15,33 +15,26 @@ class TaskPartsAskedTest {
     @Test
     void noAgentWithoutRightsDefaultsToServicesOnlyAtAnothersWork() {
         final TaskParts.Asked asked =
-                new TaskParts.Asked(Set.of(), null, null, null, false, false, false, true);
+                new TaskParts.Asked(Set.of(), null, null, false, false, false, true);
         assertThat(asked.atAnothersWork().projectServices()).as("services by default").isTrue();
         assertThat(asked.atAnothersWork().noAgent()).as("no agent in the resulting parts").isTrue();
         for (final Right right : Right.values()) {
             assertThat(
                             new TaskParts.Asked(
-                                            Set.of(right),
-                                            null,
-                                            null,
-                                            null,
-                                            false,
-                                            false,
-                                            false,
-                                            true)
+                                            Set.of(right), null, null, false, false, false, true)
                                     .atAnothersWork()
                                     .projectServices())
                     .as("no default services beside %s", right)
                     .isFalse();
         }
         assertThat(
-                        new TaskParts.Asked(Set.of(), null, null, null, false, false, false, false)
+                        new TaskParts.Asked(Set.of(), null, null, false, false, false, false)
                                 .atAnothersWork()
                                 .projectServices())
                 .as("no default services beside an agent")
                 .isFalse();
         assertThat(
-                        new TaskParts.Asked(Set.of(), null, null, false, false, false, false, true)
+                        new TaskParts.Asked(Set.of(), null, false, false, false, false, true)
                                 .atAnothersWork()
                                 .projectServices())
                 .as("an explicit services refusal stays")
@@ -51,7 +44,7 @@ class TaskPartsAskedTest {
     @Test
     void askingToRemoveAnAgentChangesRecordedParts() {
         final TaskParts.Asked asked =
-                new TaskParts.Asked(null, null, null, null, false, false, false, true);
+                new TaskParts.Asked(null, null, null, false, false, false, true);
         assertThat(asked.namesAny()).as("the switch names a part").isTrue();
         assertThat(asked.changes(TaskParts.ownWork())).as("cannot change a recorded task").isTrue();
     }
@@ -66,7 +59,7 @@ class TaskPartsAskedTest {
 
     @Test
     void anEmptyListOfRightsHoldsNoRightAndNeverTheDefaultSet() {
-        final TaskParts parts = asked(Set.of(), null, null).atOwnWork();
+        final TaskParts parts = asked(Set.of(), null).atOwnWork();
 
         assertThat(parts.holds(Right.PUSH)).as("no push").isFalse();
         assertThat(parts.holds(Right.REPLY)).as("no reply").isFalse();
@@ -75,8 +68,7 @@ class TaskPartsAskedTest {
 
     @Test
     void namedRightsReplaceTheDefaultSet() {
-        final TaskParts parts =
-                asked(Set.of(Right.REPLY, Right.OPEN_THREADS), null, null).atOwnWork();
+        final TaskParts parts = asked(Set.of(Right.REPLY, Right.OPEN_THREADS), null).atOwnWork();
 
         assertThat(parts.holds(Right.PUSH)).as("push is not added").isFalse();
         assertThat(parts.document().get("rights"))
@@ -97,18 +89,17 @@ class TaskPartsAskedTest {
     }
 
     @Test
-    void aStartAtAnothersWorkHasNoServicesAndWritesAsTheStartingPersonByDefault() {
-        final TaskParts parts = asked(Set.of(Right.REPLY), null, null).atAnothersWork();
+    void aStartAtAnothersWorkHasNoServicesByDefault() {
+        final TaskParts parts = asked(Set.of(Right.REPLY), null).atAnothersWork();
 
         assertThat(parts.readsAnothersWork()).as("another task's work").isTrue();
         assertThat(parts.projectServices()).as("no services").isFalse();
-        assertThat(parts.writesAsOpener()).as("absent is review").isFalse();
         assertThat(parts.broken()).as("breaks no rule").isEmpty();
     }
 
     @Test
     void servicesAskedOnAtAnothersWorkLeadOut() {
-        final TaskParts parts = asked(Set.of(Right.REPLY), null, Boolean.TRUE).atAnothersWork();
+        final TaskParts parts = asked(Set.of(Right.REPLY), Boolean.TRUE).atAnothersWork();
 
         assertThat(parts.broken())
                 .as("the rule its parts break")
@@ -118,10 +109,9 @@ class TaskPartsAskedTest {
     @Test
     void aStartWithoutAGateHoldsNoRightByDefaultAndPushThereBreaksARule() {
         final TaskParts none =
-                new TaskParts.Asked(null, null, null, null, true, false, false, false)
-                        .withoutGate();
+                new TaskParts.Asked(null, null, null, true, false, false, false).withoutGate();
         final TaskParts pushing =
-                new TaskParts.Asked(Set.of(Right.PUSH), null, null, null, false, true, false, false)
+                new TaskParts.Asked(Set.of(Right.PUSH), null, null, false, true, false, false)
                         .withoutGate();
 
         assertThat(none.document())
@@ -136,44 +126,27 @@ class TaskPartsAskedTest {
 
     @Test
     void aStartBringingATaskBackChangesOnlyWhatItNamesOtherwise() {
-        final TaskParts recorded = asked(Set.of(Right.REPLY), null, null).atAnothersWork();
+        final TaskParts recorded = asked(Set.of(Right.REPLY), null).atAnothersWork();
 
         assertThat(TaskParts.Asked.nothing().changes(recorded))
                 .as("a start naming nothing keeps what was recorded")
                 .isFalse();
-        assertThat(asked(Set.of(Right.REPLY), null, null).changes(recorded))
+        assertThat(asked(Set.of(Right.REPLY), null).changes(recorded))
                 .as("the same rights named again")
                 .isFalse();
-        assertThat(asked(Set.of(Right.REPLY, Right.REJECT), null, null).changes(recorded))
+        assertThat(asked(Set.of(Right.REPLY, Right.REJECT), null).changes(recorded))
                 .as("other rights")
                 .isTrue();
-        assertThat(asked(null, "author", null).changes(recorded)).as("another account").isTrue();
     }
 
     @Test
-    void eitherAccountIsTakenAtEachWorkAndAbsentIsReviewAtAnothersAndAuthorAtItsOwn() {
-        for (final String named : List.of("author", "review")) {
-            final boolean opener = "author".equals(named);
-            assertThat(asked(Set.of(Right.REPLY), named, null).atAnothersWork().writesAsOpener())
-                    .as("%s at another task's work", named)
-                    .isEqualTo(opener);
-            assertThat(asked(null, named, null).atOwnWork().writesAsOpener())
-                    .as("%s at its own work", named)
-                    .isEqualTo(opener);
-        }
-        assertThat(asked(Set.of(Right.REPLY), null, null).atAnothersWork().document())
-                .as("absent at another task's work")
-                .containsEntry("writeAs", "review");
+    void absentPartsAtEachWorkRecordNoAccount() {
+        assertThat(asked(Set.of(Right.REPLY), null).atAnothersWork().document())
+                .as("at another task's work")
+                .doesNotContainKey("writeAs");
         assertThat(TaskParts.Asked.nothing().atOwnWork().document())
-                .as("absent at its own work")
-                .containsEntry("writeAs", "author");
-    }
-
-    @Test
-    void anAccountNoStartNamesIsRefused() {
-        assertThatThrownBy(() -> asked(null, "owner", null))
-                .as("an account of no start")
-                .isInstanceOf(IllegalArgumentException.class);
+                .as("at its own work")
+                .doesNotContainKey("writeAs");
     }
 
     @Test
@@ -190,17 +163,12 @@ class TaskPartsAskedTest {
                                 List.of(),
                                 "projectServices",
                                 Boolean.FALSE,
-                                "writeAs",
-                                "author",
                                 "rights",
                                 List.of()));
     }
 
     private static TaskParts.Asked asked(
-            final @Nullable Set<Right> rights,
-            final @Nullable String writeAs,
-            final @Nullable Boolean projectServices) {
-        return new TaskParts.Asked(
-                rights, null, writeAs, projectServices, false, false, false, false);
+            final @Nullable Set<Right> rights, final @Nullable Boolean projectServices) {
+        return new TaskParts.Asked(rights, null, projectServices, false, false, false, false);
     }
 }

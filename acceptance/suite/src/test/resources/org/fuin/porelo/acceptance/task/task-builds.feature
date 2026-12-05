@@ -13,7 +13,7 @@ Feature: The build of what an online task pushed
         And the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
         And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "forge-token" of kind "api-key"
+        And the credentials hold the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "forge-token" for the instance "stub-forge@https://forge.example/" of kind "token"
         When a script runs:
             """
             test -x ~/.local/share/porelo/builds/stub-forge && echo "stub reader installed"
@@ -23,7 +23,8 @@ Feature: The build of what an online task pushed
         Given an online project called "builds" pushing to a repository of its own, whose project file also says:
             """
             builds:
-              forge: "stub-forge"
+              adapter: "stub-forge"
+              address: https://forge.example/
               credential: "forge-token"
             """
         When a task is started in "builds" for the "stub" agent and left running
@@ -77,7 +78,7 @@ Feature: The build of what an online task pushed
             cat ~/.local/state/porelo/builds/{task}.jsonl
             grep -rl MARKER-builds ~/.local/state/porelo /run/user/$(id -u)/porelo 2>/dev/null | wc -l \
                 | sed 's/^/log copies on the host: /'
-            # The helper names the vault entry, never its value.
+            # The helper names the credential, never its value.
             ps -eo args | grep '[w]atch-builds' | sed 's/^/helper: /'
             """
         Then its output contains "failure, 2 jobs, 1 failed"

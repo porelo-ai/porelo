@@ -160,7 +160,9 @@ public final class AgentChoice {
                     null,
                     null,
                     paths,
-                    "'" + agent.name() + "' failed to say what it finds of itself",
+                    ex instanceof org.fuin.porelo.wire.adapter.FunctionNotSupported
+                            ? ex.getMessage()
+                            : "'" + agent.name() + "' failed to say what it finds of itself",
                     false);
         }
         for (final Finding finding : findings) {
@@ -216,7 +218,8 @@ public final class AgentChoice {
         // What the person already imported comes first: found first, the start would be refused for
         // a sign-in they did not choose, while the vault holds the one they did. A locked vault
         // holds nothing here, and the order below decides as before.
-        final java.util.Map<String, ?> held = context.credentials();
+        final java.util.Map<String, ?> held =
+                ProviderViews.readable(context).orElseGet(java.util.Map::of);
         final Finding first =
                 signedIn.stream()
                         .filter(
@@ -282,7 +285,7 @@ public final class AgentChoice {
         }
         java.util.Optional<java.util.Map<String, org.fuin.porelo.vault.VaultEntry>> stored;
         try {
-            stored = context.readableCredentials();
+            stored = ProviderViews.readable(context);
         } catch (RuntimeException ex) {
             // A vault that fails to read cannot say, and the agent list must still answer.
             stored = java.util.Optional.empty();
@@ -346,6 +349,64 @@ public final class AgentChoice {
         return found.provider() == null && java.util.Objects.equals(provider, defaultProvider)
                 ? List.of("vault", "import", found.agent())
                 : List.of();
+    }
+
+    /**
+     * The ways to give a task a credential an agent could sign in with, in the order a person is
+     * told them: the agent's own sign-in in a throwaway container, which Porelo renews, first, and
+     * a copy of what it holds on this machine, which nothing renews, second as the alternative.
+     *
+     * <p>The one place that says them, so that a start's refusal, {@code porelo setup} and the
+     * window's answer carry the same words in the same order.
+     *
+     * @param agent The agent's name.
+     * @param login The sign-in's arguments after {@code porelo}, or empty when it cannot run here.
+     * @param importing The import's arguments after {@code porelo}, or empty when it would not give
+     *     the credential.
+     */
+    public record SignInWays(String agent, List<String> login, List<String> importing) {
+
+        /**
+         * Makes the ways of one agent.
+         *
+         * @param agent The agent's name.
+         * @param signsInHere Whether {@code vault login} can sign this agent in from here.
+         * @param importing What {@link #importCommand} answered.
+         * @return The ways; none when neither can be taken.
+         */
+        public static SignInWays of(
+                final String agent, final boolean signsInHere, final List<String> importing) {
+            return new SignInWays(
+                    agent,
+                    signsInHere ? List.of("vault", "login", agent) : List.of(),
+                    List.copyOf(importing));
+        }
+
+        /**
+         * @return Whether there is neither a sign-in nor an import to name.
+         */
+        public boolean none() {
+            return login.isEmpty() && importing.isEmpty();
+        }
+
+        /**
+         * Says the ways, the sign-in first.
+         *
+         * @return A sentence without a capital or a full stop, or "" when there is none.
+         */
+        public String say() {
+            final String signIn = "sign in with '" + command(login) + "'";
+            final String copy =
+                    "copy what '" + agent + "' already holds with '" + command(importing) + "'";
+            if (login.isEmpty()) {
+                return importing.isEmpty() ? "" : copy;
+            }
+            return importing.isEmpty() ? signIn : signIn + ", or " + copy;
+        }
+
+        private static String command(final List<String> arguments) {
+            return "porelo " + String.join(" ", arguments);
+        }
     }
 
     /**

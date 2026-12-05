@@ -1,5 +1,7 @@
 package org.fuin.porelo.build.api;
 
+import org.fuin.porelo.wire.adapter.FunctionNotSupported;
+
 /**
  * The review contract between Porelo and a forge adapter, served beside {@link
  * BuildProtocol#INTERFACE} on the adapter's one socket.
@@ -10,16 +12,19 @@ package org.fuin.porelo.build.api;
 public final class ReviewProtocol {
 
     /** Varlink interface both sides implement. */
-    public static final String INTERFACE = "org.fuin.porelo.Review1";
+    public static final String INTERFACE = ForgeContracts.REVIEW.varlinkInterface();
 
     /**
      * Version of this contract; raised when a change would make an older Porelo misread a newer
      * adapter, or the reverse.
      */
-    public static final int VERSION = 1;
+    public static final int VERSION = ForgeContracts.REVIEW.version();
 
-    /** Returns the forge an adapter reads and the review version it speaks. */
-    public static final String DESCRIBE = INTERFACE + ".Describe";
+    /** Returns the account the token acts as. */
+    public static final String ACCOUNT = INTERFACE + ".Account";
+
+    /** Answers how the instance grants a token to a sign-in. */
+    public static final String SIGN_IN = INTERFACE + ".SignIn";
 
     /** Returns a pull request's facts. */
     public static final String PULL_REQUEST = INTERFACE + ".PullRequest";
@@ -35,6 +40,18 @@ public final class ReviewProtocol {
 
     /** Marks one thread of a pull request resolved. */
     public static final String RESOLVE = INTERFACE + ".Resolve";
+
+    /** Opens a pull request from a branch, or answers the open one. */
+    public static final String OPEN_PULL_REQUEST = INTERFACE + ".OpenPullRequest";
+
+    /** Approves a pull request at its head. */
+    public static final String APPROVE = INTERFACE + ".Approve";
+
+    /** Merges a pull request at its head. */
+    public static final String MERGE = INTERFACE + ".Merge";
+
+    /** The error of a call needing a function the adapter does not serve. */
+    public static final String NOT_SUPPORTED = INTERFACE + "." + FunctionNotSupported.ERROR;
 
     /** The most bytes of one page's document. */
     public static final int MOST_PAGE_BYTES = 1024 * 1024;

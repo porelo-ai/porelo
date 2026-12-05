@@ -187,7 +187,8 @@ public record PoreloContext(
                     read.cardDays(),
                     read.renewNoticeDays(),
                     read.askedAboutDays(),
-                    read.keptDays());
+                    read.keptDays(),
+                    read.signInClients());
         }
     }
 
@@ -681,15 +682,10 @@ public record PoreloContext(
      * @return The registry, empty when there is no file or it cannot be read.
      */
     public org.fuin.porelo.core.credential.CredentialRegistry credentialRegistry() {
-        try {
-            return org.fuin.porelo.core.credential.CredentialRegistry.read(
-                    paths().vault().credentialRegistry());
-        } catch (final org.fuin.porelo.core.credential.CredentialException ex) {
-            // A registry that cannot be read must not stop a public repository being reached. What
-            // it would have said is said by whatever asked for a credential and did not get one,
-            // and 'doctor' reports the file itself.
-            return new org.fuin.porelo.core.credential.CredentialRegistry(java.util.List.of());
-        }
+        // Each record is checked against its adapter where it is used, so one record of an adapter
+        // that is gone or whose services changed never stops a read of the others.
+        return org.fuin.porelo.core.credential.CredentialRegistry.read(
+                paths().vault().credentialRegistry());
     }
 
     /**
@@ -724,26 +720,31 @@ public record PoreloContext(
      */
     public org.fuin.porelo.vault.VaultFile.Opener requireOpener(
             final org.fuin.porelo.vault.PassphraseSource... sources) {
-        return opening(
-                        () -> {
-                            final java.util.List<org.fuin.porelo.vault.PassphraseSource> tiers =
-                                    new java.util.ArrayList<>(java.util.Arrays.asList(sources));
-                            tiers.add(
-                                    () ->
-                                            java.util.Optional.ofNullable(
-                                                    prompt.ask("Vault passphrase: ")));
-                            final char[] answer =
-                                    new org.fuin.porelo.vault.PassphraseTiers(tiers).require();
-                            final var opened =
-                                    org.fuin.porelo.vault.VaultFile.Opener.passphrase(answer);
-                            if (vault().exists()) {
-                                vault().read(opened);
-                                ASKED.put(
-                                        paths().vault().vaultFile().toAbsolutePath(),
-                                        answer.clone());
-                            }
-                            return java.util.Optional.of(opened);
-                        })
+        return checked(
+                        opening(
+                                () -> {
+                                    final java.util.List<org.fuin.porelo.vault.PassphraseSource>
+                                            tiers =
+                                                    new java.util.ArrayList<>(
+                                                            java.util.Arrays.asList(sources));
+                                    tiers.add(
+                                            () ->
+                                                    java.util.Optional.ofNullable(
+                                                            prompt.ask("Vault passphrase: ")));
+                                    final char[] answer =
+                                            new org.fuin.porelo.vault.PassphraseTiers(tiers)
+                                                    .require();
+                                    final var opened =
+                                            org.fuin.porelo.vault.VaultFile.Opener.passphrase(
+                                                    answer);
+                                    if (vault().exists()) {
+                                        vault().read(opened);
+                                        ASKED.put(
+                                                paths().vault().vaultFile().toAbsolutePath(),
+                                                answer.clone());
+                                    }
+                                    return java.util.Optional.of(opened);
+                                }))
                 .orElseThrow(
                         () ->
                                 new org.fuin.porelo.vault.VaultException(
@@ -771,6 +772,132 @@ public record PoreloContext(
      * @return An opener, or empty when the vault is shut.
      */
     public java.util.Optional<org.fuin.porelo.vault.VaultFile.Opener> opener() {
+        return checked(whatOpens());
+    }
+
+    /**
+     * Returns whatever opens this vault as {@link #opener()} does, without running what an opening
+     * runs: for a dry run, which changes nothing.
+     *
+     * @return An opener, or empty when the vault is shut.
+     */
+    public java.util.Optional<org.fuin.porelo.vault.VaultFile.Opener> openerWithoutMoving() {
+        return whatOpens();
+    }
+
+    /**
+     * What runs when a process first opens a vault, before anything is answered from it.
+     *
+     * <p>It moves what an older Porelo kept in the vault. It is installed by the programs that open
+     * vaults, never by a context a test builds.
+     */
+    @FunctionalInterface
+    public interface OpenedVault {
+
+        /**
+         * Handles the vault's opening, once for as long as the vault stays open in this process.
+         *
+         * @param context The machine.
+         * @param opener What opens the vault.
+         * @return Whether it is done, so that this process does not look again while the vault
+         *     stays open; {@code false} after a failure, which is looked at again at a later
+         *     opening call, at most once a minute.
+         */
+        boolean opened(PoreloContext context, org.fuin.porelo.vault.VaultFile.Opener opener);
+    }
+
+    private static final java.util.concurrent.atomic.AtomicReference<@Nullable OpenedVault>
+            ON_OPENING = new java.util.concurrent.atomic.AtomicReference<>();
+
+    private static final java.util.Set<Path> OPENED =
+            java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    private static final java.util.concurrent.ConcurrentHashMap<
+                    Path, java.util.concurrent.locks.ReentrantLock>
+            OPENING_LOCKS = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static final java.util.concurrent.ConcurrentHashMap<Path, Long> TRIED =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static volatile java.time.Duration retryEvery = java.time.Duration.ofMinutes(1);
+
+    /**
+     * Sets how long a failed hook waits before it is run again by this process; another time only
+     * in a test.
+     *
+     * @param every The wait.
+     */
+    static void retryEvery(final java.time.Duration every) {
+        retryEvery = every;
+    }
+
+    /**
+     * Sets what runs when a vault is opened in this process, and forgets which vaults it already
+     * ran for.
+     *
+     * @param hook What to run, or {@code null} for nothing.
+     */
+    public static void onOpening(final @Nullable OpenedVault hook) {
+        ON_OPENING.set(hook);
+        OPENED.clear();
+        TRIED.clear();
+    }
+
+    private java.util.Optional<org.fuin.porelo.vault.VaultFile.Opener> checked(
+            final java.util.Optional<org.fuin.porelo.vault.VaultFile.Opener> opener) {
+        final OpenedVault hook = ON_OPENING.get();
+        if (hook == null) {
+            return opener;
+        }
+        final Path file = paths().vault().vaultFile().toAbsolutePath();
+        if (opener.isEmpty()) {
+            // Shut again: its next opening is looked at anew.
+            OPENED.remove(file);
+            return opener;
+        }
+        if (OPENED.contains(file)) {
+            return opener;
+        }
+        final java.util.concurrent.locks.ReentrantLock lock =
+                OPENING_LOCKS.computeIfAbsent(
+                        file, key -> new java.util.concurrent.locks.ReentrantLock());
+        if (lock.isHeldByCurrentThread()) {
+            // What the hook itself asks of this context.
+            return opener;
+        }
+        // One thread moves, and the others wait: nothing is answered from the old names meanwhile.
+        lock.lock();
+        try {
+            if (OPENED.contains(file) || !vault().exists()) {
+                return opener;
+            }
+            final Long before = TRIED.get(file);
+            if (before != null && System.nanoTime() - before < retryEvery.toNanos()) {
+                return opener;
+            }
+            boolean done = false;
+            try {
+                done = hook.opened(this, opener.get());
+            } catch (RuntimeException ex) {
+                System.err.println(
+                        "porelo: the old forge entries in the vault were not moved ("
+                                + ex.getClass().getSimpleName()
+                                + "); they are looked at again at a later opening");
+                System.err.flush();
+            }
+            if (done) {
+                OPENED.add(file);
+                TRIED.remove(file);
+            } else {
+                TRIED.put(file, System.nanoTime());
+            }
+        } finally {
+            lock.unlock();
+        }
+        return opener;
+    }
+
+    private java.util.Optional<org.fuin.porelo.vault.VaultFile.Opener> whatOpens() {
         if (vault().isHostVault()) {
             return hostVault.isOpen()
                     ? java.util.Optional.of(
@@ -811,8 +938,12 @@ public record PoreloContext(
     public java.util.Optional<org.fuin.porelo.vault.VaultFile.Opener> openerAsking(
             final boolean unlock, final java.io.PrintWriter err) {
         try {
-            return opening(
-                    () -> vault().exists() ? askOpener(unlock, err) : java.util.Optional.empty());
+            return checked(
+                    opening(
+                            () ->
+                                    vault().exists()
+                                            ? askOpener(unlock, err)
+                                            : java.util.Optional.empty()));
         } catch (final org.fuin.porelo.vault.VaultException ex) {
             err.println("porelo: " + ex.getMessage());
             err.flush();
@@ -956,6 +1087,45 @@ public record PoreloContext(
     }
 
     /**
+     * Returns what a project's {@code credentials:} may name for a task: the credentials the vault
+     * holds as {@link #readableCredentials()} answers, and beside them each record of the {@code
+     * chat} service - a conversation's access token - under its id, with its secret as the record's
+     * binding allows. A plain entry of the same name wins, and no other record is named this way.
+     *
+     * @return The entries, or empty when the vault is locked or unreadable.
+     */
+    public java.util.Optional<java.util.Map<String, org.fuin.porelo.vault.VaultEntry>>
+            namedCredentials() {
+        final var plain = readableCredentials();
+        final var opener = opener();
+        if (plain.isEmpty() || opener.isEmpty() || !vault().exists()) {
+            return plain;
+        }
+        final java.util.Map<String, org.fuin.porelo.vault.VaultEntry> named =
+                new java.util.LinkedHashMap<>(plain.get());
+        try {
+            final var everything = vault().read(opener.get());
+            for (final org.fuin.porelo.core.credential.Credential record :
+                    credentialRegistry().all()) {
+                if (record.exception() != null
+                        && CredentialAdapters.CHAT.equals(record.exception().service())
+                        && !named.containsKey(record.id())) {
+                    try {
+                        CredentialSecrets.secret(everything, record)
+                                .ifPresent(entry -> named.put(record.id(), entry));
+                    } catch (org.fuin.porelo.core.credential.CredentialRefusal ex) {
+                        // Its fields changed since its secret was stored: it is named by nothing.
+                    }
+                }
+            }
+        } catch (org.fuin.porelo.vault.VaultException
+                | org.fuin.porelo.core.credential.CredentialException ex) {
+            return plain;
+        }
+        return java.util.Optional.of(named);
+    }
+
+    /**
      * Returns the credentials the vault holds, or nothing when they cannot be read.
      *
      * <p>The distinction {@link #credentials()} cannot make. An empty map there means "there is no
@@ -982,7 +1152,7 @@ public record PoreloContext(
         }
         try {
             // A task's own tokens are not credentials: no listing and no choice may see them.
-            return java.util.Optional.of(VaultNames.credentialsOnly(vault.read(opener.get())));
+            return java.util.Optional.of(CredentialSecrets.readable(vault.read(opener.get())));
         } catch (org.fuin.porelo.vault.VaultException ex) {
             // A wrong passphrase or a damaged file. Unreadable rather than empty: the operator has
             // something to fix either way, and reporting it as empty hides it.

@@ -167,6 +167,7 @@ class ReviewOpenPullRequestTest {
                 public WriteOutcome post(
                         final PullRequestRef ref,
                         final byte[] document,
+                        final boolean opens,
                         final ForgeCredential credential) {
                     throw new UnsupportedOperationException("an answer writes nothing");
                 }
@@ -192,7 +193,11 @@ class ReviewOpenPullRequestTest {
                 }
 
                 @Override
-                public String postingEntry(final String task, final ReviewPlace place) {
+                public org.fuin.porelo.gate.review.ReviewNeed postingNeed(
+                        final String task,
+                        final ReviewPlace place,
+                        final String function,
+                        final @org.jspecify.annotations.Nullable String account) {
                     throw new UnsupportedOperationException("an answer writes nothing");
                 }
 
@@ -308,10 +313,10 @@ class ReviewOpenPullRequestTest {
                         return CommentFields.check(item);
                     },
                     entry -> {
-                        lentEntries.add(entry);
-                        return new ForgeCredential(entry, "t-read");
+                        lentEntries.add(ReviewStandIns.id(entry));
+                        return new ForgeCredential(ReviewStandIns.id(entry), "t-read");
                     },
-                    name -> Optional.of(new Named(name)),
+                    (name, lookupTask, project) -> Optional.of(new Named(name)),
                     role,
                     (project, task) ->
                             task.equals(TASK)
@@ -334,14 +339,18 @@ class ReviewOpenPullRequestTest {
                             new ReviewStandIns.Store(),
                             push -> counts.of(push),
                             task -> Optional.empty(),
-                            url ->
+                            (url, projectName) ->
                                     FORGE.equals(url.getHost())
                                             ? Optional.of(
                                                     new ForgeInstance(
                                                             FORGE,
                                                             "github",
                                                             CommentReading.EXTENDED,
-                                                            null))
+                                                            new org.fuin.porelo.core.project
+                                                                    .ServiceInstance(
+                                                                    "github",
+                                                                    "https://" + FORGE + "/",
+                                                                    null)))
                                             : Optional.empty(),
                             instance -> Optional.of(pullRequests),
                             (project, task) -> {
@@ -448,8 +457,8 @@ class ReviewOpenPullRequestTest {
                 .isEqualTo(ReviewOpen.Decision.OPEN);
         assertThat(answer.head()).as("its head").isEqualTo(HEAD);
         assertThat(lentEntries)
-                .as("the forge's read credential lent by its entry")
-                .containsExactly("git.token.github.com");
+                .as("the read at the forge's instance, lent")
+                .containsExactly(ReviewStandIns.id("read", "https://github.com/"));
     }
 
     // An adapter's page of one open thread, octocat's comment its last word, as the forge dated it.
@@ -556,10 +565,14 @@ class ReviewOpenPullRequestTest {
                         // The pinned push's findings, counted as at the gate: none here.
                         push -> new ReviewCounts.Counts(0, 0, List.of()),
                         task -> Optional.empty(),
-                        url ->
+                        (url, projectName) ->
                                 Optional.of(
                                         new ForgeInstance(
-                                                FORGE, "github", CommentReading.EXTENDED, null)),
+                                                FORGE,
+                                                "github",
+                                                CommentReading.EXTENDED,
+                                                new org.fuin.porelo.core.project.ServiceInstance(
+                                                        "github", "https://" + FORGE + "/", null))),
                         instance ->
                                 Optional.of(
                                         new ReviewOpen.PullRequestParts(
@@ -697,13 +710,17 @@ class ReviewOpenPullRequestTest {
                                 // The pinned push's findings, counted as at the gate: none here.
                                 push -> new ReviewCounts.Counts(0, 0, List.of()),
                                 task -> Optional.empty(),
-                                url ->
+                                (url, projectName) ->
                                         Optional.of(
                                                 new ForgeInstance(
                                                         FORGE,
                                                         "github",
                                                         CommentReading.EXTENDED,
-                                                        null)),
+                                                        new org.fuin.porelo.core.project
+                                                                .ServiceInstance(
+                                                                "github",
+                                                                "https://" + FORGE + "/",
+                                                                null))),
                                 instance ->
                                         Optional.of(
                                                 new ReviewOpen.PullRequestParts(

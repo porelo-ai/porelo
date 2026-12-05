@@ -15,9 +15,6 @@ import org.fuin.porelo.app.PullRequestPlace;
 import org.fuin.porelo.app.RecordedTaskRights;
 import org.fuin.porelo.app.RunPlace;
 import org.fuin.porelo.app.RunPlaceCheck;
-import org.fuin.porelo.gate.review.CommentReading;
-import org.fuin.porelo.gate.review.ForgeInstance;
-import org.fuin.porelo.gate.review.ForgeInstances;
 import org.fuin.porelo.gate.review.PlaceUnreadable;
 import org.fuin.porelo.gate.review.PullRequestFacts;
 import org.fuin.porelo.gate.review.PullRequestRef;
@@ -59,41 +56,14 @@ class ReviewPartsTest {
                 task -> dir.resolve("record").resolve(task),
                 new RecordedTaskRights.Entries() {
                     @Override
-                    public boolean onHost() {
-                        return false;
-                    }
-
-                    @Override
-                    public String taskAccount(final String task) {
-                        return RecordedTaskRights.taskForgeEntry(task);
-                    }
-
-                    @Override
-                    public Optional<String> projectBuilds(final String task) {
-                        return Optional.empty();
-                    }
-
-                    @Override
-                    public boolean held(final String entry) {
+                    public boolean held(final org.fuin.porelo.gate.review.ReviewNeed need) {
                         return false;
                     }
                 },
-                new ForgeInstances() {
-                    @Override
-                    public Optional<ForgeInstance> of(final URI url) {
-                        return Optional.empty();
-                    }
-
-                    @Override
-                    public List<ForgeInstance> all() {
-                        return List.of();
-                    }
-
-                    @Override
-                    public void set(
-                            final String host, final String adapter, final CommentReading reading) {
-                        throw new UnsupportedOperationException();
-                    }
+                (ref, place, function) -> {
+                    throw new org.fuin.porelo.gate.review.PlaceUnreadable(
+                            org.fuin.porelo.gate.review.PlaceUnreadable.Reason.UNKNOWN_FORGE,
+                            "no instance is named");
                 },
                 (forge, entry) -> {
                     throw new UnsupportedOperationException();

@@ -20,7 +20,7 @@ import org.jspecify.annotations.Nullable;
  * exists for. So the agent declares what reaching work looks like - a line of text and how long it
  * may take - and the step waits for it without typing anything. A question blocks the text; the
  * step fails and shows the screen. <strong>No step here names an agent</strong>: what an agent
- * shows is read from the agent itself, through its own {@code describe}.
+ * shows is read from the agent itself, through its own {@code definition} mode.
  */
 public class ReadySteps {
 
@@ -506,28 +506,31 @@ public class ReadySteps {
     }
 
     /**
-     * Reads what an installed agent declares, from its own description.
+     * Reads what an installed agent declares, from its own definition.
      *
      * @param agent The agent.
      * @return What it shows once at work, or empty when it declares nothing.
      * @throws IOException If the machine cannot be reached.
      */
     private Optional<Ready> declared(String agent) throws IOException {
+        // An agent built before its definition mode, as a package upgrade's predecessor runs it,
+        // answers its describe with the definition inside.
         final Ssh.Output described =
                 world.run(
-                        "\"$(porelo agents | awk -v a="
+                        "a=\"$(porelo agents | awk -v a="
                                 + Shell.quote(agent)
-                                + " '$1 == a { print $NF }')\" describe");
+                                + " '$1 == a { print $NF }')\"; \"$a\" definition 2>/dev/null"
+                                + " || \"$a\" describe");
         assertThat(described.status())
-                .as("the %s agent could not describe itself:%n%s", agent, described.all())
+                .as("the %s agent could not print its definition:%n%s", agent, described.all())
                 .isZero();
         return ready(described.out());
     }
 
     /**
-     * Reads the ready marker out of an agent's description.
+     * Reads the ready marker out of an agent's definition.
      *
-     * @param describe What the agent's {@code describe} printed.
+     * @param describe What the agent's {@code definition} mode printed.
      * @return The marker and its bound, or empty when the agent declares none.
      */
     static Optional<Ready> ready(String describe) {
@@ -536,7 +539,7 @@ public class ReadySteps {
             throw new AssertionError("An agent's description is a JSON object, not: " + describe);
         }
         final Map<?, ?> definition =
-                root.get("definition") instanceof Map<?, ?> nested ? nested : root;
+                root.get("definition") instanceof Map<?, ?> inner ? inner : root;
         final @Nullable Object text = definition.get("readyMarker");
         if (text == null || String.valueOf(text).isBlank()) {
             return Optional.empty();

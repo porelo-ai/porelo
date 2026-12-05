@@ -91,7 +91,7 @@ class RunIntakeTest {
                     roles,
                     holds,
                     runs,
-                    name -> Optional.ofNullable(places.get(name)),
+                    (name, lookupTask, project) -> Optional.ofNullable(places.get(name)),
                     // A guarded project's pull request: every item waits for the owner account.
                     new HoldingRule(project -> SecurityClass.GUARDED),
                     new UnheldWrites(
@@ -341,7 +341,6 @@ class RunIntakeTest {
                         TaskParts.Workspace.OWN,
                         List.of(),
                         true,
-                        TaskParts.Account.AUTHOR,
                         Set.of(Right.PUSH, Right.REPLY, Right.OPEN_THREADS),
                         false));
         reading.items = List.of(submitted(COMMENT));
@@ -471,7 +470,11 @@ class RunIntakeTest {
         }
 
         @Override
-        public String postingEntry(final String task, final ReviewPlace place) {
+        public org.fuin.porelo.gate.review.ReviewNeed postingNeed(
+                final String task,
+                final ReviewPlace place,
+                final String function,
+                final @org.jspecify.annotations.Nullable String account) {
             throw new UnsupportedOperationException();
         }
 

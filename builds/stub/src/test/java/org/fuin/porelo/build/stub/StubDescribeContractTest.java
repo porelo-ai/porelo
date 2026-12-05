@@ -1,0 +1,58 @@
+package org.fuin.porelo.build.stub;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import org.fuin.porelo.build.api.contract.AdapterDescribeContract;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * The stub held to the contract every forge adapter's own test runs. It runs as an executable here,
+ * a script that starts {@link StubReader} on the test's class path as the packaged stub is started,
+ * so its {@code describe} mode and its socket are both the real ones.
+ */
+class StubDescribeContractTest {
+
+    @TempDir Path directory;
+
+    @Test
+    void theStubDescribesAndServesWhatItsAnswersSayItDoes() throws IOException {
+        final Path answers =
+                Files.writeString(directory.resolve("answers.json"), "{}", StandardCharsets.UTF_8);
+
+        AdapterDescribeContract.check(stub(answers), new StubReader(answers).describe(), directory);
+    }
+
+    @Test
+    void theStubLeavingFunctionsOutAnswersNotSupportedForThem() throws IOException {
+        final Path answers =
+                Files.writeString(
+                        directory.resolve("answers.json"),
+                        "{\"leaveOut\": [\"thread-resolve\", \"open\", \"read-log\"]}",
+                        StandardCharsets.UTF_8);
+
+        AdapterDescribeContract.check(stub(answers), new StubReader(answers).describe(), directory);
+    }
+
+    private Path stub(final Path answers) throws IOException {
+        final Path file = directory.resolve(StubReader.FORGE);
+        Files.writeString(
+                file,
+                "#!/bin/sh\n"
+                        + StubReader.ANSWERS
+                        + "='"
+                        + answers
+                        + "' exec '"
+                        + Path.of(System.getProperty("java.home"), "bin", "java")
+                        + "' -cp '"
+                        + System.getProperty("java.class.path")
+                        + "' '"
+                        + StubReader.class.getName()
+                        + "' \"$@\"\n");
+        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwx------"));
+        return file;
+    }
+}

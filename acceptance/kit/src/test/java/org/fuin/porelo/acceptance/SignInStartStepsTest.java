@@ -42,4 +42,11 @@ class SignInStartStepsTest {
             process.destroyForcibly();
         }
     }
+
+    @Test
+    void aCallWaitsLongerThanVarlinkctlsOwnDefaultReplyLimit() {
+        // varlinkctl alone gives up after 45 seconds; a waiting start takes longer by design.
+        assertThat(SignInStartSteps.call("Start", java.util.Map.of("task", "waiting")))
+                .contains(" call --timeout=600 ");
+    }
 }

@@ -40,13 +40,17 @@ public final class VaultGitCredentials implements GitCredentials {
         this.registries = registries;
     }
 
+    private NeedCredentials needs() {
+        return new NeedCredentials(context, registries);
+    }
+
     @Override
     public Lease forPush(final String url) {
-        final var declared = registries.get().forUrl("git", url);
+        final var declared = needs().git(url, "push");
         if (GitCredentialNames.kindOf(url) == GitCredentialNames.Kind.KEY) {
             if (declared == null
                     || declared.source() == org.fuin.porelo.core.credential.Credential.Source.AGENT
-                            && declared.id().isBlank()) {
+                            && (declared.location() == null || declared.location().isBlank())) {
                 throw PushCredentialHelp.refused(context, url, declared, "NO_CREDENTIAL", null);
             }
         }
@@ -55,7 +59,7 @@ public final class VaultGitCredentials implements GitCredentials {
 
     @Override
     public Lease forUrl(final String url) {
-        return lease(url, false, registries.get().forUrl("git", url));
+        return lease(url, false, needs().git(url, "fetch"));
     }
 
     private Lease lease(

@@ -16,7 +16,7 @@ final class TaskStartPlaces implements StartPlaces {
 
     /** The options a contract member is typed as, where its name differs. */
     private static final Map<String, String> OPTIONS =
-            Map.of("writeAs", "write-as", "readLanded", "read-landed", "rights", "right");
+            Map.of("readLanded", "read-landed", "rights", "right");
 
     @Override
     public StartParts taken(

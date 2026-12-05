@@ -92,7 +92,12 @@ class FileRoundTripTest {
                         new Mail.Rules("allow", "prompt", "deny"),
                         "reporting",
                         Map.of("matrix", new Mail.Transport(matrix))),
-                new Builds("github", "github-actions", "https://ghe.example/api/v3", "all"),
+                new Builds(
+                        "github",
+                        "https://ghe.example/",
+                        "https://ghe.example/api/v3",
+                        "all",
+                        "github-actions"),
                 parameters,
                 new BranchScheme("{type}/porelo/{task}", "^(feature|bugfix)/porelo/.+$"),
                 Map.of("search", "brave-search"),

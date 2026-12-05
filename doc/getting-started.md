@@ -130,8 +130,8 @@ Run the command it prints, then check again with `porelo doctor`.
 You want the agent to use your account. Authenticate on your machine and store the result in the vault.
 Choose the command for your situation:
 
-- Already signed in here: `porelo vault import claude` copies that login. Prefer this when available.
-- Need to sign in: `porelo vault login claude` runs the agent's login at your terminal. Open its printed URL yourself.
+- Need to sign in: `porelo vault login claude` runs the agent's login at your terminal. Open its printed URL yourself. Porelo renews it.
+- Already signed in here: `porelo vault import claude` copies that login instead, a copy nothing renews.
 - Have an API key: `porelo vault put anthropic --type api-key` asks for the key without showing what you type.
 
 Never log in from inside a task. See [credentials](credentials.md) for unlocking, locking, and use in scripts.

@@ -44,8 +44,7 @@ public final class TaskPartsSteps {
     static final int CALL_SECONDS = 300;
 
     /** The members of a task's parts as the daemon's row writes them. */
-    static final Set<String> PARTS =
-            Set.of("workspace", "readLanded", "projectServices", "writeAs", "rights");
+    static final Set<String> PARTS = Set.of("workspace", "readLanded", "projectServices", "rights");
 
     /** Where a task's agent writes a message before it moves it into the outbox. */
     private static final String OUTBOX = "/run/porelo/mail/outbox";
@@ -573,7 +572,11 @@ public final class TaskPartsSteps {
         return "#!/usr/bin/python3\n"
                 + "import json, sys\n"
                 + "if sys.argv[1] == \"describe\":\n"
-                + "    print(json.dumps({\"scheme\": \""
+                + "    print(json.dumps({\"adapter\": \""
+                + scheme
+                + "\", \"services\": [{\"name\": \"transport\", \"contract\": \"Transport\","
+                + " \"version\": 1, \"functions\": [\"send\"], \"credentialKinds\": [\"token\"]}],"
+                + " \"scheme\": \""
                 + scheme
                 + "\", \"poll\": False, \"confirms\": \"handover\", \"max_bytes\": 1048576,"
                 + " \"credentials\": [], \"hosts\": [], \"attests\": [], \"secrets\": \"input\"}))\n"

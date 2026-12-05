@@ -52,8 +52,8 @@ service addresses, credential kinds, and storage commands.
 You want to give Porelo a key or sign-in. Run these commands on the host:
 
 - **Type or pipe a key:** `porelo vault put <name>` stores it and says what uses it.
-- **Copy an existing sign-in:** `porelo vault import` stores the credential an installed agent holds.
 - **Sign in:** `porelo vault login` opens the agent's login and stores its result.
+- **Copy an existing sign-in instead:** `porelo vault import` stores the credential an installed agent holds.
 - **Authorize a service:** `porelo vault authorize <name>` opens a device-code or browser flow.
 
 For example, run `porelo vault put anthropic` and type the key at its prompt. The terminal does not
@@ -156,12 +156,23 @@ You want the host to use a particular SSH key when it connects to a git remote.
 
 1. Run `porelo credentials keys`. It lists key files and public identities in your SSH agent.
 2. Declare the identity with
-   `porelo credentials declare "ssh://github.com" --kind ssh-key --agent --key SHA256:PUBLIC_FINGERPRINT`.
+   `porelo credentials declare --id github-agent --instance git@ssh://github.com/ --holder PERSON --kind ssh-key --source agent --location SHA256:PUBLIC_FINGERPRINT`.
+   The instance is asked whose the key is; one that cannot say leaves the record `not confirmed`.
 3. Run `porelo credentials check git@github.com:acme/x.git`. It shows which credential would be used
    and whether it can read the repository.
 
 See [credential selection](credentials-details.md#what-this-machine-connects-out-with) for other sources
 and for trying a push before keeping the choice.
+
+### Signing in at a forge instead of pasting a token
+
+You want the host to act as you at a forge without making a token in the forge's page and pasting it.
+Run `porelo credentials sign-in --instance github@https://github.com/`. Porelo shows a code and an address, or
+only an address: you decide in any browser, and the token goes into the vault as your credential, confirmed by the
+instance itself. Give `--id` to name it; without it the credential is called `<login>-<host>`.
+
+An adapter that does not serve a sign-in is refused by name, and the way left is the paste of
+`porelo credentials declare`. See [A credential made by signing in](credentials-details.md#a-credential-made-by-signing-in).
 
 ### A program reading a private repository
 
@@ -176,6 +187,17 @@ GIT_TERMINAL_PROMPT=0 git -c credential.useHttpPath=true \
 
 Git receives the token through its pipe and clones the repository. See
 [helper scope and failures](credentials-details.md#a-program-reading-a-private-repository).
+
+### A private package repository
+
+You want a build in a task to read your company's package repository. Record the credential at the address of
+its manager, `porelo credentials declare --id corp-nexus --instance packages@https://nexus.corp.example/
+--holder PERSON --kind basic --account builder`, with the password on standard input. One credential
+without a path answers every repository below that address, and a longer path wins. List the repositories
+in the project's `tool_repositories`; a task reads each through its repository broker, which adds the
+credential on the host.
+
+See [package repository credentials](credentials-details.md#a-package-repositorys-credential-is-a-record-at-its-address-and-path).
 
 ## An authority of your own
 
@@ -249,3 +271,12 @@ share          f894c8fd19308ab206813eb64af1b821653623f006e6a4b95e3bd3d5d8843828
 ```
 
 The [derivation and host protocol](credentials-details.md#how-a-host-share-is-derived) define each field.
+
+## Choose a credential for a project's reviews
+
+You want one project's reviews to use a particular credential. Set `reviews.adapter` and `reviews.address`
+in its project file, and set `reviews.credential` to the declared credential id. Porelo checks that credential
+against the operation, instance, holder and account before reading its secret. Leave the id out to let the need
+choose; a missing credential or an equally narrow pair is refused by name.
+
+See [credential selection](credentials-details.md#a-credential-is-found-by-what-a-use-needs).

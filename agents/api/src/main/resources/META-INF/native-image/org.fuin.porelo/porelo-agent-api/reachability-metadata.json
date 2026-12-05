@@ -15,6 +15,12 @@
     },
     {
       "glob": "providers/*.yaml"
+    },
+    {
+      "glob": "org/fuin/porelo/agent/api/org.fuin.porelo.Agent7.varlink"
+    },
+    {
+      "glob": "org/fuin/porelo/wire/adapter/org.fuin.porelo.Adapter1.varlink"
     }
   ]
 }

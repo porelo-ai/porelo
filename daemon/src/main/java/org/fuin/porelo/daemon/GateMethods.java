@@ -287,20 +287,24 @@ final class GateMethods {
                             INTERFACE + ".CentralVaultShut",
                             fields(details, "unlock", "unlockCommand"));
                 }
-                case MISSING_CENTRAL_TOKEN ->
-                        new VarlinkException(
-                                INTERFACE + ".MissingCentralToken",
-                                fields(details, "credential", "storeCommand"));
+                case MISSING_CENTRAL_TOKEN -> {
+                    needIn(details);
+                    final var parameters = fields(details, "need", "storeCommand");
+                    if (details.containsKey("credential"))
+                        parameters.put("credential", details.get("credential"));
+                    yield new VarlinkException(INTERFACE + ".MissingCentralToken", parameters);
+                }
                 case CENTRAL_TOKEN_REFUSED -> {
+                    needIn(details);
                     final var parameters =
                             fields(
                                     details,
-                                    "credential",
+                                    "need",
                                     "storeCommand",
                                     "repository",
                                     "pushed",
                                     "upToDate");
-                    for (String name : List.of("forge", "status"))
+                    for (String name : List.of("credential", "forge", "status"))
                         if (details.containsKey(name)) parameters.put(name, details.get(name));
                     yield new VarlinkException(INTERFACE + ".CentralTokenRefused", parameters);
                 }
@@ -367,6 +371,13 @@ final class GateMethods {
         return names.stream().map(String.class::cast).toList();
     }
 
+    /** The need a central refusal states, as the contract's Need; its absence is a defect. */
+    private static void needIn(Map<String, Object> details) {
+        if (!(details.get("need") instanceof Map<?, ?> need) || need.isEmpty()) {
+            throw new IllegalStateException("a central token refusal names no need");
+        }
+    }
+
     private static Map<String, Object> fields(Map<String, Object> details, String... names) {
         final Map<String, Object> selected = new LinkedHashMap<>();
         for (String name : names) selected.put(name, details.getOrDefault(name, ""));
@@ -410,11 +421,7 @@ final class GateMethods {
                 new org.fuin.porelo.gate.review.HoldJournal(context.paths().gate().reviewHolds()),
                 reviews::send);
         sendOnTimer(sweep, reviews::send);
-        registerForges(
-                server,
-                org.fuin.porelo.app.ForgeInstanceFile.of(context),
-                org.fuin.porelo.app.ForgeAdapters.of(context),
-                System.err::println);
+        AdapterMethods.register(server, context);
         // Readings too large for one reply, kept for their pages: this daemon's alone.
         final PullRequestPages pullRequestPages = new PullRequestPages(java.time.Instant::now);
         sweep.add(pullRequestPages::release);
@@ -1164,91 +1171,6 @@ final class GateMethods {
                 });
     }
 
-    /**
-     * Registers the forge instances' methods: what the machine knows, and the owner account's
-     * change to it. Offered on the owner's socket alone, never through MCP.
-     *
-     * @param server Where.
-     * @param forges The machine's forge file.
-     * @param adapters The forge adapters installed.
-     * @param log Takes a line naming a forge file that is unreadable or loosened.
-     */
-    static void registerForges(
-            final VarlinkServer server,
-            final org.fuin.porelo.app.ForgeInstanceFile forges,
-            final org.fuin.porelo.app.ForgeAdapters adapters,
-            final java.util.function.Consumer<String> log) {
-        server.method(
-                "Forges",
-                (parameters, replies) -> {
-                    final List<org.fuin.porelo.gate.review.ForgeInstance> all;
-                    try {
-                        all = forges.all();
-                    } catch (org.fuin.porelo.gate.review.ForgeFileUnreadable ex) {
-                        log.accept("porelod: " + ex.getMessage());
-                        throw forgeFileUnreadable(ex);
-                    }
-                    forges.loosened().ifPresent(why -> log.accept("porelod: " + why));
-                    final List<Map<String, Object>> listed = new java.util.ArrayList<>();
-                    for (final org.fuin.porelo.gate.review.ForgeInstance instance : all) {
-                        final Map<String, Object> forge = new LinkedHashMap<>();
-                        forge.put("host", instance.host());
-                        // The type's adapter is not optional: an unreadable entry names none.
-                        forge.put("adapter", instance.adapter() == null ? "" : instance.adapter());
-                        if (instance.unreadable() == null) {
-                            forge.put("comments", instance.reading().name());
-                        } else {
-                            forge.put("unreadable", instance.unreadable());
-                        }
-                        listed.add(forge);
-                    }
-                    final Map<String, Object> answer = new LinkedHashMap<>();
-                    answer.put("forges", listed);
-                    answer.put("adapters", adapters.names());
-                    replies.last(answer);
-                });
-        server.method(
-                "ForgeSet",
-                (parameters, replies) -> {
-                    if (!(parameters.get("host") instanceof String host) || host.isBlank()) {
-                        throw invalid("host");
-                    }
-                    if (!(parameters.get("adapter") instanceof String adapter)
-                            || adapter.isBlank()) {
-                        throw invalid("adapter");
-                    }
-                    final Object comments = parameters.get("comments");
-                    // Absent is extended, also for a trusted host: leaving it out only tightens.
-                    final org.fuin.porelo.gate.review.CommentReading reading;
-                    if (comments == null || "EXTENDED".equals(comments)) {
-                        reading = org.fuin.porelo.gate.review.CommentReading.EXTENDED;
-                    } else if ("TRUSTED".equals(comments)) {
-                        reading = org.fuin.porelo.gate.review.CommentReading.TRUSTED;
-                    } else {
-                        throw invalid("comments");
-                    }
-                    try {
-                        forges.set(host, adapter, reading);
-                    } catch (org.fuin.porelo.app.AdapterNotInstalled ex) {
-                        throw new VarlinkException(
-                                INTERFACE + ".AdapterNotInstalled", Map.of("adapter", adapter));
-                    } catch (IllegalArgumentException ex) {
-                        throw invalid("host");
-                    } catch (org.fuin.porelo.gate.review.ForgeFileUnreadable ex) {
-                        log.accept("porelod: " + ex.getMessage());
-                        throw forgeFileUnreadable(ex);
-                    }
-                    replies.last(Map.of());
-                });
-    }
-
-    private static VarlinkException forgeFileUnreadable(
-            final org.fuin.porelo.gate.review.ForgeFileUnreadable ex) {
-        return new VarlinkException(
-                INTERFACE + ".ForgeFileUnreadable",
-                Map.of("reason", String.valueOf(ex.getMessage())));
-    }
-
     /** The place a ReviewOpen names: exactly one field set, else InvalidParameter. */
     private static org.fuin.porelo.app.ReviewOpen.Place place(
             final Map<String, Object> parameters) {
@@ -1516,13 +1438,11 @@ final class GateMethods {
         try {
             return read.get();
         } catch (org.fuin.porelo.app.HostPullRequestReader.MissingToken ex) {
-            throw new VarlinkException(
-                    INTERFACE + ".MissingHostForgeToken",
-                    Map.of(
-                            "credential",
-                            ex.credential(),
-                            "storeCommand",
-                            List.of("porelo", "host", "forge-token", "--if-forge")));
+            final var parameters = new LinkedHashMap<String, Object>();
+            parameters.put("need", org.fuin.porelo.app.NeedMaps.asMap(ex.need()));
+            if (ex.credential() != null) parameters.put("credential", ex.credential());
+            parameters.put("storeCommand", List.of("porelo", "host", "forge-token", "--if-forge"));
+            throw new VarlinkException(INTERFACE + ".MissingHostForgeToken", parameters);
         } catch (org.fuin.porelo.app.HostPullRequestReader.Refused ex) {
             throw refused(ex);
         }

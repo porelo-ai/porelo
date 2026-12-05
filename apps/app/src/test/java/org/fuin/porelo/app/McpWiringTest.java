@@ -159,7 +159,6 @@ class McpWiringTest {
                         org.fuin.porelo.gate.review.TaskParts.Workspace.NONE,
                         List.of(),
                         true,
-                        org.fuin.porelo.gate.review.TaskParts.Account.AUTHOR,
                         java.util.Set.of(org.fuin.porelo.gate.review.Right.REPORT),
                         false));
         final Path file = context.paths().projects().defaultProjectFile(PROJECT);

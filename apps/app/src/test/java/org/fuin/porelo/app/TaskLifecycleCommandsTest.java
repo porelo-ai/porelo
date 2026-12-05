@@ -742,7 +742,6 @@ class TaskLifecycleCommandsTest {
                                 org.fuin.porelo.gate.review.TaskParts.Workspace.FOREIGN,
                                 java.util.List.of(),
                                 true,
-                                org.fuin.porelo.gate.review.TaskParts.Account.AUTHOR,
                                 java.util.Set.of(),
                                 true),
                         null,
@@ -1854,7 +1853,9 @@ class TaskLifecycleCommandsTest {
         adapter.toFile().setExecutable(true);
         runner.answering(
                 "describe",
-                "{\"scheme\":\"room\",\"display\":true,"
+                "{"
+                        + TransportFixture.SERVICES
+                        + "\"scheme\":\"room\",\"display\":true,"
                         + "\"lifecycle\":[\"setup\",\"enroll\",\"retire\"]}");
         runner.answering(
                 " setup ", "{\"conversation\":\"!room\",\"reaches\":[\"127.0.0.1:18008\"]}");

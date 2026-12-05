@@ -1,0 +1,21 @@
+# What an adapter is: the services it offers, the functions of each it serves and the credential kinds each takes,
+# and where its instances host git. Asked first, on the adapter's socket and by its `describe` mode; Porelo then
+# calls only the services and functions named here. An adapter is refused by name, before any call, when a service
+# lacks a function its contract makes mandatory (AdapterLacksFunction), names a contract or version Porelo does not
+# speak (AdapterVersionUnknown), or names a function its contract does not know (AdapterFunctionUnknown).
+interface org.fuin.porelo.Adapter1
+
+# One service: name is how Porelo and a credential name it ("review", "build"); contract is the contract's name
+# ("Review", "Build") and version its version, so that the service is served as the varlink interface
+# org.fuin.porelo.<contract><version>; functions every function of the contract the adapter serves, mandatory and
+# optional, as the contract spells them; credentialKinds every kind of credential the service takes ("token",
+# "ssh-key", "basic", "header", ...). Porelo lends no credential of another kind to it.
+type Service (name: string, contract: string, version: int, functions: []string, credentialKinds: []string)
+
+# The address forms under which the adapter's instances host git, each with scheme, host and port and ending in
+# "/", as "https://github.com/" and "ssh://git@github.com/"; "<host>" stands for any instance's host.
+type Git (addresses: []string)
+
+# adapter is the adapter's name, as its executable is found; git is absent for an adapter whose instances host no
+# git.
+method Describe() -> (adapter: string, services: []Service, git: ?Git)

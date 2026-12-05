@@ -1,187 +1,384 @@
 package org.fuin.porelo.core.credential;
 
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.TreeMap;
+import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 
 /**
- * One credential this machine may use to reach somewhere, described without its secret.
+ * A readable credential record, bound to its separately encrypted secret.
  *
- * <p><strong>Said, not guessed.</strong> What kind of credential a destination wants cannot be read
- * off its URL: {@code https://} may be a token or a username and password, and inferring it from
- * the scheme worked only as long as git was the only caller. So the kind is part of the record.
- *
- * <p><strong>The secret is not here.</strong> This is the readable half - what exists, for what, of
- * what kind, under which name - and it is readable with the vault shut. That is the difference
- * between <em>"a credential for this host is configured, unlock the vault"</em> and <em>"nothing is
- * configured, store one"</em>, which a machine could not tell apart while the only record of a
- * credential was the credential itself.
- *
- * @param id What the secret is called: a vault entry, a file, or an environment variable, depending
- *     on {@code source}.
- * @param kind What the destination asks for.
- * @param match The URLs this covers, as a prefix of the normalised URL - {@code ssh://github.com}
- *     or {@code https://gitlab.example/acme/}. The longest match wins, so a record for one group
- *     sits beside the one for the rest of a forge.
- * @param user The username, for {@code BASIC} and for a token that needs one. {@code null} lets the
- *     caller use its own default.
- * @param purpose What it may be used for - {@code git}, {@code registry}, or {@code any}. A token
- *     that may push packages has no business authenticating a clone unless somebody said so.
- * @param source Where the secret is read from.
- * @param expires When an {@code OAUTH} token stops working, RFC 3339, or {@code null} when it does
- *     not expire or nothing recorded it. What turns a 401 from the destination into a sentence this
- *     machine can say first.
+ * <p>A {@code token} that a sign-in renews names where, as the parameters {@value #CLIENT_ID} and
+ * {@value #TOKEN_URL} together; its refresh token is a part of its secret, never of the record.
  */
 public record Credential(
         String id,
-        Credential.Kind kind,
-        String match,
-        @Nullable String user,
-        String purpose,
-        Credential.Source source,
-        @Nullable String expires) {
+        Instance instance,
+        @Nullable Scope exception,
+        Holder holder,
+        @Nullable Account account,
+        String kind,
+        Map<String, String> parameters,
+        Map<String, String> carried,
+        Source source,
+        @Nullable String location,
+        @Nullable String expires,
+        boolean confirmed) {
 
-    /**
-     * Constructor for a credential that does not expire.
-     *
-     * @param id What the secret is called.
-     * @param kind What the destination asks for.
-     * @param match The URLs this covers.
-     * @param user The username, or {@code null}.
-     * @param purpose What it may be used for.
-     * @param source Where the secret is read from.
-     */
-    public Credential(
-            String id,
-            Credential.Kind kind,
-            String match,
-            @Nullable String user,
-            String purpose,
-            Credential.Source source) {
-        this(id, kind, match, user, purpose, source, null);
-    }
+    /** The parameter naming the client a renewable token was granted to. */
+    public static final String CLIENT_ID = "client_id";
 
-    /**
-     * Tells whether this is a token that has run out.
-     *
-     * @param now The moment to judge by.
-     * @return {@code true} when it expired before then.
-     */
-    public boolean expiredAt(final java.time.Instant now) {
-        if (expires == null) {
-            return false;
+    /** The parameter naming where a renewable token is renewed. */
+    public static final String TOKEN_URL = "token_url";
+
+    /** What a record's id is: a lower-case letter, then letters, digits and hyphens. */
+    public static final java.util.regex.Pattern ID =
+            java.util.regex.Pattern.compile("[a-z][a-z0-9-]{0,62}");
+
+    /** Checks the record without depending on an installed adapter. */
+    public Credential {
+        if (!ID.matcher(id).matches()) {
+            throw new CredentialRefusal(
+                    "ID_INVALID", "credential id must match [a-z][a-z0-9-]{0,62}");
         }
-        try {
-            return java.time.Instant.parse(expires).isBefore(now);
-        } catch (final java.time.format.DateTimeParseException ex) {
-            // An unreadable date is not an expired credential. Refusing on it would lock somebody
-            // out over a typo in a field that is only an optimisation.
-            return false;
+        if (!kind.matches("[a-z][a-z0-9-]*")) {
+            throw new CredentialRefusal(
+                    "KIND_REFUSED", "credential kind must be a lower-case name");
+        }
+        parameters = Map.copyOf(parameters);
+        final java.util.Set<String> allowed =
+                switch (kind) {
+                    case "token" -> java.util.Set.of(CLIENT_ID, TOKEN_URL);
+                    case "ssh-key" -> java.util.Set.of();
+                    case "basic" -> java.util.Set.of("user");
+                    case "header" -> java.util.Set.of("header");
+                    default -> null;
+                };
+        if (allowed != null && !allowed.containsAll(parameters.keySet())
+                || "header".equals(kind) && !parameters.containsKey("header")
+                || "token".equals(kind)
+                        && !parameters.isEmpty()
+                        && !parameters.keySet().equals(java.util.Set.of(CLIENT_ID, TOKEN_URL))) {
+            throw new CredentialRefusal(
+                    "KIND_REFUSED",
+                    "a "
+                            + kind
+                            + " credential's parameters are "
+                            + (allowed == null || allowed.isEmpty()
+                                    ? "none"
+                                    : "token".equals(kind)
+                                            ? "none, or "
+                                                    + CLIENT_ID
+                                                    + " and "
+                                                    + TOKEN_URL
+                                                    + " together"
+                                            : String.join(", ", allowed)));
+        }
+        carried = Map.copyOf(carried);
+        if (source == Source.VAULT && location != null
+                || (source == Source.FILE || source == Source.ENVIRONMENT)
+                        && (location == null || location.isBlank())) {
+            throw new CredentialException("a credential's source and location disagree");
+        }
+        if ("basic".equals(kind) && account == null) {
+            throw new CredentialRefusal(
+                    "KIND_REFUSED", "basic needs an account login and a password alone");
+        }
+        if (expires != null) {
+            try {
+                Instant.parse(expires);
+            } catch (java.time.format.DateTimeParseException ex) {
+                throw new CredentialException("expires must be an RFC 3339 instant");
+            }
         }
     }
 
-    /** Any purpose, for a credential somebody did not want to pin to one. */
-    public static final String ANY = "any";
+    /** An adapter's instance, optionally narrowed to a path below its address. */
+    public record Instance(String adapter, String address, @Nullable String path) {
+        /** Refuses user information, query, fragment and a path in the address. */
+        public Instance {
+            final URI uri = parsed(address);
+            if (!adapter.matches("[a-z][a-z0-9-]*")
+                    || uri.getScheme() == null
+                    || uri.getHost() == null
+                    || uri.getUserInfo() != null
+                    || uri.getRawQuery() != null
+                    || uri.getRawFragment() != null
+                    || !"/".equals(uri.getRawPath())) {
+                throw new CredentialException(
+                        "instance address needs a scheme, host and optional port ending in /");
+            }
+            // As a project file's instance: https, or http on this machine's loopback; Porelo's own
+            // git also reaches a host over ssh.
+            final boolean ssh = "git".equals(adapter) && "ssh".equalsIgnoreCase(uri.getScheme());
+            if (!ssh && !org.fuin.porelo.core.project.ServiceInstance.isInstanceAddress(address)) {
+                throw new CredentialException(
+                        "instance address is https, or http on this machine's loopback");
+            }
+            address =
+                    uri.getScheme().toLowerCase(Locale.ROOT)
+                            + "://"
+                            + uri.getRawAuthority().toLowerCase(Locale.ROOT)
+                            + "/";
+            if (path != null
+                    && (path.isBlank()
+                            || path.startsWith("/")
+                            || path.contains("?")
+                            || path.contains("#")
+                            || path.contains("\\")
+                            || path.chars().anyMatch(Character::isISOControl)
+                            || java.util.Arrays.asList(path.split("/")).contains(".."))) {
+                throw new CredentialException(
+                        "instance path must be below its address without a leading /");
+            }
+        }
 
-    /** What a destination asks for. */
-    public enum Kind {
+        private static URI parsed(String address) {
+            try {
+                return URI.create(address);
+            } catch (IllegalArgumentException ex) {
+                throw new CredentialException("invalid instance address");
+            }
+        }
 
-        /** An ssh key, offered through an agent or named to ssh directly. */
-        SSH_KEY,
+        /** Returns the instance with its part as the compatibility lookup prefix. */
+        public String prefix() {
+            return address + (path == null ? "" : path);
+        }
 
-        /** A bearer token or personal access token. */
-        TOKEN,
+        /** Returns the public fields. */
+        public Map<String, Object> asMap() {
+            final Map<String, Object> fields = new LinkedHashMap<>();
+            fields.put("adapter", adapter);
+            fields.put("address", address);
+            if (path != null) fields.put("path", path);
+            return fields;
+        }
 
-        /** A username and a password. */
-        BASIC,
+        /** Splits an adapter and address, with an optional part. */
+        public static Instance parse(String given) {
+            final int at = given.indexOf('@');
+            if (at < 1) throw new CredentialException("instance must be ADAPTER@ADDRESS[/PATH]");
+            return at(given.substring(0, at), given.substring(at + 1));
+        }
 
-        /**
-         * A token obtained by an OAuth flow, and kept until it expires.
-         *
-         * <p><strong>At the moment of use it is a token</strong> - an https destination is handed
-         * the access token exactly as it is handed a personal one, so the lease is the same. What
-         * is different is everything around it: an access token expires, a refresh token renews it,
-         * and something has to own that flow.
-         *
-         * <p><strong>What this does today, said plainly:</strong> the stored access token is used,
-         * and when it is known to have expired the machine refuses by name and says what to run to
-         * renew it - rather than letting the destination answer with a 401 that reads like a
-         * revoked account. Renewing without a person is a flow with a client, endpoints and a token
-         * written back, and it is not built. It is named here so the file format does not have to
-         * change when it is: a record that says {@code oauth} today keeps its meaning.
-         */
-        OAUTH
+        /** Splits a normalized address from its path. */
+        public static Instance at(String adapter, String given) {
+            final String normalized = CredentialRegistry.normalise(given);
+            final int scheme = normalized.indexOf("://");
+            if (scheme < 1) throw new CredentialException("instance needs an address");
+            final int slash = normalized.indexOf('/', scheme + 3);
+            return slash < 0
+                    ? new Instance(adapter, normalized + "/", null)
+                    : new Instance(
+                            adapter,
+                            normalized.substring(0, slash + 1),
+                            slash + 1 == normalized.length()
+                                    ? null
+                                    : normalized.substring(slash + 1));
+        }
     }
 
-    /** Where the secret is read from when it is needed. */
+    /** A single service and optionally a set of its functions. */
+    public record Scope(String service, List<String> functions) {
+        /** Functions form a set, with one canonical ordering. */
+        public Scope {
+            functions = functions.stream().distinct().sorted().toList();
+        }
+
+        /** Returns the fields as the file and wire carry them. */
+        public Map<String, Object> asMap() {
+            // In a fixed order: the checksum hashes this document, and a map of fixed contents
+            // iterates in another order in each process.
+            final Map<String, Object> fields = new LinkedHashMap<>();
+            fields.put("service", service);
+            fields.put("functions", functions);
+            return fields;
+        }
+    }
+
+    /** Whose credential it is; task and project identities distinguish their needs. */
+    public record Holder(String kind, @Nullable String identity) {
+        /** Checks the identities required by task and project holders. */
+        public Holder {
+            kind = kind.toUpperCase(Locale.ROOT);
+            if (!List.of("PERSON", "TASK", "PROJECT", "HOST", "ORGANIZATION").contains(kind)
+                    || (("TASK".equals(kind) || "PROJECT".equals(kind))
+                            != (identity != null && !identity.isBlank()))) {
+                throw new CredentialException(
+                        "holder is PERSON, TASK:id, PROJECT:name, HOST or ORGANIZATION");
+            }
+        }
+
+        /** Returns its public fields. */
+        public Map<String, Object> asMap() {
+            final Map<String, Object> fields = new LinkedHashMap<>();
+            fields.put("kind", kind);
+            if (identity != null) fields.put("identity", identity);
+            return fields;
+        }
+
+        /** Parses a command's KIND[:IDENTITY]. */
+        public static Holder parse(String given) {
+            final int colon = given.indexOf(':');
+            return colon < 0
+                    ? new Holder(given, null)
+                    : new Holder(given.substring(0, colon), given.substring(colon + 1));
+        }
+    }
+
+    /** The instance's account id, when known, and its login. */
+    public record Account(@Nullable String id, String login) {
+        /** Refuses a blank login. */
+        public Account {
+            if (login.isBlank()) throw new CredentialException("account login is empty");
+        }
+
+        /** Returns its public fields. */
+        public Map<String, Object> asMap() {
+            final Map<String, Object> fields = new LinkedHashMap<>();
+            if (id != null) fields.put("id", id);
+            fields.put("login", login);
+            return fields;
+        }
+    }
+
+    /** Where the value lives; a vault value is always under credential/id. */
     public enum Source {
-
-        /**
-         * This machine's vault, under {@code id}. Encrypted at rest and shut when the machine is
-         * not in use, which is the only source that can say that.
-         */
         VAULT,
-
-        /**
-         * A file on this machine, at {@code id}. For somebody working on their own computer who has
-         * a key in {@code ~/.ssh} and no wish to keep a second copy of it - a real case, and one
-         * that used to force either a copy into the vault or no protection at all.
-         *
-         * <p><strong>It is as protected as the file is.</strong> Nothing here encrypts it and
-         * nothing shuts it; the machine says so wherever this credential is shown, in the way an
-         * unverified follow says so.
-         */
         FILE,
-
-        /**
-         * An environment variable named {@code id}, read from the environment of whatever runs
-         * Porelo. For a token a person already exports, and for a CI runner that has one.
-         *
-         * <p>As protected as that environment is, and reported the same way.
-         */
         ENVIRONMENT,
-
-        /**
-         * The ssh agent the account already runs. Nothing is read at all: the command inherits
-         * {@code SSH_AUTH_SOCK} and whoever has already added their keys decides. The plainest
-         * answer to <em>"use my own keys"</em>, and the one that keeps no copy anywhere.
-         */
         AGENT
     }
 
+    /** Returns the whole destination prefix for the transitional URL lookup. */
+    public String prefix() {
+        return instance.prefix();
+    }
+
+    /** Returns the login, when one was named or confirmed. */
+    public @Nullable String login() {
+        return account == null ? null : account.login();
+    }
+
     /**
-     * Tells whether this credential is kept where the machine can protect it.
-     *
-     * @return {@code true} only for the vault.
+     * Returns what finds its value outside the vault - path, variable or fingerprint - else its id.
      */
+    public String valueAt() {
+        return location == null ? id : location;
+    }
+
+    /** Returns the reserved name holding this record's secret. */
+    public String vaultName() {
+        return "credential/" + id;
+    }
+
+    /** Tells whether the machine encrypts this value. */
     public boolean protectedHere() {
         return source == Source.VAULT;
     }
 
-    /**
-     * Tells whether this record covers a URL.
-     *
-     * @param normalised The URL as {@link CredentialRegistry#normalise(String)} writes it.
-     * @return {@code true} when {@code match} is it, or it continues {@code match} at a boundary: a
-     *     {@code /}, {@code :}, {@code ?} or {@code #}, or one {@code match} ends with.
-     */
-    public boolean covers(final String normalised) {
-        // At a boundary, not as a plain prefix: 'https://github.com' covered
-        // 'https://github.com.evil.example', and '/org' '/org-evil'.
-        if (!normalised.startsWith(match)) {
-            return false;
-        }
-        if (normalised.length() == match.length() || match.endsWith("/") || match.endsWith(":")) {
-            return true;
-        }
-        return "/:?#".indexOf(normalised.charAt(match.length())) >= 0;
+    /** Tells whether the credential is no longer usable at an instant. */
+    public boolean expiredAt(Instant now) {
+        return expires != null && !Instant.parse(expires).isAfter(now);
+    }
+
+    /** Tells whether a normalized URL is under the exact host and path. */
+    public boolean covers(String url) {
+        final String prefix = prefix();
+        if ((url + "/").equals(prefix)) return true;
+        if (!url.startsWith(prefix)) return false;
+        return url.length() == prefix.length()
+                || prefix.endsWith("/")
+                || "/:?#".indexOf(url.charAt(prefix.length())) >= 0;
+    }
+
+    /** Returns this record after asking its instance about the account. */
+    public Credential withAccount(@Nullable Account found, boolean verified) {
+        return new Credential(
+                id,
+                instance,
+                exception,
+                holder,
+                found,
+                kind,
+                parameters,
+                carried,
+                source,
+                location,
+                expires,
+                verified);
+    }
+
+    private static boolean sameLogin(@Nullable String one, @Nullable String other) {
+        return one == null ? other == null : one.equalsIgnoreCase(other);
+    }
+
+    /** Compares the specificity dimensions for which two ids would answer equally. */
+    public boolean collides(Credential other) {
+        return instance.equals(other.instance)
+                && Objects.equals(exception, other.exception)
+                && holder.equals(other.holder)
+                && sameLogin(login(), other.login())
+                && kind.equals(other.kind);
+    }
+
+    /** Returns the readable file fields; it holds no secret. */
+    public Map<String, Object> asMap() {
+        final Map<String, Object> fields = new LinkedHashMap<>();
+        fields.put("id", id);
+        fields.put("instance", instance.asMap());
+        if (exception != null) fields.put("exception", exception.asMap());
+        fields.put("holder", holder.asMap());
+        if (account != null) fields.put("account", account.asMap());
+        fields.put("kind", kind);
+        fields.put("parameters", new TreeMap<>(parameters));
+        // Names only: what a call sends beside the secret is kept where the secret is.
+        fields.put("carried", carried.keySet().stream().sorted().toList());
+        fields.put("source", source.name());
+        if (location != null) fields.put("location", location);
+        if (expires != null) fields.put("expires", expires);
+        fields.put("confirmed", confirmed);
+        return fields;
     }
 
     /**
-     * Tells whether this record may be used for a purpose.
-     *
-     * @param asked What the caller is doing, such as {@code git}.
-     * @return {@code true} when it matches or the record is for any purpose.
+     * Returns the versioned SHA-256 binding of the fields that decide where the secret goes, as
+     * whom and how it is presented: the id, the instance, the exception, the holder, the account's
+     * id and login, the kind, the parameters, the names of the carried values and, for a vault
+     * record, its source. The end, whether the instance confirmed the account and, outside the
+     * vault, the location are not bound: a renewal rewrites the end, and the secret of a record
+     * outside the vault is not kept here.
      */
-    public boolean serves(final String asked) {
-        return ANY.equals(purpose) || purpose.equals(asked);
+    public String checksum() {
+        final Map<String, Object> fields = new LinkedHashMap<>();
+        fields.put("version", 1);
+        fields.put("id", id);
+        fields.put("instance", instance.asMap());
+        fields.put("exception", exception == null ? null : exception.asMap());
+        fields.put("holder", holder.asMap());
+        fields.put("account", account == null ? null : account.asMap());
+        fields.put("kind", kind);
+        fields.put("parameters", new TreeMap<>(parameters));
+        fields.put("carried", carried.keySet().stream().sorted().toList());
+        if (source == Source.VAULT) fields.put("source", source.name());
+        try {
+            return HexFormat.of()
+                    .formatHex(
+                            MessageDigest.getInstance("SHA-256")
+                                    .digest(Json.write(fields).getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 is required", ex);
+        }
     }
 }

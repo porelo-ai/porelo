@@ -12,14 +12,17 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import org.fuin.porelo.build.api.ForgeContracts;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.vault.VaultFile;
 import org.fuin.porelo.wire.RootOwnedFile;
+import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -52,7 +55,8 @@ class HostForgeTokenCommandTest {
     @BeforeEach
     void setUp() throws Exception {
         forgeConf = dir.resolve("forge.conf");
-        Files.writeString(forgeConf, "name=forge.example.org\naccount=porelo-forge\n");
+        Files.writeString(
+                forgeConf, "name=forge.example.org\naccount=porelo-forge\ngit_port=3001\n");
         final XdgPaths xdg =
                 XdgPaths.of(
                         name ->
@@ -124,7 +128,70 @@ class HostForgeTokenCommandTest {
         command.taken = path -> path;
         command.found = name -> Path.of("/usr/bin", name);
         command.terminal = () -> atTerminal;
+        command.declarations =
+                declaring ->
+                        new CredentialDeclarations(declaring, (record, value) -> null)
+                                .describedBy(
+                                        List.of(
+                                                new ForgeAdapters.Described(
+                                                        "forgejo", false, FORGEJO, null)));
         return line;
+    }
+
+    /** The adapter the host's follow names for the forge, as its describe says it serves it. */
+    private static final AdapterDescription FORGEJO =
+            AdapterDescription.of(
+                    "forgejo",
+                    List.of(),
+                    AdapterDescription.Service.of(
+                            ForgeContracts.BUILD, List.of("token"), "read-status", "read-log"),
+                    AdapterDescription.Service.of(ForgeContracts.REVIEW, List.of("token"), "read"));
+
+    private static final String PERSON_ID = "host-forge-example-org-person";
+
+    /** The person's token at the host's forge, as the credential that holds it keeps it. */
+    private String storedToken() {
+        final Credential record =
+                context.credentialRegistry().all().stream()
+                        .filter(each -> each.id().equals(PERSON_ID))
+                        .findFirst()
+                        .orElseThrow();
+        assertThat(record.holder()).isEqualTo(NeedCredentials.PERSON);
+        assertThat(record.instance().adapter()).isEqualTo("forgejo");
+        assertThat(record.instance().address()).isEqualTo("http://127.0.0.1:3001/");
+        return CredentialSecrets.release(
+                        record,
+                        context.vault()
+                                .read(VaultFile.Opener.passphrase(PASSPHRASE.clone()))
+                                .get(record.vaultName()))
+                .value();
+    }
+
+    /** A token the person already holds there, which a new one replaces. */
+    private void holdPrevious(final String value) {
+        final Credential record =
+                new Credential(
+                        PERSON_ID,
+                        new Credential.Instance("forgejo", "http://127.0.0.1:3001/", null),
+                        null,
+                        NeedCredentials.PERSON,
+                        null,
+                        "token",
+                        Map.of(),
+                        Map.of(),
+                        Credential.Source.VAULT,
+                        null,
+                        null,
+                        false);
+        try {
+            new CredentialDeclarations(context).recordOnly(record);
+        } catch (final IOException ex) {
+            throw new UncheckedIOException(ex);
+        }
+        context.vault()
+                .write(
+                        Map.of(record.vaultName(), CredentialSecrets.bind(record, value)),
+                        PASSPHRASE.clone());
     }
 
     // Optional setup must not mint a token on a host without a configured forge.
@@ -156,9 +223,7 @@ class HostForgeTokenCommandTest {
         if (unsafe) command.attributes = path -> Map.of("uid", 1000, "mode", 0100640);
         assertThat(line.execute("host", "forge-token", "--if-forge")).isEqualTo(unsafe ? 69 : 0);
         if (unsafe) assertThat(runner.invocations()).isEmpty();
-        else
-            assertThat(context.vault().read(VaultFile.Opener.passphrase(PASSPHRASE)))
-                    .containsKey("forge.example.org.person");
+        else assertThat(storedToken()).isEqualTo(ISSUED_TOKEN);
     }
 
     @Test
@@ -187,22 +252,13 @@ class HostForgeTokenCommandTest {
                 .as("sudo comes from the checked system directory")
                 .containsExactly("/usr/bin/sudo -n /usr/sbin/porelo-host forge issue-token");
         assertThat(searched.get()).as("the resolver checks sudo").isEqualTo("sudo");
-        assertThat(
-                        context.vault()
-                                .read(VaultFile.Opener.passphrase(PASSPHRASE))
-                                .get("forge.example.org.person")
-                                .value())
-                .as("the issued token is stored")
-                .isEqualTo(ISSUED_TOKEN);
+        assertThat(storedToken()).as("the issued token is stored").isEqualTo(ISSUED_TOKEN);
     }
 
     @Test
     void anUnsafeSudoCannotMintOrReplaceThePersonsToken() {
         // An unsafe sudo must not rotate a working token or supply a replacement credential.
-        context.vault()
-                .write(
-                        Map.of("forge.example.org.person", VaultEntry.of("previous-token")),
-                        PASSPHRASE.clone());
+        holdPrevious("previous-token");
         openVault();
         runner.answering("sudo -n /usr/sbin/porelo-host forge issue-token", ISSUED_TOKEN + "\n");
         final CommandLine line = cli(false);
@@ -223,13 +279,7 @@ class HostForgeTokenCommandTest {
         assertThat(err.toString())
                 .as("names the system program that needs repair")
                 .contains("sudo");
-        assertThat(
-                        context.vault()
-                                .read(VaultFile.Opener.passphrase(PASSPHRASE))
-                                .get("forge.example.org.person")
-                                .value())
-                .as("the stored token stays intact")
-                .isEqualTo("previous-token");
+        assertThat(storedToken()).as("the stored token stays intact").isEqualTo("previous-token");
     }
 
     @Test
@@ -260,23 +310,14 @@ class HostForgeTokenCommandTest {
         assertThat(runner.only("forge issue-token").arguments().get(2))
                 .as("sudo receives its authorized path even when its target differs")
                 .isEqualTo("/usr/sbin/porelo-host");
-        assertThat(
-                        context.vault()
-                                .read(VaultFile.Opener.passphrase(PASSPHRASE))
-                                .get("forge.example.org.person")
-                                .value())
-                .as("the issued token is stored")
-                .isEqualTo(ISSUED_TOKEN);
+        assertThat(storedToken()).as("the issued token is stored").isEqualTo(ISSUED_TOKEN);
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"stale-passphrase", "damaged-ciphertext"})
     void anUnusableVaultNeverRotatesThePersonsExistingForgeToken(String damage) throws Exception {
         // Rotation revokes the existing forge token, so a vault that cannot open must stop it.
-        context.vault()
-                .write(
-                        Map.of("forge.example.org.person", VaultEntry.of("previous-token")),
-                        PASSPHRASE.clone());
+        holdPrevious("previous-token");
         openVault();
         if (damage.equals("stale-passphrase")) {
             context.vault().rekey(PASSPHRASE.clone(), "changed-passphrase".toCharArray());
@@ -348,11 +389,10 @@ class HostForgeTokenCommandTest {
         assertThat(runner.lines())
                 .as("invokes /usr/sbin/porelo-host by its absolute path through sudo -n")
                 .containsExactly("/usr/bin/sudo -n /usr/sbin/porelo-host forge issue-token");
-        final Map<String, VaultEntry> stored =
-                context.vault().read(VaultFile.Opener.passphrase(PASSPHRASE.clone()));
-        assertThat(stored).containsKey("forge.example.org.person");
-        final VaultEntry entry = stored.get("forge.example.org.person");
-        assertThat(entry.value()).isEqualTo(ISSUED_TOKEN);
+        assertThat(storedToken()).isEqualTo(ISSUED_TOKEN);
+        assertThat(context.vault().read(VaultFile.Opener.passphrase(PASSPHRASE.clone())).keySet())
+                .as("no entry is named after the forge any more")
+                .noneMatch(name -> name.endsWith(".person"));
     }
 
     @Test
@@ -364,10 +404,7 @@ class HostForgeTokenCommandTest {
 
         assertThat(exit).as(err.toString()).isZero();
         assertThat(prompts.get()).as("shut vault prompts once at a terminal").isEqualTo(1);
-        final Map<String, VaultEntry> stored =
-                context.vault().read(VaultFile.Opener.passphrase(PASSPHRASE.clone()));
-        assertThat(stored).containsKey("forge.example.org.person");
-        assertThat(stored.get("forge.example.org.person").value()).isEqualTo(ISSUED_TOKEN);
+        assertThat(storedToken()).isEqualTo(ISSUED_TOKEN);
     }
 
     @Test

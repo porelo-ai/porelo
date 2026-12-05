@@ -150,7 +150,9 @@ class VaultClearingTest {
         adapter.toFile().setExecutable(true);
         runner.answering(
                 "describe",
-                "{\"scheme\":\""
+                "{"
+                        + TransportFixture.SERVICES
+                        + "\"scheme\":\""
                         + scheme
                         + "\",\"lifecycle\":[\"setup\",\"enroll\",\"retire\","
                         + "\"clear\"]}");

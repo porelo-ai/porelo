@@ -320,10 +320,8 @@ class VaultPutCommandTest {
     }
 
     private static org.fuin.porelo.core.credential.Credential declared(
-            final String match,
-            final org.fuin.porelo.core.credential.Credential.Kind kind,
-            final String entry) {
-        return new org.fuin.porelo.core.credential.Credential(
+            final String match, final String kind, final String entry) {
+        return TestCredentials.of(
                 entry,
                 kind,
                 match,
@@ -342,16 +340,10 @@ class VaultPutCommandTest {
                         "forge-work",
                         "ssh-key",
                         java.util.List.of(
-                                declared(
-                                        "ssh://forge.example.org",
-                                        org.fuin.porelo.core.credential.Credential.Kind.SSH_KEY,
-                                        "forge-work"),
-                                declared(
-                                        "https://forge.example.org",
-                                        org.fuin.porelo.core.credential.Credential.Kind.TOKEN,
-                                        "other")));
+                                declared("ssh://forge.example.org", "ssh-key", "forge-work"),
+                                declared("https://forge.example.org", "token", "other")));
 
-        assertThat(use.matches()).containsExactly("ssh://forge.example.org");
+        assertThat(use.matches()).containsExactly("ssh://forge.example.org/");
         assertThat(use.misfit()).isNull();
     }
 
@@ -365,8 +357,7 @@ class VaultPutCommandTest {
                                         java.util.List.of(
                                                 declared(
                                                         "ssh://forge.example.org",
-                                                        org.fuin.porelo.core.credential.Credential
-                                                                .Kind.SSH_KEY,
+                                                        "ssh-key",
                                                         "forge-other")))
                                 .matches())
                 .isEmpty();
@@ -377,17 +368,9 @@ class VaultPutCommandTest {
 
         // A start refuses it days later as unusable; storing is where the mistake is made.
         final var forKey =
-                java.util.List.of(
-                        declared(
-                                "ssh://forge.example.org",
-                                org.fuin.porelo.core.credential.Credential.Kind.SSH_KEY,
-                                "forge-work"));
+                java.util.List.of(declared("ssh://forge.example.org", "ssh-key", "forge-work"));
         final var forToken =
-                java.util.List.of(
-                        declared(
-                                "https://forge.example.org",
-                                org.fuin.porelo.core.credential.Credential.Kind.TOKEN,
-                                "forge-work"));
+                java.util.List.of(declared("https://forge.example.org", "token", "forge-work"));
 
         assertThat(VaultEntryUse.useOf("forge-work", "token", forKey).misfit())
                 .contains("declared to take an ssh key")
@@ -443,7 +426,7 @@ class VaultPutCommandTest {
     }
 
     @Test
-    void anEntryAPlacedProjectsBuildsReadIsSaidToBeUsedThere(
+    void aCredentialAPlacedProjectsBuildsNameIsSaidToBeAskedForThere(
             @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) throws IOException {
 
         // 'vault put github-actions' warned that nothing would find it, although the placed
@@ -465,14 +448,16 @@ class VaultPutCommandTest {
                                     java.util.List.of(),
                                     new org.fuin.porelo.core.project.Builds(
                                             "github",
-                                            "github-actions",
+                                            "https://github.com/",
                                             "",
-                                            org.fuin.porelo.core.project.Builds.FAILURE)));
+                                            org.fuin.porelo.core.project.Builds.FAILURE,
+                                            "github-actions")));
 
-            assertThat(put(context, "github-actions")).as(err.toString()).isZero();
+            final var reader = declared(context, "github-actions");
 
-            assertThat(out.toString()).contains("used for  sluice-dry's build reader");
-            assertThat(err.toString()).doesNotContain("porelo:");
+            assertThat(VaultEntryUse.askedByProjects(context))
+                    .containsEntry(
+                            reader.vaultName(), java.util.List.of("sluice-dry's build reader"));
         } finally {
             PoreloContext.forgetAsked();
         }
@@ -531,6 +516,28 @@ class VaultPutCommandTest {
         }
     }
 
+    /** Declares the person's token at the github instance, under {@code id}. */
+    private static org.fuin.porelo.core.credential.Credential declared(
+            final PoreloContext context, final String id) throws IOException {
+        final var record =
+                new org.fuin.porelo.core.credential.Credential(
+                        id,
+                        org.fuin.porelo.core.credential.Credential.Instance.at(
+                                "github", "https://github.com/"),
+                        null,
+                        NeedCredentials.PERSON,
+                        null,
+                        "token",
+                        java.util.Map.of(),
+                        java.util.Map.of(),
+                        org.fuin.porelo.core.credential.Credential.Source.VAULT,
+                        null,
+                        null,
+                        false);
+        new CredentialDeclarations(context).recordOnly(record);
+        return record;
+    }
+
     /** Places sluice-dry, its host naming {@code credential} for its build reader. */
     private static void placed(final PoreloContext context, final String credential)
             throws IOException {
@@ -548,13 +555,14 @@ class VaultPutCommandTest {
                                 java.util.List.of(),
                                 new org.fuin.porelo.core.project.Builds(
                                         "github",
-                                        credential,
+                                        "https://github.com/",
                                         "",
-                                        org.fuin.porelo.core.project.Builds.FAILURE)));
+                                        org.fuin.porelo.core.project.Builds.FAILURE,
+                                        credential)));
     }
 
     @Test
-    void anSshKeyStoredForABuildReaderIsSaidNotToFit(
+    void anSshKeyForABuildReaderIsSaidNotToFit(
             @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) throws IOException {
 
         // Called used by the build reader and nothing more, an ssh key there fails only when the
@@ -562,12 +570,16 @@ class VaultPutCommandTest {
         final PoreloContext context = machine(dir);
         try {
             placed(context, "github-actions");
+            final var reader = declared(context, "github-actions");
 
-            assertThat(put(context, "github-actions", "ssh-key")).as(err.toString()).isZero();
-
-            assertThat(out.toString()).contains("used for  sluice-dry's build reader");
-            assertThat(err.toString())
-                    .contains("porelo: sluice-dry's build reader")
+            assertThat(
+                            VaultEntryUse.useOf(
+                                            reader.vaultName(),
+                                            "ssh-key",
+                                            java.util.List.of(),
+                                            VaultEntryUse.askedByProjects(context))
+                                    .misfit())
+                    .contains("sluice-dry's build reader")
                     .contains("an ssh key");
         } finally {
             PoreloContext.forgetAsked();
@@ -605,6 +617,8 @@ class VaultPutCommandTest {
         final PoreloContext context = machine(dir);
         try {
             placed(context, "host-reader");
+            final var host = declared(context, "host-reader");
+            final var own = declared(context, "own-reader");
             final java.nio.file.Path file =
                     context.paths()
                             .projects()
@@ -621,13 +635,14 @@ class VaultPutCommandTest {
                     image:
                       from: ubuntu:24.04
                     builds:
-                      forge: github
+                      adapter: github
+                      address: https://github.com/
                       credential: own-reader
                     """);
 
             assertThat(VaultEntryUse.askedByProjects(context))
-                    .containsEntry("own-reader", java.util.List.of("sluice-dry's build reader"))
-                    .doesNotContainKey("host-reader");
+                    .containsEntry(own.vaultName(), java.util.List.of("sluice-dry's build reader"))
+                    .doesNotContainKey(host.vaultName());
         } finally {
             PoreloContext.forgetAsked();
         }

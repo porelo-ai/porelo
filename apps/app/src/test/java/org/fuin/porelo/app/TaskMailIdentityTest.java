@@ -89,7 +89,11 @@ class TaskMailIdentityTest {
         Files.createDirectories(adapter.getParent());
         Files.writeString(adapter, "#!/bin/sh\n");
         assertThat(adapter.toFile().setExecutable(true)).isTrue();
-        runner.answering("describe", "{\"scheme\":\"room\",\"lifecycle\":[\"retire\"]}");
+        runner.answering(
+                "describe",
+                "{"
+                        + TransportFixture.SERVICES
+                        + "\"scheme\":\"room\",\"lifecycle\":[\"retire\"]}");
         runner.answering("retire", "{}");
         final String actual = "porelo-web_review";
         final String prefix = TaskSecrets.TRANSPORT_PREFIX + "room/task/";
@@ -223,7 +227,10 @@ class TaskMailIdentityTest {
         Files.writeString(adapter, "#!/bin/sh\n");
         assertThat(adapter.toFile().setExecutable(true)).isTrue();
         runner.answering(
-                "describe", "{\"scheme\":\"room\",\"display\":true,\"lifecycle\":[\"enroll\"]}");
+                "describe",
+                "{"
+                        + TransportFixture.SERVICES
+                        + "\"scheme\":\"room\",\"display\":true,\"lifecycle\":[\"enroll\"]}");
         runner.answering("enroll", "{}");
         try (var lease =
                 new TaskReservations(context)

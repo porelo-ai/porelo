@@ -7,12 +7,12 @@ import org.fuin.porelo.core.project.AddressForm;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The name of a vault entry a transport is lent for a server. One rule, for the lending and for
- * whoever must say the name beforehand: read one way here and another by the client that connects,
- * it would hand one server's token to the other, so only a plain https address and a plain http
- * address on this machine's loopback lend anything. A host's gate - a Unix socket or a name under
- * {@code .localhost} - lends nothing: the transport registers there without a token and drops one
- * it is lent.
+ * The instance a transport is lent a credential at, for a server. One rule, for the lending and for
+ * whoever must say the instance beforehand: read one way here and another by the client that
+ * connects, it would hand one server's token to the other, so only a plain https address and a
+ * plain http address on this machine's loopback lend anything. A host's gate - a Unix socket or a
+ * name under {@code .localhost} - lends nothing: the transport registers there without a token and
+ * drops one it is lent.
  */
 public final class LentEntry {
 
@@ -56,7 +56,7 @@ public final class LentEntry {
      *     holds no colon outside brackets; or {@code null} when it lends nothing there, a host's
      *     gate among them.
      */
-    public static @Nullable String server(final @Nullable Object address) {
+    static @Nullable String server(final @Nullable Object address) {
         if (!(address instanceof String named)) {
             return null;
         }
@@ -92,14 +92,43 @@ public final class LentEntry {
     }
 
     /**
-     * Returns the entry lent for a server.
+     * Returns the address of the instance a transport's credential is looked for at.
      *
-     * @param entry The entry's own name, such as {@code matrix-registration-token}.
      * @param address What the settings name, of whatever type.
-     * @return {@code <entry>.<server>}, or {@code null} when it lends nothing there.
+     * @return The instance's address as a credential record names it: {@code https://<host>/}, or
+     *     for loopback {@code http://<host>:<port>/}; or {@code null} when it lends nothing there.
      */
-    public static @Nullable String name(final String entry, final @Nullable Object address) {
+    public static @Nullable String instance(final @Nullable Object address) {
         final String server = server(address);
-        return server == null ? null : entry + "." + server;
+        if (server == null) {
+            return null;
+        }
+        return server.startsWith("http:")
+                ? "http://" + server.substring("http:".length()) + "/"
+                : "https://" + server + "/";
+    }
+
+    /**
+     * Returns the instance an invitation's token is held at: the homeserver's instance as {@link
+     * #instance}, and for a host's gate that has a name - a name under {@code .localhost} - that
+     * name, since the token is the person's own and the gate is where it is used.
+     *
+     * @param address What the settings name, of whatever type.
+     * @return {@code https://<name>/} or as {@link #instance}; {@code null} for a Unix socket or an
+     *     address no credential can name.
+     */
+    public static @Nullable String invitationInstance(final @Nullable Object address) {
+        final String plain = instance(address);
+        if (plain != null || !(address instanceof String named) || !AddressForm.isHttps(named)) {
+            return plain;
+        }
+        final String host = GitCredentialNames.hostOf(named);
+        if (host == null) {
+            return null;
+        }
+        final String lower = host.toLowerCase(Locale.ROOT);
+        return lower.endsWith(GATE_SUFFIX) || lower.endsWith(GATE_SUFFIX + ".")
+                ? "https://" + lower + "/"
+                : null;
     }
 }

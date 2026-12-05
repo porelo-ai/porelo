@@ -269,7 +269,8 @@ provider, a queue transport that always defers delivery, and the installed MCP h
    | `PORELO_ACCEPTANCE_CANDIDATE` | Absolute VM path to this build's `.deb` |
    | `PORELO_ACCEPTANCE_CANDIDATE_VERSION` | Its exact package version |
    | `PORELO_ACCEPTANCE_CANDIDATE_SHA256` | Its SHA-256 |
-   | `PORELO_ACCEPTANCE_STUB`, `PORELO_ACCEPTANCE_STUB_SHA256` | VM path and digest of `porelo-agent-stub`, compatible with both packages |
+   | `PORELO_ACCEPTANCE_STUB_BASELINE`, `PORELO_ACCEPTANCE_STUB_BASELINE_SHA256` | VM path and digest of `porelo-agent-stub` built against the predecessor's agent API; installed with the predecessor |
+   | `PORELO_ACCEPTANCE_STUB_CANDIDATE`, `PORELO_ACCEPTANCE_STUB_CANDIDATE_SHA256` | VM path and digest of `porelo-agent-stub` built against this build's agent API; installed with the candidate |
    | `PORELO_ACCEPTANCE_MCP`, `PORELO_ACCEPTANCE_MCP_SHA256` | VM path and digest of the `porelo-mcp` native executable |
    | `PORELO_ACCEPTANCE_FILTER`, `PORELO_ACCEPTANCE_FILTER_SHA256` | VM path and digest of `porelo-message-sluice-filter`; the kit installs the same file into the suite's account in place of the newest snapshot |
 
@@ -321,7 +322,7 @@ when a step fails. No approval is posted: GitHub refuses one on one's own pull r
    with Porelo's own answer when it is missing.
 
 2. Set two variables on the machine running Maven. The token reaches GitHub in a request header, git through its
-   environment, and the account's Porelo-Vault as `git.token.github.com` through standard input.
+   environment, and the account's Porelo-Vault as a credential for the instance `git@https://github.com/` through standard input.
 
    | Variable | Value |
    |---|---|
@@ -362,7 +363,7 @@ mode 0600; the script prints paths, never the token or a private key. The suite 
 the server's IP SAN; git uses the same CA.
 
 The token has `write:repository`, `write:issue` and `write:user`
-scopes (Forgejo 17 asks `write:user` to create the scratch repository), reaches the Porelo-Vault through standard input as `git.token.<the URL's host>`, and owns the scratch
+scopes (Forgejo 17 asks `write:user` to create the scratch repository), reaches the Porelo-Vault through standard input as a credential for the git instance at the URL, and owns the scratch
 repository. Select `@forgejo` and `gate/pr-review-forgejo.feature` in the command above; all four missing or
 blank variables fail instead of skipping. The suite's default selection excludes `@forgejo`; a custom tag
 expression must exclude it unless running this feature.

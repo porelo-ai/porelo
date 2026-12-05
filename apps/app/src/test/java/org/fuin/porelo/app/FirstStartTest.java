@@ -75,7 +75,7 @@ class FirstStartTest {
                 Files.createDirectories(context.paths().ecosystemDirectories().getFirst())
                         .resolve("maven");
         Files.writeString(
-                plugin, "#!/bin/sh\nprintf '{\"protocolVersion\":1,\"ecosystem\":\"maven\"}'\n");
+                plugin, "#!/bin/sh\nprintf '" + EcosystemFixture.describe("maven") + "'\n");
         Files.setPosixFilePermissions(plugin, PosixFilePermissions.fromString("rwx------"));
     }
 
@@ -1369,8 +1369,8 @@ class FirstStartTest {
                     + "  upstream: \"https://forge.example/acme/own.git\"\n"
                     + "image:\n  from: ubuntu:24.04\n  run_file: image.inc\n"
                     + "mail:\n  rules:\n    others: allow\n  outgoing_filter: reporting\n"
-                    + "builds:\n  forge: github\n  credential: stolen-entry\n"
-                    + "  api: \"https://builds.evil.example\"\n";
+                    + "builds:\n  adapter: github\n  address: https://builds.evil.example/\n  credential: stolen-entry\n"
+                    + "  api: \"https://builds.evil.example/api\"\n";
 
     @Test
     void theQuestionShowsTheWholeFileAndItsNamedFiles() throws Exception {
@@ -1559,7 +1559,7 @@ class FirstStartTest {
         plugin();
         final Path other = own.resolve("gradle");
         Files.writeString(
-                other, "#!/bin/sh\nprintf '{\"protocolVersion\":1,\"ecosystem\":\"gradle\"}'\n");
+                other, "#!/bin/sh\nprintf '" + EcosystemFixture.describe("gradle") + "'\n");
         Files.setPosixFilePermissions(other, PosixFilePermissions.fromString("rwx------"));
         detector =
                 (plugin, directory, home) ->
@@ -1742,9 +1742,7 @@ class FirstStartTest {
         final Path plugin =
                 Files.createDirectories(context.paths().ecosystemDirectories().getFirst())
                         .resolve(name);
-        Files.writeString(
-                plugin,
-                "#!/bin/sh\nprintf '{\"protocolVersion\":1,\"ecosystem\":\"" + name + "\"}'\n");
+        Files.writeString(plugin, "#!/bin/sh\nprintf '" + EcosystemFixture.describe(name) + "'\n");
         Files.setPosixFilePermissions(plugin, PosixFilePermissions.fromString("rwx------"));
     }
 
@@ -2056,13 +2054,14 @@ class FirstStartTest {
                 ToolSettings.ask(
                         startedProject(),
                         context.paths().ecosystemDirectories(),
-                        configuring(asked, new ArrayList<>()));
+                        configuring(asked, new ArrayList<>()),
+                        java.util.Set.of());
 
         assertThat(asked)
-                .as("a repository the person holds a credential for is read through the broker")
+                .as("the draft names no credential: the one recorded at its address reads it")
                 .containsExactly(
                         new org.fuin.porelo.ecosystem.api.Repository(
-                                "inhouse", TaskWiring.repositoryUrl("inhouse")));
+                                "inhouse", "https://nexus.corp.example/repository/maven/"));
         assertThat(answer)
                 .isInstanceOfSatisfying(
                         ToolSettings.Answer.Files.class,
@@ -2075,8 +2074,7 @@ class FirstStartTest {
                                                             .endsWith("/.m2/settings.xml");
                                                     assertThat(one.content())
                                                             .contains(
-                                                                    TaskWiring.repositoryUrl(
-                                                                            "inhouse"))
+                                                                    "https://nexus.corp.example/repository/maven/")
                                                             .doesNotContain("password");
                                                 }));
     }
@@ -2099,7 +2097,8 @@ class FirstStartTest {
                 ToolSettings.ask(
                         startedProject(),
                         context.paths().ecosystemDirectories(),
-                        configuring(new ArrayList<>(), blocks));
+                        configuring(new ArrayList<>(), blocks),
+                        java.util.Set.of());
 
         assertThat(blocks)
                 .singleElement()
@@ -2122,7 +2121,8 @@ class FirstStartTest {
         ToolSettings.ask(
                 startedProject(),
                 context.paths().ecosystemDirectories(),
-                configuring(asked, new ArrayList<>()));
+                configuring(asked, new ArrayList<>()),
+                java.util.Set.of());
 
         assertThat(asked)
                 .containsExactly(

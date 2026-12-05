@@ -32,32 +32,15 @@ public final class InstalledEcosystems {
         throw new UnsupportedOperationException("Utility class");
     }
 
-    /**
-     * An installed plugin, including one that could not describe itself.
-     *
-     * @param name Its file's name.
-     * @param executable Where it is installed.
-     * @param refusal Why it cannot be used, or null when its description was accepted.
-     * @param version The plugin's own version, made plain; null when it is refused or says none.
-     * @param protocolVersion The version of the contract it speaks; null when it is refused.
-     */
+    /** An executable and its checked describe, or the refusal that prevents its use. */
     public record Description(
             String name,
             Path executable,
             @Nullable String refusal,
-            @Nullable String version,
-            @Nullable Integer protocolVersion) {
-
-        /**
-         * A plugin described without its versions, as a caller built before them names one.
-         *
-         * @param name Its file's name.
-         * @param executable Where it is installed.
-         * @param refusal Why it cannot be used, or null when its description was accepted.
-         */
-        public Description(
-                final String name, final Path executable, final @Nullable String refusal) {
-            this(name, executable, refusal, null, null);
+            org.fuin.porelo.wire.adapter.@Nullable AdapterDescription description) {
+        /** Describes a program whose service metadata has not been read. */
+        public Description(String name, Path executable, @Nullable String refusal) {
+            this(name, executable, refusal, null);
         }
     }
 
@@ -140,7 +123,7 @@ public final class InstalledEcosystems {
                                                             "describe exited with code "
                                                                     + process.exitValue());
                                                 }
-                                                return Json.parse(
+                                                return Json.parseExact(
                                                         new String(bytes, StandardCharsets.UTF_8));
                                             }
                                         })
@@ -148,14 +131,9 @@ public final class InstalledEcosystems {
                 if (!(answer instanceof Map<?, ?> map)) {
                     throw new EcosystemException("description is not an object");
                 }
-                final InstalledEcosystem.Described described =
+                final org.fuin.porelo.wire.adapter.AdapterDescription described =
                         InstalledEcosystem.handshake(executable, map);
-                return new Description(
-                        name,
-                        executable,
-                        null,
-                        described.version(),
-                        Integer.valueOf(described.protocolVersion()));
+                return new Description(name, executable, null, described);
             } finally {
                 process.destroyForcibly();
                 reader.shutdownNow();

@@ -66,6 +66,9 @@ class BuildWatchTest {
 
     private BuildRefused pullRequestRefusal;
 
+    /** An adapter that named open in its describe and still refuses the call. */
+    private org.fuin.porelo.wire.adapter.FunctionNotSupported pullRequestNotSupported;
+
     /** What keeps the pull request alone from being opened: the task's own token not kept. */
     private BuildWatch.NotNow pullRequestNotNow;
 
@@ -133,6 +136,9 @@ class BuildWatchTest {
                         }
                         if (pullRequestNotNow != null) {
                             throw pullRequestNotNow;
+                        }
+                        if (pullRequestNotSupported != null) {
+                            throw pullRequestNotSupported;
                         }
                         final PullRequest answer = pullRequest;
                         if (answer != null) {
@@ -960,7 +966,7 @@ class BuildWatchTest {
     }
 
     @Test
-    void aReaderThatOpensNoPullRequestIsSaidOnceAndNotAskedAgain() throws IOException {
+    void anAdapterThatDoesNotServeOpenIsSaidOnceAndNotAskedAgain() throws IOException {
         pullRequest = null;
         head = "";
         final BuildWatch watch = watch();
@@ -974,7 +980,26 @@ class BuildWatchTest {
         assertThat(files).doesNotContainKey("pull-request.txt");
         assertThat(builds.view(TASK).pullRequest()).isEmpty();
         assertThat(builds.view(TASK).pullRequestProblem())
-                .contains("opens no pull request")
+                .contains("does not serve the review function open")
+                .contains("another forge account");
+    }
+
+    @Test
+    void anAdapterThatRefusesOpenAsNotSupportedIsTheSettledNoPullRequestPath() throws IOException {
+        pullRequestNotSupported =
+                new org.fuin.porelo.wire.adapter.FunctionNotSupported("fake", "review", "open");
+        head = "";
+        final BuildWatch watch = watch();
+        watch.round();
+        head = FIRST;
+        watch.round();
+        later(BuildWatch.REFUSED);
+        watch.round();
+
+        assertThat(opening).as("asked once, never again").hasSize(1);
+        assertThat(files).doesNotContainKey("pull-request.txt");
+        assertThat(builds.view(TASK).pullRequestProblem())
+                .contains("does not serve the review function open")
                 .contains("another forge account");
     }
 

@@ -355,19 +355,25 @@ See the example in [Being told what the build of a push did](running.md#being-to
 ### Missing build credentials on a host
 
 - On a host, a project without its own `builds` declaration can use the builds named in the host's current
-  project file. This applies to `guarded` and `online` tasks with an upstream branch. If this account's vault
-  lacks the configured credential, work can still start without a build reader.
+  project file. This applies to `guarded` and `online` tasks with an upstream branch. If no credential answers
+  what the builds need, or the one that does holds no value in this account's vault, work can still start without
+  a build reader.
 - The daemon's `CanStart` keeps `ready: true` and returns one entry in `missing`, with `for: "builds"`, the
-  configured vault key in `credential`, the forge whose builds it reads in `forge` (as the project's
-  `builds.forge` names it), `storeCommand: ["porelo", "host", "forge-token"]`, and `afterStore: "ask-again"`.
-  Run that command on the host, then ask `CanStart` again.
-- The list is empty when the entry is present, off a host, or when no project is chosen; a shut vault answers
-  `VAULT_LOCKED` with `missing` empty. Show unknown `for` and `afterStore` values as they come.
+  `need` (the instance of the adapter that reads the builds, the service `build`, the function `read-status` and
+  the holder, the person), the id of the credential found whose value is missing in `credential` (absent when
+  none answers the need), the adapter in `forge` (as the project's `builds.adapter` names it), and
+  `afterStore: "ask-again"`. `storeCommand` is `["porelo", "host", "forge-token"]` for the person's token at the
+  host's own forge, which that command declares, and a `porelo credentials declare` command for any other
+  instance. Run that command, then ask `CanStart` again.
+- The list is empty when a credential answers and its value is held, off a host, or when no project is chosen;
+  a shut vault answers `VAULT_LOCKED` with `missing` empty. Show unknown `for` and `afterStore` values as they
+  come.
 
 - A task that started without that credential carries the same fields in its optional `buildsCredential`,
   with `afterStore: "restart"`. Storing the credential alone does not start its build reader: restart the
-  task. `buildProblem` keeps the sentence for clients that show text. These fields describe the recorded
-  start and do not read the vault again during a task listing. Task records with only a sentence carry no typed credential.
+  task. `buildProblem` keeps the sentence for clients that show text; it names the instance, the service and the
+  holder. These fields describe the recorded start and do not read the vault again during a task listing. Task
+  records that name no need carry no typed credential.
 - A person's `porelo build status` query on the host gives the same sentence in its unknown verdict's
   `detail`, without a structured credential field.
 
@@ -410,17 +416,16 @@ The ideas behind the four parts, and the rules Porelo keeps itself, are on [What
 
 ### Parts and defaults
 
-A task records four parts at its first start:
+A task records three parts besides its workspace at its first start:
 
 | Part | Meaning |
 |---|---|
 | `rights` | What it may do: `push`, `reply`, `openThreads`, `resolveThreads`, `start`, `stop`, `done`, `report`, `reject`. |
 | `readLanded` | The tasks of its project whose landed work it reads. |
-| `writeAs` | The account it writes review items as at a pull request: `author`, the account that opened it, or `review`, the forge's own account. |
 | `projectServices` | Whether it gets the project's credentials, package repositories, and hosts. |
 
 The daemon's `Start` and `CanStart` take them as members of their own, as `porelo task
-start` takes `--right` (repeatable), `--read-landed` and `--write-as`; `projectServices` is a member of the
+start` takes `--right` (repeatable) and `--read-landed`; `projectServices` is a member of the
 contract alone.
 
 A task with a gate works at a place: a gate push, named by its task's name and, for a repository
@@ -442,12 +447,10 @@ what the start claims:
 
 ### Start validation
 
-`writeAs` is taken only at a pull request. At the task's own pull request, open from its branch, absent is `author`
-and either account is taken. At any other pull request, absent is `review`, the starting person's own account, and
-`author`, named or recorded by a task brought back, is refused as `InvalidParameter` naming `writeAs` before anything
-is made, a pull request the person opened by hand from another branch included. Named at a gate push or with no
-place it is refused as `InvalidParameter`, never ignored. `role` and `reads`, which no start
-takes, are refused as `InvalidParameter` too.
+A task writes at every pull request as the forge instance's account, whoever opened it and whichever branch it is
+open from; the vault is asked only for the instance's token. `writeAs`, `role` and `reads`, which no start takes, are
+refused as `InvalidParameter`, never ignored; a record of a task made before, which still keeps `writeAs`, is read
+and the member ignored.
 
 A start is refused before anything is made, whether the task runs or not. Porelo's own start rules refuse it as
 `StartRuleBroken` with the rule and the part that breaks it: `foreignWorkNamesNoRights` (another task's work with no
@@ -474,16 +477,10 @@ without a gate).
 
 - A pull request named by its https address is refused for a task without a gate, at a repository the project
   does not name (`PlaceUnreadable`, `NotInProject`), before any token is lent, at a host whose forge this
-  machine does not know (`UnknownForge`), and as `PlaceUnreadable` when the machine's forge file cannot be
-  read (`ForgeFileUnreadable`), its forge adapter is not installed (`ForgeAdapterMissing`), or the vault does
-  not hold its forge's token or is shut (`MissingForgeToken`); the vault is asked only whether it holds the
-  token.
-- A task writing as `author` at its own pull request writes its items as the account that opened it: under the
-  project's `builds` credential, on a host under the task's own account, and otherwise under the vault entry
-  `git.author.<forge host>`, such as `git.author.github.com`, which holds that account's token and is never
-  the forge's own `git.token.<host>`; without it the start there and
-  `porelo review open` for it are refused as `PlaceUnreadable` (`MissingForgeToken`), naming the entry to
-  store with `porelo vault put`.
+  machine cannot resolve from its project, credential metadata or installed adapter descriptions (`UnknownForge`),
+  and as `PlaceUnreadable` when its adapter is not installed (`ForgeAdapterMissing`) or no credential can be lent
+  for `review: read` (`MissingForgeToken`). Missing and colliding credentials name the complete need; a collision
+  also names both credential ids.
 
 - The task's own pull request is the one open from the task's branch, the one its builds are read from, at
   the upstream of its repository: the forge's adapter is asked at each start, with the forge's token lent for

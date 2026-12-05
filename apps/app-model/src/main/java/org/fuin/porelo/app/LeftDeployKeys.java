@@ -3,7 +3,6 @@ package org.fuin.porelo.app;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.core.credential.CredentialRegistry;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.vault.VaultEntry;
@@ -15,7 +14,7 @@ public final class LeftDeployKeys {
     /**
      * A deploy key, as a person or an interface registers it.
      *
-     * @param entry Its vault entry.
+     * @param entry Its vault entry, which an earlier version named.
      * @param repository The repository it is for.
      * @param upstream That repository's upstream.
      * @param publicKey The public half, {@code ssh-ed25519 AAAA... comment}.
@@ -35,13 +34,23 @@ public final class LeftDeployKeys {
             boolean made) {
 
         /**
+         * Returns the id of the credential that holds the key's secret half: the id the record of
+         * this key is declared under, which the entry's name forms.
+         *
+         * @return The id.
+         */
+        public String credential() {
+            return idOf(entry);
+        }
+
+        /**
          * Returns it as plain values, for a wire.
          *
          * @return The key.
          */
         public Map<String, Object> asMap() {
             final Map<String, Object> map = new java.util.LinkedHashMap<>();
-            map.put("entry", entry);
+            map.put("credential", credential());
             map.put("repository", repository);
             map.put("upstream", upstream);
             map.put("publicKey", publicKey);
@@ -173,10 +182,25 @@ public final class LeftDeployKeys {
                                 !repository.name().equals(project.name()),
                                 false));
                 names.add(entry);
-                if (repository.upstream() != null) {
+                final @Nullable String declared = repository.upstream();
+                if (declared != null) {
                     try {
-                        new CredentialDeclarations(context)
-                                .forget(CredentialRegistry.normalise(repository.upstream()));
+                        final String id = idOf(entry);
+                        // Only the record of this key: one of that id that somebody else declared,
+                        // for another kind, source or destination, stays.
+                        final String upstream =
+                                org.fuin.porelo.core.credential.CredentialRegistry.normalise(
+                                        declared);
+                        if (context.credentialRegistry().all().stream()
+                                .anyMatch(
+                                        record ->
+                                                record.id().equals(id)
+                                                        && "ssh-key".equals(record.kind())
+                                                        && record.source()
+                                                                == org.fuin.porelo.core.credential
+                                                                        .Credential.Source.VAULT
+                                                        && record.covers(upstream)))
+                            new CredentialDeclarations(context).forget(id);
                     } catch (java.io.IOException | RuntimeException ex) {
                         // The record is harmless without its key; the key is what grants access.
                     }
@@ -196,6 +220,11 @@ public final class LeftDeployKeys {
             return List.of();
         }
         return forgotten;
+    }
+
+    /** The id of the credential record kept for a deploy key's entry. */
+    private static String idOf(final String entry) {
+        return entry.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9-]", "-");
     }
 
     private static List<Repository> repositories(Project project) {

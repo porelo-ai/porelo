@@ -1,0 +1,2 @@
+title: Making a project's repository, a host's read keys and the organization's founding check use only an organization owner's token declared for git admin, never a sign-in token, and refuse naming the declaration when there is none
+type: changed

@@ -10,17 +10,19 @@ import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.wire.adapter.AdapterDescription;
 
 /**
  * A forge adapter the tests start that writes its frames by hand, so it can answer what no {@link
  * ReviewReader} built on the server could: a frame that is not JSON, a page past its bound, facts
  * no record holds, an error with a null field.
  *
- * <p>It answers {@code Describe} as version 1 of forge {@code fake}. Every other answer is chosen
- * by the call's key - a post's document, a page's cursor, a pull request's address, a branch - from
- * {@link #ANSWERS}; a key it does not know is answered with {@code not-json}.
+ * <p>It describes itself as the adapter {@code fake} serving both services. Every other answer is
+ * chosen by the call's key - a post's document, a page's cursor, a pull request's address, a branch
+ * - from {@link #ANSWERS}; a key it does not know is answered with {@code not-json}.
  */
 public final class RawReviewAdapter {
 
@@ -62,19 +64,19 @@ public final class RawReviewAdapter {
                     Map.entry("thread-missing", "{\"parameters\":{}}"),
                     Map.entry(
                             "field-null",
-                            "{\"error\":\"org.fuin.porelo.Review1.NotInProfile\","
+                            "{\"error\":\"org.fuin.porelo.Review2.NotInProfile\","
                                     + "\"parameters\":{\"field\":null}}"),
                     Map.entry(
                             "field-long",
                             Json.write(
                                     Map.of(
                                             "error",
-                                            "org.fuin.porelo.Review1.NotInProfile",
+                                            "org.fuin.porelo.Review2.NotInProfile",
                                             "parameters",
                                             Map.of("field", LONG)))),
                     Map.entry(
                             "outcome-unknown",
-                            "{\"error\":\"org.fuin.porelo.Review1.WriteOutcomeUnknown\","
+                            "{\"error\":\"org.fuin.porelo.Review2.WriteOutcomeUnknown\","
                                     + "\"parameters\":{}}"),
                     Map.entry("evil", url("http://evil.example/o/n/pull/1")),
                     Map.entry("file", url("file:///etc/passwd")),
@@ -105,6 +107,21 @@ public final class RawReviewAdapter {
                     Map.entry(
                             "https://forge.example/o/n/pull/8",
                             facts("https://forge.example/o/n", "closed", null, "2026-11-20")));
+
+    /** What it describes itself as. */
+    private static final AdapterDescription DESCRIBE =
+            AdapterDescription.of(
+                    "fake",
+                    List.of(),
+                    AdapterDescription.Service.of(
+                            ForgeContracts.REVIEW,
+                            List.of("token"),
+                            "read",
+                            "comment",
+                            "thread-open",
+                            "thread-resolve"),
+                    AdapterDescription.Service.of(
+                            ForgeContracts.BUILD, List.of("token"), "read-status"));
 
     private RawReviewAdapter() {}
 
@@ -173,16 +190,20 @@ public final class RawReviewAdapter {
                     call.get("parameters") instanceof Map<?, ?> given ? given : Map.of();
             final String answer;
             if (method.endsWith(".Describe")) {
-                answer = "{\"parameters\":{\"protocolVersion\":1,\"forge\":\"fake\"}}";
+                answer = Json.write(Map.of("parameters", DESCRIBE.asMap()));
             } else {
-                final Object key =
-                        switch (method) {
-                            case ReviewProtocol.POST -> parameters.get("document");
-                            case ReviewProtocol.COMMENTS -> parameters.get("cursor");
-                            case ReviewProtocol.PULL_REQUEST -> parameters.get("url");
-                            case ReviewProtocol.PULL_REQUEST_OF -> parameters.get("branch");
-                            default -> null;
-                        };
+                final Object key;
+                if (ReviewProtocol.POST.equals(method)) {
+                    key = parameters.get("document");
+                } else if (ReviewProtocol.COMMENTS.equals(method)) {
+                    key = parameters.get("cursor");
+                } else if (ReviewProtocol.PULL_REQUEST.equals(method)) {
+                    key = parameters.get("url");
+                } else if (ReviewProtocol.PULL_REQUEST_OF.equals(method)) {
+                    key = parameters.get("branch");
+                } else {
+                    key = null;
+                }
                 answer = ANSWERS.getOrDefault(String.valueOf(key), "not-json");
             }
             final byte[] bytes = (answer + "\0").getBytes(StandardCharsets.UTF_8);

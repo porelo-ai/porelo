@@ -27,6 +27,7 @@ class NativeVaultCommandsTest {
                     CredentialsForgetCommand.class,
                     CredentialsKeysCommand.class,
                     CredentialsListCommand.class,
+                    CredentialsSignInCommand.class,
                     CredentialsTrustHostCommand.class,
                     CredentialsTryPushCommand.class,
                     HostCommand.class,
@@ -99,5 +100,22 @@ class NativeVaultCommandsTest {
                 .containsAll(commands)
                 .filteredOn(type -> type.startsWith("org.fuin."))
                 .isSubsetOf(PicocliCommands.classNames(classes));
+    }
+
+    @Test
+    @org.junit.jupiter.api.condition.DisabledInNativeImage
+    void everyFieldPicocliReadsIsRegistered() throws java.io.IOException {
+        assertThat(
+                        PicocliCommands.unregisteredFields(
+                                METADATA,
+                                COMMANDS.stream()
+                                        .<Class<?>>map(
+                                                command ->
+                                                        command instanceof Class<?> type
+                                                                ? type
+                                                                : command.getClass())
+                                        .toList()))
+                .as("the fields an image would refuse to read or write")
+                .isEmpty();
     }
 }

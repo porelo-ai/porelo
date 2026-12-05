@@ -22,13 +22,16 @@ import org.fuin.porelo.build.api.BuildReader;
 import org.fuin.porelo.build.api.BuildRefused;
 import org.fuin.porelo.build.api.ConversationPage;
 import org.fuin.porelo.build.api.ForgeAccess;
+import org.fuin.porelo.build.api.ForgeContracts;
 import org.fuin.porelo.build.api.ForgeReviewRefused;
+import org.fuin.porelo.build.api.PullRequest;
 import org.fuin.porelo.build.api.ReviewFacts;
 import org.fuin.porelo.build.api.ReviewProtocol;
 import org.fuin.porelo.build.api.ReviewReader;
 import org.fuin.porelo.build.api.Target;
 import org.fuin.porelo.wire.Json;
 import org.fuin.porelo.wire.JsonException;
+import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -68,7 +71,12 @@ import org.jspecify.annotations.Nullable;
  *               "decidedAt": "2026-11-20T10:15:30Z"},
  *     "pages": [{… a profile 2 page …}, …]}},
  *  "accounts": {"sha256:9b1c…": {"porelo/forgeAccountId": "78", "porelo/forgeAccountName": "author"}},
+ *  "signIn": {"https://forge.example/": {"kind": "device", "authorizationUrl": "https://auth.example/device",
+ *                                         "tokenUrl": "https://auth.example/token", "clientId": "stub-client",
+ *                                         "scopes": "repo"}},
  *  "openPullRequests": {"porelo/fix-login": "https://forge.example/o/n/pull/1"},
+ *  "opens": {"porelo/new-work": "https://forge.example/o/n/pull/3"},
+ *  "leaveOut": ["thread-resolve"],
  *  "reviewRefuse": {"reason": "RATE_LIMITED", "retryAfter": 30}}
  * </pre>
  *
@@ -87,10 +95,17 @@ import org.jspecify.annotations.Nullable;
  * conversation holds or is refused; a new comment opens a thread of its own. Each {@code Resolve}
  * of a thread the conversation holds is written as one line to the same file - its address, the
  * thread under {@code resolve} and the account - and every page afterwards shows that thread
- * resolved; a pull request whose answers say {@code "resolveUnsupported": true} answers {@code
- * ResolveUnsupported} instead and writes nothing. A {@code reviewRefuse} refuses every review call,
- * a reason of {@link ForgeReviewRefused.Reason} with its {@code retryAfter} or {@code field}; the
- * {@code token} holds for the review calls too.
+ * resolved. {@code OpenPullRequest} answers the one {@code openPullRequests} names for the branch
+ * as found, else the one {@code opens} names as opened, else refuses as {@code NoSuchPullRequest}.
+ * {@code SignIn} answers the grant {@code signIn} names for the instance's address, with its {@code
+ * clientId} where it names one and else the one the person set, and refuses as unreachable for an
+ * instance it does not name. The stub describes both services with every function it serves -
+ * review {@code read}, {@code open}, {@code comment}, {@code thread-open}, {@code thread-resolve},
+ * {@code account} and {@code sign-in}, build {@code read-status} and {@code read-log}, each taking
+ * a {@code token} - but those {@code leaveOut} names, as the answers say at its start; a call to
+ * one left out is answered {@code NotSupported} without reaching it. A {@code reviewRefuse} refuses
+ * every review call, a reason of {@link ForgeReviewRefused.Reason} with its {@code retryAfter} or
+ * {@code field}; the {@code token} holds for the review calls too.
  */
 public final class StubReader implements BuildReader, ReviewReader {
 
@@ -150,6 +165,9 @@ public final class StubReader implements BuildReader, ReviewReader {
 
     private final Path answers;
 
+    /** What the stub describes, read from its answers at the first ask and kept. */
+    private @Nullable AdapterDescription described;
+
     /**
      * Constructor.
      *
@@ -188,9 +206,110 @@ public final class StubReader implements BuildReader, ReviewReader {
         return (parent == null ? Path.of(".") : parent).resolve("answers.json");
     }
 
+    /** The review functions the stub serves unless its answers leave some out. */
+    static final List<String> REVIEW_FUNCTIONS =
+            List.of(
+                    "account",
+                    "sign-in",
+                    "read",
+                    "open",
+                    "comment",
+                    "thread-open",
+                    "thread-resolve");
+
+    /** The build functions the stub serves unless its answers leave some out. */
+    static final List<String> BUILD_FUNCTIONS = List.of("read-status", "read-log");
+
+    /**
+     * Describes both services with the functions the stub serves, less those its answers leave out;
+     * answers not there yet leave none out. Read once, at the first ask, and kept.
+     */
     @Override
-    public String forge() {
-        return FORGE;
+    public synchronized AdapterDescription describe() {
+        if (described == null) {
+            described = describing();
+        }
+        return described;
+    }
+
+    private AdapterDescription describing() {
+        final List<String> leftOut = new ArrayList<>();
+        try {
+            if (Json.parseExact(Files.readString(answers, StandardCharsets.UTF_8))
+                            instanceof Map<?, ?> read
+                    && read.get("leaveOut") instanceof List<?> listed) {
+                listed.forEach(each -> leftOut.add(text(each)));
+            }
+        } catch (IOException | RuntimeException ex) {
+            // No answers yet, or none readable: the stub describes everything it serves.
+        }
+        return AdapterDescription.of(
+                FORGE,
+                List.of(),
+                AdapterDescription.Service.of(
+                        ForgeContracts.REVIEW, List.of("token"), kept(REVIEW_FUNCTIONS, leftOut)),
+                AdapterDescription.Service.of(
+                        ForgeContracts.BUILD, List.of("token"), kept(BUILD_FUNCTIONS, leftOut)));
+    }
+
+    private static String[] kept(final List<String> functions, final List<String> leftOut) {
+        return functions.stream().filter(f -> !leftOut.contains(f)).toArray(String[]::new);
+    }
+
+    /**
+     * Answers the sign-in the answers' {@code signIn} names for the instance, given as {@code api}
+     * (the instance's address): its {@code kind}, {@code authorizationUrl}, {@code tokenUrl},
+     * {@code scopes} and, where the answers give one, its {@code clientId}, else the one the person
+     * set. An instance the answers do not name is unreachable.
+     */
+    @Override
+    public org.fuin.porelo.build.api.SignInGrant signIn(
+            final String api, final @Nullable String clientId) {
+        final Object parsed;
+        try {
+            parsed = Json.parseExact(Files.readString(answers, StandardCharsets.UTF_8));
+        } catch (IOException ex) {
+            throw new ForgeReviewRefused(ForgeReviewRefused.Reason.UNREACHABLE);
+        }
+        if (!(parsed instanceof Map<?, ?> all)
+                || !(all.get("signIn") instanceof Map<?, ?> grants)
+                || !(grants.get(api) instanceof Map<?, ?> grant)) {
+            throw new ForgeReviewRefused(ForgeReviewRefused.Reason.UNREACHABLE);
+        }
+        return new org.fuin.porelo.build.api.SignInGrant(
+                "browser".equals(text(grant.get("kind")))
+                        ? org.fuin.porelo.build.api.SignInGrant.Kind.BROWSER
+                        : org.fuin.porelo.build.api.SignInGrant.Kind.DEVICE,
+                text(grant.get("authorizationUrl")),
+                text(grant.get("tokenUrl")),
+                grant.get("clientId") == null ? clientId : text(grant.get("clientId")),
+                text(grant.get("scopes")));
+    }
+
+    @Override
+    public org.fuin.porelo.build.api.ReviewAccount account(final ForgeAccess access) {
+        final Object named = accounts(access).get(tokenKey(access.token()));
+        if (!(named instanceof Map<?, ?> account))
+            throw new ForgeReviewRefused(ForgeReviewRefused.Reason.UNREACHABLE);
+        return new org.fuin.porelo.build.api.ReviewAccount(
+                text(account.get("porelo/forgeAccountId")),
+                text(account.get("porelo/forgeAccountName")));
+    }
+
+    @Override
+    public PullRequest open(
+            final ForgeAccess access,
+            final String upstream,
+            final String branch,
+            final @Nullable String title) {
+        final Map<?, ?> read = reviews(access);
+        if (read.get("openPullRequests") instanceof Map<?, ?> open && open.get(branch) != null) {
+            return new PullRequest(String.valueOf(open.get(branch)), false);
+        }
+        if (read.get("opens") instanceof Map<?, ?> opens && opens.get(branch) != null) {
+            return new PullRequest(String.valueOf(opens.get(branch)), true);
+        }
+        throw new ForgeReviewRefused(ForgeReviewRefused.Reason.NO_SUCH_PULL_REQUEST);
     }
 
     @Override
@@ -304,7 +423,10 @@ public final class StubReader implements BuildReader, ReviewReader {
 
     @Override
     public synchronized String post(
-            final ForgeAccess access, final String url, final String document) {
+            final ForgeAccess access,
+            final String url,
+            final String document,
+            final boolean opens) {
         final Map<?, ?> review = review(access, url);
         final Map<String, Object> result = onlyResult(document);
         final Map<String, Object> properties = properties(result);
@@ -349,17 +471,12 @@ public final class StubReader implements BuildReader, ReviewReader {
 
     /**
      * Resolves a thread the conversation holds as one line beside the posts, which every page
-     * written afterwards shows; a thread already resolved is done and writes nothing again. A pull
-     * request whose answers say {@code "resolveUnsupported": true} plays a forge that cannot
-     * resolve a thread and writes nothing.
+     * written afterwards shows; a thread already resolved is done and writes nothing again.
      */
     @Override
     public synchronized void resolve(
             final ForgeAccess access, final String url, final String thread) {
         final Map<?, ?> review = review(access, url);
-        if (Boolean.TRUE.equals(review.get("resolveUnsupported"))) {
-            throw new ForgeReviewRefused(ForgeReviewRefused.Reason.RESOLVE_UNSUPPORTED);
-        }
         final List<Map<String, Object>> pages = conversation(review, url);
         if (!threads(pages).contains(thread)) {
             throw new ForgeReviewRefused(ForgeReviewRefused.Reason.NO_SUCH_THREAD);

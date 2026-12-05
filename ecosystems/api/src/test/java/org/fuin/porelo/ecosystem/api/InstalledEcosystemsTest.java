@@ -7,7 +7,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
-import java.util.Map;
 import org.fuin.porelo.wire.Json;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -25,7 +24,7 @@ class InstalledEcosystemsTest {
                 .as("the first directory supplies the executable for each name")
                 .containsExactly(
                         new InstalledEcosystems.Description(
-                                "example", user, null, null, EcosystemProtocol.VERSION));
+                                "example", user, null, description("example")));
     }
 
     @Test
@@ -44,7 +43,7 @@ class InstalledEcosystemsTest {
                 .as("a lying plugin does not stop discovery")
                 .isEqualTo(
                         new InstalledEcosystems.Description(
-                                "healthy", healthy, null, null, EcosystemProtocol.VERSION));
+                                "healthy", healthy, null, description("healthy")));
     }
 
     @Test
@@ -70,7 +69,7 @@ class InstalledEcosystemsTest {
     void failedDescriptionsAreNamedAndDoNotStopDiscovery() throws IOException {
         executable("user", "broken", "exit 7");
         executable("user", "malformed", "printf 'not json'");
-        executable("user", "old", "printf '{\"protocolVersion\":0,\"ecosystem\":\"old\"}'");
+        executable("user", "old", "printf '{\"adapter\":\"old\",\"services\":[]}'");
         executable("user", "oversized", "/usr/bin/head -c 65537 /dev/zero");
         plugin("packaged", "healthy", "healthy");
 
@@ -92,8 +91,8 @@ class InstalledEcosystemsTest {
 
     @Test
     void anEcosystemNameMustBeAStringEvenWhenItsTextMatchesTheFilename() throws IOException {
-        executable("user", "null", "printf '{\"protocolVersion\":1}'");
-        executable("user", "true", "printf '{\"protocolVersion\":1,\"ecosystem\":true}'");
+        executable("user", "null", "printf '{\"services\":[]}'");
+        executable("user", "true", "printf '{\"adapter\":true,\"services\":[]}'");
 
         assertThat(InstalledEcosystems.all(locations()))
                 .as("missing and boolean fields cannot impersonate string ecosystem names")
@@ -105,73 +104,13 @@ class InstalledEcosystemsTest {
     }
 
     @Test
-    void eachAcceptedPluginIsDescribedWithItsOwnVersionAndTheContractVersionItSpeaks()
-            throws IOException {
-        final Path versioned =
-                described(
-                        "versioned",
-                        "{\"protocolVersion\":2,\"ecosystem\":\"versioned\",\"version\":\"1.4.0\"}");
-        final Path silent = described("silent", "{\"protocolVersion\":1,\"ecosystem\":\"silent\"}");
-
+    void eachAcceptedPluginKeepsItsCheckedServices() throws IOException {
+        final Path accepted = plugin("user", "example", "example");
         assertThat(InstalledEcosystems.all(locations()))
-                .as("a version said is kept, none said is null, and the contract version is read")
+                .as("listing preserves the program's describe")
                 .containsExactly(
                         new InstalledEcosystems.Description(
-                                "silent", silent, null, null, Integer.valueOf(1)),
-                        new InstalledEcosystems.Description(
-                                "versioned", versioned, null, "1.4.0", Integer.valueOf(2)));
-    }
-
-    @Test
-    void aVersionThatIsNoTextRefusesThePlugin() throws IOException {
-        final Path numeric =
-                described(
-                        "numeric",
-                        "{\"protocolVersion\":2,\"ecosystem\":\"numeric\",\"version\":3}");
-
-        assertThat(InstalledEcosystems.all(locations()).getFirst().refusal())
-                .as("a field of another type is refused, never read as no version")
-                .contains(numeric.toString(), "version");
-    }
-
-    @Test
-    void aVersionIsMadePlainBeforeAnybodyShowsIt() throws IOException {
-        described(
-                "steering",
-                "{\"protocolVersion\":2,\"ecosystem\":\"steering\",\"version\":\"1.0\\u001b[2J\"}");
-
-        assertThat(InstalledEcosystems.all(locations()).getFirst().version())
-                .as("a plugin's words never steer the terminal that shows them")
-                .isEqualTo("1.0 [2J");
-    }
-
-    @Test
-    void aVersionOfOnlyUnprintableCharactersIsNoVersion() throws IOException {
-        described(
-                "escape",
-                "{\"protocolVersion\":2,\"ecosystem\":\"escape\",\"version\":\"\\u001b\"}");
-        described(
-                "zerowidth",
-                "{\"protocolVersion\":2,\"ecosystem\":\"zerowidth\",\"version\":\"\\u200b\"}");
-
-        assertThat(InstalledEcosystems.all(locations()))
-                .as("a version that shows as nothing once made plain is no version, never a blank")
-                .extracting(InstalledEcosystems.Description::version)
-                .containsExactly(null, null);
-    }
-
-    @Test
-    void aLongVersionIsCutToTheLengthItIsShownWith() throws IOException {
-        described(
-                "long",
-                "{\"protocolVersion\":2,\"ecosystem\":\"long\",\"version\":\""
-                        + "1".repeat(200)
-                        + "\"}");
-
-        assertThat(InstalledEcosystems.all(locations()).getFirst().version())
-                .as("a plugin cannot fill a listing with a version of any length")
-                .hasSizeLessThanOrEqualTo(128)
-                .startsWith("1111");
+                                "example", accepted, null, description("example")));
     }
 
     /** A plugin whose description is exactly this text, untouched by the shell's printf. */
@@ -245,6 +184,17 @@ class InstalledEcosystemsTest {
         return file;
     }
 
+    private static org.fuin.porelo.wire.adapter.AdapterDescription description(String name) {
+        return org.fuin.porelo.wire.adapter.AdapterDescription.of(
+                name,
+                List.of(),
+                org.fuin.porelo.wire.adapter.AdapterDescription.Service.of(
+                        EcosystemContracts.BUILD_TOOL,
+                        List.of("basic", "header"),
+                        "detect",
+                        "configure"));
+    }
+
     /** A separately started plugin main whose reported name the test controls. */
     public static final class FakePlugin {
         /**
@@ -259,13 +209,7 @@ class InstalledEcosystemsTest {
             if (!"describe".equals(arguments[0])) {
                 throw new IllegalArgumentException("expected describe");
             }
-            System.out.println(
-                    Json.write(
-                            Map.of(
-                                    "protocolVersion",
-                                    EcosystemProtocol.VERSION,
-                                    "ecosystem",
-                                    arguments[1])));
+            System.out.println(Json.write(description(arguments[1]).asMap()));
         }
     }
 }

@@ -166,11 +166,33 @@ public class FakeCommandRunner implements CommandRunner {
                 return new CommandResult(
                         command,
                         answer.exitCode(),
-                        writtenTo(command, answer.standardOutput()),
+                        named(command, writtenTo(command, answer.standardOutput())),
                         answer.standardError());
             }
         }
         return fallback(command);
+    }
+
+    /** The name a transport placeholder describe carries until a command names the program. */
+    private static final String PLACEHOLDER = "\"adapter\":\"example\"";
+
+    /**
+     * Gives a transport's describe the name its file has, as a real one carries: a stand-in answer
+     * is written once for every transport, and the program run is the one it speaks for.
+     */
+    private static String named(final Command command, final String output) {
+        if (!output.contains(PLACEHOLDER)) {
+            return output;
+        }
+        final String prefix = "porelo-message-transport-";
+        for (final String argument : command.arguments()) {
+            final String file = java.nio.file.Path.of(argument).getFileName().toString();
+            if (file.startsWith(prefix)) {
+                return output.replace(
+                        PLACEHOLDER, "\"adapter\":\"" + file.substring(prefix.length()) + "\"");
+            }
+        }
+        return output;
     }
 
     /**

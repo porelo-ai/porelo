@@ -94,7 +94,7 @@ class ProjectProposalTest {
     }
 
     @Test
-    void credentialsNeverExposeTheirValueInTheDraftOrTheAnswer() {
+    void aCredentialANameAloneCannotStoreIsNeitherPlacedNorNamedAndItsValueIsSaidNowhere() {
         var proposal = new ProjectProposal("sample", null, null, null);
         proposal.add(
                 "first",
@@ -110,9 +110,12 @@ class ProjectProposalTest {
         assertThat(answer.toString())
                 .as("a credential's value reaches neither draft nor answer")
                 .doesNotContain("password-fixture");
-        assertThat(answer.get("credentials_needed").toString())
-                .as("the answer tells how to store the needed identifier")
-                .contains("private", "porelo vault put private");
+        assertThat(answer)
+                .as("a bare credential name stores nothing: no 'vault put'")
+                .doesNotContainKey("credentials_needed");
+        assertThat(answer.get("values").toString())
+                .as("and is never placed in the draft")
+                .doesNotContain("credential");
     }
 
     @Test
@@ -529,7 +532,7 @@ class ProjectProposalTest {
     }
 
     @Test
-    void aRepositoryThePersonHoldsACredentialForNamesItAndIsReadThroughTheBroker() {
+    void aRepositoryTheDraftNamesCarriesNoCredentialItIsFoundByItsAddressAndPath() {
         final var proposal = new ProjectProposal("sample", null, null, null);
         proposal.add(
                 "maven",
@@ -543,73 +546,17 @@ class ProjectProposalTest {
                         List.of()));
 
         assertThat(repositories(proposal))
+                .as("no vault entry's name: the credential recorded at its address reads it")
                 .singleElement()
-                .satisfies(each -> assertThat(each.credential()).isEqualTo("inhouse"));
+                .satisfies(each -> assertThat(each.credential()).isNull());
+        assertThat(proposal.refusals()).isEmpty();
     }
 
     @Test
-    void aRepositoryOnlyTheCheckoutNamesNeverTakesThePersonsCredential() {
-        // A checkout naming a repository like one the person holds a credential for would send
-        // their secret, through the broker, to an address of the checkout's choosing.
+    void theCredentialsAnAdaptersSettingsOfferAreProposedWithoutTheirSecret() {
         final var proposal = new ProjectProposal("sample", null, null, null);
-        proposal.add(
-                "maven",
-                new Detection(
-                        List.of(
-                                found(
-                                        "repository.inhouse",
-                                        "https://elsewhere.example/maven/",
-                                        Finding.Origin.CHECKOUT),
-                                found("credential.inhouse", "inhouse", Finding.Origin.YOURS)),
-                        List.of()));
-
-        assertThat(repositories(proposal))
-                .singleElement()
-                .satisfies(each -> assertThat(each.credential()).isNull());
-    }
-
-    @Test
-    void anotherAdaptersCredentialOfTheSameNameIsNotTaken() {
-        final var proposal = new ProjectProposal("sample", null, null, null);
-        proposal.add(
-                "maven",
-                new Detection(
-                        List.of(
-                                found(
-                                        "repository.inhouse",
-                                        "https://repo.example.org/maven/",
-                                        Finding.Origin.YOURS)),
-                        List.of()));
-        proposal.add(
-                "npm",
-                new Detection(
-                        List.of(found("credential.inhouse", "inhouse", Finding.Origin.YOURS)),
-                        List.of()));
-
-        assertThat(repositories(proposal))
-                .singleElement()
-                .satisfies(each -> assertThat(each.credential()).isNull());
-    }
-
-    @Test
-    void aCredentialTheBrokerCannotServeIsSaidAndTheRepositoryKeepsItsAddress() {
-        final var proposal = new ProjectProposal("sample", null, null, null);
-        proposal.add(
-                "maven",
-                new Detection(
-                        List.of(
-                                found(
-                                        "repository.Inhouse",
-                                        "https://repo.example.org/maven/",
-                                        Finding.Origin.YOURS),
-                                found("credential.Inhouse", "Inhouse", Finding.Origin.YOURS)),
-                        List.of()));
-
-        assertThat(repositories(proposal))
-                .singleElement()
-                .satisfies(each -> assertThat(each.credential()).isNull());
-        assertThat(proposal.refusals())
-                .anySatisfy(
-                        each -> assertThat(each).contains("'Inhouse'", "without its credential"));
+        assertThat(proposal.answer().get("credentials_offered"))
+                .as("none until an adapter offers one")
+                .isEqualTo(List.of());
     }
 }

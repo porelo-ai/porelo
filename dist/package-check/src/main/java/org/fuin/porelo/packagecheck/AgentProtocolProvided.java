@@ -6,11 +6,11 @@ import java.util.regex.Pattern;
 import org.fuin.porelo.agent.api.AgentProtocol;
 
 /**
- * Checks that both packages provide {@code porelo-agent-protocol} at version {@code LOWEST}, the
+ * Checks that both packages provide {@code porelo-agent-protocol} at version {@code VERSION}, the
  * capability an agent's package depends on.
  *
  * <p>The number is written in the root pom for the two package descriptions, and read here from
- * {@link AgentProtocol} itself, so a raised {@code LOWEST} with the pom left behind fails here
+ * {@link AgentProtocol} itself, so a raised {@code VERSION} with the pom left behind fails here
  * instead of letting a package manager install an agent this Porelo refuses.
  */
 final class AgentProtocolProvided {
@@ -42,7 +42,7 @@ final class AgentProtocolProvided {
 
     private static void one(String label, String[] entries, Pattern exact, Report report) {
         final List<Integer> numbers = new java.util.ArrayList<>();
-        final int lowest = AgentProtocol.LOWEST;
+        final int version = AgentProtocol.VERSION;
         for (final String raw : entries) {
             final String entry = raw.strip();
             if (!entry.contains(NAME)) {
@@ -57,8 +57,8 @@ final class AgentProtocolProvided {
                                 + entry
                                 + "'; only "
                                 + NAME
-                                + " at porelo's lowest, "
-                                + lowest
+                                + " at porelo's version, "
+                                + version
                                 + ", as a plain number");
                 return;
             }
@@ -67,25 +67,25 @@ final class AgentProtocolProvided {
         if (numbers.isEmpty()) {
             report.fail(
                     label
-                            + " provides no porelo-agent-protocol at a version; porelo's lowest is "
-                            + lowest);
+                            + " provides no porelo-agent-protocol at a version; porelo's version is "
+                            + version);
         } else if (numbers.size() > 1) {
             report.fail(
                     label
                             + " provides agent protocols "
                             + numbers
-                            + "; it must provide only porelo's lowest, "
-                            + lowest);
+                            + "; it must provide only porelo's version, "
+                            + version);
         } else {
             final int provided = numbers.getFirst();
             report.check(
-                    provided == lowest,
-                    label + " provides agent protocol " + lowest + ", porelo's lowest",
+                    provided == version,
+                    label + " provides agent protocol " + version + ", porelo's version",
                     label
                             + " provides agent protocol "
                             + provided
-                            + ", but porelo's lowest is "
-                            + lowest);
+                            + ", but porelo's version is "
+                            + version);
         }
     }
 }

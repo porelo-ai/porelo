@@ -26,12 +26,6 @@ public class CredentialsCheckCommand implements Callable<Integer>, PoreloFactory
     private String url;
 
     @Option(
-            names = "--purpose",
-            paramLabel = "<what>",
-            description = "What for. Default: ${DEFAULT-VALUE}")
-    private String purpose = "git";
-
-    @Option(
             names = "--no-connect",
             description = "Only says which credential would be used, and does not connect.")
     private boolean noConnect;
@@ -49,8 +43,7 @@ public class CredentialsCheckCommand implements Callable<Integer>, PoreloFactory
     public Integer call() {
         final PrintWriter out = spec.commandLine().getOut();
         final PrintWriter err = spec.commandLine().getErr();
-        final CredentialDeclarations.Check check =
-                new CredentialDeclarations(context).check(url, purpose);
+        final CredentialDeclarations.Check check = new NeedCredentials(context).checkGit(url);
         if (check.outcome() == CredentialDeclarations.Outcome.READY
                 || check.outcome() == CredentialDeclarations.Outcome.NOT_NEEDED) {
             out.println(
@@ -77,8 +70,7 @@ public class CredentialsCheckCommand implements Callable<Integer>, PoreloFactory
                     new java.util.ArrayList<>(java.util.List.of(PoreloBinary.path()));
             command.addAll(store);
             context.exec().applyAsInt(command);
-            final CredentialDeclarations.Check again =
-                    new CredentialDeclarations(context).check(url, purpose);
+            final CredentialDeclarations.Check again = new NeedCredentials(context).checkGit(url);
             if (again.outcome() == CredentialDeclarations.Outcome.READY) {
                 out.println("ready      " + again.detail());
                 out.flush();
@@ -102,7 +94,7 @@ public class CredentialsCheckCommand implements Callable<Integer>, PoreloFactory
                                 && check.outcome() != CredentialDeclarations.Outcome.EXPIRED)
                         || check.storeCommand().isEmpty()
                 ? null
-                : store(credential.id(), credential.kind(), offer);
+                : store(credential, offer);
     }
 
     /**
@@ -113,7 +105,7 @@ public class CredentialsCheckCommand implements Callable<Integer>, PoreloFactory
      * @return 0 when it was read or there is nothing to read, 70 when it could not be.
      */
     private int read(final PrintWriter out, final PrintWriter err) {
-        if (noConnect || !"git".equals(purpose) || !UpstreamProbe.remote(url)) {
+        if (noConnect || !UpstreamProbe.remote(url)) {
             return 0;
         }
         final UpstreamProbe.Answer answer =
@@ -135,38 +127,42 @@ public class CredentialsCheckCommand implements Callable<Integer>, PoreloFactory
     }
 
     /**
-     * Asks how to store a missing secret, as 'porelo vault put' stores it: an ssh key from a path
-     * the person gives, a token or another key typed into that command without echo.
+     * Asks how to store a missing secret, as 'porelo credentials declare' stores it: an ssh key
+     * from a path the person gives, a token or another value typed into that command without echo.
      *
-     * @param id The vault entry.
-     * @param kind What it holds.
+     * @param credential The record whose secret is missing.
      * @param offer Who is asked.
-     * @return The arguments of 'porelo vault put', or {@code null} when nobody chose to store it.
+     * @return The arguments of 'porelo credentials declare', or {@code null} when nobody chose to
+     *     store it.
      */
     static java.util.@org.jspecify.annotations.Nullable List<String> store(
-            final String id,
-            final org.fuin.porelo.core.credential.Credential.Kind kind,
-            final Offer offer) {
+            final org.fuin.porelo.core.credential.Credential credential, final Offer offer) {
         if (offer == Offer.NOBODY) {
             return null;
         }
-        if (kind == org.fuin.porelo.core.credential.Credential.Kind.SSH_KEY) {
+        final String id = credential.id();
+        if ("ssh-key".equals(credential.kind())) {
             final String path =
                     offer.text(
                             "'" + id + "' has no key in the vault",
                             "Path of the private key to store:",
-                            "porelo vault put " + id + " --from-file <path>");
-            return path == null ? null : java.util.List.of("vault", "put", id, "--from-file", path);
+                            CredentialDeclarations.storeCommandFor(credential, "<path>"));
+            return path == null
+                    ? null
+                    : CredentialDeclarations.storeArgumentsFor(credential, path)
+                            .subList(
+                                    1,
+                                    CredentialDeclarations.storeArgumentsFor(credential, path)
+                                            .size());
         }
         if (!offer.confirm(
                 "'" + id + "' has no value in the vault",
-                "Store it now, as 'porelo vault put' does?",
+                "Store it now, as 'porelo credentials declare' does?",
                 "",
                 false)) {
             return null;
         }
-        return kind == org.fuin.porelo.core.credential.Credential.Kind.TOKEN
-                ? java.util.List.of("vault", "put", id, "--type", "token")
-                : java.util.List.of("vault", "put", id);
+        final java.util.List<String> all = CredentialDeclarations.storeArgumentsFor(credential);
+        return all.subList(1, all.size());
     }
 }

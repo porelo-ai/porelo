@@ -107,6 +107,35 @@ final class ForgeStub {
     }
 
     /**
+     * Has the stub forge adapter leave a review function out of what it serves.
+     *
+     * @param function The function's name, such as {@code sign-in}.
+     * @throws IOException If the machine cannot be reached.
+     */
+    void leaveOut(String function) throws IOException {
+        final Map<String, Object> read = read(answers());
+        final List<Object> left =
+                read.get("leaveOut") instanceof List<?> listed
+                        ? new ArrayList<>(listed)
+                        : new ArrayList<>();
+        left.add(function);
+        read.put("leaveOut", left);
+        write(Json.write(read));
+    }
+
+    /**
+     * Says how the instance grants a token to a sign-in: a device grant at the given addresses.
+     *
+     * @param instance The instance's address, as the sign-in is asked for it.
+     * @param authorizationUrl The device authorization address.
+     * @param tokenUrl The token address.
+     * @throws IOException If the machine cannot be reached.
+     */
+    void signIn(String instance, String authorizationUrl, String tokenUrl) throws IOException {
+        write(answersWithSignIn(answers(), instance, authorizationUrl, tokenUrl));
+    }
+
+    /**
      * Appends a forge account's new thread, as a profile 2 page of one result.
      *
      * @param url The pull request.
@@ -401,6 +430,33 @@ final class ForgeStub {
         named.put("porelo/forgeAccountName", account);
         accounts.put(tokenKey(token), named);
         read.put("accounts", accounts);
+        return Json.write(read);
+    }
+
+    /**
+     * Says in the answers how an instance grants a token to a sign-in, as a device grant.
+     *
+     * @param answers The answers as they are.
+     * @param instance The instance's address.
+     * @param authorizationUrl The device authorization address.
+     * @param tokenUrl The token address.
+     * @return The answers with it; it names no client id, so the sign-in is made as the client the
+     *     person's settings name.
+     */
+    static String answersWithSignIn(
+            String answers, String instance, String authorizationUrl, String tokenUrl) {
+        final Map<String, Object> read = read(answers);
+        final Map<String, Object> grants =
+                read.get("signIn") == null
+                        ? new LinkedHashMap<>()
+                        : map(read.get("signIn"), "the sign-ins");
+        final Map<String, Object> grant = new LinkedHashMap<>();
+        grant.put("kind", "device");
+        grant.put("authorizationUrl", authorizationUrl);
+        grant.put("tokenUrl", tokenUrl);
+        grant.put("scopes", "repo");
+        grants.put(instance, grant);
+        read.put("signIn", grants);
         return Json.write(read);
     }
 

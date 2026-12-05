@@ -73,6 +73,14 @@ final class AgentMethods {
                                                                     agent.name(),
                                                                     agent.definition(),
                                                                     agent.executable());
+                                                    entry.put(
+                                                            "services",
+                                                            org.fuin.porelo.wire.AdapterWords
+                                                                    .shownAll(
+                                                                            agent.description()
+                                                                                    .asMap()
+                                                                                    .get(
+                                                                                            "services")));
                                                     found(
                                                             entry,
                                                             org.fuin.porelo.app.AgentChoice.found(
@@ -126,7 +134,7 @@ final class AgentMethods {
                 (parameters, replies) -> {
                     try (org.fuin.porelo.agent.api.InstalledAgents agents = context.agents()) {
                         // Read once: each read of a passphrase vault is a key derivation.
-                        final var stored = context.readableCredentials();
+                        final var stored = org.fuin.porelo.app.ProviderViews.readable(context);
                         final var providers = context.providers();
                         final List<Map<String, Object>> rows =
                                 agents.all().stream()

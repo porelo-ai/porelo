@@ -208,6 +208,53 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
     }
 
     /**
+     * Reads the record a {@code --credential} names, when it names one, and its secret as bound to
+     * the record's present fields.
+     *
+     * @param name The credential's name: a record's secret name, or a vault entry's.
+     * @param err Where a refusal is said.
+     * @return The record and its secret, or {@code null} when the name is no record's or none is
+     *     readable, which is then said.
+     */
+    private ProviderCredentials.@Nullable Held recorded(final String name, final PrintWriter err) {
+        if (!name.startsWith(VaultNames.CREDENTIAL_PREFIX)) {
+            return null;
+        }
+        final String id = name.substring(VaultNames.CREDENTIAL_PREFIX.length());
+        final ProviderCredentials credentials = new ProviderCredentials(context);
+        final org.fuin.porelo.core.credential.Credential record =
+                context.credentialRegistry().all().stream()
+                        .filter(each -> each.id().equals(id))
+                        .findFirst()
+                        .orElse(null);
+        final java.util.Optional<ProviderViews.Lent> lent =
+                record == null ? java.util.Optional.empty() : credentials.lend(record);
+        if (record != null) {
+            final org.fuin.porelo.agent.api.ProviderDefinition provider =
+                    context.providers().get(record.instance().adapter());
+            if (provider != null && !ProviderViews.of(provider, record)) {
+                err.println(
+                        "porelo: credential '"
+                                + name
+                                + "' is not the credential of provider '"
+                                + provider.name()
+                                + "' at its upstream, so it is not lent for it");
+                err.flush();
+                return null;
+            }
+        }
+        if (record == null || lent.isEmpty()) {
+            err.println(
+                    "porelo: credential '"
+                            + name
+                            + "' holds no secret as its record stands; store it again or sign in");
+            err.flush();
+            return null;
+        }
+        return new ProviderCredentials.Held(record, ProviderViews.view(record, lent.get()));
+    }
+
+    /**
      * Reads the token a previous run left, or {@code null} when there is none to reuse.
      *
      * @return Token value.
@@ -280,8 +327,28 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                 new java.util.LinkedHashMap<>();
         final java.util.Set<String> ungranted = new java.util.LinkedHashSet<>();
         try {
-            final Map<String, org.fuin.porelo.vault.VaultEntry> entries = context.credentials();
+            final Map<String, org.fuin.porelo.vault.VaultEntry> entries =
+                    new java.util.LinkedHashMap<>(context.namedCredentials().orElseGet(Map::of));
             entries.forEach((key, entry) -> credentials.put(key, entry.value()));
+            // A provider's credential is named by its record: its secret is read only as bound to
+            // the record's present fields, and is served under the record's name.
+            if (context.providers().containsKey(credential)) {
+                err.println(
+                        "porelo: '"
+                                + credential
+                                + "' is a provider, whose credential is a record: serve it as"
+                                + " --credential credential/<id>");
+                err.flush();
+                return 2;
+            }
+            final ProviderCredentials.@Nullable Held recorded = recorded(credential, err);
+            if (credential.startsWith(VaultNames.CREDENTIAL_PREFIX) && recorded == null) {
+                return 2;
+            }
+            if (recorded != null) {
+                entries.put(credential, recorded.view());
+                credentials.put(credential, recorded.view().value());
+            }
             if (!taskKeys.isEmpty()) {
                 // A task's own entries are hidden from the credentials, so read apart, and only
                 // when a route names one.
@@ -342,24 +409,19 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                     }
                     continue;
                 }
-                if (entry != null && LoginCredentials.renewable(entry)) {
+                if (entry != null
+                        && recorded != null
+                        && name.equals(credential)
+                        && LoginCredentials.renewable(entry)) {
                     // An agent's own sign-in, made in a throwaway container and so Porelo's alone:
-                    // renewed here, on the host, from the refresh token kept hidden beside it, when
-                    // its access token nears its end.
-                    final java.util.Optional<org.fuin.porelo.vault.VaultFile.Opener> opener =
-                            context.opener();
-                    final boolean refreshable =
-                            context.readableGrants()
-                                    .map(grants -> grants.containsKey(name))
-                                    .orElse(false);
-                    if (opener.isPresent() && refreshable) {
+                    // renewed here, on the host, from the refresh token kept in the record's
+                    // secret, when its access token nears its end.
+                    if (context.opener().isPresent()) {
                         purchases.put(
                                 name,
-                                new LoginRenewal(
-                                        name,
-                                        entry,
-                                        context.vault(),
-                                        context::requireOpener,
+                                new RecordRenewal(
+                                        context,
+                                        recorded,
                                         org.fuin.porelo.core.net.TrustedCertificates.builder(
                                                         org.fuin.porelo.core.net.TrustedCertificates
                                                                 .file(context.paths().xdg()))

@@ -67,7 +67,9 @@ public class VaultCredentialCommand implements Callable<Integer>, PoreloFactory.
     @Option(
             names = "--entry",
             paramLabel = "<name>",
-            description = "Vault entry holding the token, as 'porelo vault list' shows it.")
+            description =
+                    "Vault entry holding a value that is no forge credential, as 'porelo vault"
+                            + " list' shows it. A credential of a forge is found with --for.")
     private @Nullable String entry;
 
     @Option(
@@ -88,11 +90,12 @@ public class VaultCredentialCommand implements Callable<Integer>, PoreloFactory.
             names = "--for",
             paramLabel = "<url>",
             description =
-                    "The https address the token is for, found as Porelo finds its own: declared"
-                            + " for it, else the vault entry its host implies. Answers only git's"
-                            + " request for that scheme, host and port, and that path or below it,"
-                            + " which git sends with credential.useHttpPath=true. Not with --entry,"
-                            + " --env or --file.")
+                    "The address the token is for: https, or http on this machine's loopback."
+                            + " Porelo states git's need there - the instance, git, whoever runs"
+                            + " this - and answers it from the credentials declared. Answers only"
+                            + " git's request for that scheme, host and port, and that path or"
+                            + " below it, which git sends with credential.useHttpPath=true. Not"
+                            + " with --entry, --env or --file.")
     private @Nullable String address;
 
     @Option(
@@ -124,6 +127,16 @@ public class VaultCredentialCommand implements Callable<Integer>, PoreloFactory.
             throw new CommandLine.ParameterException(
                     spec.commandLine(),
                     "--for finds the token itself: it takes no --entry, --env or --file");
+        }
+
+        if (entry != null && isForgeCredential(entry)) {
+            err.println(
+                    "porelo: '"
+                            + entry
+                            + "' names a forge credential, which is found by what git needs: use"
+                            + " --for <url>");
+            err.flush();
+            return 65;
         }
 
         // 'store' and 'erase' are git offering to remember or forget. The vault is not git's to
@@ -261,7 +274,13 @@ public class VaultCredentialCommand implements Callable<Integer>, PoreloFactory.
         final String shut =
                 "porelo: this account's vault is shut, so nothing was answered for the --for"
                         + " address; 'porelo vault unlock' opens it";
-        final FollowCredential.Token token = FollowCredential.tokenFor(context, url);
+        // The need is at the path git sent, where it sent one: a credential for a group beats one
+        // for the whole instance there.
+        final String sent = request.get("path");
+        final String at = sent == null ? null : Address.plain(sent);
+        final String needed =
+                at == null || at.isEmpty() || url.indexOf('@') >= 0 ? url : own.origin() + "/" + at;
+        final FollowCredential.Token token = FollowCredential.tokenFor(context, needed);
         if (token instanceof FollowCredential.Token.Shut) {
             err.println(shut);
             err.flush();
@@ -273,24 +292,22 @@ public class VaultCredentialCommand implements Callable<Integer>, PoreloFactory.
             return 0;
         }
         final Credential credential = found.credential();
-        final var readable =
-                credential.source() == Credential.Source.VAULT
-                        ? context.readableCredentials()
-                        : java.util.Optional.of(Map.<String, VaultEntry>of());
-        if (readable.isEmpty()) {
-            err.println(shut);
-            err.flush();
-            return 1;
-        }
         final @Nullable String secret =
                 switch (credential.source()) {
                     case VAULT -> {
-                        final VaultEntry held = readable.get().get(credential.id());
+                        VaultEntry held;
+                        try {
+                            held = new NeedCredentials(context).secretOf(credential);
+                        } catch (org.fuin.porelo.core.credential.CredentialRefusal ex) {
+                            err.println("porelo: " + ex.getMessage());
+                            err.flush();
+                            yield null;
+                        }
                         yield held == null ? null : held.value();
                     }
-                    case FILE -> fileValue(credential.id());
+                    case FILE -> fileValue(credential.valueAt());
                     case ENVIRONMENT -> {
-                        final String value = context.environment().apply(credential.id());
+                        final String value = context.environment().apply(credential.valueAt());
                         yield value == null ? null : value.strip();
                     }
                     case AGENT -> null;
@@ -330,8 +347,9 @@ public class VaultCredentialCommand implements Callable<Integer>, PoreloFactory.
                         ? ""
                         : trimmed.substring(0, separator).toLowerCase(java.util.Locale.ROOT);
         if ("http".equals(scheme)) {
-            return "porelo: --for answers https alone; a plain http address gets nothing, since"
-                    + " its token would cross the network unencrypted";
+            return "porelo: --for answers https, and http only on this machine's loopback; any"
+                    + " other plain http address gets nothing, since its token would cross the"
+                    + " network unencrypted";
         }
         if ("https".equals(scheme)) {
             final String rest = trimmed.substring(separator + 3);
@@ -350,8 +368,9 @@ public class VaultCredentialCommand implements Callable<Integer>, PoreloFactory.
 
     private static @Nullable String fileValue(final String path) {
         try {
-            return java.nio.file.Files.readString(java.nio.file.Path.of(path)).strip();
-        } catch (final IOException | RuntimeException ex) {
+            final String read = FollowCredential.readOnce(java.nio.file.Path.of(path));
+            return read == null ? null : read.strip();
+        } catch (final RuntimeException ex) {
             return null;
         }
     }
@@ -367,9 +386,17 @@ public class VaultCredentialCommand implements Callable<Integer>, PoreloFactory.
      * @param port The port, 443 when none is named.
      * @param path The path without its leading and trailing {@code /}, empty for the whole host.
      */
-    record Address(String host, int port, String path) {
+    record Address(String scheme, String host, int port, String path) {
 
         private static final String HTTPS = "https://";
+
+        private static final String HTTP = "http://";
+
+        /** The scheme, host and port as an address writes them. */
+        String origin() {
+            final boolean standard = port == ("https".equals(scheme) ? 443 : 80);
+            return scheme + "://" + host + (standard ? "" : ":" + port);
+        }
 
         private static final Pattern HOST = Pattern.compile("[A-Za-z0-9.-]+|\\[[0-9A-Fa-f:.]+]");
 
@@ -389,11 +416,12 @@ public class VaultCredentialCommand implements Callable<Integer>, PoreloFactory.
             if (scope == null || !GitCredentialNames.namesOneHost(url)) {
                 return null;
             }
-            final Address authority = authority(scope.substring(HTTPS.length()));
+            final String scheme = scope.startsWith(HTTPS) ? "https" : "http";
+            final Address authority = authority(scheme, scope.substring((scheme + "://").length()));
             if (authority == null) {
                 return null;
             }
-            final String rest = url.strip().substring(HTTPS.length());
+            final String rest = url.strip().substring((scheme + "://").length());
             final java.util.regex.Matcher end = AUTHORITY_END.matcher(rest);
             @Nullable String path = "";
             if (end.find() && rest.charAt(end.start()) == '/') {
@@ -402,7 +430,9 @@ public class VaultCredentialCommand implements Callable<Integer>, PoreloFactory.
                 path = decoded(cut < 0 ? after : after.substring(0, cut));
             }
             final String plain = path == null ? null : plain(path);
-            return plain == null ? null : new Address(authority.host, authority.port, plain);
+            return plain == null
+                    ? null
+                    : new Address(scheme, authority.host, authority.port, plain);
         }
 
         /**
@@ -417,11 +447,11 @@ public class VaultCredentialCommand implements Callable<Integer>, PoreloFactory.
             final String host = request.get("host");
             if (protocol == null
                     || !SCHEME.matcher(protocol).matches()
-                    || !"https".equals(protocol.toLowerCase(java.util.Locale.ROOT))
+                    || !scheme.equals(protocol.toLowerCase(java.util.Locale.ROOT))
                     || host == null) {
                 return false;
             }
-            final Address asked = authority(host);
+            final Address asked = authority(scheme, host);
             if (asked == null || !asked.host.equals(this.host) || asked.port != port) {
                 return false;
             }
@@ -434,7 +464,7 @@ public class VaultCredentialCommand implements Callable<Integer>, PoreloFactory.
         }
 
         /** A host and port as git writes them, the port 443 when none. */
-        private static @Nullable Address authority(final String hostAndPort) {
+        private static @Nullable Address authority(final String scheme, final String hostAndPort) {
             final int close = hostAndPort.startsWith("[") ? hostAndPort.indexOf(']') : -1;
             final int colon = close >= 0 ? close + 1 : hostAndPort.indexOf(':');
             final String host =
@@ -450,7 +480,7 @@ public class VaultCredentialCommand implements Callable<Integer>, PoreloFactory.
             }
             final int number;
             if (port.isEmpty()) {
-                number = 443;
+                number = "https".equals(scheme) ? 443 : 80;
             } else if (port.matches(":[0-9]{1,5}")) {
                 number = Integer.parseInt(port.substring(1));
             } else {
@@ -458,14 +488,14 @@ public class VaultCredentialCommand implements Callable<Integer>, PoreloFactory.
             }
             return number < 1 || number > 65535
                     ? null
-                    : new Address(host.toLowerCase(java.util.Locale.ROOT), number, "");
+                    : new Address(scheme, host.toLowerCase(java.util.Locale.ROOT), number, "");
         }
 
         /**
          * A path without its leading and trailing {@code /}, or {@code null} when a segment is
          * empty, {@code .} or {@code ..}: below an address textually is not below it on the forge.
          */
-        private static @Nullable String plain(final String path) {
+        static @Nullable String plain(final String path) {
             String trimmed = path;
             while (trimmed.startsWith("/")) {
                 trimmed = trimmed.substring(1);
@@ -501,6 +531,24 @@ public class VaultCredentialCommand implements Callable<Integer>, PoreloFactory.
             final int second = text.indexOf(other);
             return first < 0 ? second : second < 0 ? first : Math.min(first, second);
         }
+    }
+
+    /**
+     * Tells whether a vault entry's name is a forge credential's: a credential record's secret or a
+     * name a forge's credential was once looked up by.
+     */
+    private boolean isForgeCredential(final String name) {
+        return name.startsWith("credential/")
+                || name.equals("git.token")
+                || name.equals("git.ssh")
+                || name.equals("ssh.default")
+                || name.startsWith("git.token.")
+                || name.startsWith("git.ssh.")
+                || name.startsWith("git.author.")
+                || name.endsWith(".person")
+                || name.endsWith(".central")
+                || context.credentialRegistry().all().stream()
+                        .anyMatch(record -> record.id().equals(name));
     }
 
     private static boolean oneLine(final String value) {

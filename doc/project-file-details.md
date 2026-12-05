@@ -40,20 +40,47 @@ working tree. See [how it reaches a machine](#how-the-file-reaches-a-machine).
 
 ### Repository broker and credentials
 
-| Credential kind | Storage command or option | Value |
-|---|---|---|
-| Basic | `porelo vault put <name> --type basic` | `user:password`; the password needs at least 12 characters because responses are scanned for the password alone. |
-| Bearer | `--type bearer` | The repository's bearer credential. |
-| Header | `--type header --setting header=<name>` | A header such as `X-JFrog-Art-Api`. |
+A repository that wants a login is read with a credential recorded for it: a record at the address of the
+repository's manager and the path below it, for the built-in adapter `packages` and its service `packages` with
+the function `read` (GET and HEAD), held by the person. `porelo adapters` lists the adapter beside `git`.
 
-An entry's `credential` names the vault entry. Its `url` is an HTTPS prefix without a query,
-fragment, `.` or `..` path component. The task accesses it through its repository broker,
-so this host needs no egress entry.
+| Credential kind | Declared with | Secret |
+|---|---|---|
+| `basic` | `porelo credentials declare --kind basic --account <login>` | The password alone, at least 12 characters because responses are scanned for it; the login belongs in the record's account, and a secret holding `login:password` is refused. |
+| `bearer` | `--kind bearer` | The repository's bearer token. |
+| `header` | `--kind header --parameter header=<name>` | The value of a header such as `X-JFrog-Art-Api`; a record naming no header is refused. |
+
+Declare it with `--instance packages@<address and path>`, for example `packages@https://nexus.corp.example/`
+for every repository under that manager or `packages@https://nexus.corp.example/repository/maven-releases`
+for one. The need is answered by the order of the credentials guide: a credential without a path answers
+every repository below its address, a longer path wins, and a second credential for the same address and path
+is refused when it is stored, whatever its login or kind.
+
+An entry's `credential` is optional: the id of a credential, `[a-z][a-z0-9-]{0,62}`, set only where a person
+settled which credential reads the repository when more than one could. It must fit the need and is refused
+when it does not. Without it, the credential that answers the need is found when the task starts; a
+repository none answers is reached through the egress, as one with no credential always was.
+
+An entry's `url` is an HTTPS prefix without a query, fragment, `.` or `..` path component. A repository a
+credential reads is reached through the task's repository broker. An entry that names its `credential` needs
+no egress line for its host; one that does not still needs it, since the machine, not the file, decides
+whether a credential reads it.
 
 - The adapter receives `http://127.0.0.1:9421/<name>/`; the task environment exposes it as
   `PORELO_REPOSITORY_<NAME>_URL`.
+- The broker is started with each repository's credential id and prefix, never an entry name or a secret. It
+  reads the record, refuses one that does not answer the repository's address and path, so a credential is
+  never sent beyond the address and path it was recorded for, and reads the secret by that id. A credential
+  answers a repository only at the same origin, port included (a default port is as good as none), so one
+  recorded for a host never reads it on another port.
+- A credential that cannot read a repository (a basic login with a `:`, a password under 12 characters, a header
+  that is none a request can carry or one its framing uses) is said when it is stored and, should one be there
+  anyway, at the start: that repository alone is left out and its builds meet the repository's own refusal.
+- A start that cannot read this machine's credential records stops with exit 69 and "nothing was created": for a
+  project that declares tool repositories since which repositories a credential reads cannot be settled, and for
+  any project since the model's credential is found among them.
 - The broker permits only GET and HEAD under that prefix. It drops credential headers from the task,
-  adds the vault's credential, and logs each request. See [reach](reach.md).
+  adds the credential, and logs each request. See [reach](reach.md).
 - The task holds no credential or token and never reaches the repository directly.
 
 ### First-start discovery
@@ -112,6 +139,42 @@ a later push needs a new review and approval, including when approval is signed.
 The pattern also keeps those branches from every task: the gate drops every branch it matches from the mirror
 an agent fetches from, as it drops `porelo/*` without one, so no task sees another task's work at the forge. A
 template without a pattern is refused for that reason.
+
+## builds
+
+An `online` project's `builds` section names where the forge builds what a task pushes:
+
+| Key | Meaning |
+|---|---|
+| `adapter` | The build reader, by the name `porelo forge list` shows; required. |
+| `address` | The forge instance's `https://host[:port]/` address, ending in `/`; `http://` only on this machine's loopback, with no user information, path, query or fragment; required. |
+| `api` | The forge API's address; unset is the forge's own public one. An `api` at another host than the `address` is refused whatever the `credential` (the token that reads the builds is the instance's own and is sent to no other host), except `api.github.com` for `https://github.com/`; name the API at the address's host. |
+| `logs` | `failure` (default), each failed job's log, or `all`. |
+| `credential` | The id of a credential, `[a-z][a-z0-9-]{0,62}`, as `porelo credentials list` shows it, set only where a person settled which token reads the builds. Unset, the person's credential at the `address`'s instance that answers the need `build: read-status` and `build: read-log` reads them, and an organization that reads builds with a token of its own stores it as a person-held exception for the service `build`, which is chosen over the person's credential for the whole instance. A named credential must fit that need and is refused when it does not. |
+
+A file that still names `builds.forge` is refused by name: "'builds.forge' is now 'builds.adapter' and
+'builds.address'". A host that follows a project writes `adapter` and `address` into the copy it keeps and no
+credential: on a host the person's token at the host's own forge is a credential held by the person at that instance.
+
+## Git and review instances
+
+`git` and `reviews` each name the adapter and exact instance address for that service.
+
+| Key | Meaning |
+|---|---|
+| `adapter` | An installed adapter, as `porelo forge list` describes it; required. |
+| `address` | `https://host[:port]/`, or `http://` on loopback; no user, repository path, query or fragment; required. |
+| `reviews.credential` | A credential id chosen ahead by the person. The credential must fit the service, operation, holder, account and path of the need. |
+| `reviews.comments` | `extended` (default), screening inbound comments, or `trusted`, checking their format and size. |
+
+A pull request uses the matching project's `reviews` instance first, then an instance named by credential
+metadata at its exact origin, then an installed adapter whose git addresses cover it and which serves review.
+Equally applicable instances are refused by name. An inferred instance reads comments as `extended`.
+Project settings are read again for each operation, including sending an item released after a restart.
+
+A project with no explicit instance uses the installed adapter whose git addresses cover its upstream; two
+adapters covering it equally are refused. Each credential use keeps the instance's scheme, host, port and path,
+its service and function, the holder, and any required account. No separate forge registry is read.
 
 ## Limits
 
@@ -272,7 +335,7 @@ with `PromptRequired`, another mode with `UnattendedOnly`, and another project w
 It may set
 the task's name, repository, branch, starting branch (`from`), prompt, agent, model, minutes, mode, turn limit
 (`maxTurns`), the file's declared `parameters`, `dryRun`, `steps` and the task's parts (`rights`, `readLanded`,
-`projectServices`, `writeAs`); any other parameter, such as `place`, `clearance`, `noGate`, `credentials`,
+`projectServices`); any other parameter, such as `place`, `clearance`, `noGate`, `credentials`,
 `upstream`, `tokenHours`, `subagents`, `provider` or `rm`, is refused with
 `ParameterNotAllowed`. A start of a task another start is making now is refused with `AlreadyStarting`, and each
 start counts toward `tasks` until it returns.
@@ -281,7 +344,7 @@ start counts toward `tasks` until it returns.
 
 A task started through the endpoint gets at most the workspace, equipment and rights of the task that starts it,
 with every default resolved first: a workspace that shows no more than the parent's, the project's services only
-where the parent has them, the parent's own account, and rights and landed work read each a part of the parent's.
+where the parent has them, and rights and landed work read each a part of the parent's.
 
 A
 start asking more is refused with `StartRuleBroken`, the rule `exceedsParent`, naming the part that exceeds, such as
@@ -290,8 +353,8 @@ start bringing a task back is held to the parts that task recorded, which must s
 one naming other parts is refused with `RightsChanged`.
 
 Porelo's own start rules hold for the started task as for
-any other. Such a start names no place, so its task works at its own gate push: an account to write as, which is
-chosen at a pull request alone, is refused there as `InvalidParameter` naming `writeAs`.
+any other. Such a start names no place, so its task works at its own gate push; a `writeAs`, which no start takes,
+is refused as `ParameterNotAllowed`.
 
 ### Parent identity, stops and resumes
 
@@ -569,7 +632,7 @@ ends it. No homeserver of the account's own is started in its place.
 
 A project admin ends it by naming
 `mail.transports.matrix.homeserver` and, if it wants one, a room in `project.yml` and signing that change; its room is
-then set up as for any project, with the vault holding `matrix-registration-token.<server>` where its tasks register
+then set up as for any project, with the vault holding a registration token for the homeserver, as a credential, where its tasks register
 (see [a transport that keeps a conversation](transports.md#a-transport-that-keeps-a-conversation)). A project of this
 machine alone keeps the account's own homeserver.
 
@@ -645,10 +708,10 @@ checks that).
 
 ## Reaching a private repository
 
-Git reaches a repository with the person's own credential, chosen by its address. An `ssh` address
-uses their ssh key from the vault: `git.ssh.<host>`, then `git.ssh`, then `ssh.default`. An `https`
-address uses their token stored as `git.token.<host>`. See [credentials](credentials.md) for declaring
-and storing credentials.
+Git reaches a repository with the person's own credential, found by what the use needs: the instance the
+repository belongs to, `git` with the function `fetch` or `push`, and the person as holder. An `ssh` address
+takes an ssh key, an `https` address a token or a login, declared with `porelo credentials declare`. See
+[credentials](credentials.md) for declaring credentials and how a need is answered.
 
 The credential needs read access to the project's own repository, which the machine reads for its
 configuration, and write access to work repositories, where it pushes approved work. A token for git

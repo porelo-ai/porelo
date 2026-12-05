@@ -55,8 +55,15 @@ class ProposalMethodsTest {
         }
 
         @Override
-        public String ecosystem() {
-            return System.getProperty("stub.name", "maven");
+        public org.fuin.porelo.wire.adapter.AdapterDescription describe() {
+            return org.fuin.porelo.wire.adapter.AdapterDescription.of(
+                    System.getProperty("stub.name", "maven"),
+                    List.of(),
+                    org.fuin.porelo.wire.adapter.AdapterDescription.Service.of(
+                            org.fuin.porelo.ecosystem.api.EcosystemContracts.BUILD_TOOL,
+                            List.of("basic", "header"),
+                            "detect",
+                            "configure"));
         }
 
         @Override
@@ -209,21 +216,9 @@ class ProposalMethodsTest {
                     assertThat(String.valueOf(last.get("draft"))).contains("shop");
                     assertThat(String.valueOf(last.get("values")))
                             .contains("maven.version", "npm.version", "TOOLS");
-                    assertThat((List<?>) last.get("credentials"))
-                            .as("each credential by its id, with what stores it")
-                            .hasSize(2)
-                            .anySatisfy(
-                                    credential ->
-                                            assertThat(row(credential))
-                                                    .containsEntry("id", "maven-central")
-                                                    .containsEntry(
-                                                            "storeCommand",
-                                                            List.of(
-                                                                    "porelo",
-                                                                    "vault",
-                                                                    "put",
-                                                                    "maven-central"))
-                                                    .containsEntry("storeStdin", ""));
+                    assertThat(last.containsKey("credentials"))
+                            .as("a draft names no credential to store: offers come at project init")
+                            .isFalse();
                     assertThat(String.valueOf(replies))
                             .as("no credential's value in any reply")
                             .doesNotContain(SECRET);

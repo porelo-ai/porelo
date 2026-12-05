@@ -201,29 +201,6 @@ class InstalledAgentTest {
         assertThat(InstalledAgent.diagnosis(false, "")).contains("had exited").contains("nothing");
     }
 
-    @Test
-    void anAgentBelowTheLowestVersionIsRefusedNamingBothNumbers() {
-        final Path executable = Path.of("/usr/libexec/porelo/agents/porelo-agent-old");
-
-        assertThat(InstalledAgent.refusal(executable, AgentProtocol.LOWEST - 1))
-                .contains(executable.toString())
-                .contains(" " + (AgentProtocol.LOWEST - 1) + ",")
-                .contains("at least " + AgentProtocol.LOWEST)
-                .contains("Upgrade the agent");
-        assertThat(InstalledAgent.refusal(executable, -1)).as("no version at all").isNotNull();
-    }
-
-    @Test
-    void anAgentAtTheLowestVersionOrNewerIsAccepted() {
-        final Path executable = Path.of("/usr/libexec/porelo/agents/porelo-agent-new");
-
-        assertThat(InstalledAgent.refusal(executable, AgentProtocol.LOWEST)).isNull();
-        assertThat(InstalledAgent.refusal(executable, AgentProtocol.VERSION)).isNull();
-        assertThat(InstalledAgent.refusal(executable, AgentProtocol.VERSION + 1))
-                .as("a newer one, since Porelo calls only methods it knows")
-                .isNull();
-    }
-
     private static org.fuin.porelo.wire.varlink.VarlinkServer serving(final Path socket) {
         final org.fuin.porelo.wire.varlink.VarlinkServer server =
                 new org.fuin.porelo.wire.varlink.VarlinkServer(socket, AgentProtocol.INTERFACE);
@@ -290,11 +267,28 @@ class InstalledAgentTest {
         return server;
     }
 
-    private static org.fuin.porelo.wire.varlink.VarlinkServer describing(
-            final Path socket, final java.util.Map<String, Object> answer) {
-        return agent(
-                socket,
-                java.util.Map.of("Describe", (parameters, replies) -> replies.last(answer)));
+    private static java.util.Map<String, Object> description(Object version) {
+        return described(version, "definition", "build-command");
+    }
+
+    private static java.util.Map<String, Object> described(
+            final Object version, final String... functions) {
+        return java.util.Map.of(
+                "adapter",
+                "example",
+                "services",
+                java.util.List.of(
+                        java.util.Map.of(
+                                "name",
+                                "agent",
+                                "contract",
+                                "Agent",
+                                "version",
+                                version,
+                                "functions",
+                                java.util.List.of(functions),
+                                "credentialKinds",
+                                java.util.List.of("api-key"))));
     }
 
     private static java.util.Map<String, Object> definition() {
@@ -313,70 +307,223 @@ class InstalledAgentTest {
                         "test"));
     }
 
+    /**
+     * Writes an agent program that answers {@code Describe} and {@code Definition} with the given
+     * text, so a start goes the way production does: through the constructor.
+     */
+    private static Path speaking(
+            final Path dir, final String name, final Object describe, final Object definition)
+            throws java.io.IOException {
+        return speaking(dir, name, describe, definition, java.util.Map.of());
+    }
+
+    private static Path speaking(
+            final Path dir,
+            final String name,
+            final Object describe,
+            final Object definition,
+            final java.util.Map<String, Object> more)
+            throws java.io.IOException {
+        final java.util.Map<String, Object> said = new java.util.HashMap<>(more);
+        said.put("Describe", describe);
+        said.put("Definition", java.util.Map.of("definition", definition));
+        final Path answers = dir.resolve(name + ".json");
+        java.nio.file.Files.writeString(answers, org.fuin.porelo.wire.Json.write(said));
+        final Path file =
+                java.nio.file.Files.createDirectories(dir.resolve("agents"))
+                        .resolve(AgentDirectory.PREFIX + name);
+        java.nio.file.Files.writeString(
+                file,
+                """
+                #!/usr/bin/python3
+                import json, os, socket, sys
+                answers = json.load(open("%s"))
+                path = sys.argv[-1]
+                if os.path.exists(path):
+                    os.unlink(path)
+                s = socket.socket(socket.AF_UNIX)
+                s.bind(path)
+                s.listen(4)
+                print("ready now", flush=True)
+                while True:
+                    c, _ = s.accept()
+                    buf = b""
+                    while True:
+                        d = c.recv(65536)
+                        if not d:
+                            break
+                        buf += d
+                        while b"\\0" in buf:
+                            raw, buf = buf.split(b"\\0", 1)
+                            m = json.loads(raw)["method"].rsplit(".", 1)[1]
+                            if m in answers:
+                                c.sendall(json.dumps({"parameters": answers[m]}).encode() + b"\\0")
+                            else:
+                                c.sendall(json.dumps({"error": "test.Unanswered", "parameters": {"method": m}}).encode() + b"\\0")
+                """
+                        .formatted(answers));
+        java.nio.file.Files.setPosixFilePermissions(
+                file, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        return file;
+    }
+
+    private static Throwable startRefusal(final Path dir, final Path executable) throws Exception {
+        return org.assertj.core.api.Assertions.catchThrowable(
+                () -> new InstalledAgent(executable, dir.resolve("run")).close());
+    }
+
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(ints = {-1, 0, 1})
-    void theHandshakeAcceptsAnAgentAtTheLowestVersionOrNewer(
-            final int aboveLowest, @org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
-        // Below the lowest is the one case a start must not get past, tested through the handshake
-        // itself: the refusal's words alone would pass with the handshake ignoring them.
-        final int version = AgentProtocol.LOWEST + aboveLowest;
-        final Path socket = dir.resolve("s.sock");
-        try (var server =
-                        describing(
-                                socket,
-                                java.util.Map.of(
-                                        "protocolVersion", version, "definition", definition()));
-                var client = new org.fuin.porelo.wire.varlink.VarlinkClient(socket)) {
-            if (version < AgentProtocol.LOWEST) {
-                org.assertj.core.api.Assertions.assertThatThrownBy(
-                                () -> InstalledAgent.handshake(client, Path.of("/agent")))
-                        .as("an agent below the lowest version is refused")
-                        .isInstanceOf(AgentException.class)
-                        .hasMessageContaining("at least " + AgentProtocol.LOWEST);
-            } else {
-                assertThat(InstalledAgent.handshake(client, Path.of("/agent")).name())
-                        .as("version %d is at or above the lowest", version)
-                        .isEqualTo("example");
-            }
+    void theStartAcceptsOnlyTheExactServiceVersion(
+            final int offset, @org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+        final int version = AgentProtocol.VERSION + offset;
+        final Path executable = speaking(dir, "example", description(version), definition());
+
+        final Throwable refusal = startRefusal(dir, executable);
+
+        if (offset == 0) {
+            assertThat(refusal).as("the exact version starts").isNull();
+        } else {
+            assertThat(refusal)
+                    .as("a version other than the one served is refused")
+                    .isInstanceOf(AgentException.class)
+                    .hasMessageContaining("version " + version);
         }
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(longs = {4_294_967_303L})
+    void aVersionBeyondAnIntIsRefusedAndNotWrappedAroundToTheOneServed(
+            final long version, @org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+        // 2^32 + 7 read as an int by its low bits is 7, the version served: it would start.
+        final Path executable = speaking(dir, "example", description(version), definition());
+
+        assertThat(startRefusal(dir, executable))
+                .isInstanceOf(AgentException.class)
+                .hasMessageContaining("version");
+    }
+
     @Test
-    void anAgentFarNewerThanAnIntIsReadAsNewerAndNotWrappedAround(
-            @org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
-        // 2^32 read as an int by its low bits is 0, which is below the lowest and would send the
-        // person to upgrade an agent that is far newer.
-        final Path socket = dir.resolve("s.sock");
-        try (var server =
-                        describing(
-                                socket,
-                                java.util.Map.of(
-                                        "protocolVersion",
-                                        Long.valueOf(4_294_967_296L),
-                                        "definition",
-                                        definition()));
-                var client = new org.fuin.porelo.wire.varlink.VarlinkClient(socket)) {
-            assertThat(InstalledAgent.handshake(client, Path.of("/agent")).name())
-                    .isEqualTo("example");
-        }
+    void aFractionalVersionIsRefused(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+        final Path executable = speaking(dir, "example", description(7.5), definition());
+
+        assertThat(startRefusal(dir, executable))
+                .isInstanceOf(AgentException.class)
+                .hasMessageContaining("version");
     }
 
     @Test
     void anAgentNamingNoVersionIsNotToldToUpgrade(@org.junit.jupiter.api.io.TempDir Path dir)
             throws Exception {
         // A broken agent read as an old one sends the person to a package that does not help.
-        final Path socket = dir.resolve("s.sock");
-        try (var server =
-                        describing(
-                                socket,
-                                java.util.Map.of(
-                                        "protocolVersion", "3", "definition", definition()));
-                var client = new org.fuin.porelo.wire.varlink.VarlinkClient(socket)) {
+        final Path executable = speaking(dir, "example", description("3"), definition());
+
+        assertThat(startRefusal(dir, executable))
+                .isInstanceOf(AgentException.class)
+                .hasMessageContaining("version")
+                .hasMessageNotContaining("Upgrade");
+    }
+
+    @Test
+    void whatAnAgentCallsItselfIsBoundedAndPrintableInTheRefusalOfItsStart(
+            @org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+        // Harm: a program's own words steer the terminal or fill a log through the refusal.
+        final java.util.Map<String, Object> hostile =
+                new java.util.HashMap<>(description(AgentProtocol.VERSION));
+        hostile.put("adapter", "\u001b]0;pwned\u0007" + "x".repeat(3000));
+        final Path executable = speaking(dir, "example", hostile, definition());
+
+        final Throwable refusal = startRefusal(dir, executable);
+
+        assertThat(refusal).isInstanceOf(AgentException.class);
+        assertThat(refusal.getMessage())
+                .doesNotContain("\u001b")
+                .doesNotContain("\u0007")
+                .hasSizeLessThan(executable.toString().length() + 700);
+    }
+
+    @Test
+    void aDefinitionNamingAnotherAgentThanTheDescribeIsRefusedWithBoundedText(
+            @org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+        final java.util.Map<String, Object> other = new java.util.HashMap<>(definition());
+        other.put("name", "\u001b[31m" + "y".repeat(3000));
+        final Path executable = speaking(dir, "example", description(AgentProtocol.VERSION), other);
+
+        final Throwable refusal = startRefusal(dir, executable);
+
+        assertThat(refusal).isInstanceOf(AgentException.class);
+        assertThat(refusal.getMessage())
+                .doesNotContain("\u001b")
+                .hasSizeLessThan(executable.toString().length() * 2 + 1200);
+    }
+
+    @Test
+    void anAgentThatDoesNotServeFormatLogGivesItsLinesAsTheyAre(
+            @org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+        // Harm: FunctionNotSupported reached the task log, the follower and the launch for an
+        // agent that never formatted anything.
+        final Path executable = speaking(dir, "example", description(7), definition());
+        final Path log = dir.resolve("raw.log");
+        java.nio.file.Files.writeString(log, "one\ntwo\n");
+        final java.util.List<String> shown = new java.util.ArrayList<>();
+
+        try (var agent = new InstalledAgent(executable, dir.resolve("run"))) {
+            assertThat(agent.format(java.util.List.of("one", "two"))).containsExactly("one", "two");
+            agent.formatLog(log, shown::add);
+        }
+
+        assertThat(shown).containsExactly("one", "two");
+    }
+
+    @Test
+    void anAgentThatDoesNotServeContainerSetupGetsNoFilesAndStarts(
+            @org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+        final Path executable = speaking(dir, "example", description(7), definition());
+
+        try (var agent = new InstalledAgent(executable, dir.resolve("run"))) {
+            assertThat(agent.containerSetup(new SetupContext("t", "api-key", "/w", "", "p", 0)))
+                    .isEmpty();
+        }
+    }
+
+    @Test
+    void aCredentialOfAKindTheAgentDoesNotNameIsRefusedByNameBeforeAnyCall(
+            @org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+        // Harm: a secret of a kind the agent never said it takes was handed to it.
+        final Path executable =
+                speaking(
+                        dir,
+                        "example",
+                        described(7, "definition", "build-command", "container-setup"),
+                        definition());
+
+        try (var agent = new InstalledAgent(executable, dir.resolve("run"))) {
             org.assertj.core.api.Assertions.assertThatThrownBy(
-                            () -> InstalledAgent.handshake(client, Path.of("/agent")))
-                    .isInstanceOf(AgentException.class)
-                    .hasMessageContaining("no agent protocol version")
-                    .hasMessageNotContaining("speaks agent protocol");
+                            () ->
+                                    agent.containerSetup(
+                                            new SetupContext("t", "oauth", "/w", "", "p", 0)))
+                    .isInstanceOf(org.fuin.porelo.wire.adapter.AdapterRefused.class)
+                    .hasMessageContaining("oauth");
+        }
+    }
+
+    @Test
+    void aCredentialItReadsOfAKindTheAgentDoesNotNameIsRefused(
+            @org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+        final Path executable =
+                speaking(
+                        dir,
+                        "example",
+                        described(7, "definition", "build-command", "extract-credential"),
+                        definition(),
+                        java.util.Map.of(
+                                "ExtractCredential",
+                                java.util.Map.of("found", true, "type", "oauth", "secret", "s")));
+
+        try (var agent = new InstalledAgent(executable, dir.resolve("run"))) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> agent.extractCredential(dir))
+                    .isInstanceOf(org.fuin.porelo.wire.adapter.AdapterRefused.class)
+                    .hasMessageContaining("oauth");
         }
     }
 

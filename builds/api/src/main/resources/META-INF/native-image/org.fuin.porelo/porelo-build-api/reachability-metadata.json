@@ -502,10 +502,10 @@
   ],
   "resources": [
     {
-      "glob": "org/fuin/porelo/build/api/org.fuin.porelo.Build2.varlink"
+      "glob": "org/fuin/porelo/build/api/org.fuin.porelo.Build3.varlink"
     },
     {
-      "glob": "org/fuin/porelo/build/api/org.fuin.porelo.Review1.varlink"
+      "glob": "org/fuin/porelo/build/api/org.fuin.porelo.Review2.varlink"
     },
     {
       "glob": "org/fuin/porelo/build/api/review/review-profile-1.schema.json"

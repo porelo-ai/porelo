@@ -15,11 +15,13 @@ import org.fuin.porelo.build.api.ReviewFacts;
 import org.fuin.porelo.gate.review.ForgeAccount;
 import org.fuin.porelo.gate.review.ForgeCredential;
 import org.fuin.porelo.gate.review.ForgePages;
+import org.fuin.porelo.gate.review.ForgeReview;
 import org.fuin.porelo.gate.review.PlaceUnreadable;
 import org.fuin.porelo.gate.review.PullRequestFacts;
 import org.fuin.porelo.gate.review.PullRequestRef;
 import org.fuin.porelo.gate.review.PullRequestState;
 import org.fuin.porelo.gate.review.WriteOutcome;
+import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
@@ -78,8 +80,15 @@ class AdapterForgeReviewTest {
         }
 
         @Override
-        public String post(final ForgeAccess access, final String url, final byte[] document) {
-            calls.add("post " + new String(document, StandardCharsets.UTF_8));
+        public String post(
+                final ForgeAccess access,
+                final String url,
+                final byte[] document,
+                final boolean opens) {
+            calls.add(
+                    "post "
+                            + (opens ? "opens " : "answers ")
+                            + new String(document, StandardCharsets.UTF_8));
             accesses.add(access);
             return (String) next();
         }
@@ -117,9 +126,23 @@ class AdapterForgeReviewTest {
         assertThat(facts.mergeBase()).as("its merge base").isEqualTo("c".repeat(40));
         assertThat(facts.state()).as("its state").isEqualTo(PullRequestState.OPEN);
         assertThat(adapter.accesses)
-                .as("the token lent, the forge's own API")
-                .containsExactly(new ForgeAccess("", TOKEN));
+                .as("the token lent, with its instance's own address as the API")
+                .containsExactly(new ForgeAccess("https://github.com/", TOKEN));
         assertThat(adapter.closed).as("the adapter stopped after the call").isEqualTo(1);
+    }
+
+    @Test
+    void aSelfHostedInstancesTokenReachesTheAdapterWithThatInstancesAddressAsItsApi()
+            throws Exception {
+        adapter.answers.add(FACTS);
+        final PullRequestRef selfHosted =
+                PullRequestRef.of(URI.create("https://forge.self.example:8443/uc/shop/pull/7"));
+
+        review.facts(selfHosted, LENT);
+
+        assertThat(adapter.accesses)
+                .as("never the empty API, which is the forge's public one")
+                .containsExactly(new ForgeAccess("https://forge.self.example:8443/", TOKEN));
     }
 
     @Test
@@ -224,10 +247,10 @@ class AdapterForgeReviewTest {
         adapter.answers.add("9000000001");
 
         final WriteOutcome outcome =
-                review.post(REF, "{\"s\":1}".getBytes(StandardCharsets.UTF_8), LENT);
+                review.post(REF, "{\"s\":1}".getBytes(StandardCharsets.UTF_8), true, LENT);
 
         assertThat(outcome).as("written").isEqualTo(new WriteOutcome.Delivered("9000000001"));
-        assertThat(adapter.calls).as("posted once").containsExactly("post {\"s\":1}");
+        assertThat(adapter.calls).as("posted once").containsExactly("post opens {\"s\":1}");
     }
 
     @Test
@@ -239,16 +262,16 @@ class AdapterForgeReviewTest {
         adapter.answers.add(new IllegalStateException("broke after sending"));
         final byte[] document = "{}".getBytes(StandardCharsets.UTF_8);
 
-        assertThat(review.post(REF, document, LENT))
+        assertThat(review.post(REF, document, true, LENT))
                 .as("a thread the forge does not know")
                 .isEqualTo(new WriteOutcome.Refused("NoSuchThread"));
-        assertThat(review.post(REF, document, LENT))
+        assertThat(review.post(REF, document, true, LENT))
                 .as("a rate limit")
                 .isEqualTo(new WriteOutcome.RateLimited(Duration.ofSeconds(12)));
-        assertThat(review.post(REF, document, LENT))
+        assertThat(review.post(REF, document, true, LENT))
                 .as("sent without an answer")
                 .isEqualTo(new WriteOutcome.OutcomeUnknown());
-        assertThat(review.post(REF, document, LENT))
+        assertThat(review.post(REF, document, true, LENT))
                 .as("a failure that may have gone out")
                 .isEqualTo(new WriteOutcome.OutcomeUnknown());
     }
@@ -256,7 +279,7 @@ class AdapterForgeReviewTest {
     @Test
     void aResolveIsTheContractsAnswerWithTheLentTokenAndAForgeThatCannotKeepsItsThreadOpen() {
         adapter.answers.add("done");
-        adapter.answers.add(new ForgeReviewRefused(ForgeReviewRefused.Reason.RESOLVE_UNSUPPORTED));
+        adapter.answers.add(new FunctionNotSupported("thread-resolve"));
         adapter.answers.add(new ForgeReviewRefused(ForgeReviewRefused.Reason.NO_SUCH_THREAD));
         adapter.answers.add(
                 new ForgeReviewRefused(ForgeReviewRefused.Reason.WRITE_OUTCOME_UNKNOWN));
@@ -279,7 +302,27 @@ class AdapterForgeReviewTest {
                 .isEqualTo(new WriteOutcome.Refused("NoSuchThread"));
         assertThat(adapter.accesses)
                 .as("the token lent for each call")
-                .containsOnly(new ForgeAccess("", TOKEN));
+                .containsOnly(new ForgeAccess("https://github.com/", TOKEN));
+    }
+
+    @Test
+    void aResolveOnAnAdapterThatDoesNotServeThreadResolveIsRefusedAndKeepsTheThreadOpen() {
+        adapter.answers.add(new FunctionNotSupported("fake", "review", "thread-resolve"));
+
+        assertThat(review.resolve(REF, "1834527690", LENT))
+                .as("said as the contract's word, never an unknown outcome that is asked again")
+                .isEqualTo(new WriteOutcome.Refused(ForgeReview.RESOLVE_UNSUPPORTED))
+                .isEqualTo(new WriteOutcome.Refused("ResolveUnsupported"));
+        assertThat(adapter.closed).as("the adapter stopped").isEqualTo(1);
+    }
+
+    @Test
+    void aPostTheAdapterRefusesAsAFunctionItDoesNotServeIsNotInProfileNeverAnUnknownOutcome() {
+        adapter.answers.add(new FunctionNotSupported("comment"));
+
+        assertThat(review.post(REF, "{}".getBytes(StandardCharsets.UTF_8), true, LENT))
+                .as("nothing was sent, so it is refused and not sent again as unknown")
+                .isEqualTo(new WriteOutcome.Refused("NotInProfile"));
     }
 
     @Test
@@ -290,7 +333,7 @@ class AdapterForgeReviewTest {
                             throw new IllegalStateException("not installed");
                         });
 
-        assertThat(none.post(REF, "{}".getBytes(StandardCharsets.UTF_8), LENT))
+        assertThat(none.post(REF, "{}".getBytes(StandardCharsets.UTF_8), true, LENT))
                 .as("never sent")
                 .isEqualTo(new WriteOutcome.Refused("Unreachable"));
     }

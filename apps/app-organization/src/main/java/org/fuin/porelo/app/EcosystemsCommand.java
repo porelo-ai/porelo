@@ -22,9 +22,24 @@ public class EcosystemsCommand extends OrgReading {
                         .map(
                                 each -> {
                                     final Map<String, @Nullable Object> row = new LinkedHashMap<>();
-                                    row.put("name", each.name());
-                                    row.put("path", each.executable().toString());
-                                    row.put("refusal", each.refusal());
+                                    row.put(
+                                            "name",
+                                            org.fuin.porelo.wire.AdapterWords.shown(each.name()));
+                                    row.put(
+                                            "path",
+                                            org.fuin.porelo.wire.AdapterWords.shown(
+                                                    each.executable().toString()));
+                                    row.put(
+                                            "refusal",
+                                            each.refusal() == null
+                                                    ? null
+                                                    : org.fuin.porelo.wire.AdapterWords.shown(
+                                                            each.refusal()));
+                                    // A program's own words, made printable and bounded.
+                                    if (each.description() != null)
+                                        row.putAll(
+                                                org.fuin.porelo.wire.AdapterWords.shownMap(
+                                                        each.description().asMap()));
                                     return row;
                                 })
                         .toList());
@@ -38,6 +53,20 @@ public class EcosystemsCommand extends OrgReading {
                 if (entry instanceof Map<?, ?> plugin) {
                     line(plugin.get("name") + "  " + plugin.get("path"));
                     if (plugin.get("refusal") != null) line("  refused: " + plugin.get("refusal"));
+                    if (plugin.get("services") instanceof java.util.List<?> services) {
+                        for (Object each : services) {
+                            if (each instanceof Map<?, ?> service)
+                                line(
+                                        "  service: "
+                                                + service.get("name")
+                                                + " "
+                                                + service.get("contract")
+                                                + " "
+                                                + service.get("version")
+                                                + " functions: "
+                                                + service.get("functions"));
+                        }
+                    }
                 }
             }
         }

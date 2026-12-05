@@ -107,6 +107,7 @@ public class SetupCommand implements Callable<Integer>, PoreloFactory.ContextAwa
                 "hooks     registered; they only fire for containers carrying Porelo's own annotation");
         daemon(out);
         final boolean vault = vault(out, err);
+        credentials(out);
         out.println();
         final java.util.List<String> missing =
                 MachineReadiness.probesFor(context).stream()
@@ -230,6 +231,63 @@ public class SetupCommand implements Callable<Integer>, PoreloFactory.ContextAwa
         command.setOut(out);
         command.setErr(err);
         return command.execute() == 0;
+    }
+
+    /**
+     * Says, for each installed agent that needs a model provider's credential the vault does not
+     * hold, how to give it one: the agent's own sign-in first, a copy of what it holds here as the
+     * alternative. Neither is run and nobody is asked: a sign-in is a browser's work, and a copy is
+     * not renewed, so both are the person's choice.
+     */
+    private void credentials(final PrintWriter out) {
+        final boolean readable;
+        try {
+            readable = context.readableCredentials().isPresent();
+        } catch (RuntimeException ex) {
+            out.println("credential not checked: the vault cannot be read here");
+            return;
+        }
+        if (!readable) {
+            out.println(
+                    "credential not checked: the vault is locked, so whether it holds what an"
+                            + " installed agent needs cannot be answered; 'porelo vault unlock'");
+            return;
+        }
+        try (var agents = context.agents()) {
+            for (final var agent : agents.all()) {
+                final CredentialChoice choice =
+                        new CredentialChoice(context, null, null, agent.name());
+                final SelectedProvider selection = choice.provider(agent);
+                if (selection == null
+                        || choice.tokenVariable(agent) == null
+                        || choice.held(agent) != null
+                        || choice.refusal() != null) {
+                    continue;
+                }
+                final var declared = agent.definition().provider();
+                final AgentChoice.SignInWays ways =
+                        AgentChoice.SignInWays.of(
+                                agent.name(),
+                                AgentLogin.signsInHere(context, agent.definition()),
+                                AgentChoice.importCommand(
+                                        AgentChoice.found(context, agent),
+                                        selection.name(),
+                                        declared == null ? null : declared.defaultProvider()));
+                out.println(
+                        "credential "
+                                + agent.name()
+                                + " has none for '"
+                                + choice.credentialLabel(agent)
+                                + "'"
+                                + (ways.none()
+                                        ? "; 'porelo vault put "
+                                                + choice.credentialLabel(agent)
+                                                + "'"
+                                        : "; " + ways.say()));
+            }
+        } catch (org.fuin.porelo.agent.api.AgentException ex) {
+            out.println("credential not checked: " + ex.getMessage());
+        }
     }
 
     /**

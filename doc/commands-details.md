@@ -56,8 +56,8 @@ commands named without one.
 
 The other way round, `vault import` with nothing to import offers the agent's own
 login, and `vault unlock` with no vault offers `vault init`, each run as that command on this terminal. At a
-task's start, a credential stored under the agent's name is offered to be moved to its provider's without being
-entered again, and a copy older than the agent's is offered to be refreshed. `porelo vault put NAME`
+task's start, a copy older than the agent's is offered to be refreshed; a credential stored under the agent's
+name answers no provider's need and is not looked for there. `porelo vault put NAME`
 stores a value you already have; `porelo providers` says which names to use.
 
 ### Open and close the vault
@@ -336,11 +336,12 @@ A reapproval keeps what you put beside the copy, such as `projects/NAME/<reposit
 
 #### Run rights and place
 
-`--right NAME` (repeatable), `--read-landed TASK` (repeatable), `--write-as author|review` and
+`--right NAME` (repeatable), `--read-landed TASK` (repeatable) and
 `--place URL|own|push:NAME`: the run's parts and place, checked as the daemon's `Start` checks its `rights`,
-`readLanded`, `writeAs` and `place` ([Running](running.md#the-parts-and-place-of-a-tasks-run)), before anything is
-made. Any `--right` replaces the default rights, `push` and `reply`; `--write-as` is taken only at a pull request:
-at the task's own `author` when absent, at any other `review` when absent, and `author` is refused there (64).
+`readLanded` and `place` ([Running](running.md#the-parts-and-place-of-a-tasks-run)), before anything is
+made. Any `--right` replaces the default rights, `push` and `reply`. A task writes at every pull request as the forge
+instance's account; no option names another, and `--write-as`, like `--role` and `--reads`, is refused as an unknown
+option (64).
 `URL` is a pull request's https address, `own` the pull request from the task's own branch, `push:NAME` a gate push,
 the task's own by default and another task's waiting one, which names its rights, by its name. `push:NAME@COMMIT`
 takes another task's waiting push only while its head is that full commit (40 or 64 lower-case hex digits), and is
@@ -371,8 +372,8 @@ frozen head, "mode": "SHELL", "noAgent": true}` (CONTAINER as `porelo task list`
 attach`, `stop` and `remove` take as given), and what the start says goes to standard error; `--json` is refused
 without `--detach`.
 
-A refusal is printed by its name: exit code 64 for what was typed (a right, account or
-place of another shape, a pull request for a task without a gate, `--write-as` at no pull request), and for a
+A refusal is printed by its name: exit code 64 for what was typed (a right or
+place of another shape, a pull request for a task without a gate), and for a
 broken start rule, as "porelo: StartRuleBroken: <rule> (<detail>)", with "nothing was created";
 
 69 for what is unavailable here (`UnknownForge`,
@@ -670,8 +671,7 @@ A task started before the machine restarted cannot come back; `task attach` on i
 its workspace to `./recovered` (`recovered-2` … where that is taken), and then to remove the task, no by default.
 Where clearing stops, `clear` offers to stop the tasks that run with a token from the vault, and then to clear what
 only `--force` clears, naming it, no by default; `vault remove` of a token only its service can revoke offers to forget
-it here all the same, no by default; `credentials forget` offers to remove the secret it leaves in the vault, as
-`vault remove` does.
+it here all the same, no by default; `credentials forget` offers to remove the secret it leaves in the vault.
 
 A missing secret is asked and stored where a refusal named `porelo vault put`: `credentials check` asks an ssh key's
 path, or has `vault put` ask a token without echo, then checks again; `vault login` of an agent with no login of its
@@ -1072,7 +1072,7 @@ A refusal by the forge (401, 403, 404), an incomplete listing or an unreachable 
 
 `porelo host forge-token [--if-forge]`
 
-Mints this person's forge token on the host through `sudo -n /usr/sbin/porelo-host forge issue-token` (both programs checked as root's alone, with `sudo` resolved from fixed system directories), reads the token from its stdout, and stores it in this account's vault under `<forge>.person` from `/etc/porelo-host/forge.conf`. Verifies the vault opens before rotating the token, prompting only when shut and at a terminal.
+Mints this person's forge token on the host through `sudo -n /usr/sbin/porelo-host forge issue-token` (both programs checked as root's alone, with `sudo` resolved from fixed system directories), reads the token from its stdout, and stores it in this account's vault as a credential held by the person at the forge's instance (`forgejo` at `http://127.0.0.1:<git_port>/`, both from `/etc/porelo-host/forge.conf`), replacing the record that already answers that need and else declaring `host-<forge>-person`. Verifies the vault opens before rotating the token, prompting only when shut and at a terminal.
 
 A missing vault refuses with 69 naming `porelo vault init`; a shut vault exits 77, a shut passphrase vault without a terminal (or still shut after the prompt) naming `porelo vault unlock` and a shut share-only host vault naming `porelo host unlock <host>`. A failed `sudo -n` refuses with 69 naming the sudo rule, and a non-zero answer from `porelo-host` is passed on with its words, redacting any token. `--if-forge` does nothing when the host runs no forge.
 
@@ -1080,11 +1080,11 @@ A missing vault refuses with 69 naming `porelo vault init`; a shut vault exits 7
 
 `porelo host push <project> [<repository>...]`
 
-Also offered by the window through Tasks1 `PushToCentral`, with repository stages, separate pushed/up-to-date results and typed refusals; the daemon never prompts and MCP never offers it. Pushes each approved local `main` to central with a plain `main:main` push, in the person's account. Reads `<forge>.central` from the person's vault, with `<forge>` from root's `/etc/porelo-host/forge.conf`; never asks for a token on stdin.
+Also offered by the window through Tasks1 `PushToCentral`, with repository stages, separate pushed/up-to-date results and typed refusals; the daemon never prompts and MCP never offers it. Pushes each approved local `main` to central with a plain `main:main` push, in the person's account. Finds the person's token for pushing at the central by the selected repositories' central addresses, as a git credential is found, and reads it from the person's vault; never asks for a token on stdin.
 
-A missing entry refuses with 69 and names `porelo vault put <forge>.central`. Refuses missing entries in readable vaults and non-interactively shut vaults before any program runs. Interactive prompts wait until configuration checks pass and keep the passphrase for this command only. Device-only vaults name device unlock. Argument files are never expanded. Reads the person's private `$XDG_CONFIG_HOME/porelo-host/push/<project>.conf`; omitted repository names select all in configuration order.
+A missing credential refuses with 69 and names the need and the `porelo credentials declare` command that stores it. Refuses missing entries in readable vaults and non-interactively shut vaults before any program runs. Interactive prompts wait until configuration checks pass and keep the passphrase for this command only. Device-only vaults name device unlock. Argument files are never expanded. Reads the person's private `$XDG_CONFIG_HOME/porelo-host/push/<project>.conf`; omitted repository names select all in configuration order.
 
-Refreshes `<forge>.person` through the checked host token issuer in cwd `/` with only `PATH=/usr/sbin:/usr/bin` and `LC_ALL=C`, with no person argument; if saving the freshly issued token fails, warns and uses it for this transfer. Stops at the first failure. A non-fast-forward rejection brings central's missing commits to local `central/main`, names repositories not attempted, and requires a task merge and approval before retrying.
+Refreshes the person's credential at the host's forge through the checked host token issuer in cwd `/` with only `PATH=/usr/sbin:/usr/bin` and `LC_ALL=C`, with no person argument; if saving the freshly issued token fails, warns and uses it for this transfer. Stops at the first failure. A non-fast-forward rejection brings central's missing commits to local `central/main`, names repositories not attempted, and requires a task merge and approval before retrying.
 
 Neither `main` is forced.
 
@@ -1137,10 +1137,10 @@ Credentials, and the broker that lets a task use one without holding it. See
 | `porelo vault login [AGENT]` | Runs the agent's own login in a throwaway container and stores the result. An agent whose `login.flow` is `loopback` is refused over SSH, before anything is built or the vault asked, since the redirect would land on this machine; a refusal elsewhere never names this login for it. Ctrl-] ends the login from its terminal whatever the agent does with Ctrl-C; a cancelled login stores nothing, removes its container and exits 130. |
 | `porelo vault renew NAME` | Marks a sign-in due; the next task's first request renews it on the host. A running task keeps its token until it ends. |
 | `porelo vault import [AGENT] [--provider NAME]` | Copies a credential the agent already holds on this host, with `--provider` the sign-in for that provider, stored under its name. |
-| `porelo vault put NAME` | Stores a value from standard input under the provider's name, and says what reads it: a declaration, or a project's `builds.credential` or `credentials:`; for a name nothing asks for yet, what may. |
+| `porelo vault put NAME [--type KIND]` | Stores a value from standard input; for a provider's name as that provider's record of the kind (`api-key` unless said), beside any other kind of it, and says what reads it: a declaration, or the credential that reads a project's builds, or `credentials:`; for a name nothing asks for yet, what may. |
 | `porelo vault authorize NAME` | Grants an OAuth authorization once in any browser and keeps it. |
 | `porelo vault list` | Lists the names held. Never the values. |
-| `porelo vault remove NAME [--without-revoking]` | Removes an entry, revoking a granted authorization first. If revoking fails, the entry is kept unless `--without-revoking`. |
+| `porelo vault remove NAME [--without-revoking]` | Removes an entry, or every credential record of a provider with the secrets they bind, revoking a granted authorization first. If revoking fails, the entry is kept unless `--without-revoking`. |
 | `porelo vault unlock` | Caches a passphrase in the kernel's user keyring, with `--for` optional; `--passphrase-stdin` takes a line. `--share-stdin` takes 32 binary bytes; a share-only vault's share goes into the daemon's locked memory until lock or exit. |
 | `porelo vault lock` | Drops the cached passphrase and share. |
 | `porelo vault status [--json]` | Says whether the vault is open, shut or not there, by its exit code: 0, 3 or 4. |
@@ -1151,8 +1151,8 @@ Credentials, and the broker that lets a task use one without holding it. See
 | `porelo vault serve` | The credential proxy a task's requests go through. Started per task. |
 | `porelo vault relay` | Forwards a port in a task's namespace to the proxy's socket. Started per task. |
 | `porelo vault repositories` | The broker a task reads its project's package repositories with a credential through: `GET` and `HEAD` under each declared prefix, the vault's credential added. Started per task. |
-| `porelo vault agent` | An ssh-agent that signs with a key from the vault, for a command on the host. No task is given one. |
-| `porelo vault credential` | git's credential helper. Run by git. `--for <url>` answers an https address with the token Porelo would lend for it ([A program reading a private repository](credentials.md#a-program-reading-a-private-repository)). |
+| `porelo vault agent --for URL` | An ssh-agent that signs with the one key git needs for that repository (the instance, `git`, the person), for the command it serves. No task is given one. |
+| `porelo vault credential` | git's credential helper. Run by git. `--for <url>` states git's need at an https address, or at an http address on the loopback, and answers it with the credential declared for it ([A program reading a private repository](credentials.md#a-program-reading-a-private-repository)); `--entry <name>` reads a plain vault entry that is no forge credential and refuses a credential's or an old forge name, naming `--for`. |
 
 ### Authorization entry kinds
 
@@ -1446,27 +1446,19 @@ A pending ref outlives the container, but does not keep that credential alive.
 
 ## forge
 
-The forge instances this machine reads pull requests from, one per host, kept in `forges.yml` in the configuration
-directory beside `credentials.yml` (`$XDG_CONFIG_HOME/porelo/forges.yml`). Each names the installed forge adapter that
-reads it and how its comments are read before a run sees them: `extended`, every comment through the message filter's
-inbound check, or `trusted`, the format and size checks alone. A pull request's address is matched to its instance by
-its host alone, and read with the vault entry `git.token.<host>`, never the plain `git.token`. Only this account
-changes the file, here or through the daemon's `ForgeSet`; no task reaches either.
+Installed adapters describe the services and functions they serve, the credential kinds they take, and their
+git addresses. The project file names the instances used for git and reviews; `reviews.comments` chooses
+`extended` (the default, with the message filter's inbound check) or `trusted` (format and size checks).
 
 | Command | What it does |
 |---|---|
-| `porelo forge add HOST --adapter NAME` | Adds an instance, or changes its adapter. Its comments are then read `extended`, also where they were trusted. An adapter not installed, or a host that is not a DNS name, is exit 2 and changes nothing. |
-| `porelo forge comments HOST extended\|trusted` | Sets how a known instance's comments are read. |
-| `porelo forge list [--json]` | Lists the instances and the adapters installed. `--json` answers as the daemon's `Forges`: `{"forges": [{"host", "adapter", "comments"}], "adapters"}`, a record that cannot be read with `unreadable` in place of `comments`. |
+| `porelo forge list [--json]` | Lists installed adapter descriptions, including Porelo's built-in `git`, and each refused adapter with its refusal. JSON has an `adapters` list; each row carries `adapter`, `builtIn`, `description` and, when refused, `refused`. |
 
-A record is read `trusted` only when it says so and the file is this account's alone. A file another account owns,
-a symbolic link, or one the group or others may write has every record read `extended`, and `porelo doctor` says so
-under `forges`. A record that cannot be read - a host that is not a DNS name, a word that is not an adapter's name, a
-reading that is neither - is listed with why and read `extended`, and the others stand; `porelo forge add` for its
-host replaces it.
+The daemon's `Adapters` query also lists the instances readable project files name per service. A review instance
+has `comments: EXTENDED` or `TRUSTED` and the projects using that policy. Different policies at one address are
+listed separately. Descriptions and project instances are readable with the vault shut.
 
-A file that cannot be read as a whole is exit 70 here, and no pull request's review starts until it
-is mended.
+See [git and review instances](project-file-details.md#git-and-review-instances) for configuration.
 
 ## review
 
@@ -1484,11 +1476,11 @@ Each point is an open thread whose last item is not the asking side's: at a gate
 
 Exits 0 with the answer; 64 for no place, two places, `--pull-request` or `--own-pull-request` without `--task`, with nothing on standard output; 69 for a typed refusal, printed as `{"refused": NAME, ...its fields}`; 70 when anything else cannot be read. For a pull request, named by its https address with `--task`, the task whose run asks: `OPEN`, `MERGED` with its merge commit and the branch it went onto, or `CLOSED`, read whole through its forge's adapter at each call;
 
-a point is an open thread whose last item is not the account the task's side writes as, and a thread the forge marks resolved is no point; `held` counts the task's undecided items there, and `complete` is false with `RateLimited`, `PagePartial`, `PageRefused` or `Unreachable` for a short read, `JournalUnreadable` when the findings cannot be counted and `TimeMissing` for a merged or closed one while the forge answers no time for it;
+a point is an open thread whose last item is not the task's side's own (at a pull request, the instance's account), and a thread the forge marks resolved is no point; `held` counts the task's undecided items there, and `complete` is false with `RateLimited`, `PagePartial`, `PageRefused` or `Unreachable` for a short read, `JournalUnreadable` when the findings cannot be counted and `TimeMissing` for a merged or closed one while the forge answers no time for it;
 
 an open one needs none.
 
-A host that is no forge of this machine is refused as `UnknownForge`, an address the forge does not know as `NoSuchPullRequest`, a head the task's gate never forwarded as `HeadNotInGate` with the head, a forge without a callable adapter or token as `PlaceUnreadable` (`ForgeAdapterMissing`, `MissingForgeToken`); `--pull-request` that is not an https address exits 64. `--own-pull-request` finds the pull request open at the forge from the branch the task's start recorded, as a start at it does, and answers as `--pull-request` with its address would; none open is refused as `NoPullRequest` naming the branch.
+A host that is no forge of this machine is refused as `UnknownForge`, an address the forge does not know as `NoSuchPullRequest`, a head the task's gate never forwarded as `HeadNotInGate` with the head, a forge without a callable adapter or token as `PlaceUnreadable` (`ForgeAdapterMissing`, `MissingForgeToken`); `--pull-request` that is not an https address exits 64. `--own-pull-request` finds the pull request open at the forge from the branch the task's start recorded, as a start at it does, and answers as `--pull-request` with its address would; none open is refused as `NoPullRequest` naming the branch. An answer at another repository than the project's, though at the same instance, is refused as `Unreachable` and no credential is asked for it. A pull request's head is fetched with the git fetch credential of the repository's instance, never with the review token; with none, the pin is refused as `MissingForgeToken` in the words of the need.
 
 Tasks1 `ReviewOpen` answers the same over the daemon's socket, for the owner account alone: a task's MCP
 socket is never offered it. Every time is UTC, RFC 3339, in whole seconds. The gate keeps when it took a
@@ -1513,12 +1505,29 @@ Which secret a destination uses, and where it lives. Nothing here prints a value
 
 | Command | What it does |
 |---|---|
-| `porelo credentials list` | Lists the credentials this machine connects out with. |
-| `porelo credentials declare MATCH --kind=KIND` | Records a destination's credential: `--vault`, `--file`, `--env` or `--agent`. |
+| `porelo credentials list` | Lists the credentials this machine connects out with, one line each (`robin at github https://github.com/ (token)`) with whether the instance confirmed the account. |
+| `porelo credentials declare --id ID --instance ADAPTER@ADDRESS[/PATH] [--service S[:F,...]] --holder KIND[:IDENTITY] [--account LOGIN] --kind K [--parameter NAME=VALUE]... [--source vault\|file\|environment\|agent] [--location L] [--json]` | Records a credential and, for `vault`, stores its secret, read on standard input and never from the command line. The instance is asked whose it is first: a different login is refused and nothing is stored; where it cannot say, the record is `not confirmed`. A second credential for one need is refused naming both ids. |
+| `porelo credentials sign-in --instance ADAPTER@ADDRESS[/PATH] [--id ID] [--account LOGIN]` | Signs you in at a forge instance with the grant its adapter names (a code to type in any browser, or a browser that comes back to this machine) and stores the token as a credential of yours, confirmed by the instance's own answer to whose it is. Without `--id` the credential is named `<login>-<host>`, numbered where that would repeat. The last line names the id, the login and whether the account is confirmed. The token is never printed. |
 | `porelo credentials check URL [--no-connect]` | Says which credential a URL would use and, for git, reads the URL with it as a start does: a refused key, a missing repository or a host out of reach is named with its fix. `--no-connect` only says what would be used. |
-| `porelo credentials forget MATCH` | Forgets a record. The value is left alone. |
+| `porelo credentials forget ID` | Forgets a record. The value is left alone. |
 | `porelo credentials keys` | Lists file keys and public SSH agent identities, with their fingerprints and sources. |
 | `porelo credentials try-push URL --repository PATH --refspec SOURCE:refs/heads/BRANCH` | Tries only `--agent --key FINGERPRINT` or `--file PATH` with `git push --dry-run`; saves no credential and publishes no work. |
+
+### credentials sign-in
+
+`porelo credentials sign-in --instance ADAPTER@ADDRESS [--id ID] [--account LOGIN]` runs the grant the instance's
+adapter names, in the same way `vault authorize` runs a provider's, and keeps the token as a credential. See
+[A credential made by signing in](credentials-details.md#a-credential-made-by-signing-in) for what is stored.
+
+- **Exit codes:** 0 when the credential is stored; 1 when the grant ends without a token (denied, expired,
+  unreachable); 64 for an `--id` that is no id; 65 when Porelo refuses it before or after the grant (no adapter of
+  that name, an adapter that serves no `sign-in`, no client id set for the instance, a shut vault, another
+  credential answering the same need, an account that differs from `--account`, an instance that does not say whose
+  the token is); 70 when the token was granted and could not be kept; 130 when interrupted. Whenever it exits
+  non-zero, nothing is stored.
+- **`--account`** names the login the sign-in must be made as; a different one is refused.
+- **Last line:** `signed in  <id>  <login>  confirmed`.
+- **Nothing is stored in the terminal's output:** no line carries the token, the refresh token or the device code.
 
 ### credentials trust-host
 
@@ -1878,9 +1887,9 @@ It must be one commit adding only the previously absent `people/<login>.card`, s
 
 An Organization Admin adds a project with its first admin, who becomes a member; removes it; or names another first admin. With `--create-repository`, where you name yourself, the project's repository is created in the same step. It is two steps and not atomic: if the forge refuses, the project stands, the refusal says so, and the same `--id` finishes it.
 
-The answer then adds `address`. Without `--review`, the first file says `review: optional` with at most one unlocked Project Admin; with two or more it keeps the default `required`. An explicit `--review` is written as given. On creation with `required` and fewer than two unlocked admins, the answer adds `note` and the text explains that a merge waits for a second admin's approval; `porelo project review PROJECT optional` shows the entry an admin writes and commits signed.
+The answer then adds `address`. Without `--review`, the first file leaves review unset, which means `optional` regardless of the number of admins. An explicit `--review` is written as given. On creation with `required` and fewer than two unlocked admins, the answer adds `note` and the text explains that a merge waits for a second admin's approval; `porelo project review PROJECT optional` shows the entry an admin writes and commits signed.
 
-A partial retry keeps the first commit's review choice even if membership changes; a completed retry answers its receipt without inferring review from ignored options. Use `project show` for current review.
+A completed retry answers its receipt without inferring review from ignored options. Use `project show` for current review.
 
 ### org host refresh
 
@@ -1888,7 +1897,7 @@ A partial retry keeps the first commit's review choice even if membership change
 
 Hands the organization's forge token to `/usr/sbin/porelo-host org refresh` over direct root SSH, as root without `SUDO_USER` on the host, so the organization operator's key must be in root's `authorized_keys` there, at the address and port of the host's accepted card, trusting its host key alone. The token goes on standard input. A missing host, card, key or token, or a shut vault, refuses before SSH.
 
-Find the token by its HTTPS credential declaration, otherwise by the forge's vault entry. If fetching the organization would put that token in a process environment, refresh refuses and names the vault declaration to use. `--json` answers only `handedOver` and `answer`: the host's safe status object on success, otherwise `false` and `null`; diagnostics go to stderr.
+The token is the organization owner's admin token: the credential declared for git's `admin` function at the organization's instance; with none, refresh exits 69 naming the `porelo credentials declare` line. If fetching the organization would put that token in a process environment, refresh refuses and names the vault declaration to use. `--json` answers only `handedOver` and `answer`: the host's safe status object on success, otherwise `false` and `null`; diagnostics go to stderr.
 
 Host exits 64 (input), 65 (refused state), 69 (dependency) and 73 (file operation) keep their codes; a host without that program (127) or where it cannot run (126) is 69, naming the program and the porelo-host collection (0.5.13 or later) that installs it. A host refusing a caller that is not root (77) and SSH failure are 69; an unexpected exit or invalid answer is 70.
 
@@ -1989,9 +1998,9 @@ Malformed audience metadata refuses without printing its content. An empty recor
 
 ### talk join
 
-`porelo talk join PROJECT PERSON [--reset] [--into-vault ENTRY] [--display NAME]`
+`porelo talk join PROJECT PERSON [--reset] [--into-vault ID] [--display NAME]`
 
-Makes a person an account in the project's conversation and shows the login once. `--reset` sets a new password. `--into-vault` keeps the person's access token in the vault under `ENTRY` instead and shows no password, for an agent whose output is its transcript; it refuses before making the account when there is no open vault, and its line names the room's id. `--display` is the name the conversation shows for the person, which others address them by; the transport checks it, and one starting with `-` is refused. `PERSON` is a login, `[a-z][a-z0-9-]{0,31}`, or refused before any transport runs, as it is by `talk remove`.
+Makes a person an account in the project's conversation and shows the login once. `--reset` sets a new password. `--into-vault` keeps the person's access token in the vault as the credential `ID`, at the conversation's homeserver with the functions `read` and `send` and the invited account as its confirmed account, and shows no password, for an agent whose output is its transcript; it refuses before making the account when `ID` is no credential id, when the homeserver is none a credential can name or when there is no open vault, and its line names the room's id. `--display` is the name the conversation shows for the person, which others address them by; the transport checks it, and one starting with `-` is refused. `PERSON` is a login, `[a-z][a-z0-9-]{0,31}`, or refused before any transport runs, as it is by `talk remove`.
 
 A message is never edited. Read it before you release it. A message released despite the filter is
 recorded as such, and the receiving peer may refuse it again.
@@ -2240,11 +2249,9 @@ A Project Admin changes the address of a project that is opened, or files again 
 |---|
 | `porelo project init CHECKOUT [--name NAME] [--json] [--project PROJECT [--yes]] [--central ADDRESS] [--upstream ADDRESS] [--review required\|optional]` |
 
-Reads a checkout through installed ecosystem adapters and prints a `project.yml` draft without changing the checkout or saving the proposal. Sources accompany each finding. Disagreements are left out, unknown and unplaced settings remain visible, and credentials are named only by ID with a `vault put` command.
+Reads a checkout through installed ecosystem adapters and prints a `project.yml` draft without changing the checkout or saving the proposal. Sources accompany each finding. Disagreements are left out, unknown and unplaced settings remain visible, and the credentials a build tool's settings hold are offered, never named by a bare id.
 
-At a terminal and without `--json`, each credential the draft names and the vault does not hold yet is then offered once (`[y/N]`): accepted, `porelo vault put <id>`, or the declared credential's own store command, runs on that terminal and reads the value without echo, so the value is in no draft, answer, line or argument;
-
-an ssh key is asked for by its path (`--from-file`).
+At a terminal and without `--json`, each credential an adapter offers from the tool's settings is offered once (`[y/N, or another id]`) with the file and line that hold it and whose credential it is (yours); an answer that is no credential id is said and asked again. A plain secret is asked of the adapter after the answer and written to the vault at once; one the tool keeps encrypted or in the environment is typed by the command that stores the record. The secret is in no draft, answer, line or argument. A credential the adapter cannot offer, or whose address only the checkout names, is listed with its reason.
 
 A locked vault is said and nothing is offered; a declined offer stores nothing and is asked again on the next proposal. A user or token in origin is refused and omitted. A project on a host names its own forge with `--upstream`, where a task reads the repository, and the checkout's address becomes `central`, where the host takes it from.
 
@@ -2302,7 +2309,7 @@ Answers as the first form, with `checkout`, and `checkout_moved` when the checko
 
 Run by a host at each follow, with no network, home, vault or person. Reads `project.yml` in a copy of the project's repository, bare or not and owned by anyone, at `main`, and judges its newest change against the keys in `FILE`, the project's admins in allowed signers format, judged by day: a `valid-after` or `valid-before` holding a time of day is usage, 64.
 
-An address holding a web user, a password or a query is refused, 65, and not repeated. Answers `project`, `revision`, `project_review`, and `repositories`, each name with `review`, `upstream` and `central`, in the order written. A repository's `review` left out is the project's; the project's left out is `required`. A file not signed by a signer, or one that does not read, is `refused-state`, exit 65, naming why; a bad `--signers` is `usage`, exit 64.
+An address holding a web user, a password or a query is refused, 65, and not repeated. Answers `project`, `revision`, `project_review`, and `repositories`, each name with `review`, `upstream` and `central`, in the order written. A repository's `review` left out is the project's; the project's left out is `optional`. A file not signed by a signer, or one that does not read, is `refused-state`, exit 65, naming why; a bad `--signers` is `usage`, exit 64.
 
 Nothing is written but a scratch directory under the temporary directory.
 
@@ -2312,7 +2319,7 @@ Nothing is written but a scratch directory under the temporary directory.
 |---|
 | `porelo project create-repository PROJECT [--review required\|optional]` |
 
-A Project Admin creates the project's repository on the organization's forge, private and empty, with your token, signs its first `project.yml` and files its address, all in this one command. The Organization Admin role grants no right here. A run stopped anywhere is answered again under the same `--id`. The answer adds `address`. Without `--review`, the first file says `review: optional` with at most one unlocked Project Admin; with two or more it keeps the default `required`.
+A Project Admin creates the project's repository on the organization's forge, private and empty, with the organization owner's admin token (git's `admin` function; with none declared it refuses naming the `porelo credentials declare` line), signs its first `project.yml` and files its address, all in this one command. The Organization Admin role grants no right here. A run stopped anywhere is answered again under the same `--id`. The answer adds `address`. Without `--review`, the first file leaves review unset, which means `optional` regardless of the number of admins.
 
 An explicit `--review` is written as given. On creation with `required` and fewer than two unlocked admins, the answer adds `note` and the text explains that a merge waits for a second admin's approval; `porelo project review PROJECT optional` shows the entry an admin writes and commits signed. A partial retry keeps the first commit's review choice even if membership changes; a completed retry answers its receipt without inferring review from ignored options.
 
@@ -2322,7 +2329,7 @@ Use `project show` for current review. 77 when the vault is shut and may hold th
 
 `porelo project show PROJECT [--json] [--refresh]`
 
-Answers a project for its members, `not-allowed` for anyone else, or one registered on this machine alone or `default`, from Porelo's settings, its organization fields `null`. Before a project repository is filed, `repositories` has `state` `not-opened` with `names` empty. A stale organization read has `state` `cannot-say` with `names` empty. With a filed repository and a fresh read, `repositories` adds `file_signer`, the login of the admin whose signature makes the file read, `null` while it stands refused: an interface warns before removing, locking or demoting that person, as the file then stands refused until another admin runs `project sign`. `repositories.review` and each of `repositories.names[].review` say what the file sets, `required` or `optional`.
+Answers a project for its members, `not-allowed` for anyone else, or one registered on this machine alone or `default`, from Porelo's settings, its organization fields `null`. Before a project repository is filed, `repositories` has `state` `not-opened` with `names` empty. A stale organization read has `state` `cannot-say` with `names` empty. With a filed repository and a fresh read, `repositories` adds `file_signer`, the login of the admin whose signature makes the file read, `null` while it stands refused: an interface warns before removing, locking or demoting that person, as the file then stands refused until another admin runs `project sign`. `repositories.review` and each of `repositories.names[].review` say the effective setting, `required` or `optional`; an omitted project review is `optional`.
 
 For an organization project with fewer than two unlocked admins, each `required` review gains `review_waits: "no second admin"` beside it, and the text says in one line, for the whole project or naming the repositories concerned, that this setting cannot be met, so no merge there can be approved, with the `project review` command that changes it.
 
@@ -2378,6 +2385,13 @@ Makes this account ready. Each step runs only if needed, so running it again is 
 - starts the daemon (`systemctl --user enable --now porelod`), or says what to run instead;
 
 - creates the vault, **only at a terminal**, since a person must type the passphrase.
+
+- says, for each installed agent that needs a model provider's credential the vault does not hold, how to give
+  it one: `porelo vault login AGENT` first, which signs the agent in inside a throwaway container and which Porelo
+  renews, and `porelo vault import AGENT` second, as the alternative where the agent is already signed in on this
+  machine, a copy nothing renews. Neither is run and nothing is asked. A start refused for the same want says the
+  same two commands in the same order, and the daemon's answer to a start check carries them whole as
+  `loginCommand` and `importCommand`.
 
 It ends by saying whether the account is ready. `--hooks-only` registers only the hooks;
 `--uninstall` removes them.

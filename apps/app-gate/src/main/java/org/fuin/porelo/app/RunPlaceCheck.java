@@ -2,7 +2,6 @@ package org.fuin.porelo.app;
 
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -12,10 +11,10 @@ import java.util.function.Supplier;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectReader;
 import org.fuin.porelo.core.project.Repository;
-import org.fuin.porelo.gate.review.ForgeFileUnreadable;
 import org.fuin.porelo.gate.review.ForgeInstance;
 import org.fuin.porelo.gate.review.PlaceUnreadable;
 import org.fuin.porelo.gate.review.PullRequestRef;
+import org.fuin.porelo.gate.review.ReviewNeed;
 import org.fuin.porelo.gate.review.TaskParts;
 import org.fuin.porelo.wire.varlink.TasksContract;
 import org.jspecify.annotations.Nullable;
@@ -232,9 +231,11 @@ public final class RunPlaceCheck {
          *
          * @param url The pull request's address.
          * @return The instance, or empty when this machine knows no forge of that host.
-         * @throws ForgeFileUnreadable When the machine's forge file cannot be read.
+         * @throws PlaceUnreadable When the review instance cannot be resolved.
          */
-        Optional<ForgeInstance> of(URI url) throws ForgeFileUnreadable;
+        Optional<ForgeInstance> of(
+                URI url, org.fuin.porelo.core.project.@Nullable ServiceInstance named)
+                throws PlaceUnreadable;
 
         /**
          * Whether a forge adapter of that name is installed.
@@ -247,10 +248,10 @@ public final class RunPlaceCheck {
         /**
          * Whether the vault holds an entry, asked of its names alone.
          *
-         * @param entry The entry's name.
+         * @param need The complete review need and project credential choice.
          * @return Whether it holds it, or empty when the vault cannot tell, being shut.
          */
-        Optional<Boolean> holds(String entry);
+        Optional<Boolean> holds(ReviewNeed need) throws PlaceUnreadable;
 
         /**
          * Returns this machine's forges, adapters and vault.
@@ -259,12 +260,14 @@ public final class RunPlaceCheck {
          * @return Them.
          */
         static Forges of(final PoreloContext context) {
-            final ForgeInstanceFile file = ForgeInstanceFile.of(context);
             final ForgeAdapters adapters = ForgeAdapters.of(context);
             return new Forges() {
                 @Override
-                public Optional<ForgeInstance> of(final URI url) throws ForgeFileUnreadable {
-                    return file.of(url);
+                public Optional<ForgeInstance> of(
+                        final URI url,
+                        final org.fuin.porelo.core.project.@Nullable ServiceInstance named)
+                        throws PlaceUnreadable {
+                    return Optional.of(PullRequestPlaces.instance(context, url, named));
                 }
 
                 @Override
@@ -273,8 +276,13 @@ public final class RunPlaceCheck {
                 }
 
                 @Override
-                public Optional<Boolean> holds(final String entry) {
-                    return context.readableCredentials().map(held -> held.containsKey(entry));
+                public Optional<Boolean> holds(final ReviewNeed need) throws PlaceUnreadable {
+                    // Whether a credential answers the need is in the records, read with the
+                    // vault shut: none or two are refused by name before the vault is blamed.
+                    MachineTaskRights.answered(context, need);
+                    return context.opener().isEmpty() && context.vault().exists()
+                            ? Optional.empty()
+                            : Optional.of(MachineTaskRights.lend(context, need) != null);
                 }
             };
         }
@@ -288,7 +296,7 @@ public final class RunPlaceCheck {
     public interface PullRequestStarts {
 
         /** Told nothing: no run's start is plugged in yet. */
-        PullRequestStarts NONE = (task, place, ref) -> {};
+        PullRequestStarts NONE = (project, task, place, ref, instance) -> {};
 
         /**
          * Hears of a start at a pull request.
@@ -298,7 +306,12 @@ public final class RunPlaceCheck {
          * @param ref The pull request.
          * @throws Refused When the start refuses it, such as {@code NoSuchPullRequest}.
          */
-        void checked(String task, RunPlace place, PullRequestRef ref);
+        void checked(
+                Project project,
+                String task,
+                RunPlace place,
+                PullRequestRef ref,
+                ForgeInstance instance);
     }
 
     /**
@@ -310,10 +323,6 @@ public final class RunPlaceCheck {
      * gate, a gate push other than its own is another task's work too, taken only where it waits at
      * the gate of the task's own project. Porelo's own start rules are held against the parts that
      * follow, before the forge of the place is asked and before anything is made.
-     *
-     * <p>At another task's pull request a task writes under the starting person's own account:
-     * {@code author} there, named or kept by a task brought back, is refused as {@code
-     * InvalidParameter} naming {@code writeAs}.
      *
      * <p>Every refusal stands whether the task runs or not: a task that stops before its launch
      * looks would otherwise start with parts or at a place it was refused.
@@ -347,34 +356,17 @@ public final class RunPlaceCheck {
             final Supplier<@Nullable String> branch,
             final Supplier<@Nullable TaskParts> recorded) {
         final boolean gated = asked.gated();
-        if (asked.writeAs() != null
-                && !(place instanceof Place.PullRequest || place instanceof Place.OwnPullRequest)) {
-            throw new Refused(
-                    Refusal.invalid(
-                            "writeAs", "an account to write as is taken at a pull request"));
-        }
         if (place instanceof Place.PullRequest(String url)) {
             final PullRequestRef ref = pullRequest(url, gated);
             // Of the task's own project, before any token is lent for it or anything is fetched.
-            ofTheProject(projectFile, ref);
-            final boolean anothers =
-                    !ownPullRequestIs(projectFile, repository, ref, branch, recorded);
+            final Project project = readProject(projectFile);
+            ofTheProject(project, ref);
+            final boolean anothers = !ownPullRequestIs(project, repository, ref, branch, recorded);
             final TaskParts parts = anothers ? anothersWork(asked, recorded) : asked.atOwnWork();
-            if (anothers && parts.writesAsOpener()) {
-                // Named, or kept by a task brought back: before any entry is asked or lent for it.
-                throw new Refused(
-                        Refusal.invalid(
-                                "writeAs",
-                                "at a pull request not open from the task's branch, a task writes"
-                                        + " under the starting person's own account, review"));
-            }
             keeps(parts, addedCredentials, clearance);
             final RunPlace at = RunPlace.atPullRequest(parts, task, url);
-            forge(ref.url(), ref.forge());
-            if (parts.writesAsOpener()) {
-                author(projectFile, ref);
-            }
-            starts.checked(task, at, ref);
+            final ForgeInstance instance = forge(ref.url(), ref.forge(), project.reviews());
+            starts.checked(project, task, at, ref, instance);
             return new StartParts(asked, parts, at);
         }
         if (gated
@@ -491,14 +483,14 @@ public final class RunPlaceCheck {
      * file does not read or whose branch cannot be settled, as {@code PlaceUnreadable}.
      */
     private boolean ownPullRequestIs(
-            final Path projectFile,
+            final Project project,
             final @Nullable String repository,
             final PullRequestRef ref,
             final Supplier<@Nullable String> branch,
             final Supplier<@Nullable TaskParts> recorded) {
         final @Nullable String upstream;
         try {
-            upstream = upstream(ProjectReader.read(projectFile), repository);
+            upstream = upstream(project, repository);
         } catch (RuntimeException ex) {
             // Never taken as its own work, whose defaults hold the project's services and push.
             throw new Refused(
@@ -508,7 +500,7 @@ public final class RunPlaceCheck {
                                     + ref.url()
                                     + " is this task's own work cannot be told"));
         }
-        if (upstream == null || !within(upstream, ref)) {
+        if (upstream == null || !within(project, upstream, ref)) {
             return false;
         }
         final @Nullable String name = branch.get();
@@ -522,7 +514,10 @@ public final class RunPlaceCheck {
                                     + " is this task's own work cannot be told"));
         }
         try {
-            return openFrom(upstream, name).url().normalize().equals(ref.url().normalize());
+            return openFrom(upstream, name, project.reviews())
+                    .url()
+                    .normalize()
+                    .equals(ref.url().normalize());
         } catch (Refused refused) {
             if (!"NoPullRequest".equals(refused.refusal().name())) {
                 throw refused;
@@ -546,24 +541,39 @@ public final class RunPlaceCheck {
      * Refuses a pull request at no repository of the task's project, before any token is lent for
      * it.
      */
-    private static void ofTheProject(final Path projectFile, final PullRequestRef ref) {
-        final Project project;
+    private static Project readProject(final Path file) {
         try {
-            project = ProjectReader.read(projectFile);
+            return ProjectReader.read(file);
         } catch (RuntimeException ex) {
-            // Refused by the launch, in its own words, before anything is made.
-            return;
+            throw new Refused(
+                    unreadable(
+                            PlaceUnreadable.Reason.NOT_IN_PROJECT,
+                            "the project file cannot be read"));
         }
+    }
+
+    private static void ofTheProject(final Project project, final PullRequestRef ref) {
         final boolean named =
-                within(project.upstream(), ref)
+                within(project, project.upstream(), ref)
                         || project.allRepositories().stream()
-                                .anyMatch(each -> within(each.upstream(), ref));
+                                .anyMatch(each -> within(project, each.upstream(), ref));
         if (!named) {
             throw new Refused(
                     unreadable(
                             PlaceUnreadable.Reason.NOT_IN_PROJECT,
                             "the pull request is at no repository of project " + project.name()));
         }
+    }
+
+    private static boolean within(
+            final Project project, final @Nullable String upstream, final PullRequestRef ref) {
+        return upstream != null
+                && within(
+                        project.reviews() == null
+                                ? upstream
+                                : NeedCredentials.reviewAddress(upstream, project.reviews())
+                                        .toString(),
+                        ref);
     }
 
     /**
@@ -576,6 +586,9 @@ public final class RunPlaceCheck {
             return false;
         }
         final String trimmed = upstream.strip();
+        if (trimmed.startsWith("https://") && port(URI.create(trimmed)) != port(ref.url())) {
+            return false;
+        }
         final int scheme = trimmed.indexOf("://");
         final String rest;
         if (scheme >= 0) {
@@ -600,6 +613,19 @@ public final class RunPlaceCheck {
                 && at != null
                 && at.toLowerCase(java.util.Locale.ROOT)
                         .startsWith("/" + path.toLowerCase(java.util.Locale.ROOT) + "/");
+    }
+
+    /** The port an address reaches: the one it names, else its scheme's default. */
+    private static int port(final URI address) {
+        if (address.getPort() >= 0) {
+            return address.getPort();
+        }
+        return switch (String.valueOf(address.getScheme()).toLowerCase(java.util.Locale.ROOT)) {
+            case "https" -> 443;
+            case "http" -> 80;
+            case "ssh" -> 22;
+            default -> -1;
+        };
     }
 
     private @Nullable Refusal refusal(
@@ -756,24 +782,16 @@ public final class RunPlaceCheck {
                     Refusal.invalid(
                             "place", "a task without a gate has no pull request of its own"));
         }
-        final @Nullable String upstream;
-        try {
-            upstream = upstream(ProjectReader.read(projectFile), repository);
-        } catch (RuntimeException ex) {
-            // Refused by the launch, in its own words, before anything is made.
-            return null;
-        }
+        final Project project = readProject(projectFile);
+        final @Nullable String upstream = upstream(project, repository);
         final @Nullable String name = branch.get();
         if (name == null) {
             // A branch the start refuses is refused by the launch, in its own words.
             return null;
         }
-        final PullRequestRef ref = openFrom(upstream, name);
+        final PullRequestRef ref = openFrom(upstream, name, project.reviews());
         final RunPlace at = RunPlace.atPullRequest(parts, task, ref.url().toString());
-        if (parts.writesAsOpener()) {
-            author(projectFile, ref);
-        }
-        starts.checked(task, at, ref);
+        starts.checked(project, task, at, ref, forge(ref.url(), ref.forge(), project.reviews()));
         return at;
     }
 
@@ -789,7 +807,10 @@ public final class RunPlaceCheck {
      * @throws Refused As {@code NoPullRequest} when none is open, {@code UnknownForge} or {@code
      *     PlaceUnreadable} as the forge and its adapter answer.
      */
-    public PullRequestRef openFrom(final @Nullable String upstream, final String branch) {
+    public PullRequestRef openFrom(
+            final @Nullable String upstream,
+            final String branch,
+            final org.fuin.porelo.core.project.@Nullable ServiceInstance reviews) {
         final @Nullable String host = upstream == null ? null : GitCredentialNames.hostOf(upstream);
         if (upstream == null || host == null) {
             throw new Refused(
@@ -799,7 +820,29 @@ public final class RunPlaceCheck {
                                     + branch
                                     + ": the task's repository names no upstream at a forge"));
         }
-        final ForgeInstance instance = forge(URI.create("https://" + host + "/"), host);
+        final URI remote =
+                URI.create(
+                        upstream.contains("://")
+                                ? upstream
+                                : "ssh://" + upstream.replaceFirst(":", "/"));
+        final URI address;
+        if (reviews != null) {
+            address = NeedCredentials.reviewAddress(upstream, reviews);
+        } else if ("ssh".equalsIgnoreCase(remote.getScheme())) {
+            try {
+                final var instance =
+                        new NeedCredentials(context).reviewRepositoryInstance(upstream, null);
+                address = NeedCredentials.reviewAddress(upstream, instance);
+            } catch (org.fuin.porelo.core.credential.CredentialRefusal ex) {
+                throw new Refused(
+                        unreadable(
+                                PlaceUnreadable.Reason.UNKNOWN_FORGE,
+                                String.valueOf(ex.getMessage())));
+            }
+        } else {
+            address = remote;
+        }
+        final ForgeInstance instance = forge(address, address.getHost(), reviews);
         try {
             return own.of(instance, upstream, branch);
         } catch (PlaceUnreadable ex) {
@@ -867,89 +910,53 @@ public final class RunPlaceCheck {
      * Returns the forge at a host, refusing one this machine does not know, cannot read, read with
      * or hold a token for.
      */
-    private ForgeInstance forge(final URI url, final String host) {
+    private ForgeInstance forge(
+            final URI url,
+            final String host,
+            final org.fuin.porelo.core.project.@Nullable ServiceInstance named) {
         final Optional<ForgeInstance> instance;
         try {
-            instance = forges.of(url);
-        } catch (ForgeFileUnreadable ex) {
-            throw new Refused(
-                    unreadable(
-                            PlaceUnreadable.Reason.FORGE_FILE_UNREADABLE,
-                            "this machine's forge file cannot be read: " + ex.getMessage()));
+            instance = forges.of(url, named);
+        } catch (PlaceUnreadable ex) {
+            if (ex.reason() == PlaceUnreadable.Reason.UNKNOWN_FORGE) {
+                throw new Refused(
+                        Refusal.unavailable(
+                                "UnknownForge",
+                                Map.of("host", host),
+                                String.valueOf(ex.getMessage())));
+            }
+            throw new Refused(unreadable(ex.reason(), String.valueOf(ex.getMessage())));
         }
         if (instance.isEmpty()) {
             throw new Refused(
                     Refusal.unavailable(
                             "UnknownForge",
                             Map.of("host", host),
-                            "this machine knows no forge at "
-                                    + host
-                                    + "; 'porelo forge add "
-                                    + host
-                                    + " --adapter <adapter>' adds it"));
+                            "no installed adapter describes a review service at " + host));
         }
         final String adapter = instance.get().adapter();
-        if (adapter == null || !forges.installed(adapter)) {
+        if (!forges.installed(adapter)) {
             throw new Refused(
                     unreadable(
                             PlaceUnreadable.Reason.FORGE_ADAPTER_MISSING,
-                            adapter == null
-                                    ? "this machine's entry of "
-                                            + host
-                                            + " names no adapter it reads"
-                                    : "the forge adapter " + adapter + " is not installed"));
+                            "the forge adapter " + adapter + " is not installed"));
         }
-        final String entry = instance.get().credential();
-        final Optional<Boolean> held = forges.holds(entry);
+        final ReviewNeed need = instance.get().need(url, "read", null);
+        final Optional<Boolean> held;
+        try {
+            held = forges.holds(need);
+        } catch (PlaceUnreadable ex) {
+            throw new Refused(unreadable(ex.reason(), String.valueOf(ex.getMessage())));
+        }
         if (held.isEmpty() || !held.get()) {
             throw new Refused(
                     unreadable(
                             PlaceUnreadable.Reason.MISSING_FORGE_TOKEN,
                             held.isEmpty()
-                                    ? "the vault is shut, so whether it holds '"
-                                            + entry
-                                            + "' is not known"
-                                    : "the vault holds no '" + entry + "'"));
+                                    ? "the vault is shut for " + need.need().words()
+                                    : "no secret answers " + need.need().words()));
         }
         return instance.get();
-    }
-
-    /**
-     * Refuses an author at a pull request that has no account of its own to write its items as: off
-     * a host, with a project that names no builds credential, the vault must hold the entry {@code
-     * git.author.<forge host>}. The project's builds and a host's task account are the review's to
-     * check when the items go out, as before.
-     */
-    private void author(final Path projectFile, final PullRequestRef ref) {
-        if (Files.isRegularFile(context.paths().hostProgram()) || builds(projectFile)) {
-            return;
-        }
-        final String entry = RecordedTaskRights.authorEntry(ref);
-        final Optional<Boolean> held = forges.holds(entry);
-        if (held.isEmpty() || !held.get()) {
-            throw new Refused(
-                    unreadable(
-                            PlaceUnreadable.Reason.MISSING_FORGE_TOKEN,
-                            (held.isEmpty()
-                                            ? "the vault is shut, so whether it holds '"
-                                                    + entry
-                                                    + "' is not known"
-                                            : "the vault holds no '" + entry + "'")
-                                    + ", the token of the account that opened the pull request,"
-                                    + " which an author writes its items as; store it with"
-                                    + " 'porelo vault put "
-                                    + entry
-                                    + "'"));
-        }
-    }
-
-    /** Whether the project names a builds credential of its own; one that does not read, none. */
-    private static boolean builds(final Path projectFile) {
-        try {
-            return ProjectReader.read(projectFile).builds() != null;
-        } catch (RuntimeException ex) {
-            return false;
-        }
     }
 
     /**

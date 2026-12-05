@@ -52,7 +52,7 @@ class TransportPollTest {
                 """
                 if [ "$1" = --limits ]; then shift 2; fi
                 case "$1" in
-                  describe) echo '{"scheme":"spool","poll":true,"attests":["owner"]}' ;;
+                  describe) echo '{"adapter":"'"${0##*porelo-message-transport-}"'","services":[{"name":"transport","contract":"Transport","version":1,"functions":["send","poll","receipt","read","setup","enroll","retire","join","part","members","clear","settings","admit","dismiss"],"credentialKinds":["token"]}],"scheme":"spool","poll":true,"attests":["owner"]}' ;;
                   poll) shift; printf '{"messageId":"m-1"}' > "$2/m-1.json"; echo '{"received":1}' ;;
                 esac
                 """);
@@ -74,7 +74,7 @@ class TransportPollTest {
                 """
                 if [ "$1" = --limits ]; then shift 2; fi
                 case "$1" in
-                  describe) echo '{"scheme":"local","poll":false,"attests":[]}' ;;
+                  describe) echo '{"adapter":"'"${0##*porelo-message-transport-}"'","services":[{"name":"transport","contract":"Transport","version":1,"functions":["send","poll","receipt","read","setup","enroll","retire","join","part","members","clear","settings","admit","dismiss"],"credentialKinds":["token"]}],"scheme":"local","poll":false,"attests":[]}' ;;
                   poll) printf '{"messageId":"never"}' > "$3/never.json" ;;
                 esac
                 """);
@@ -107,7 +107,7 @@ class TransportPollTest {
                 """
                 if [ "$1" = --limits ]; then shift 2; fi
                 case "$1" in
-                  describe) echo '{"scheme":"spool","poll":true,"attests":["owner"]}' ;;
+                  describe) echo '{"adapter":"'"${0##*porelo-message-transport-}"'","services":[{"name":"transport","contract":"Transport","version":1,"functions":["send","poll","receipt","read","setup","enroll","retire","join","part","members","clear","settings","admit","dismiss"],"credentialKinds":["token"]}],"scheme":"spool","poll":true,"attests":["owner"]}' ;;
                   poll) echo 'no drop directory on this machine' >&2; exit 2 ;;
                 esac
                 """);
@@ -136,7 +136,7 @@ class TransportPollTest {
                 """
                 if [ "$1" = --limits ]; then shift 2; fi
                 case "$1" in
-                  describe) echo '{"scheme":"spool","poll":true,"attests":["owner"]}' ;;
+                  describe) echo '{"adapter":"'"${0##*porelo-message-transport-}"'","services":[{"name":"transport","contract":"Transport","version":1,"functions":["send","poll","receipt","read","setup","enroll","retire","join","part","members","clear","settings","admit","dismiss"],"credentialKinds":["token"]}],"scheme":"spool","poll":true,"attests":["owner"]}' ;;
                   poll) shift; printf '{"messageId":"m-1"}' > "$2/m-1.json"; exit 2 ;;
                 esac
                 """);
@@ -161,7 +161,7 @@ class TransportPollTest {
                 """
                 if [ "$1" = --limits ]; then shift 2; fi
                 case "$1" in
-                  describe) echo '{"scheme":"aaa","poll":true,"attests":[]}' ;;
+                  describe) echo '{"adapter":"'"${0##*porelo-message-transport-}"'","services":[{"name":"transport","contract":"Transport","version":1,"functions":["send","poll","receipt","read","setup","enroll","retire","join","part","members","clear","settings","admit","dismiss"],"credentialKinds":["token"]}],"scheme":"aaa","poll":true,"attests":[]}' ;;
                   poll) shift; printf 'x' > "$2/from-aaa.json" ;;
                 esac
                 """);
@@ -171,7 +171,7 @@ class TransportPollTest {
                 """
                 if [ "$1" = --limits ]; then shift 2; fi
                 case "$1" in
-                  describe) echo '{"scheme":"bbb","poll":true,"attests":["owner"]}' ;;
+                  describe) echo '{"adapter":"'"${0##*porelo-message-transport-}"'","services":[{"name":"transport","contract":"Transport","version":1,"functions":["send","poll","receipt","read","setup","enroll","retire","join","part","members","clear","settings","admit","dismiss"],"credentialKinds":["token"]}],"scheme":"bbb","poll":true,"attests":["owner"]}' ;;
                   poll) shift; printf 'x' > "$2/from-bbb.json" ;;
                 esac
                 """);
@@ -198,7 +198,7 @@ class TransportPollTest {
                 """
                 if [ "$1" = --limits ]; then shift 2; fi
                 case "$1" in
-                  describe) echo '{"scheme":"spool","poll":true,"attests":["owner"]}' ;;
+                  describe) echo '{"adapter":"'"${0##*porelo-message-transport-}"'","services":[{"name":"transport","contract":"Transport","version":1,"functions":["send","poll","receipt","read","setup","enroll","retire","join","part","members","clear","settings","admit","dismiss"],"credentialKinds":["token"]}],"scheme":"spool","poll":true,"attests":["owner"]}' ;;
                   poll) shift; printf 'sig' > "$2/m-1.json.sig";
                         printf '1004 bob' > "$2/m-1.json.owner";
                         printf '{"messageId":"m-1"}' > "$2/m-1.json" ;;
@@ -209,5 +209,29 @@ class TransportPollTest {
 
         assertThat(outcome.arrivals())
                 .containsExactly(org.assertj.core.api.Assertions.entry("m-1.json", "spool"));
+    }
+
+    @Test
+    void a_transport_whose_description_is_refused_is_not_a_failed_poll(@TempDir final Path dir)
+            throws IOException {
+        // Harm: a refused description was recorded as a failure on every pass, a line per pass for
+        // ever, for a program that was never polled; the doctor's transports check names it.
+        final Mailbox mailbox = mailbox(dir);
+        adapter(
+                dir.resolve("transports"),
+                "spool",
+                """
+                if [ "$1" = --limits ]; then shift 2; fi
+                case "$1" in
+                  describe) echo '{"adapter":"'"${0##*porelo-message-transport-}"'","services":[{"name":"transport","contract":"Transport","version":2,"functions":["send","poll"],"credentialKinds":["token"]}],"scheme":"spool","poll":true}' ;;
+                  poll) printf '{"messageId":"never"}' > "$3/never.json" ;;
+                esac
+                """);
+
+        final TransportPoll.Outcome outcome = poll(dir.resolve("transports")).poll(mailbox);
+
+        assertThat(outcome.failures()).isEmpty();
+        assertThat(outcome.arrivals()).isEmpty();
+        assertThat(mailbox.inbound().resolve("never.json")).doesNotExist();
     }
 }

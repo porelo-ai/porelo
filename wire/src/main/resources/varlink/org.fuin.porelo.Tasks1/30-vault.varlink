@@ -54,32 +54,78 @@ method Credentials() -> (
   # False means locked or undecryptable, and only then is there a passphrase to ask for. A vault
   # that does not exist yet is readable and empty: there is nothing to unlock.
   readable: bool,
-  # What this machine is CONFIGURED to connect with, which is a different list from the one above.
-  # Readable with the vault shut, because it holds no secret - which is what lets an interface say
-  # "a credential for this host is configured, unlock the vault" instead of "nothing is here".
-  connections: []Connection
+  # The credential records: what this machine may use where, for whom, which is a different list
+  # from the one above. Readable with the vault shut, because a record holds no secret - which is
+  # what lets an interface say "a credential for this instance is recorded, unlock the vault"
+  # instead of "nothing is here".
+  records: []CredentialRecord
 )
 
 # ---------------------------------------------------------------------------- connecting out
 
-# One credential this machine may use to reach somewhere, described without its secret.
-#
-# The metadata is NOT secret: what exists, for what, of what kind, under which name. That is why an
-# interface may write these records (CredentialDeclare) while no value ever crosses this socket.
-type Connection (
-  # What the secret is called: a vault entry, a file path, or an environment variable, by source.
-  id: string,
-  # SSH_KEY, TOKEN, BASIC or OAUTH. Said, never inferred: https may be a token OR a username and
-  # password, so the URL cannot decide it.
+# Where a credential is used: one instance of an adapter, and optionally a part of it.
+type CredentialInstance (
+  # The adapter serving the instance, as Adapters names it: "github", "git" for Porelo's own.
+  adapter: string,
+  # Scheme, host and port, ending in "/": "https://github.com/".
+  address: string,
+  # A part below the address, without a leading "/": "acme/" for one organization. Absent for the
+  # whole instance. A record for a part is chosen over one for the whole.
+  path: ?string
+)
+
+# The one service, and optionally the functions of it, a record is narrowed to. Absent on a record
+# that serves every service of its instance.
+type CredentialException (
+  # A service of the instance's adapter: "review", "build", ... or "git", which Porelo's own git adapter
+  # serves at every instance whose adapter's describe names a git address (a push key of
+  # github@https://github.com/ is {service: git, functions: [push]}, kind ssh-key).
+  service: string,
+  # Functions of that service as its describe names them; empty for all of them.
+  functions: []string
+)
+
+# Whose credential it is. A task's credential is never another task's, a project's never a person's.
+type CredentialHolder (
+  # PERSON, TASK, PROJECT, HOST or ORGANIZATION. Read as a string; a new one is never an error.
   kind: string,
-  # The destinations this covers, as a prefix of the normalised URL - "ssh://github.com" or
-  # "https://gitlab.example/acme/". git@host:path normalises to ssh://host/path. The LONGEST match
-  # wins, so one record covers a forge and another covers one group on it.
-  match: string,
-  # Username, for BASIC and for a token that needs one. "" when the caller's default is fine.
-  user: string,
-  # What it may be used for: "git", "registry", ... or "any".
-  purpose: string,
+  # A task's id or a project's name; absent for PERSON, HOST and ORGANIZATION.
+  identity: ?string
+)
+
+# The account on the instance the credential acts as.
+type CredentialAccount (
+  # What the instance answered for the account; absent until it has answered.
+  id: ?string,
+  login: string
+)
+
+# One credential this machine may use, described without its secret.
+#
+# The record is NOT secret: what exists, where, for whom, of what kind, under which id. That is why
+# an interface may write one (CredentialDeclare) while no value ever crosses this socket. These
+# fields are bound to the secret in the vault, by a SHA-256 stored beside it: id, instance,
+# exception, holder, account (id and login), kind, parameters, the names in carried and, for a VAULT
+# record, source. expires, confirmed, protected, present and, outside the vault, location are not
+# bound. A record whose bound fields were changed in credentials.yml after it was stored is refused
+# by name at its next use (FIELDS_CHANGED), and its secret stays in the vault. The secret is not
+# carried to another vault: SealCredential refuses a 'credential/' name.
+type CredentialRecord (
+  # The record's own name, given by the person and unique on this machine: [a-z][a-z0-9-]{0,62}.
+  id: string,
+  instance: CredentialInstance,
+  exception: ?CredentialException,
+  holder: CredentialHolder,
+  # Absent when nobody named the account and the instance was not asked.
+  account: ?CredentialAccount,
+  # As adapters spell it in a describe's credentialKinds: token, ssh-key, basic, header, ... Compared
+  # with a service's credentialKinds as a plain string; a new one is never an error.
+  kind: string,
+  # The kind's values that are not secret, by name: a basic credential's 'user', a header
+  # credential's 'header' (the header's name); a kind that has none sends an empty map.
+  parameters: [string]string,
+  # The names of the values carried beside the secret, which the vault holds; never the values.
+  carried: []string,
   # VAULT, FILE, ENVIRONMENT or AGENT.
   #
   # FILE and ENVIRONMENT point at something this machine did not create and does not protect - a
@@ -87,83 +133,102 @@ type Connection (
   # wants, and is a state to SHOW rather than a fault. AGENT reads nothing at all: the command
   # inherits the account's own ssh-agent.
   source: string,
+  # Where the value is outside the vault: the path for FILE, the variable's name for ENVIRONMENT,
+  # the SHA256: fingerprint for AGENT (absent for every agent key). Absent for VAULT.
+  location: ?string,
   # Whether the secret is somewhere this machine encrypts and can shut. False for FILE,
   # ENVIRONMENT and AGENT. Show it; do not refuse it.
   protected: bool,
   # Whether the secret is actually there right now: an entry in the vault, a readable file, a set
   # variable. False with a shut vault only tells you the vault is shut - read 'readable' too.
   present: bool,
-  # When an OAUTH token stops working, RFC 3339, or "". A machine that knows this refuses first
+  # When the secret stops working, RFC 3339, or absent. A machine that knows this refuses first
   # and says what to run, instead of letting the destination answer 401.
-  expires: string
+  expires: ?string,
+  # Whether the instance confirmed the account when the credential was stored. False where the
+  # adapter does not serve the question; shown, never refused.
+  confirmed: bool
+)
+
+# What something needs a credential for. Exactly one of instance and address is given.
+type Need (
+  instance: ?CredentialInstance,
+  # A repository's address. Mapped to its instance as a project file without git or reviews is: the
+  # installed adapter whose git addresses cover it (INSTANCE_UNKNOWN when none does,
+  # INSTANCE_AMBIGUOUS when two do).
+  address: ?string,
+  # The service the credential is used with: "git", "review", "build", ...
+  service: string,
+  # The function of that service, when only one is needed.
+  function: ?string,
+  holder: CredentialHolder,
+  # The account's login, when it must be that one.
+  account: ?string,
+  # The kind, when it must be that one.
+  kind: ?string
 )
 
 # Records a credential this machine may use. NO SECRET CROSSES THIS SOCKET.
 #
-# What this writes is the readable half - kind, destination, username, where the value lives. The
-# value itself is typed on the machine, and 'storeCommand' says exactly what to type. For source
-# FILE, ENVIRONMENT or AGENT there is nothing to type: the value is already somewhere, and this
-# records where.
+# What this writes is the readable half. A value already somewhere - an agent key, a file, a
+# variable, a vault entry already present - is recorded here, and the account is asked of the
+# instance where its adapter serves the question. A value still to be stored records NOTHING: the
+# answer is MISSING_VALUE with 'storeCommand', 'porelo credentials declare ...' reading the secret on
+# its standard input, which asks the account first and writes record and secret in one vault
+# update, so a refused account leaves nothing behind.
 # x-mcp: false changes where a credential is sent
 method CredentialDeclare(
-  # What the secret is called. For VAULT the entry name; for FILE the path; for ENVIRONMENT the
-  # variable. For AGENT, one SHA256 fingerprint or public key line; omitted means all agent keys.
-  #
-  # Omitted for VAULT too, which means "you name it": the name becomes the one this machine
-  # already looks in for that destination - git.ssh.<host> or git.token.<host> - so a credential
-  # declared without a name and one stored without a declaration are the same entry. A destination
-  # that names no host is refused rather than recorded namelessly.
-  id: ?string,
+  # The record's id. The same id again replaces its record.
+  id: string,
+  instance: CredentialInstance,
+  exception: ?CredentialException,
+  holder: CredentialHolder,
+  # The account's login the credential must act as. Absent: whatever the instance answers.
+  account: ?string,
   kind: string,
-  match: string,
-  user: ?string,
-  purpose: ?string,
+  parameters: ?[string]string,
   # VAULT (the default), FILE, ENVIRONMENT or AGENT.
   source: ?string,
+  # For FILE the path, for ENVIRONMENT the variable, for AGENT one SHA256 fingerprint or public key
+  # line (absent: every agent key). Absent for VAULT.
+  location: ?string,
   # A file ON THAT MACHINE the value is in. Only with source VAULT, and only a convenience: the
-  # answer's storeCommand then reads that file instead of asking for the value to be piped or
-  # typed, so "use the key that is already here" is one command a client runs unchanged. Nothing
-  # is read here - the command does it, when somebody runs it.
+  # answer's storeCommand then reads that file instead of asking for the value to be piped, so "use
+  # the key that is already here" is one command a client runs unchanged. Nothing is read here.
   fromFile: ?string,
-  # Says what declaring this would do, and writes NOTHING. Every refusal a real declaration gives:
-  # a kind that cannot open that destination, a public key, a value that is not there, a shut
-  # vault. For an ssh key it also asks the forge who that key logs in as - see 'identity' - which
-  # catches a key belonging to another account or another repository at the moment somebody
-  # chooses it, rather than at the first fetch.
+  # Says what declaring this would do, and writes NOTHING. Every refusal a real declaration gives.
+  # For an ssh key it also asks the forge who that key logs in as - see 'identity'.
   dryRun: ?bool
 ) -> (
-  # The record as it was written.
-  connection: Connection,
+  # The record as it was or would be written.
+  record: CredentialRecord,
   # What to run ON THAT MACHINE to store the value, as ARGUMENTS rather than a string: a client
   # runs it over ssh and should never have to split a command line it did not write. Empty when
-  # there is nothing to store - FILE, ENVIRONMENT and AGENT already have their value somewhere.
+  # there is nothing to store.
   storeCommand: []string,
-  # What that command needs on its standard input, in words, or "" when it prompts for the value
-  # itself. An ssh KEY is a file and cannot be typed at a prompt, so this says "the private key
-  # file" and the client arranges for it; a token is asked for, without echo, and this is "".
+  # What that command needs on its standard input, in words: the secret alone, or "the private key
+  # file" for an ssh key, which cannot be typed.
   storeStdin: string,
-  # Whether this replaced a record that was already there for the same destination and purpose.
-  # Declaring twice is not an error - a wizard run again must land in the same place - so this is
-  # how an interface says "updated" rather than "added".
+  # Whether this replaced the record of the same id. Declaring twice is not an error - a wizard
+  # run again must land in the same place - so this is how an interface says "updated".
   replaced: bool,
-  # Whether anything was written. False for a dry run.
+  # Whether anything was written. False for a dry run and for MISSING_VALUE.
   recorded: bool,
-  # READY or the reason it would not work, for a dry run. "" for a real declaration, which either
-  # succeeds or fails with an error.
+  # READY, MISSING_VALUE, ACCOUNT_DIFFERS ('identity' names the account the instance answered),
+  # COLLIDES (another record answers the same need: 'collidesWith'), ADAPTER_UNKNOWN,
+  # SERVICE_UNKNOWN, FUNCTION_UNKNOWN, INSTANCE_UNKNOWN (the adapter serves no instance at that
+  # address), KIND_REFUSED (the service does not take that kind), ID_INVALID, NO_VAULT,
+  # VAULT_LOCKED, EXPIRED or KEY_REFUSED. Read as a string.
   #
-  # READY, MISSING_VALUE, NO_VAULT, VAULT_LOCKED, NO_CREDENTIAL, EXPIRED or KEY_REFUSED.
   # NO_VAULT is not MISSING_VALUE: there is nowhere to put anything yet, so 'porelo vault init'
-  # comes first and a wizard that sent somebody to 'vault put' would fail at its last step.
-  # KEY_REFUSED means the host turned this key away - the record would be perfect and the first
-  # fetch would fail.
+  # comes first. KEY_REFUSED means the host turned this key, or the instance this token, away.
   outcome: string,
-  # What the forge said when asked who this key logs in as, for a dry run of an SSH_KEY - either
-  # "Hi fuinorg/utils4j!" or what it refused with - and "" when nothing could be asked. A key that
-  # reaches a different account, or a single other repository, or nothing at all, looks perfectly
-  # good until the first fetch, and only the machine can ask. When it was refused, 'outcome' is
-  # KEY_REFUSED: silence about that would read exactly like "nothing to report".
+  # The id of the record this one collides with, for COLLIDES.
+  collidesWith: ?string,
+  # Who the instance says the credential acts as - "Hi fuinorg/utils4j!" for an ssh key, a login
+  # for a token - or what it refused with; "" when nothing could be asked.
   identity: string,
-  # One sentence for a person, for a dry run. "" otherwise.
+  # One sentence for a person.
   detail: string
 )
 
@@ -171,8 +236,8 @@ method CredentialDeclare(
 # vault entry is removed with CredentialRemove, or 'porelo vault remove' at the machine.
 # x-mcp: false the vault is the person's own
 method CredentialForget(
-  # The record's 'match', exactly as Connection gives it.
-  match: string
+  # The record's id, as CredentialRecord gives it.
+  id: string
 ) -> (
   # Whether a record was there to forget.
   forgotten: bool,
@@ -184,7 +249,8 @@ method CredentialForget(
 # Removes a vault entry and its value - what 'porelo vault remove' does at the machine, from the same
 # code - with the client secret a sign-in left beside it.
 #
-# Only an entry Credentials lists. One whose grant or client registration has to be ended at its
+# Only an entry Credentials lists, or the secret 'credential/<id>' of a credential record that no
+# longer exists: while the record exists it is refused as RECORDED. One whose grant or client registration has to be ended at its
 # service first is refused as GRANTED: that is 'porelo vault remove' at the machine, which can ask.
 # x-mcp: false removes what cannot be had back
 method CredentialRemove(
@@ -211,7 +277,8 @@ method CredentialReplace(
 # A vault entry was not removed or replaced, and nothing changed. Never carries any part of a value.
 #
 # reason is NO_VAULT, VAULT_LOCKED (the vault is shut: nothing held opens it, and the daemon has no
-# terminal to ask at), NO_SUCH_CREDENTIAL, RESERVED (a task's, a grant's or a transport's own entry,
+# terminal to ask at), NO_SUCH_CREDENTIAL, RECORDED (a credential record still binds the secret
+# 'credential/<id>': CredentialForget it first), RESERVED (a task's, a grant's or a transport's own entry,
 # or a host's identity, which Credentials never lists), GRANTED, BORROWED (a running task holds it until it stops; tasks names
 # them), NO_VALUE or VALUE_UNREADABLE (a private key this machine cannot sign with).
 error CredentialRefused(reason: string, name: string, tasks: []string)
@@ -255,26 +322,29 @@ method SshKeys() -> (
   keys: []SshKey
 )
 
-# Which credential a destination would use, and whether it would work - before anything is tried.
+# Which credential a need would use, and whether it would work - before anything is tried.
 #
 # The call a dialog makes before offering 'Approve', without touching the network.
 # x-mcp: false the vault is the person's own
 method CredentialCheck(
-  # Where something would connect, such as a project repository's URL.
-  url: string,
-  # What for. Default: "git".
-  purpose: ?string
+  need: Need
 ) -> (
-  # READY, NO_CREDENTIAL, VAULT_LOCKED, MISSING_VALUE, EXPIRED or NOT_NEEDED.
+  # READY, NO_CREDENTIAL, COLLIDES (two records answer the need equally: 'collidesWith'),
+  # VAULT_LOCKED, MISSING_VALUE, EXPIRED, FIELDS_CHANGED (the record was changed after its secret
+  # was stored), CREDENTIAL_ENDED (a token a sign-in granted ended and cannot be renewed: sign in
+  # again), CREDENTIAL_UNAVAILABLE (a renewal could not be made now: try again), NOT_NEEDED, INSTANCE_UNKNOWN or INSTANCE_AMBIGUOUS ('detail' names both). Read as a
+  # string.
   #
   # NOT_NEEDED is a local path: nothing authenticates, and offering to store something would waste
-  # somebody's afternoon. MISSING_VALUE means a record exists and its value does not - the file is
-  # gone, the variable is unset, the vault entry was never stored.
+  # somebody's afternoon. MISSING_VALUE means a record exists and its value does not.
   outcome: string,
-  # The record that would be used, or an empty one.
-  connection: Connection,
-  # What to run on that machine to fix it, as arguments. Empty when nothing would help - a local
-  # path, or a value this machine does not keep.
+  # The record that would be used.
+  record: ?CredentialRecord,
+  # The instance the need maps to, also for NO_CREDENTIAL; absent for INSTANCE_UNKNOWN,
+  # INSTANCE_AMBIGUOUS and NOT_NEEDED.
+  instance: ?CredentialInstance,
+  collidesWith: []string,
+  # What to run on that machine to fix it, as arguments. Empty when nothing would help.
   storeCommand: []string,
   # What that command needs on its standard input, or "". See CredentialDeclare.
   storeStdin: string,

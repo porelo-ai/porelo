@@ -43,8 +43,10 @@ public final class UpgradeSteps {
                         "CANDIDATE",
                         "CANDIDATE_SHA256",
                         "CANDIDATE_VERSION",
-                        "STUB",
-                        "STUB_SHA256",
+                        "STUB_BASELINE",
+                        "STUB_BASELINE_SHA256",
+                        "STUB_CANDIDATE",
+                        "STUB_CANDIDATE_SHA256",
                         "MCP",
                         "MCP_SHA256",
                         "FILTER",
@@ -89,7 +91,7 @@ public final class UpgradeSteps {
     @When("the predecessor attaches to the kept upgrade task and detaches")
     public void firstAttach() throws IOException {
         try (final Terminal terminal = world.openTerminal()) {
-            terminal.type("porelo task attach porelo-porelo-kept");
+            terminal.type("porelo task attach porelo_kept");
             terminal.await("stub: at work", Terminal.BUILD_PATIENCE);
             terminal.press(new byte[] {2, 'd'});
         }
@@ -128,7 +130,7 @@ public final class UpgradeSteps {
     @Then("the old upgrade task can be attached to")
     public void attach() throws IOException {
         try (final Terminal terminal = world.openTerminal()) {
-            terminal.type("porelo task attach porelo-porelo-kept");
+            terminal.type("porelo task attach porelo_kept");
             terminal.await("upgrade-session-before");
             terminal.press(new byte[] {2, 'd'});
         }

@@ -20,7 +20,6 @@ import org.fuin.porelo.app.StartParts;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.gate.review.CommentReading;
 import org.fuin.porelo.gate.review.ForgeCredential;
-import org.fuin.porelo.gate.review.ForgeFileUnreadable;
 import org.fuin.porelo.gate.review.ForgeInstance;
 import org.fuin.porelo.gate.review.Right;
 import org.fuin.porelo.gate.review.TaskParts;
@@ -41,14 +40,14 @@ class RunPlacesTest {
 
     private static final String PULL_REQUEST = "https://forge.example.org/uc/web-app/pull/7";
 
-    private static final String ENTRY = "git.token.forge.example.org";
+    private static final String ENTRY = "read-token";
 
-    /** The entry an author off a host writes under at that forge. */
+    /** The entry the account that opened a pull request had, which no start asks for any more. */
     private static final String AUTHOR_ENTRY = "git.author.forge.example.org";
 
     /** The parts a start at another task's pull request records, naming reply alone. */
     private static final TaskParts READS_REPLY =
-            new TaskParts.Asked(Set.of(Right.REPLY), null, null, null, false, false, false, false)
+            new TaskParts.Asked(Set.of(Right.REPLY), null, null, false, false, false, false)
                     .atAnothersWork();
 
     private static final Map<String, Object> OWN = Map.of("ownPullRequest", true);
@@ -157,7 +156,6 @@ class RunPlacesTest {
                 List.<Map<String, Object>>of(
                         Map.of("rights", List.of("approve")),
                         Map.of("rights", "push"),
-                        Map.of("writeAs", "owner"),
                         Map.of("projectServices", "yes"),
                         Map.of("readLanded", List.of("../other")))) {
             assertThat(refused(parameters).getParameters())
@@ -167,11 +165,15 @@ class RunPlacesTest {
     }
 
     @Test
-    void writeAsAtAGatePushOrWithoutAPlaceIsRefusedNeverIgnored() {
+    void writeAsIsRefusedByItsNameWhereverItIsNamedAndWhateverItSays() {
         for (final Map<String, Object> parameters :
                 List.<Map<String, Object>>of(
                         Map.of("writeAs", "author"),
-                        Map.of("writeAs", "author", "place", push(null, "fix")))) {
+                        Map.of("writeAs", "review"),
+                        Map.of("writeAs", "owner"),
+                        Map.of("writeAs", "author", "place", push(null, "fix")),
+                        Map.of("writeAs", "review", "place", Map.of("pullRequest", PULL_REQUEST)),
+                        Map.of("writeAs", "review", "place", OWN))) {
             final VarlinkException refused = refused(parameters);
 
             assertThat(refused.getErrorName())
@@ -179,6 +181,7 @@ class RunPlacesTest {
                     .isEqualTo("org.varlink.service.InvalidParameter");
             assertThat(refused.getParameters()).isEqualTo(Map.of("parameter", "writeAs"));
         }
+        assertThat(started).as("nothing is started").isEmpty();
     }
 
     @Test
@@ -323,7 +326,8 @@ class RunPlacesTest {
         }
         assertThat(runner.invocations())
                 .as(
-                        "only the runtime is listed, no mirror of a repository the project lacks is looked into")
+                        "only the runtime is listed, no mirror of a repository the project lacks is"
+                                + " looked into")
                 .allMatch(command -> command.describe().startsWith("podman ps "));
     }
 
@@ -456,8 +460,15 @@ class RunPlacesTest {
                 "fix",
                 repository,
                 forges,
-                new OwnPullRequests(adapter, entry -> new ForgeCredential(entry, "lent")),
-                (task, place, ref) -> started.add(place));
+                new OwnPullRequests(
+                        adapter,
+                        entry ->
+                                new ForgeCredential(
+                                        entry.credential() == null
+                                                ? "read-token"
+                                                : entry.credential(),
+                                        "lent")),
+                (project, task, place, ref, instance) -> started.add(place));
     }
 
     @Test
@@ -544,7 +555,8 @@ class RunPlacesTest {
 
         assertThat(runner.invocations())
                 .as(
-                        "another task's pull request, with the rights named, uses nothing of the record")
+                        "another task's pull request, with the rights named, uses nothing of the"
+                                + " record")
                 .noneMatch(command -> command.describe().contains(" ps "));
     }
 
@@ -610,51 +622,13 @@ class RunPlacesTest {
     }
 
     @Test
-    void anotherTasksPullRequestTakesReviewAndRefusesAuthorWhileItsOwnTakesEither() {
-        assertThat(
-                        takenAt(
-                                        Map.of(
-                                                "rights",
-                                                List.of("reply"),
-                                                "writeAs",
-                                                "review",
-                                                "place",
-                                                Map.of("pullRequest", PULL_REQUEST)))
-                                .parts()
-                                .document())
-                .as("review at another task's pull request")
-                .containsEntry("writeAs", "review");
-        assertThat(
-                        refusedAt(
-                                        Map.of(
-                                                "rights",
-                                                List.of("reply"),
-                                                "writeAs",
-                                                "author",
-                                                "place",
-                                                Map.of("pullRequest", PULL_REQUEST)))
-                                .getParameters())
-                .as("author at another task's pull request")
-                .isEqualTo(Map.of("parameter", "writeAs"));
-        for (final String named : List.of("author", "review")) {
-            assertThat(
-                            ownAt(
-                                            Map.of(
-                                                    "writeAs",
-                                                    named,
-                                                    "place",
-                                                    Map.of("pullRequest", PULL_REQUEST)))
-                                    .parts()
-                                    .document())
-                    .as("%s at its own pull request", named)
-                    .containsEntry("writeAs", named);
-        }
+    void aTaskAtAPullRequestRecordsNoAccountAtAnotherTasksOrAtItsOwn() {
         assertThat(takenAt(pullRequest()).parts().document())
-                .as("absent at another task's pull request")
-                .containsEntry("writeAs", "review");
+                .as("at another task's pull request")
+                .doesNotContainKey("writeAs");
         assertThat(ownAt(Map.of("place", Map.of("pullRequest", PULL_REQUEST))).parts().document())
-                .as("absent at its own pull request")
-                .containsEntry("writeAs", "author");
+                .as("at its own pull request")
+                .doesNotContainKey("writeAs");
     }
 
     @Test
@@ -704,77 +678,17 @@ class RunPlacesTest {
     }
 
     @Test
-    void anAuthorOffAHostWithoutItsAuthorEntryIsRefusedAtThePullRequestNamingTheEntry() {
+    void aTaskAtAPullRequestNeedsNoAuthorEntryAndAsksForNone() {
         forges.lacking.add(AUTHOR_ENTRY);
 
-        for (final Map<String, Object> place :
-                List.<Map<String, Object>>of(
-                        Map.of("place", Map.of("pullRequest", PULL_REQUEST)),
-                        Map.of(
-                                "writeAs",
-                                "author",
-                                "place",
-                                Map.of("pullRequest", PULL_REQUEST)))) {
-            final VarlinkException refused =
-                    catchThrowableOfType(() -> ownAt(place), VarlinkException.class);
-            assertThat(refused).as("refused: %s", place).isNotNull();
-            assertThat(refused.getErrorName())
-                    .as("an author with no entry of its own: %s", place)
-                    .isEqualTo(PoreloDaemon.INTERFACE + ".PlaceUnreadable");
-            assertThat(refused.getParameters())
-                    .as("the reason")
-                    .containsEntry("reason", "MissingForgeToken");
-            assertThat(String.valueOf(refused.getParameters().get("detail")))
-                    .as("the entry to store, and how")
-                    .contains(AUTHOR_ENTRY, "porelo vault put " + AUTHOR_ENTRY);
-        }
-        assertThat(ownRefused(Map.of("place", OWN)).getParameters())
-                .as("an author at its own pull request, with no entry of its own")
-                .containsEntry("reason", "MissingForgeToken");
-        assertThat(started).as("nothing is started").isEmpty();
-    }
-
-    @Test
-    void aTaskAtAnotherTasksWorkWritingAsTheReviewAccountNeedsNoAuthorEntry() {
-        forges.lacking.add(AUTHOR_ENTRY);
-
-        final RunPlace taken =
-                takenAt(
-                        Map.of(
-                                "rights",
-                                List.of("reply"),
-                                "writeAs",
-                                "review",
-                                "place",
-                                Map.of("pullRequest", PULL_REQUEST)));
-
-        assertThat(taken.parts().writesAsOpener())
-                .as("it writes under the forge's entry")
-                .isFalse();
-        assertThat(forges.asked)
-                .as("the author's entry is not asked for")
-                .doesNotContain(AUTHOR_ENTRY);
-    }
-
-    @Test
-    void aTaskAtAnotherTasksWorkNamingNoAccountNeedsNoAuthorEntry() {
-        forges.lacking.add(AUTHOR_ENTRY);
-
-        assertThat(takenAt(pullRequest()).parts().writesAsOpener())
-                .as("absent is the starting person's own account there")
-                .isFalse();
-        assertThat(forges.asked)
-                .as("the author's entry is not asked for")
-                .doesNotContain(AUTHOR_ENTRY);
-    }
-
-    @Test
-    void anAuthorOffAHostIsTakenWithItsAuthorEntry() {
         ownAt(Map.of("place", Map.of("pullRequest", PULL_REQUEST)));
+        takenAt(pullRequest());
 
         assertThat(forges.asked)
-                .as("the forge's entry and the author's own, never one for the other")
-                .contains(ENTRY, AUTHOR_ENTRY);
+                .as("the forge's entry, never an entry of the account that opened the pull request")
+                .contains(ENTRY)
+                .doesNotContain(AUTHOR_ENTRY);
+        assertThat(started).as("both starts went on").hasSize(2);
     }
 
     @Test
@@ -852,27 +766,10 @@ class RunPlacesTest {
     }
 
     @Test
-    void anUnreadableForgeFileIsPlaceUnreadable() {
-        forges.unreadable = true;
-        assertThat(refusedAt(pullRequest()).getParameters())
-                .as("an unreadable forge file")
-                .containsEntry("reason", "ForgeFileUnreadable");
-        assertThat(started).as("what reached the run's start").isEmpty();
-    }
-
-    @Test
     void aForgeWithoutAnInstalledAdapterIsPlaceUnreadable() {
         forges.installed = false;
         assertThat(refusedAt(pullRequest()).getParameters())
                 .as("an adapter that is not installed")
-                .containsEntry("reason", "ForgeAdapterMissing");
-        forges.installed = true;
-        forges.known.put(
-                "forge.example.org",
-                new ForgeInstance(
-                        "forge.example.org", null, CommentReading.EXTENDED, "no adapter named"));
-        assertThat(refusedAt(pullRequest()).getParameters())
-                .as("an entry that names no adapter")
                 .containsEntry("reason", "ForgeAdapterMissing");
         assertThat(started).as("what reached the run's start").isEmpty();
     }
@@ -884,8 +781,11 @@ class RunPlacesTest {
                 .as("no token entry")
                 .containsEntry("reason", "MissingForgeToken");
         assertThat(String.valueOf(refusedAt(pullRequest()).getParameters().get("detail")))
-                .as("names the entry")
-                .contains(ENTRY);
+                .as("names the instance, review function and holder that need a credential")
+                .contains(
+                        "review: read",
+                        "forgejo@https://forge.example.org/uc/web-app/pull/7",
+                        "person");
         forges.holds = Optional.empty();
         assertThat(refusedAt(pullRequest()).getParameters())
                 .as("a vault that cannot tell")
@@ -1032,7 +932,7 @@ class RunPlacesTest {
         asked.remove("rights");
         asked.put("writeAs", "author");
         assertThat(canStartRefused(asked).getParameters())
-                .as("an account to write as with no place named")
+                .as("an account to write as, which no start has")
                 .isEqualTo(Map.of("parameter", "writeAs"));
 
         asked.remove("writeAs");
@@ -1051,12 +951,6 @@ class RunPlacesTest {
         assertThat(canStartRefused(asked).getErrorName())
                 .as("a pull request at a forge this machine was never told of")
                 .isEqualTo(PoreloDaemon.INTERFACE + ".UnknownForge");
-
-        asked.put("writeAs", "author");
-        assertThat(canStartRefused(asked).getParameters())
-                .as("the author named at another task's pull request, before its forge is asked")
-                .isEqualTo(Map.of("parameter", "writeAs"));
-        asked.remove("writeAs");
 
         asked.remove("rights");
         asked.put("place", Map.of());
@@ -1108,7 +1002,7 @@ class RunPlacesTest {
                                 "fix",
                                 "demo",
                                 forges,
-                                (task, place, ref) -> started.add(place))
+                                (project, task, place, ref, instance) -> started.add(place))
                         .place();
         assertThat(taken).as("taken: %s", parameters).isNotNull();
         return taken;
@@ -1125,8 +1019,14 @@ class RunPlacesTest {
                                 "web",
                                 forges,
                                 new OwnPullRequests(
-                                        adapter, entry -> new ForgeCredential(entry, "lent")),
-                                (task, place, ref) -> started.add(place))
+                                        adapter,
+                                        entry ->
+                                                new ForgeCredential(
+                                                        entry.credential() == null
+                                                                ? "read-token"
+                                                                : entry.credential(),
+                                                        "lent")),
+                                (project, task, place, ref, instance) -> started.add(place))
                         .place();
         assertThat(taken).as("taken: %s", parameters).isNotNull();
         return taken;
@@ -1142,18 +1042,22 @@ class RunPlacesTest {
     /** A forge adapter that answers one open pull request, and records what it was asked. */
     private static final class StandInAdapter implements OwnPullRequests.Adapter {
 
-        Optional<String> open = Optional.of(PULL_REQUEST);
+        /** What it answers; unless a test says, pull request 7 of the repository it is asked. */
+        @org.jspecify.annotations.Nullable Optional<String> open;
 
         final List<String> asked = new java.util.ArrayList<>();
 
         @Override
         public Optional<String> pullRequestOf(
                 final String name,
+                final String api,
                 final ForgeCredential credential,
                 final String upstream,
                 final String branch) {
             asked.add(name + " " + credential.entry() + " " + upstream + " " + branch);
-            return open;
+            return open != null
+                    ? open
+                    : Optional.of(upstream.replaceFirst("\\.git$", "") + "/pull/7");
         }
     }
 
@@ -1175,9 +1079,10 @@ class RunPlacesTest {
                                         "forge.example.org",
                                         "forgejo",
                                         CommentReading.EXTENDED,
-                                        null)));
-
-        boolean unreadable;
+                                        new org.fuin.porelo.core.project.ServiceInstance(
+                                                "forgejo",
+                                                "https://" + "forge.example.org" + "/",
+                                                null))));
 
         boolean installed = true;
 
@@ -1189,10 +1094,9 @@ class RunPlacesTest {
         final List<String> asked = new java.util.ArrayList<>();
 
         @Override
-        public Optional<ForgeInstance> of(final java.net.URI url) throws ForgeFileUnreadable {
-            if (unreadable) {
-                throw new ForgeFileUnreadable("cut off");
-            }
+        public Optional<ForgeInstance> of(
+                final java.net.URI url, final org.fuin.porelo.core.project.ServiceInstance named)
+                throws org.fuin.porelo.gate.review.PlaceUnreadable {
             return Optional.ofNullable(known.get(url.getHost()));
         }
 
@@ -1202,9 +1106,11 @@ class RunPlacesTest {
         }
 
         @Override
-        public Optional<Boolean> holds(final String entry) {
-            asked.add(entry);
-            return lacking.contains(entry) ? Optional.of(false) : holds;
+        public Optional<Boolean> holds(final org.fuin.porelo.gate.review.ReviewNeed need) {
+            asked.add(need.credential() == null ? "read-token" : need.credential());
+            return lacking.contains(need.credential() == null ? "read-token" : need.credential())
+                    ? Optional.of(false)
+                    : holds;
         }
     }
 

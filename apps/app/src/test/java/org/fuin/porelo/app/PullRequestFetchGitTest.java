@@ -149,7 +149,7 @@ class PullRequestFetchGitTest {
         pins =
                 new PullRequestPins(
                         adapter,
-                        entry -> new ForgeCredential(entry, TOKEN),
+                        entry -> new ForgeCredential(ReviewStandIns.id(entry), TOKEN),
                         task ->
                                 new PullRequestPins.TaskGate(
                                         mirror,
@@ -169,7 +169,8 @@ class PullRequestFetchGitTest {
                                 Map.of(
                                         "GIT_SSL_CAINFO",
                                         certificates.resolve("forge.pem").toString()),
-                        Duration.ofMinutes(2));
+                        Duration.ofMinutes(2),
+                        ReviewStandIns.git(TOKEN));
     }
 
     @AfterEach
@@ -188,7 +189,9 @@ class PullRequestFetchGitTest {
         commit("Three");
         adapter.facts(head, base);
 
-        final Push push = pins.pin(ref, TASK);
+        final Push push =
+                pins.pin(
+                        ref, TASK, ReviewStandIns.need("read-token", ref.url().toString(), "read"));
 
         assertThat(push.head()).as("the pinned head").isEqualTo(head);
         assertThat(push.base()).as("the merge base").isEqualTo(base);
@@ -223,11 +226,13 @@ class PullRequestFetchGitTest {
         final String base = commit("One");
         final String first = commit("Two");
         adapter.facts(first, base);
-        pins.pin(ref, TASK);
+        pins.pin(ref, TASK, ReviewStandIns.need("read-token", ref.url().toString(), "read"));
         final String later = commit("Three");
         adapter.facts(later, base);
 
-        final Push push = pins.pin(ref, TASK);
+        final Push push =
+                pins.pin(
+                        ref, TASK, ReviewStandIns.need("read-token", ref.url().toString(), "read"));
 
         assertThat(push.head()).as("the new head").isEqualTo(later);
         assertThat(inMirror("rev-parse", GitGate.PINNED + TASK_NAME))
@@ -241,7 +246,7 @@ class PullRequestFetchGitTest {
         final String head = commit("Two");
         adapter.facts(head, base);
 
-        pins.pin(ref, TASK);
+        pins.pin(ref, TASK, ReviewStandIns.need("read-token", ref.url().toString(), "read"));
 
         assertThat(printed).as("git was run").isNotEmpty();
         for (final CommandResult result : printed) {
@@ -275,7 +280,13 @@ class PullRequestFetchGitTest {
         final String missing = "4e1d2c3b4a5f6e7d8c9b0a1f2e3d4c5b6a7f8e9d";
         adapter.facts(missing, base);
 
-        assertThatThrownBy(() -> pins.pin(ref, TASK))
+        assertThatThrownBy(
+                        () ->
+                                pins.pin(
+                                        ref,
+                                        TASK,
+                                        ReviewStandIns.need(
+                                                "read-token", ref.url().toString(), "read")))
                 .as("the forge's repository lacks the head")
                 .isInstanceOfSatisfying(
                         PlaceUnreadable.class,
@@ -530,7 +541,10 @@ class PullRequestFetchGitTest {
 
         @Override
         public WriteOutcome post(
-                final PullRequestRef ref, final byte[] document, final ForgeCredential credential) {
+                final PullRequestRef ref,
+                final byte[] document,
+                final boolean opens,
+                final ForgeCredential credential) {
             throw new UnsupportedOperationException("a pin posts nothing");
         }
     }

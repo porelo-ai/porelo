@@ -370,18 +370,18 @@ class TaskRunCommandTest {
                 .writeTo(durable);
         runner.answering("ps", actual + "\tExited (0)\t\t\tuc\tguarded\tuc\t\t" + id + "\n");
         runner.answering("{{.Id}}", id);
-        context.vault()
-                .write(
-                        java.util.Map.of(
-                                TaskSecrets.PREFIX + actual + "/gate-token",
-                                        org.fuin.porelo.vault.VaultEntry.of("old-gate"),
-                                TaskSecrets.PREFIX + actual + "/provider-token",
-                                        org.fuin.porelo.vault.VaultEntry.of("old-provider"),
-                                TaskSecrets.PREFIX + actual + "/route/forge",
-                                        org.fuin.porelo.vault.VaultEntry.of("old-route"),
-                                TaskSecrets.PREFIX + sibling + "/route/forge",
-                                        org.fuin.porelo.vault.VaultEntry.of("sibling-route")),
-                        "fixture-passphrase".toCharArray());
+        ProviderRecords.write(
+                context,
+                java.util.Map.of(
+                        TaskSecrets.PREFIX + actual + "/gate-token",
+                                org.fuin.porelo.vault.VaultEntry.of("old-gate"),
+                        TaskSecrets.PREFIX + actual + "/provider-token",
+                                org.fuin.porelo.vault.VaultEntry.of("old-provider"),
+                        TaskSecrets.PREFIX + actual + "/route/forge",
+                                org.fuin.porelo.vault.VaultEntry.of("old-route"),
+                        TaskSecrets.PREFIX + sibling + "/route/forge",
+                                org.fuin.porelo.vault.VaultEntry.of("sibling-route")),
+                "fixture-passphrase".toCharArray());
         try {
             context.openerAsking(false, new PrintWriter(err));
             new TaskControl(context).resume(actual);
@@ -556,92 +556,82 @@ class TaskRunCommandTest {
                     org.fuin.porelo.agent.api.AgentDefinitionReader.read(
                             new java.io.StringReader(Files.readString(Path.of(args[0]))), args[0]);
             try (var server =
-                    new org.fuin.porelo.wire.varlink.VarlinkServer(
-                            Path.of(args[args.length - 1]),
-                            org.fuin.porelo.agent.api.AgentProtocol.INTERFACE)) {
-                server.method(
-                        "Describe",
-                        (parameters, replies) ->
-                                replies.last(
-                                        java.util.Map.of(
-                                                "protocolVersion",
-                                                org.fuin.porelo.agent.api.AgentProtocol.VERSION,
-                                                "definition",
-                                                org.fuin.porelo.agent.api.AgentDefinitionJson.write(
-                                                        definition))));
-                // Says what it was told, as the command it would run and the file it would write;
-                // a model goes by its declared flag, as a real agent's command carries it.
-                server.method(
-                        "BuildCommand",
-                        (parameters, replies) -> {
-                            final List<String> command =
-                                    new ArrayList<>(
-                                            List.of(
-                                                    "preview",
-                                                    String.valueOf(parameters.get("prompt")),
-                                                    "subagents=" + told(parameters)));
-                            if (parameters.get("model") != null
-                                    && definition.headless().modelFlag() != null) {
-                                command.add(definition.headless().modelFlag());
-                                command.add(String.valueOf(parameters.get("model")));
-                            }
-                            replies.last(java.util.Map.of("command", command));
-                        });
-                // Its end is the line "ended", as a real agent knows its own end line.
-                server.method(
-                        "Ended",
-                        (parameters, replies) ->
-                                replies.last(
-                                        "ended".equals(parameters.get("line"))
-                                                ? java.util.Map.of(
-                                                        "ended",
-                                                        java.util.Map.of(
-                                                                "finished",
-                                                                Boolean.TRUE,
-                                                                "error",
-                                                                "",
-                                                                "source",
-                                                                "agent"))
-                                                : java.util.Map.of()));
-                server.method(
-                        "ContainerSetup",
-                        (parameters, replies) -> {
-                            if (Files.exists(Path.of(args[0] + ".setup-fails"))) {
-                                throw new org.fuin.porelo.agent.api.AgentException(
-                                        "the setup broke");
-                            }
-                            // Beside its definition rather than in a container, which a unit test
-                            // has none of.
-                            try {
-                                Files.writeString(Path.of(args[0] + ".told"), told(parameters));
-                            } catch (IOException ex) {
-                                throw new java.io.UncheckedIOException(ex);
-                            }
-                            replies.last(
-                                    java.util.Map.of(
-                                            "files",
-                                            Files.exists(Path.of(args[0] + ".places"))
-                                                    ? List.of(
-                                                            placed("/home/agent/.preview.json"),
-                                                            placed(
-                                                                    parameters.get("workspace")
-                                                                            + "/.preview/settings.json"))
-                                                    : List.of()));
-                        });
+                    new org.fuin.porelo.agent.api.AgentServer(
+                            new TestAgent() {
+                                @Override
+                                public org.fuin.porelo.agent.api.AgentDefinition definition() {
+                                    return definition;
+                                }
+
+                                // Says what it was told, as the command it would run; a model goes
+                                // by its
+                                // declared flag, as a real agent's command carries it.
+                                @Override
+                                public List<String> headlessCommand(
+                                        final org.fuin.porelo.agent.api.RunRequest request) {
+                                    final List<String> command =
+                                            new ArrayList<>(
+                                                    List.of(
+                                                            "preview",
+                                                            request.prompt(),
+                                                            "subagents=" + request.subagents()));
+                                    if (request.model() != null
+                                            && definition.headless().modelFlag() != null) {
+                                        command.add(definition.headless().modelFlag());
+                                        command.add(request.model());
+                                    }
+                                    return command;
+                                }
+
+                                // Its end is the line "ended", as a real agent knows its own end
+                                // line.
+                                @Override
+                                public org.fuin.porelo.agent.api.@org.jspecify.annotations.Nullable
+                                        AgentEnd
+                                        ended(final String line) {
+                                    return "ended".equals(line)
+                                            ? new org.fuin.porelo.agent.api.AgentEnd(
+                                                    true, "", "agent", null)
+                                            : null;
+                                }
+
+                                @Override
+                                public org.fuin.porelo.agent.api.ContainerSetup containerSetup() {
+                                    return context -> {
+                                        if (Files.exists(Path.of(args[0] + ".setup-fails"))) {
+                                            throw new org.fuin.porelo.agent.api.AgentException(
+                                                    "the setup broke");
+                                        }
+                                        // Beside its definition rather than in a container, which a
+                                        // unit
+                                        // test has none of.
+                                        try {
+                                            Files.writeString(
+                                                    Path.of(args[0] + ".told"),
+                                                    String.valueOf(context.subagents()));
+                                        } catch (IOException ex) {
+                                            throw new java.io.UncheckedIOException(ex);
+                                        }
+                                        return Files.exists(Path.of(args[0] + ".places"))
+                                                ? List.of(
+                                                        placed("/home/agent/.preview.json"),
+                                                        placed(
+                                                                context.workspace()
+                                                                        + "/.preview/settings.json"))
+                                                : List.of();
+                                    };
+                                }
+                            },
+                            Path.of(args[args.length - 1]))) {
                 System.out.println("ready " + args[args.length - 1]);
                 System.out.flush();
-                server.run();
+                server.serve();
             }
         }
     }
 
-    private static java.util.Map<String, Object> placed(String path) {
-        return java.util.Map.of("path", path, "content", "{}", "ownerOnly", Boolean.FALSE);
-    }
-
-    private static String told(java.util.Map<String, Object> parameters) {
-        return String.valueOf(
-                org.fuin.porelo.agent.api.SubagentLimit.wholeNumber(parameters.get("subagents")));
+    private static org.fuin.porelo.agent.api.ContainerFile placed(String path) {
+        return new org.fuin.porelo.agent.api.ContainerFile(path, "{}", false);
     }
 
     private void previewAgent(PoreloContext context, String name) throws IOException {
@@ -740,14 +730,14 @@ class TaskRunCommandTest {
         new org.fuin.porelo.runtime.HookInstaller(
                         context.paths().hooksDirectory(), context.paths().binaryDirectory())
                 .install();
-        context.vault()
-                .write(
-                        stored
-                                ? java.util.Map.of(
-                                        "preview",
-                                        new org.fuin.porelo.vault.VaultEntry("test-key", "api-key"))
-                                : java.util.Map.of(),
-                        "test-passphrase".toCharArray());
+        ProviderRecords.write(
+                context,
+                stored
+                        ? java.util.Map.of(
+                                "preview",
+                                new org.fuin.porelo.vault.VaultEntry("test-key", "api-key"))
+                        : java.util.Map.of(),
+                "test-passphrase".toCharArray());
         assertThat(context.openerAsking(false, new PrintWriter(err)))
                 .as("the fixture opens its own vault without depending on the machine's keyring")
                 .isPresent();
@@ -1020,12 +1010,11 @@ class TaskRunCommandTest {
         final Path projectFile =
                 PlacedFixture.place(
                         context, "uc", MINIMAL, PlacedFixture.key("alice", "ssh-ed25519 AAAA"));
-        context.vault()
-                .write(
-                        java.util.Map.of(
-                                "preview",
-                                new org.fuin.porelo.vault.VaultEntry("test-key", "api-key")),
-                        "test-passphrase".toCharArray());
+        ProviderRecords.write(
+                context,
+                java.util.Map.of(
+                        "preview", new org.fuin.porelo.vault.VaultEntry("test-key", "api-key")),
+                "test-passphrase".toCharArray());
         final Path events = Files.writeString(dir.resolve("start-events"), "");
         final Path helper = Files.writeString(dir.resolve("host-person"), "");
         final String ownPorelo = System.getProperty(PoreloBinary.NAMED);
@@ -1302,12 +1291,12 @@ class TaskRunCommandTest {
         // An incompatible override must be refused without blaming a usable stored sign-in.
         final PoreloContext context = refusingProviderContext(dir, true);
         try {
-            context.vault()
-                    .write(
-                            java.util.Map.of(
-                                    "preview",
-                                    new org.fuin.porelo.vault.VaultEntry("test-sign-in", "oauth")),
-                            "test-passphrase".toCharArray());
+            ProviderRecords.write(
+                    context,
+                    java.util.Map.of(
+                            "preview",
+                            new org.fuin.porelo.vault.VaultEntry("test-sign-in", "oauth")),
+                    "test-passphrase".toCharArray());
 
             refusesBeforeCreatingATask(
                     unattendedStart(context, dir, "--credential-type", "api-key"));
@@ -1498,7 +1487,7 @@ class TaskRunCommandTest {
                 .as("the host's builds helper must actually start for a guarded task")
                 .containsSequence("task", "watch-builds", "porelo-uc_shell")
                 .containsSequence("--forge", "host-forge")
-                .containsSequence("--api", "http://127.0.0.1:3000/api/v1")
+                .containsSequence("--api", "https://forge.example/api/v1")
                 .containsSequence("--credential", "host-builds")
                 .containsSequence("--branch", "porelo/shell")
                 .containsSequence("--upstream", "file://" + dir.resolve("upstream.git"))
@@ -1521,7 +1510,7 @@ class TaskRunCommandTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"guarded", "online"})
-    void aHostTaskWithoutItsBuildsCredentialStillStartsAndNamesTheHostCommand(
+    void aHostTaskWithoutItsBuildsCredentialStillStartsAndNamesTheCommandThatStoresIt(
             String securityClass, @TempDir Path dir) throws Exception {
         // A missing host credential must not leave a useless helper or stop the task's work.
         final List<String> called =
@@ -1536,7 +1525,11 @@ class TaskRunCommandTest {
                                 new org.fuin.porelo.vault.VaultEntry(
                                         "unrelated-fixture-secret", "api-key")));
 
-        assertThat(err.toString()).contains("host-builds", "porelo host forge-token");
+        assertThat(err.toString())
+                .as(
+                        "a named credential is declared by its id, not by the host's forge-token command")
+                .contains("host-builds", "porelo credentials declare --id host-builds")
+                .doesNotContain("porelo host forge-token");
         assertThat(called)
                 .as("a missing host builds credential must start no watch-builds helper")
                 .isEmpty();
@@ -1555,7 +1548,8 @@ class TaskRunCommandTest {
                         true,
                         """
                         builds:
-                          forge: project-forge
+                          adapter: project-forge
+                          address: https://forge.example/
                           credential: project-builds
                           api: https://forge.example/api
                           logs: all
@@ -1631,7 +1625,30 @@ class TaskRunCommandTest {
             throws Exception {
         final PoreloContext context =
                 context(dir, true).asking(shown -> "test-passphrase".toCharArray());
-        context.vault().write(stored, "test-passphrase".toCharArray());
+        final var held = new java.util.LinkedHashMap<String, org.fuin.porelo.vault.VaultEntry>();
+        for (final var each : stored.entrySet()) {
+            if (each.getKey().equals("host-builds")) {
+                // The host's builds credential is the person's token at the forge's instance.
+                final var record =
+                        new org.fuin.porelo.core.credential.Credential(
+                                "host-builds",
+                                org.fuin.porelo.core.credential.Credential.Instance.at(
+                                        "host-forge", "https://forge.example/"),
+                                null,
+                                NeedCredentials.PERSON,
+                                null,
+                                "token",
+                                java.util.Map.of(),
+                                java.util.Map.of(),
+                                org.fuin.porelo.core.credential.Credential.Source.VAULT,
+                                null,
+                                null,
+                                false);
+                new CredentialDeclarations(context).recordOnly(record);
+                held.put(record.vaultName(), CredentialSecrets.bind(record, "fixture-forge-value"));
+            } else held.put(each.getKey(), each.getValue());
+        }
+        ProviderRecords.write(context, held, "test-passphrase".toCharArray());
         final Path upstream = dir.resolve("upstream.git");
         git(dir, "init", "-q", "--bare", "--initial-branch=main", upstream.toString());
         final Path seed = Files.createDirectory(dir.resolve("seed"));
@@ -1688,9 +1705,10 @@ class TaskRunCommandTest {
             document.put(
                     "builds",
                     java.util.Map.of(
-                            "forge", "host-forge",
+                            "adapter", "host-forge",
+                            "address", "https://forge.example/",
                             "credential", "host-builds",
-                            "api", "http://127.0.0.1:3000/api/v1",
+                            "api", "https://forge.example/api/v1",
                             "logs", "all"));
         }
         Files.writeString(hostFiles.resolve("uc.json"), org.fuin.porelo.wire.Json.write(document));
@@ -2001,7 +2019,7 @@ class TaskRunCommandTest {
                 Files.createDirectories(context.paths().ecosystemDirectories().getFirst())
                         .resolve("maven");
         Files.writeString(
-                plugin, "#!/bin/sh\nprintf '{\"protocolVersion\":1,\"ecosystem\":\"maven\"}'\n");
+                plugin, "#!/bin/sh\nprintf '" + EcosystemFixture.describe("maven") + "'\n");
         plugin.toFile().setExecutable(true);
         final CommandLine cmd = PoreloCli.commandLine(context);
         cmd.setOut(new PrintWriter(out));
@@ -3670,13 +3688,24 @@ class TaskRunCommandTest {
                 new TaskRepositories(context.paths(), "porelo-uc-shell").directory(true));
         runner.answering("systemctl is-system-running", "running\n");
         final Thread waiting = Thread.currentThread();
+        final java.util.concurrent.atomic.AtomicBoolean gaveUp =
+                new java.util.concurrent.atomic.AtomicBoolean();
         final Thread interrupting =
                 Thread.ofPlatform()
                         .daemon()
                         .start(
                                 () -> {
+                                    final long deadline =
+                                            System.nanoTime()
+                                                    + java.time.Duration.ofSeconds(30).toNanos();
                                     while (RunLimit.open(state) == null
                                             || RunLimit.open(state).client() == null) {
+                                        if (System.nanoTime() > deadline) {
+                                            // Released rather than waited on for ever: the test
+                                            // fails below, with the reason.
+                                            gaveUp.set(true);
+                                            break;
+                                        }
                                         Thread.onSpinWait();
                                     }
                                     waiting.interrupt();
@@ -3700,6 +3729,9 @@ class TaskRunCommandTest {
         interrupting.join();
         Thread.interrupted();
 
+        assertThat(gaveUp.get())
+                .as("the run opened its client within 30 seconds; said: %s", err)
+                .isFalse();
         assertThat(code).as("said: %s", err).isNotZero();
         assertThat(err.toString())
                 .as("its task's end is not even begun")
@@ -5106,7 +5138,7 @@ class TaskRunCommandTest {
         final PoreloContext context = countingContext(dir).asking(shown -> passphrase.clone());
         try {
             Files.createDirectories(context.vault().path().getParent());
-            context.vault().write(java.util.Map.of(), passphrase.clone());
+            ProviderRecords.write(context, java.util.Map.of(), passphrase.clone());
             context.openerAsking(false, new PrintWriter(new StringWriter()));
             final Path adapters =
                     context.paths().messaging().transportDirectory().locations().getFirst();
@@ -5116,7 +5148,9 @@ class TaskRunCommandTest {
             adapter.toFile().setExecutable(true);
             runner.answering(
                     "describe",
-                    "{\"scheme\":\"room\",\"lifecycle\":[\"setup\",\"enroll\",\"retire\"]}");
+                    "{"
+                            + TransportFixture.SERVICES
+                            + "\"scheme\":\"room\",\"lifecycle\":[\"setup\",\"enroll\",\"retire\"]}");
             runner.answering(
                     " setup ", "{\"conversation\":\"!room\",\"reaches\":[\"127.0.0.1:18008\"]}");
             runner.answering(" enroll ", "{\"secrets\":{\"TASK\":\"t-1\"}}");
@@ -5556,16 +5590,13 @@ class TaskRunCommandTest {
                 .matches(TaskRunCommandTest::fetchesThenStandsAtPinned, "fetches, then checks out");
     }
 
-    @ParameterizedTest(name = "writeAs: {0}")
-    @ValueSource(strings = {"", "review"})
-    void aReaderAtAnotherTasksPullRequestRecordsTheReviewAccountNamedOrNot(
-            final String named, @TempDir Path dir) throws Exception {
+    @Test
+    void aReaderAtAnotherTasksPullRequestRecordsNoAccount(@TempDir Path dir) throws Exception {
         // Built as the start builds it, from what was named.
         final TaskParts parts =
                 new TaskParts.Asked(
                                 java.util.Set.of(org.fuin.porelo.gate.review.Right.REPLY),
                                 null,
-                                named.isEmpty() ? null : named,
                                 null,
                                 false,
                                 false,
@@ -5599,8 +5630,8 @@ class TaskRunCommandTest {
         assertThat(recorded).as("its place, recorded").isNotNull();
         assertThat(recorded.parts().readsAnothersWork()).as("another task's work").isTrue();
         assertThat(recorded.parts().document())
-                .as("the account it writes as")
-                .containsEntry("writeAs", "review");
+                .as("no account is recorded")
+                .doesNotContainKey("writeAs");
     }
 
     @Test
@@ -5715,7 +5746,6 @@ class TaskRunCommandTest {
                         TaskParts.Workspace.OWN,
                         List.of(),
                         true,
-                        TaskParts.Account.AUTHOR,
                         java.util.Set.of(org.fuin.porelo.gate.review.Right.REPLY),
                         false);
 
@@ -6117,6 +6147,73 @@ class TaskRunCommandTest {
     }
 
     @Test
+    void aStartThatCannotReadTheRecordsFailsBeforeAnythingIsMadeOnlyForAProjectWithRepositories(
+            @TempDir Path dir) throws IOException {
+        final PoreloContext context = brokeredContext(dir);
+        installedAdapter(context, "maven");
+        final EcosystemDetector adapters =
+                new EcosystemDetector() {
+                    @Override
+                    public org.fuin.porelo.ecosystem.api.Detection detect(
+                            final org.fuin.porelo.ecosystem.api.InstalledEcosystems.Description
+                                    plugin,
+                            final Path checkout,
+                            final Path home) {
+                        throw new AssertionError("a start with a project file detects nothing");
+                    }
+
+                    @Override
+                    public List<org.fuin.porelo.ecosystem.api.File> configure(
+                            final org.fuin.porelo.ecosystem.api.InstalledEcosystems.Description
+                                    plugin,
+                            final List<org.fuin.porelo.ecosystem.api.Repository> repositories,
+                            final org.fuin.porelo.ecosystem.api.Extension extension,
+                            final org.fuin.porelo.wire.LimitFactors limits) {
+                        return List.of();
+                    }
+                };
+        // A records file no YAML reader takes.
+        final Path records = context.paths().vault().credentialRegistry();
+        Files.createDirectories(records.getParent());
+        Files.writeString(records, "credentials: [unclosed\n");
+        projectFile(
+                dir,
+                MINIMAL
+                        + """
+                        tool_repositories:
+                          - ecosystem: maven
+                            name: corp
+                            url: "https://repo.example.org/maven/"
+                            credential: corp-nexus
+                        """);
+
+        try {
+            final int started =
+                    startWithAdapters(
+                            context, adapters, "-p", "uc", "--agent", "preview", "--no-gate");
+
+            assertThat(started).as("the records cannot be read: %s", err).isEqualTo(69);
+            assertThat(err.toString())
+                    .contains("the credentials this machine records cannot be read")
+                    .contains("nothing was created");
+
+            err.getBuffer().setLength(0);
+            projectFile(dir, MINIMAL);
+            startWithAdapters(context, adapters, "-p", "uc", "--agent", "preview", "--no-gate");
+            assertThat(err.toString())
+                    .as("a project that declares no repository never reads the records")
+                    .doesNotContain("the credentials this machine records cannot be read");
+        } finally {
+            PoreloContext.forgetAsked();
+            // What the start's opening cached, as the account's keyring would have kept it.
+            if (org.fuin.porelo.vault.KernelKeyring.available()) {
+                new org.fuin.porelo.vault.KernelKeyring(context.paths().vault().vaultKeyringKey())
+                        .forget();
+            }
+        }
+    }
+
+    @Test
     void aStartWhoseRepositoryBrokerNeverRecordsItsPidFailsAndLeavesItNotRunning(@TempDir Path dir)
             throws IOException {
 
@@ -6124,14 +6221,31 @@ class TaskRunCommandTest {
         // repository broker that never recorded its pid let the start answer 0, and nothing that
         // cleans up by the pid files ever found it.
         final PoreloContext context = brokeredContext(dir);
-        context.vault()
-                .write(
-                        java.util.Map.of(
-                                "preview",
-                                new org.fuin.porelo.vault.VaultEntry("test-key", "api-key"),
-                                "corp-nexus",
-                                new org.fuin.porelo.vault.VaultEntry("test-secret", "api-key")),
-                        "test-passphrase".toCharArray());
+        // The credential recorded at the repository's address, its secret bound to the record.
+        final var nexus =
+                new org.fuin.porelo.core.credential.Credential(
+                        "corp-nexus",
+                        org.fuin.porelo.core.credential.Credential.Instance.at(
+                                "packages", "https://repo.example.org/"),
+                        null,
+                        NeedCredentials.PERSON,
+                        new org.fuin.porelo.core.credential.Credential.Account(null, "builder"),
+                        "basic",
+                        java.util.Map.of(),
+                        java.util.Map.of(),
+                        org.fuin.porelo.core.credential.Credential.Source.VAULT,
+                        null,
+                        null,
+                        false);
+        new CredentialDeclarations(context).recordOnly(nexus);
+        ProviderRecords.write(
+                context,
+                java.util.Map.of(
+                        "preview",
+                        new org.fuin.porelo.vault.VaultEntry("test-key", "api-key"),
+                        nexus.vaultName(),
+                        CredentialSecrets.bind(nexus, "a-test-password-0123")),
+                "test-passphrase".toCharArray());
         final Path helpers = Files.createDirectories(dir.resolve("helpers"));
         final String ownPorelo = System.getProperty(PoreloBinary.NAMED);
         System.setProperty(PoreloBinary.NAMED, repositoryBroker(helpers, ownPorelo).toString());
@@ -6743,12 +6857,11 @@ class TaskRunCommandTest {
                 context.paths().xdg().data().resolve("providers/preview.yaml"),
                 "token_env: { _default: PREVIEW_TOKEN }\n",
                 java.nio.file.StandardOpenOption.APPEND);
-        context.vault()
-                .write(
-                        java.util.Map.of(
-                                "preview",
-                                new org.fuin.porelo.vault.VaultEntry("test-key", "api-key")),
-                        "test-passphrase".toCharArray());
+        ProviderRecords.write(
+                context,
+                java.util.Map.of(
+                        "preview", new org.fuin.porelo.vault.VaultEntry("test-key", "api-key")),
+                "test-passphrase".toCharArray());
         return context;
     }
 
@@ -7358,7 +7471,7 @@ class TaskRunCommandTest {
     private String roomProject(final PoreloContext context, final Path dir) throws IOException {
         final char[] passphrase = "test-passphrase".toCharArray();
         Files.createDirectories(context.vault().path().getParent());
-        context.vault().write(java.util.Map.of(), passphrase.clone());
+        ProviderRecords.write(context, java.util.Map.of(), passphrase.clone());
         context.openerAsking(false, new PrintWriter(new StringWriter()));
         final Path adapters =
                 context.paths().messaging().transportDirectory().locations().getFirst();
@@ -7368,7 +7481,9 @@ class TaskRunCommandTest {
         adapter.toFile().setExecutable(true);
         runner.answering(
                 "describe",
-                "{\"scheme\":\"room\",\"display\":true,"
+                "{"
+                        + TransportFixture.SERVICES
+                        + "\"scheme\":\"room\",\"display\":true,"
                         + "\"lifecycle\":[\"setup\",\"enroll\",\"retire\"]}");
         runner.answering(
                 " setup ", "{\"conversation\":\"!room\",\"reaches\":[\"127.0.0.1:18008\"]}");
@@ -10586,7 +10701,7 @@ class TaskRunCommandTest {
         // one instruction that cannot help: 'vault unlock' is what it needs.
         final PoreloContext context = countingContext(dir);
         Files.createDirectories(context.vault().path().getParent());
-        context.vault().write(java.util.Map.of(), "test-passphrase".toCharArray());
+        ProviderRecords.write(context, java.util.Map.of(), "test-passphrase".toCharArray());
         final Path adapters =
                 context.paths().messaging().transportDirectory().locations().getFirst();
         Files.createDirectories(adapters);
@@ -10595,7 +10710,9 @@ class TaskRunCommandTest {
         adapter.toFile().setExecutable(true);
         runner.answering(
                 "describe",
-                "{\"scheme\":\"room\",\"secrets\":\"input\",\"lifecycle\":[\"setup\",\"enroll\"],"
+                "{"
+                        + TransportFixture.SERVICES
+                        + "\"scheme\":\"room\",\"secrets\":\"input\",\"lifecycle\":[\"setup\",\"enroll\"],"
                         + "\"credentials\":[{\"name\":\"PORELO_ROOM_TOKEN\",\"lent\":[\"setup\"]}]}");
 
         final int started =
@@ -11372,7 +11489,7 @@ class TaskRunCommandTest {
         final PoreloContext context = countingContext(dir).asking(shown -> passphrase.clone());
         try {
             Files.createDirectories(context.vault().path().getParent());
-            context.vault().write(java.util.Map.of(), passphrase.clone());
+            ProviderRecords.write(context, java.util.Map.of(), passphrase.clone());
             context.openerAsking(false, new PrintWriter(new StringWriter()));
 
             execute(
@@ -13498,9 +13615,7 @@ class TaskRunCommandTest {
         final Path adapter =
                 Files.createDirectories(context.paths().ecosystemDirectories().getFirst())
                         .resolve(name);
-        Files.writeString(
-                adapter,
-                "#!/bin/sh\nprintf '{\"protocolVersion\":1,\"ecosystem\":\"" + name + "\"}'\n");
+        Files.writeString(adapter, "#!/bin/sh\nprintf '" + EcosystemFixture.describe(name) + "'\n");
         adapter.toFile().setExecutable(true);
     }
 
@@ -13896,15 +14011,13 @@ class TaskRunCommandTest {
     }
 
     @Test
-    void aRightAccountOrPlaceOfAnotherShapeIsRefusedAsTypedBeforeAnythingIsMade(@TempDir Path dir)
+    void aRightOrPlaceOfAnotherShapeIsRefusedAsTypedBeforeAnythingIsMade(@TempDir Path dir)
             throws IOException {
         final PoreloContext context = context(dir, true);
         final String project = projectFile(dir, MINIMAL);
         for (final List<String> typed :
                 List.of(
                         List.of("--right", "owner"),
-                        List.of("--write-as", "owner", "--place", PULL_REQUEST),
-                        List.of("--write-as", "author"),
                         List.of("--place", "elsewhere"),
                         List.of("--place", "push:"),
                         List.of("--place", "push:Not A Name"),
@@ -13921,18 +14034,22 @@ class TaskRunCommandTest {
         }
         assertThat(err.toString())
                 .as("each names its option, the gone ones as unknown")
-                .contains("--right", "--write-as", "--place");
+                .contains("--right", "--place");
         assertThat(runner.lines())
                 .as("nothing is made")
                 .noneMatch(line -> line.contains("podman create"));
     }
 
     @Test
-    void roleAndReadsAreOptionsTaskStartDoesNotHave(@TempDir Path dir) throws IOException {
+    void roleReadsAndWriteAsAreOptionsTaskStartDoesNotHave(@TempDir Path dir) throws IOException {
         final PoreloContext context = context(dir, true);
         final String project = projectFile(dir, MINIMAL);
         for (final List<String> typed :
-                List.of(List.of("--role", "author"), List.of("--reads", "other"))) {
+                List.of(
+                        List.of("--role", "author"),
+                        List.of("--reads", "other"),
+                        List.of("--write-as", "review"),
+                        List.of("--write-as", "author", "--place", PULL_REQUEST))) {
             final List<String> args =
                     new ArrayList<>(List.of("task", "start", "--detach", "-p", project));
             args.addAll(typed);
@@ -13944,7 +14061,8 @@ class TaskRunCommandTest {
         assertThat(err.toString())
                 .as("each named as no option of the command")
                 .contains("'--role' is not an option of 'porelo task start'")
-                .contains("'--reads' is not an option of 'porelo task start'");
+                .contains("'--reads' is not an option of 'porelo task start'")
+                .contains("'--write-as' is not an option of 'porelo task start'");
         assertThat(runner.lines())
                 .as("nothing is made")
                 .noneMatch(line -> line.contains("podman create"));

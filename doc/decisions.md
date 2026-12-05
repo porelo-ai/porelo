@@ -20,7 +20,8 @@ would change the answer.
 | A task learns of handed-in files from Porelo, not from its prompt | one guide to all of Porelo in the task, and a line at the prompt when a file arrives | [entry](#a-task-learns-of-handed-in-files-from-porelo-not-from-its-prompt) |
 | Every class pushes through its gate | no key, socket or route to the upstream in any container; an online task's gate passes its own branch on at once | [entry](#every-class-pushes-through-its-gate) |
 | A build is read from the host, never by the task | an online task is handed its builds' verdicts and logs; no forge token, route or verb in it | [entry](#a-build-is-read-from-the-host-never-by-the-task) |
-| Build readers are packages behind a versioned API | `porelo-build-api` and `org.fuin.porelo.Build2`; shipped as packages from `porelo-adapters`; nothing in `porelo` names a forge | [entry](#build-readers-are-packages-behind-a-versioned-api) |
+| Build readers are packages behind a versioned API | `porelo-build-api`, an adapter's describe (`org.fuin.porelo.Adapter1`) and its services `org.fuin.porelo.Build3` and `org.fuin.porelo.Review2`; shipped as packages from `porelo-adapters`; nothing in `porelo` names a forge | [entry](#build-readers-are-packages-behind-a-versioned-api) |
+| Programs are found by their description | an agent, a build tool and a transport each answer the one describe (`org.fuin.porelo.Adapter1`) with their services, contracts, versions and functions; Porelo refuses by name and calls no function not named | [entry](#programs-are-found-by-their-description) |
 | A stop of every task keeps its tokens | `task stop --all` and `panic` stop as `task stop` does; revoking is `vault lock` or `vault remove`, a step of its own | [entry](#a-stop-of-every-task-keeps-its-tokens) |
 | Nested containers never in a guarded project | `guarded` never sets them; only on a task's own kernel where the assessment says so | [entry](#nested-containers-never-in-a-guarded-project) |
 | A devcontainer file's features are not fetched | its image or Dockerfile is used, each feature named as not installed; nothing runs at build that the project file does not name | [entry](#a-devcontainer-files-features-are-not-fetched) |
@@ -64,7 +65,7 @@ would change the answer.
 | A false secret finding is acknowledged on the host, never in the repository | an owner-only list beside the project, each entry lapsing when its text changes; the tree is scanned, not its history | [entry](#a-false-secret-finding-is-acknowledged-on-the-host-never-in-the-repository) |
 | A new dependency with a finding waits for a person | the approve asks for each, bound to the reviewed commit, and without a terminal is refused; Maven Central and npm first | [entry](#a-new-dependency-with-a-finding-waits-for-a-person) |
 | An approve lands as a merge carrying provenance; a fast-forward is a project's choice | models, agent and provider from the broker, never the agent; a fast-forward gives up the provenance (not yet built) | [entry](#an-approve-lands-as-a-merge-carrying-provenance-a-fast-forward-is-a-projects-choice) |
-| The owner approves alone unless a project asks for a second person | four eyes is a project setting; the approve then needs another signer's signature | [entry](#the-owner-approves-alone-unless-a-project-asks-for-a-second-person) |
+| The owner approves alone unless a project asks for a second person | on a host, review defaults to optional; an explicit required setting asks the forge for another approval | [entry](#the-owner-approves-alone-unless-a-project-asks-for-a-second-person) |
 | Work is reviewed on the machine, never on an upstream branch | in `guarded`, waiting work is read on the machine (`gate review`, `gate checkout`); `porelo approve` brings a checkout's task back to its checkout, `porelo gate approve` forwards approved work and opens a pull request on the host's forge; `online` sends work to the forge before review | [entry](#work-is-reviewed-on-the-machine-never-on-an-upstream-branch) |
 | No editor is attached to a task's container | no editor vendor's hosts declared, no editor server copied in; `gate checkout` is the way to look at the work | [entry](#no-editor-is-attached-to-a-tasks-container) |
 | The pre-push guard catches an accident, not the owner of the machine | four ways round it and a spoofable author are accepted; `--no-verify` is the named way past | [entry](#the-pre-push-guard-catches-an-accident-not-the-owner-of-the-machine) |
@@ -291,8 +292,10 @@ with it; the helper waits a limit out and says so in the verdict rather than rea
 
 What a forge does differently in kind - GitHub sends a job's log behind a redirect to storage, another forge as an
 archive or a trace per step - is code, and that code is not Porelo's. A forge is read by a **build reader**: an
-executable built on the published `porelo-build-api`, speaking `org.fuin.porelo.Build2` over a socket with a protocol
-version Porelo checks, installed under `/usr/libexec/porelo/builds/<forge>` and found at run time, as an agent is. They
+executable built on the published `porelo-build-api` that first describes the services it offers, the functions it
+serves of each and the credential kinds each takes (`org.fuin.porelo.Adapter1`), which Porelo checks against the
+contracts it speaks before any call, and then serves `org.fuin.porelo.Build3` and `org.fuin.porelo.Review2` over a
+socket; Porelo calls no function an adapter does not name. It is installed under `/usr/libexec/porelo/builds/<forge>` and found at run time, as an agent is. They
 live in `porelo-adapters`, each shipped as a package of its own - `porelo-adapter-github` and `porelo-adapter-forgejo` -
 and nothing in `porelo` names a forge; the stub reader the tests use is the only one in this tree. The contract fixes
 what every reader hands over, whatever its forge:
@@ -302,6 +305,23 @@ without downloading logs. An incompatible installed reader is refused by name, w
 serves and the interface Porelo requires.
 **The exposure:** a reader runs on the host with the forge token in each call; it is a package the operator installs,
 and trusted as one.
+## Programs are found by their description
+
+An agent, a build tool (an ecosystem adapter) and a transport are executables Porelo finds at run time. Each describes
+itself the way a forge adapter does: `org.fuin.porelo.Adapter1.Describe` answers the program's `adapter` name and its
+`services`, each with its contract, its version, the functions it serves and the credential kinds it takes. The services
+are `agent` (contract `Agent`, version 7, served as `org.fuin.porelo.Agent7`), `build-tool` (contract `Ecosystem`,
+version 4, `org.fuin.porelo.Ecosystem4`) and `transport` (contract `Transport`, version 1, a written contract: the
+executable prints the describe JSON and takes verbs). A service's version is its contract's, and the version of a
+whole program is no longer asked separately. Porelo checks the answer against the contracts it speaks before any call
+and refuses a program by name that names an unknown contract, a version it does not speak (older and newer alike), a
+function the contract does not know or lacks a mandatory one; it calls no optional function the describe leaves out,
+and the feature that needed it names the function and the program. An implementation states its describe itself, with
+no reflection to find overridden methods, so a native image needs no metadata for it. A difference between programs
+is a field in a description or a function, never a branch in Porelo. A transport whose describe names no service is
+refused and granted nothing.
+**The exposure:** a program's description is its own claim, as before; what it grants is still checked against what
+happens (a transport that says it polls and fetches nothing has fetched nothing).
 ## Waiting for a person is never inferred from silence
 
 A task's activity is observed from outside where it can be, and declared where it cannot. Working and idle are read
@@ -1156,8 +1176,8 @@ chose N.
 A task reads another task's work only at a place of its own project: a pull request of one of the project's
 repositories, or the landed work of a task it names. Reading another project's work would carry code across the line
 Porelo keeps between projects everywhere else. Whether a start reads its own work or another task's is decided by
-Porelo from the place, never from a word the start names: a task has no role, only its four parts, `rights`,
-`readLanded`, `writeAs` and `projectServices`, held to Porelo's own start rules.
+Porelo from the place, never from a word the start names: a task has no role, only its parts, `rights`,
+`readLanded` and `projectServices`, held to Porelo's own start rules.
 
 ## An approve lands as a merge carrying provenance; a fast-forward is a project's choice
 
@@ -1169,9 +1189,13 @@ signed merge with `--signed`) without recording broker provenance or offering a 
 
 ## The owner approves alone unless a project asks for a second person
 
-On a node the person who started a task is the one who approves. A project that needs separation of duties sets four
-eyes, and its approve then needs another of its signers' signature over the reviewed commit. Without the setting a
-person working alone is not slowed down.
+On a node the person who started a task is the one who approves. On a host, a project that names no `review` uses
+`optional`: the person's merge of the task's pull request is the approval, with no second account. A repository that
+names no review inherits the project's setting.
+
+This permits work to merge without an independent second person's check, so a person working alone can finish it.
+A project that needs separation of duties writes `review: "required"`; the host's forge then requires another person's
+approval. The task keeps its `porelo-<login>` forge account and its own token.
 
 ## A time limit does not cut off a person who is watching
 

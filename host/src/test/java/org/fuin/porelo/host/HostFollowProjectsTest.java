@@ -1162,7 +1162,12 @@ class HostFollowProjectsTest {
         assertThat(publication())
                 .containsEntry("fetch_from", "http://127.0.0.1:3000/alpha/code.git");
         assertThat(row(publication().get("builds")))
-                .containsEntry("credential", "forge.example.org.person");
+                .containsEntry("adapter", "forgejo")
+                .containsEntry("address", "http://127.0.0.1:3000/")
+                .containsEntry("api", "http://127.0.0.1:3000/api/v1")
+                .containsEntry("logs", "failure")
+                .doesNotContainKey("credential")
+                .doesNotContainKey("forge");
     }
 
     @Test
@@ -1175,7 +1180,7 @@ class HostFollowProjectsTest {
     }
 
     @Test
-    void anUnusableForgeDomainLeavesTheCopyReadableWithoutBuilds() throws Exception {
+    void anUnusableForgeNameLeavesTheCopyReadableWithoutBuilds() throws Exception {
         f.migrated();
         f.write(
                 "/etc/porelo-host/forge.conf",

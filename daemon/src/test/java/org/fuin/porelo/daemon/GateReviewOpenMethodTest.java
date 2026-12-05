@@ -88,7 +88,7 @@ class GateReviewOpenMethodTest {
                                 journal,
                                 journal,
                                 ends::read,
-                                url -> java.util.Optional.empty(),
+                                (url, projectName) -> java.util.Optional.empty(),
                                 instance -> java.util.Optional.empty(),
                                 (project, task) -> {
                                     throw new ReviewOpen.Refused(

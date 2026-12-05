@@ -279,13 +279,26 @@ public final class UpstreamProbe {
                     Cause.UNREADABLE,
                     "the upstream check for "
                             + url
-                            + " could not finish. Check the credential declaration and its source before retrying.",
+                            + " could not finish"
+                            + unfinished(ex)
+                            + ". Check the credential declaration and its source before retrying.",
                     "porelo credentials list");
         }
         if (asked.successful()) {
             return null;
         }
         return answer(context, url, asked.standardError() + "\n" + asked.standardOutput());
+    }
+
+    /**
+     * Says what stopped the check, without any text a lease or a tool wrote: a credential refusal
+     * is named by its outcome, which is a fixed word and holds no secret, and anything else by the
+     * kind of failure alone.
+     */
+    private static String unfinished(final RuntimeException ex) {
+        return ex instanceof org.fuin.porelo.core.credential.CredentialRefusal refusal
+                ? " (" + refusal.outcome() + ")"
+                : " (" + ex.getClass().getSimpleName() + ")";
     }
 
     /**
@@ -379,8 +392,7 @@ public final class UpstreamProbe {
 
     private static Answer refused(
             final PoreloContext context, final String url, final String host) {
-        final CredentialDeclarations.Check check =
-                new CredentialDeclarations(context).check(url, "git");
+        final CredentialDeclarations.Check check = new NeedCredentials(context).checkGit(url);
         final org.fuin.porelo.core.credential.Credential used = check.credential();
         final boolean overSsh = GitCredentialNames.kindOf(url) == GitCredentialNames.Kind.KEY;
         // Said for every case: the daemon has no ssh agent, so what works at a terminal may not
@@ -423,7 +435,7 @@ public final class UpstreamProbe {
         final String which =
                 used.source() == org.fuin.porelo.core.credential.Credential.Source.VAULT
                         ? "the vault's '" + used.id() + "'"
-                        : used.id();
+                        : used.valueAt();
         return new Answer(
                 Cause.KEY_REFUSED,
                 host

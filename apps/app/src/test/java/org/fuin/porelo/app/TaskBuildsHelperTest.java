@@ -49,7 +49,8 @@ class TaskBuildsHelperTest {
                 image:
                   from: "ubuntu:24.04"
                 builds:
-                  forge: "github"
+                  adapter: "github"
+                  address: https://forge.example/
                   credential: "forge-token"
                 """);
         Files.createDirectories(context.paths().tasks().containerState(TASK));
@@ -79,9 +80,10 @@ class TaskBuildsHelperTest {
                                 "https://forge.example/p.git",
                                 new org.fuin.porelo.core.project.Builds(
                                         "github",
-                                        "forge-read",
+                                        "https://github.com/",
                                         "",
-                                        org.fuin.porelo.core.project.Builds.FAILURE)))
+                                        org.fuin.porelo.core.project.Builds.FAILURE,
+                                        "forge-read")))
                 .containsSequence("--branch", "bugfix/porelo/builds");
     }
 

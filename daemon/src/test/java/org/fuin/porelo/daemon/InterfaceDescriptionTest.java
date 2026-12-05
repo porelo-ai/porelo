@@ -164,7 +164,8 @@ class InterfaceDescriptionTest {
     void aTakenContainerCarriesTheRequestedAndOptionalProvenOwner() {
         assertThat(PoreloDaemon.description())
                 .contains(
-                        "error ContainerNameTaken(container: string, project: string, task: string, ownerProject: ?string, ownerTask: ?string)");
+                        "error ContainerNameTaken(container: string, project: string, task: string,"
+                                + " ownerProject: ?string, ownerTask: ?string)");
     }
 
     @Test
@@ -236,7 +237,7 @@ class InterfaceDescriptionTest {
         assertThat(missing.find()).as("the missing credential type is declared").isTrue();
         assertThat(names(Pattern.compile("(?m)^\\s*([a-z][A-Za-z0-9]*)\\s*:"), missing.group(1)))
                 .containsExactlyInAnyOrder(
-                        "for", "credential", "forge", "storeCommand", "afterStore");
+                        "for", "credential", "need", "forge", "storeCommand", "afterStore");
         assertThat(description)
                 .contains("missing: []MissingCredential", "buildsCredential: ?MissingCredential");
     }
@@ -361,13 +362,15 @@ class InterfaceDescriptionTest {
         assertThat(description)
                 .as("the live membership signature and its failures")
                 .contains(
-                        "method RoomMembers(project: string) -> (room: string, members: []RoomMember, paged: ?RoomMembersPaged)",
+                        "method RoomMembers(project: string) -> (room: string, members:"
+                                + " []RoomMember, paged: ?RoomMembersPaged)",
                         "type RoomMembersPaged (",
                         "method RoomMembersPage(",
                         "error RoomMembersReadingGone(project: string, reading: string)",
                         "error NoTransport(project: string, transport: string)",
                         "error NoRoom(project: string)",
-                        "error HomeserverUnreachable(project: string, transport: string, message: string, code: int)");
+                        "error HomeserverUnreachable(project: string, transport: string, message:"
+                                + " string, code: int)");
         final Matcher member =
                 Pattern.compile("(?ms)^type RoomMember \\(\\n(.*?)^\\)").matcher(description);
         assertThat(member.find()).as("the member type is declared").isTrue();
@@ -434,7 +437,8 @@ class InterfaceDescriptionTest {
         assertThat(description)
                 .as("removal declares the complete wire signature")
                 .contains(
-                        "method RemoveMessageMember(project: string, person: string) -> (user: string, kept: bool, why: string)");
+                        "method RemoveMessageMember(project: string, person: string) -> (user:"
+                                + " string, kept: bool, why: string)");
         assertThat(description)
                 .as("missing membership has its own declared error")
                 .contains("error NoSuchMember(person: string)");
@@ -516,15 +520,16 @@ class InterfaceDescriptionTest {
         final String description = PoreloDaemon.description();
         assertThat(description)
                 .containsPattern(
-                        "method Comment\\((?s:.*?)side: string,(?s:.*?)startLine: int,(?s:.*?)endLine:"
-                                + " int,(?s:.*?)replacement: \\?string,(?s:.*?)id: \\?string\\s*\\)"
-                                + " -> \\((?s:.*?)guid: string,\\s*thread: string\\s*\\)")
+                        "method Comment\\((?s:.*?)side: string,(?s:.*?)startLine:"
+                                + " int,(?s:.*?)endLine: int,(?s:.*?)replacement: \\?string,(?s:.*?)id:"
+                                + " \\?string\\s*\\) -> \\((?s:.*?)guid: string,\\s*thread:"
+                                + " string\\s*\\)")
                 .containsPattern(
                         "method Comments\\((?s:.*?)cursor: \\?string\\s*\\) -> \\((?s:.*?)sarif:"
                                 + " string,(?s:.*?)cursor: \\?string\\s*\\)")
                 .containsPattern(
-                        "method ResolveThread\\((?s:.*?)reopen: \\?bool\\s*\\) -> \\((?s:.*?)thread:"
-                                + " string,(?s:.*?)state: string\\s*\\)");
+                        "method ResolveThread\\((?s:.*?)reopen: \\?bool\\s*\\) ->"
+                                + " \\((?s:.*?)thread: string,(?s:.*?)state: string\\s*\\)");
     }
 
     @Test
@@ -547,17 +552,16 @@ class InterfaceDescriptionTest {
         // that reads nothing.
         final String description = PoreloDaemon.description();
         assertThat(description)
-                .as("Start and CanStart take the four parts beside the place, and no role")
+                .as("Start and CanStart take the parts beside the place, and no role or account")
                 .containsPattern(
                         "method Start\\((?s:.*?)rights: \\?\\[\\]Right,(?s:.*?)readLanded:"
-                                + " \\?\\[\\]string,(?s:.*?)writeAs: \\?\\(author, review\\),"
-                                + "(?s:.*?)projectServices: \\?bool,(?s:.*?)place:"
+                                + " \\?\\[\\]string,(?s:.*?)projectServices: \\?bool,(?s:.*?)place:"
                                 + " \\?Place\\s*\\) -> \\(")
                 .containsPattern(
                         "method CanStart\\((?s:.*?)rights: \\?\\[\\]Right,(?s:.*?)readLanded:"
-                                + " \\?\\[\\]string,(?s:.*?)writeAs: \\?\\(author, review\\),"
-                                + "(?s:.*?)projectServices: \\?bool,(?s:.*?)place:"
+                                + " \\?\\[\\]string,(?s:.*?)projectServices: \\?bool,(?s:.*?)place:"
                                 + " \\?Place\\s*\\) -> \\(")
+                .doesNotContain("writeAs")
                 .doesNotContainPattern("(?m)^\\s*role: \\?\\(AUTHOR, REVIEWER\\),")
                 .doesNotContainPattern("(?m)^\\s*reads: \\?\\[\\]string,")
                 .contains(
@@ -568,15 +572,16 @@ class InterfaceDescriptionTest {
                         "type Place \\((?s:.*?)gatePush: \\?GatePush,(?s:.*?)pullRequest:"
                                 + " \\?string,(?s:.*?)ownPullRequest: \\?bool\\s*\\)")
                 .containsPattern(
-                        "type GatePush \\((?s:.*?)repository: \\?string,(?s:.*?)name: string\\s*\\)")
+                        "type GatePush \\((?s:.*?)repository: \\?string,(?s:.*?)name:"
+                                + " string\\s*\\)")
                 .as(
-                        "a task and its record carry its workspace, its four parts, place and held items")
+                        "a task and its record carry its workspace, its four parts, place and held"
+                                + " items")
                 .containsPattern(
                         "(?m)^type Task \\((?:(?!\\n\\))[\\s\\S])*?workspace: \\(own, foreign,"
                                 + " readOnly, allRepositories, none\\),"
                                 + "(?:(?!\\n\\))[\\s\\S])*?rights: \\[\\]Right,"
                                 + "(?:(?!\\n\\))[\\s\\S])*?readLanded: \\[\\]string,"
-                                + "(?:(?!\\n\\))[\\s\\S])*?writeAs: \\(author, review\\),"
                                 + "(?:(?!\\n\\))[\\s\\S])*?projectServices: bool,"
                                 + "(?:(?!\\n\\))[\\s\\S])*?place: \\?Place,"
                                 + "(?:(?!\\n\\))[\\s\\S])*?held: \\?int\\s*\\n\\)")
@@ -584,9 +589,8 @@ class InterfaceDescriptionTest {
                 .containsPattern(
                         "type TaskRecord \\((?s:.*?)workspace: \\(own, foreign, readOnly,"
                                 + " allRepositories, none\\),\\s*rights: \\[\\]Right,\\s*readLanded:"
-                                + " \\[\\]string,\\s*writeAs: \\(author, review\\),\\s*"
-                                + "projectServices: bool,(?s:.*?)place: \\?Place,"
-                                + "(?s:.*?)held: \\?int\\s*\\)")
+                                + " \\[\\]string,\\s*projectServices: bool,(?s:.*?)place:"
+                                + " \\?Place,(?s:.*?)held: \\?int\\s*\\)")
                 .as("ReviewOpen answers the decision, the points with their times and the counts")
                 .containsPattern(
                         "method ReviewOpen\\(\\s*project: string,\\s*place: Place,"
@@ -614,7 +618,7 @@ class InterfaceDescriptionTest {
                 .containsPattern(
                         "error PlaceUnreadable\\(\\s*reason: \\(NoSuchPush, NotInProject,"
                                 + " MovedSinceReview, MissingForgeToken, ForgeAdapterMissing,"
-                                + " Unreachable, HeadNotFetched,\\s*ForgeFileUnreadable\\),\\s*detail:"
+                                + " Unreachable, HeadNotFetched\\),\\s*detail:"
                                 + " string\\s*\\)");
     }
 
@@ -626,45 +630,37 @@ class InterfaceDescriptionTest {
         assertThat(description)
                 .as("held items are listed by task or for the whole machine, in pages")
                 .containsPattern(
-                        "method HeldItems\\(\\s*(?s:.*?)task: \\?string,(?s:.*?)cursor: \\?string"
-                                + "\\s*\\) -> \\(\\s*items: \\[\\]HeldItem,(?s:.*?)cursor: \\?string,"
-                                + "(?s:.*?)unreadable: \\?\\[\\]string\\s*\\)")
+                        "method HeldItems\\(\\s*(?s:.*?)task: \\?string,(?s:.*?)cursor:"
+                                + " \\?string\\s*\\) -> \\(\\s*items: \\[\\]HeldItem,(?s:.*?)cursor:"
+                                + " \\?string,(?s:.*?)unreadable: \\?\\[\\]string\\s*\\)")
                 .containsPattern(
-                        "type HeldItem \\(\\s*(?s:.*?)id: string,(?s:.*?)task: string,(?s:.*?)place:"
-                                + " string,\\s*direction: \\(outgoing, incoming\\),(?s:.*?)destination:"
-                                + " string,(?s:.*?)operation: \\(comment, reply, resolve\\),(?s:.*?)path:"
-                                + " \\?string,(?s:.*?)side: \\?\\(old, new\\),(?s:.*?)startLine:"
-                                + " \\?int,(?s:.*?)endLine: \\?int,(?s:.*?)thread:"
-                                + " \\?string,(?s:.*?)suggestion: \\?string,(?s:.*?)commit:"
-                                + " string,(?s:.*?)text: \\?string,(?s:.*?)digest: string,(?s:.*?)from:"
+                        "type HeldItem \\(\\s*(?s:.*?)id: string,(?s:.*?)task:"
+                                + " string,(?s:.*?)place: string,\\s*direction: \\(outgoing,"
+                                + " incoming\\),(?s:.*?)destination: string,(?s:.*?)operation:"
+                                + " \\(comment, reply, resolve\\),(?s:.*?)path: \\?string,(?s:.*?)side:"
+                                + " \\?\\(old, new\\),(?s:.*?)startLine: \\?int,(?s:.*?)endLine:"
+                                + " \\?int,(?s:.*?)thread: \\?string,(?s:.*?)suggestion:"
+                                + " \\?string,(?s:.*?)commit: string,(?s:.*?)text:"
+                                + " \\?string,(?s:.*?)digest: string,(?s:.*?)from:"
                                 + " \\?string,(?s:.*?)mark: \\?\\(unsigned\\),(?s:.*?)at:"
                                 + " string,(?s:.*?)run: int\\s*\\)")
                 .as("a decision names the digest it was shown and answers nothing")
                 .containsPattern(
                         "method DecideItem\\(\\s*task: string,\\s*id: string,(?s:.*?)digest:"
-                                + " string,\\s*decision: \\(release, refuse, pass, dismiss\\)\\s*\\)"
-                                + " -> \\(\\)")
+                                + " string,\\s*decision: \\(release, refuse, pass, dismiss\\)\\s*\\) ->"
+                                + " \\(\\)")
                 .contains(
                         "error NoSuchItem(id: string)",
                         "error DigestChanged(id: string)",
                         "error AlreadyDecided(id: string)",
                         "error Lapsed(id: string)")
-                .as("forge instances and the adapters installed")
-                .contains(
-                        "method Forges() -> (forges: []ForgeInstance, adapters: []string)",
-                        "method ForgeSet(host: string, adapter: string, comments: ?(EXTENDED,"
-                                + " TRUSTED)) -> ()",
-                        "error AdapterNotInstalled(adapter: string)",
-                        "error ForgeFileUnreadable(reason: string)")
-                .containsPattern(
-                        "type ForgeInstance \\(\\s*(?s:.*?)host: string,(?s:.*?)adapter:"
-                                + " string,(?s:.*?)comments: \\?string,(?s:.*?)unreadable: \\?string"
-                                + "\\s*\\)")
+                .doesNotContain("method Forges(", "method ForgeSet(", "type ForgeInstance (")
                 .as("a pull request's reasons and its refusal")
                 .contains(
                         "error NoSuchPullRequest(url: string)", "error HeadNotInGate(head: string)")
                 .containsPattern(
-                        "RateLimited(?s:.*?)PagePartial(?s:.*?)PageRefused(?s:.*?)reason: \\?string");
+                        "RateLimited(?s:.*?)PagePartial(?s:.*?)PageRefused(?s:.*?)reason:"
+                                + " \\?string");
     }
 
     @Test
@@ -767,14 +763,16 @@ class InterfaceDescriptionTest {
 
                 assertThat(conversations)
                         .as(
-                                "the fixture supplies a conversation so the field check cannot pass vacuously")
+                                "the fixture supplies a conversation so the field check cannot pass"
+                                        + " vacuously")
                         .hasSize(1)
                         .allSatisfy(
                                 messages ->
                                         assertThat(((Map<?, ?>) messages).keySet())
                                                 .as(
                                                         method
-                                                                + " conversation fields versus ProjectMessages")
+                                                                + " conversation fields versus"
+                                                                + " ProjectMessages")
                                                 .isEqualTo(declared));
             }
         }

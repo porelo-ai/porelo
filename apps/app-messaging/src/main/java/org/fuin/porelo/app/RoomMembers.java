@@ -131,6 +131,18 @@ public record RoomMembers(String room, List<Member> members) {
                     "the transport could not run fenced: "
                             + StartStep.cleanLines(String.valueOf(ex.getMessage())),
                     77);
+        } catch (final org.fuin.porelo.wire.adapter.AdapterRefused
+                | org.fuin.porelo.wire.adapter.FunctionNotSupported ex) {
+            // The transport's description was refused: named, and in words a person can read.
+            throw new Refused(
+                    Failure.REFUSED,
+                    scheme,
+                    "the "
+                            + scheme
+                            + " transport was refused: "
+                            + TransportDescription.shown(
+                                    ex, adapter == null ? java.nio.file.Path.of("") : adapter),
+                    69);
         } catch (TransportLifecycle.Refused ex) {
             throw new Refused(
                     ex.code() == 75 ? Failure.UNREACHABLE : Failure.REFUSED,

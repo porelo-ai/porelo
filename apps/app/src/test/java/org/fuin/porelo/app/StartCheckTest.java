@@ -1174,7 +1174,7 @@ class StartCheckTest {
         assertThat(refused.outcome()).isEqualTo(StartCheck.Outcome.UPSTREAM_KEY_REFUSED);
         assertThat(refused.detail())
                 .contains("refused this machine")
-                .contains("Then: 'porelo vault put git.ssh.");
+                .contains("Then: 'porelo credentials declare");
         assertThat(StartCheck.withUpstream(context, READY, project, "web"))
                 .as("https, read the same way")
                 .isEqualTo(READY);

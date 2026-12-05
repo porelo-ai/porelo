@@ -20,10 +20,16 @@ Feature: The credentials commands
 
     Scenario: a declared credential is listed, checked and forgotten
         # Cleared first, so a run that failed half-way does not decide this one.
-        Given a script runs "porelo credentials forget https://porelo-acceptance.invalid/declared/"
-        When a script runs "porelo credentials declare https://porelo-acceptance.invalid/declared/ --kind token --env PORELO_ACCEPTANCE_NEVER_SET"
+        Given a script runs "porelo credentials forget acceptance-declared"
+        When a script runs:
+            """
+            PORELO_ACCEPTANCE_TOKEN=marker porelo credentials declare --id acceptance-declared \
+                --instance git@https://porelo-acceptance.invalid/declared/ --holder PERSON --kind token \
+                --source environment --location PORELO_ACCEPTANCE_TOKEN
+            """
         Then it exits zero
         And its output contains "porelo-acceptance.invalid/declared"
+        And its output contains "not confirmed"
         And its output contains "this machine does not protect it"
         When a script runs "porelo credentials list"
         Then its output contains "porelo-acceptance.invalid/declared"
@@ -31,30 +37,55 @@ Feature: The credentials commands
         When a script runs "porelo credentials check https://porelo-acceptance.invalid/declared/repo.git"
         Then it exits non-zero
         And its output contains "missing_value"
-        When a script runs "porelo credentials forget https://porelo-acceptance.invalid/declared/"
+        When a script runs "porelo credentials forget acceptance-declared"
         Then it exits zero
         And its output contains "forgot"
         When a script runs "porelo credentials list"
         Then its output does not contain "porelo-acceptance.invalid/declared"
+        And its output contains "only through a record"
+        And its output does not contain "named after its host"
 
     Scenario: forgetting what was never declared says so
-        When a script runs "porelo credentials forget https://porelo-acceptance.invalid/never/"
+        When a script runs "porelo credentials forget acceptance-never"
         Then it exits non-zero
-        And its output contains "nothing is declared for"
+        And its output contains "no credential has the id"
 
-    Scenario: a declaration that does not say where the value lives is refused and records nothing
-        When a script runs "porelo credentials declare https://porelo-acceptance.invalid/nowhere/ --kind token"
+    Scenario: a declaration whose secret is not given is refused and records nothing
+        Given a vault of this scenario's own, unlocked with the passphrase "acceptance"
+        When a script runs "porelo credentials declare --id acceptance-nowhere --instance git@https://porelo-acceptance.invalid/nowhere/ --holder PERSON --kind token < /dev/null"
         Then it exits non-zero
-        And its output contains "say exactly one of --vault, --file, --env or --agent"
+        And its output contains "MISSING_VALUE"
         When a script runs "porelo credentials list"
         Then its output does not contain "porelo-acceptance.invalid/nowhere"
 
-    Scenario: a kind that is not one is refused rather than guessed
-        When a script runs "porelo credentials declare https://porelo-acceptance.invalid/kind/ --kind password --env PORELO_ACCEPTANCE_NEVER_SET"
+    Scenario: a kind the adapter does not take is refused rather than guessed
+        When a script runs "porelo credentials declare --id acceptance-kind --instance git@https://porelo-acceptance.invalid/kind/ --holder PERSON --kind password --source environment --location PORELO_ACCEPTANCE_NEVER_SET"
         Then it exits non-zero
-        And its output contains "'password' is not a kind"
+        And its output contains "KIND_REFUSED"
         When a script runs "porelo credentials list"
         Then its output does not contain "porelo-acceptance.invalid/kind"
+
+    Scenario: a second credential for one need is refused naming the first, and another holder's is stored
+        Given a script runs "porelo credentials forget acceptance-first; porelo credentials forget acceptance-second; porelo credentials forget acceptance-task"
+        When a script runs:
+            """
+            export PORELO_ACCEPTANCE_TOKEN=marker
+            declare_one() {
+                porelo credentials declare --id "$1" --instance git@https://porelo-acceptance.invalid/need/ --holder "$2" --kind token \
+                    --source environment --location PORELO_ACCEPTANCE_TOKEN --json
+                echo "$1 exit $?"
+            }
+            declare_one acceptance-first PERSON
+            declare_one acceptance-second PERSON
+            declare_one acceptance-task TASK:acceptance-task-one
+            porelo credentials forget acceptance-first > /dev/null
+            porelo credentials forget acceptance-task > /dev/null
+            """
+        Then its output contains "acceptance-first exit 0"
+        And its output contains '"outcome":"COLLIDES"'
+        And its output contains '"collidesWith":"acceptance-first"'
+        And its output contains "acceptance-second exit 65"
+        And its output contains "acceptance-task exit 0"
 
     Scenario: the account's ssh keys are named without being read
         When a script runs "porelo credentials keys"
@@ -75,48 +106,29 @@ Feature: The credentials commands
         And its output contains "offers no key with that fingerprint right now"
         And its output contains "Nothing was recorded"
 
-    Scenario: git gets the token for an https remote out of the vault
+    Scenario: git gets the token for an https remote by what it needs, with no name given
         # Asked through git itself, which runs the helper chain the way a fetch does, rather than
         # through an imitation of its protocol. The token is public by construction.
         Given a vault of this scenario's own, unlocked with the passphrase "acceptance"
         When a script runs:
             """
-            printf 'a-token-for-the-acceptance-run' | porelo vault put git.token.forge.invalid --type token >/dev/null
+            printf 'a-token-for-the-acceptance-run' | porelo credentials declare --id acceptance-forge --instance git@https://forge.invalid/ --holder PERSON --kind token --json >/dev/null
             printf 'protocol=https\nhost=forge.invalid\n\n' \
-                | git -c credential.helper="$(command -v porelo) vault credential --entry git.token.forge.invalid" credential fill
+                | git -c credential.helper="$(command -v porelo) vault credential --for https://forge.invalid/" credential fill
             """
         Then it exits zero
         And its output contains "password=a-token-for-the-acceptance-run"
 
-    Scenario: a vault entry a declaration reads is said to be used there, not to be found by nothing
-        # A name of the person's own, neither a provider's nor one git looks for: only the declaration asks for it.
-        Given a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        When a script runs:
-            """
-            porelo credentials forget https://forge.invalid/declared/ >/dev/null 2>&1
-            porelo credentials declare https://forge.invalid/declared/ --kind token --vault forge-declared >/dev/null
-            printf 'a-token-for-the-acceptance-run' | porelo vault put forge-declared --type token 2>&1 | sed 's/^/first: /'
-            porelo credentials forget https://forge.invalid/declared/ >/dev/null
-            printf 'a-token-for-the-acceptance-run' | porelo vault put forge-declared --type token 2>&1 | sed 's/^/again: /'
-            """
-        Then it exits zero
-        And its output contains "first: used for  https://forge.invalid/declared/"
-        And its output does not contain "first: porelo: no provider 'forge-declared'"
-        And its output contains "again: unused    until something asks for it"
-        And its output does not contain "again: used for"
-        And its output does not contain "again: porelo:"
-
     Scenario: a credential declared against the vault is ready, and forgetting it leaves the value
-        # The record half, with no value involved at any point - the property that lets an interface do
-        # the same over a socket no secret may cross.
+        # The secret is read on standard input and stored with its record in one update.
         Given a vault of this scenario's own, unlocked with the passphrase "acceptance"
         When a script runs:
             """
-            printf 'a-token-for-the-acceptance-run' | porelo vault put git.token.forge.invalid --type token >/dev/null
-            porelo credentials forget https://forge.invalid/acme/ >/dev/null 2>&1
-            porelo credentials declare https://forge.invalid/acme/ --kind token --vault git.token.forge.invalid \
+            porelo credentials forget acceptance-acme >/dev/null 2>&1
+            printf 'a-token-for-the-acceptance-run' | porelo credentials declare --id acceptance-acme \
+                    --instance git@https://forge.invalid/acme/ --holder PERSON --kind token \
                 && porelo credentials check --no-connect https://forge.invalid/acme/x.git \
-                && porelo credentials forget https://forge.invalid/acme/
+                && porelo credentials forget acceptance-acme
             """
         Then it exits zero
         And its output contains "ready"

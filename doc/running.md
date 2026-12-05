@@ -165,8 +165,9 @@ Then add a `builds` section to the project's file:
 
 ```yaml
 builds:
-  forge: github               # the build reader to ask, as its package installs it
-  credential: github-actions  # the vault entry it reads the forge with; it never enters a task
+  adapter: github             # the build reader to ask, as `porelo forge list` names it
+  address: https://github.com/  # the forge instance's address, ending in /
+  # credential: github-actions  # a vault entry's name, where you settle which token reads it; it never enters a task
   # api: https://ghe.example/api/v3   # a forge of your own; unset is the forge's public API
   # logs: all                 # every job's log once the build is finished; default: each failed job's
 ```
@@ -200,7 +201,7 @@ The task's row shows its effort. See [effort validation](running-details.md#the-
 ## The parts and place of a task's run
 
 You want to choose what a task can do and whose work it reads.
-Use `--right`, `--read-landed`, `--write-as`, and `--place` as [Commands](commands.md) describes.
+Use `--right`, `--read-landed`, and `--place` as [Commands](commands.md) describes.
 
 For example, `--place push:NAME` starts at a waiting push. `porelo task records --project PROJECT --since TIME --json` shows the recorded rights and place.
 Use your project name and an ISO-8601 time for `TIME`. See [parts, defaults, and refusals](running-details.md#the-parts-and-place-of-a-tasks-run)
@@ -459,3 +460,12 @@ You want an MCP client on this machine to use your daemon. Configure the client 
 `porelo-mcp stdio`. It offers the methods marked for agents in Porelo's API.
 
 See [method selection and exclusions](running-details.md#porelo-in-your-own-mcp-client).
+
+## Choose a review instance
+
+You want a project's tasks to review pull requests at a particular instance. Add its adapter and address to
+`reviews` in the project file. Set `credential` only to settle a choice between credentials, and use
+`comments: trusted` only when you want comments from that instance to pass the format and size checks alone.
+The default is `comments: extended`.
+
+See [git and review instances](project-file-details.md#git-and-review-instances).

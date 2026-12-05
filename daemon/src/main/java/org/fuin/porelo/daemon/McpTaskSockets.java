@@ -106,7 +106,6 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
             Set.of(
                     "rights",
                     "readLanded",
-                    "writeAs",
                     "projectServices",
                     "task",
                     "project",
@@ -707,14 +706,13 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
     /**
      * Returns the parts a start over a task's socket gives the started task, every member it leaves
      * out resolved to its default, as the daemon's own Start takes them: what it names, checked
-     * against Porelo's own start rules. It names no place, so an account to write as is refused,
-     * which is taken at a pull request alone. Nothing of another task is looked up for it.
+     * against Porelo's own start rules. Nothing of another task is looked up for it.
      *
      * @param project The caller's project, whose file the start is read against.
      * @param parameters What the start carries.
      * @return What it names and the parts that follow.
-     * @throws VarlinkException {@code InvalidParameter} for a member of the wrong shape or {@code
-     *     writeAs}, {@code StartRuleBroken} for parts that break one of Porelo's own rules.
+     * @throws VarlinkException {@code InvalidParameter} for a member of the wrong shape, {@code
+     *     StartRuleBroken} for parts that break one of Porelo's own rules.
      */
     private StartParts childParts(final String project, final Map<String, Object> parameters) {
         final String repository = PoreloDaemon.text(parameters, "repository");

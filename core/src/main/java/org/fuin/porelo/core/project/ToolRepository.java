@@ -10,10 +10,11 @@ package org.fuin.porelo.core.project;
  *     it.
  * @param name Its name, letters, digits, {@code _} and {@code -}: a dot would split the key that
  *     names it in an adapter's block.
- * @param url Its URL, inside the task as written; with a credential, the prefix the task's
- *     repository broker reads under, which the task itself never reaches.
- * @param credential The vault entry the broker adds to each request, or {@code null}: then the task
- *     reaches the URL itself, through its egress.
+ * @param url Its URL, inside the task as written; where a credential reads it, the prefix the
+ *     task's repository broker reads under, which the task itself never reaches.
+ * @param credential The id of the credential that settles which one reads it, or {@code null}: then
+ *     the credential recorded at its manager's address and the path below it answers, and where
+ *     none does the task reaches the URL itself, through its egress.
  */
 public record ToolRepository(
         String ecosystem,
@@ -35,12 +36,8 @@ public record ToolRepository(
     /** A repository's name. */
     public static final String NAME_PATTERN = "[A-Za-z0-9_-]{1,64}";
 
-    /**
-     * A vault entry's name a repository's credential is read from: one name, or two joined by a
-     * slash ({@code repository/corp-nexus}).
-     */
-    public static final String CREDENTIAL_PATTERN =
-            "[a-z0-9][a-z0-9_-]{0,62}(/[a-z0-9][a-z0-9_-]{0,62})?";
+    /** A credential's id, as the credential record names it. */
+    public static final String CREDENTIAL_PATTERN = "[a-z][a-z0-9-]{0,62}";
 
     /**
      * Returns whether a URL is a prefix a repository broker can hold a request to: {@code https}

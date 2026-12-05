@@ -90,7 +90,6 @@ class WaitingPushPinsTest {
                                                 org.fuin.porelo.gate.review.Right.OPEN_THREADS),
                                         null,
                                         null,
-                                        null,
                                         false,
                                         false,
                                         false,

@@ -1,0 +1,44 @@
+# The agent service. org.fuin.porelo.Adapter1.Describe names the adapter and the functions it serves.
+# definition and build-command are mandatory; every other function is optional.
+interface org.fuin.porelo.Agent7
+
+# The definition's data, including resume support and session id locations.
+method Definition() -> (definition: object)
+
+# extract-credential reads a sign-in from the supplied directory; no credential is found when found is false.
+method ExtractCredential(configDirectory: string, provider: ?string) -> (found: bool, type: ?string, secret: ?string, attributes: ?[string]string, provider: ?string)
+
+# find reports what the agent recognizes on this machine, never a credential's value.
+method Find(configDirectory: string) -> (findings: []object)
+
+type ContainerFile (path: string, content: string, ownerOnly: bool)
+
+# container-setup returns files to place before the agent runs; it writes nothing itself.
+method ContainerSetup(token: string, credentialType: string, workspace: string, endpoint: ?string, provider: ?string, subagents: ?int) -> (files: []ContainerFile)
+
+# build-command assembles a sandboxed command for the requested run.
+method BuildCommand(prompt: string, model: ?string, maxTurns: ?int, resumeSession: ?string, verbose: ?bool, machineReadable: ?bool, subagents: ?int) -> (command: []string)
+
+# format-log covers both batch formatting and streaming a file. A null batch line is hidden.
+method Format(lines: []string) -> (lines: []?string)
+
+# Called with more=true. Each reply holds one shown line; an empty file answers no line.
+method FormatLog(source: string) -> (line: ?string)
+
+# ended reads one line; an absent ended member means this line is not the end of a run.
+method Ended(line: string) -> (ended: ?object)
+
+# tool-events returns each event with the index of its line in the supplied batch.
+method ToolEvents(lines: []string) -> (events: []object)
+
+# image-layer returns the container-build fragments the agent contributes.
+method ImageLayer() -> (asRoot: []string, asAgent: []string)
+
+# headless returns the command-line flags for a non-interactive run.
+method Headless() -> (promptFlag: string, modelFlag: ?string, maxTurnsFlag: ?string, verboseFlag: ?string, outputFormatFlags: []string)
+
+# A function omitted from the describe is refused before calling the implementation.
+error NotSupported (function: string)
+
+# An implementation failed while answering the call.
+error Failed (message: string)

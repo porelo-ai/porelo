@@ -70,6 +70,34 @@ class OrganizationProjectsHostTest {
     }
 
     @Test
+    void theBuildsAHostWritesNameNoCredentialAndReadAsSuch() throws IOException {
+        final OrganizationProjects projects = projects();
+        hostFile(
+                Map.of(
+                        "builds",
+                        Map.of(
+                                "adapter",
+                                "forgejo",
+                                "address",
+                                "http://127.0.0.1:3000/",
+                                "api",
+                                "http://127.0.0.1:3000/api/v1",
+                                "logs",
+                                "failure")));
+
+        assertThat(projects.host("demo"))
+                .isNotNull()
+                .extracting(OrganizationProjects.Placed::builds)
+                .isEqualTo(
+                        new Builds(
+                                "forgejo",
+                                "http://127.0.0.1:3000/",
+                                "http://127.0.0.1:3000/api/v1",
+                                Builds.FAILURE,
+                                null));
+    }
+
+    @Test
     void theHostsBuildsReachThePlacedProjectWithTheSameDefaultsAsTheProjectFile()
             throws IOException {
         // Losing the host's forge or credential breaks the contract the host writes for a start.
@@ -84,13 +112,28 @@ class OrganizationProjectsHostTest {
                         null,
                         null,
                         null));
-        hostFile(Map.of("builds", Map.of("forge", "host-forge", "credential", "host-builds")));
+        hostFile(
+                Map.of(
+                        "builds",
+                        Map.of(
+                                "adapter",
+                                "host-forge",
+                                "address",
+                                "https://forge.example/",
+                                "credential",
+                                "host-builds")));
 
         assertThat(projects.find("demo"))
                 .as("joining the placed record must retain the host's builds configuration")
                 .isNotNull()
                 .extracting(OrganizationProjects.Placed::builds)
-                .isEqualTo(new Builds("host-forge", "host-builds", "", Builds.FAILURE));
+                .isEqualTo(
+                        new Builds(
+                                "host-forge",
+                                "https://forge.example/",
+                                "",
+                                Builds.FAILURE,
+                                "host-builds"));
     }
 
     @Test
@@ -109,7 +152,12 @@ class OrganizationProjectsHostTest {
     void buildsSurviveWritingAndReadingThePlacedRecord() throws IOException {
         final OrganizationProjects projects = projects();
         final Builds builds =
-                new Builds("host-forge", "host-builds", "https://forge.example/api", Builds.ALL);
+                new Builds(
+                        "host-forge",
+                        "https://forge.example/",
+                        "https://forge.example/api",
+                        Builds.ALL,
+                        "host-builds");
         projects.write(
                 new OrganizationProjects.Placed(
                         "demo",
@@ -134,18 +182,20 @@ class OrganizationProjectsHostTest {
     @ValueSource(
             strings = {
                 "[]",
-                "{\"forge\":\"../reader\",\"credential\":\"builds\"}",
-                "{\"forge\":\"host-forge\"}",
-                "{\"forge\":\"host-forge\",\"credential\":\" \"}",
-                "{\"forge\":\"host-forge\",\"credential\":42}",
-                "{\"forge\":\"host-forge\",\"credential\":\"builds\",\"api\":false}",
-                "{\"forge\":\"host-forge\",\"credential\":\"builds\",\"api\":\"http://forge.example/api\"}",
-                "{\"forge\":\"host-forge\",\"credential\":\"builds\",\"api\":\"http://localhost:3000/api\"}",
-                "{\"forge\":\"host-forge\",\"credential\":\"builds\",\"api\":\"https:forge.example\"}",
-                "{\"forge\":\"host-forge\",\"credential\":\"builds\",\"api\":\"http://user@127.0.0.1/api\"}",
-                "{\"forge\":\"host-forge\",\"credential\":\"builds\",\"logs\":\"none\"}",
-                "{\"forge\":\"host-forge\",\"credential\":\"builds\",\"logs\":false}",
-                "{\"forge\":\"host-forge\",\"credential\":\"builds\",\"unknown\":true}"
+                "{\"adapter\":\"../reader\",\"address\":\"https://forge.example/\",\"credential\":\"builds\"}",
+                "{\"adapter\":\"host-forge\",\"address\":\"https://forge.example/\",\"credential\":\" \"}",
+                "{\"adapter\":\"host-forge\",\"address\":\"https://forge.example/\",\"credential\":42}",
+                "{\"adapter\":\"host-forge\",\"address\":\"https://forge.example/\",\"credential\":\"builds\",\"api\":false}",
+                "{\"adapter\":\"host-forge\",\"address\":\"https://forge.example/\",\"credential\":\"builds\",\"api\":\"http://forge.example/api\"}",
+                "{\"adapter\":\"host-forge\",\"address\":\"https://forge.example/\",\"credential\":\"builds\",\"api\":\"http://localhost:3000/api\"}",
+                "{\"adapter\":\"host-forge\",\"address\":\"https://forge.example/\",\"credential\":\"builds\",\"api\":\"https:forge.example\"}",
+                "{\"adapter\":\"host-forge\",\"address\":\"https://forge.example/\",\"credential\":\"builds\",\"api\":\"http://user@127.0.0.1/api\"}",
+                "{\"adapter\":\"host-forge\",\"address\":\"https://forge.example/\",\"credential\":\"builds\",\"logs\":\"none\"}",
+                "{\"adapter\":\"host-forge\",\"address\":\"https://forge.example/\",\"credential\":\"builds\",\"logs\":false}",
+                "{\"adapter\":\"host-forge\",\"address\":\"https://forge.example/\",\"credential\":\"builds\",\"unknown\":true}",
+                "{\"forge\":\"host-forge\",\"credential\":\"builds\"}",
+                "{\"adapter\":\"host-forge\",\"address\":\"https://forge.example\"}",
+                "{\"adapter\":\"host-forge\",\"address\":\"https://forge.example/\",\"credential\":\"Not An Id\"}"
             })
     void aHostCannotBypassTheBuildsValidationWithItsFile(String builds) throws IOException {
         // An unchecked reader name or API could execute another program or expose a forge token.
@@ -167,16 +217,27 @@ class OrganizationProjectsHostTest {
             })
     void aHostCanReadBuildsOverHttpsOrLiteralLoopbackHttp(String api) throws IOException {
         final OrganizationProjects projects = projects();
+        // The API is at the instance's own host, which is the only host a token is sent to.
+        final java.net.URI uri = java.net.URI.create(api);
+        final String address = uri.getScheme() + "://" + uri.getRawAuthority() + "/";
         hostFile(
                 Map.of(
                         "builds",
-                        Map.of("forge", "host-forge", "credential", "builds", "api", api)));
+                        Map.of(
+                                "adapter",
+                                "host-forge",
+                                "address",
+                                address,
+                                "credential",
+                                "builds",
+                                "api",
+                                api)));
 
         assertThat(projects.host("demo"))
                 .as("a permitted API must reach the helper without being replaced")
                 .isNotNull()
                 .extracting(OrganizationProjects.Placed::builds)
-                .isEqualTo(new Builds("host-forge", "builds", api, Builds.FAILURE));
+                .isEqualTo(new Builds("host-forge", address, api, Builds.FAILURE, "builds"));
     }
 
     @Test

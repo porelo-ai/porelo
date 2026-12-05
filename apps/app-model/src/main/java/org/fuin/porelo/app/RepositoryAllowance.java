@@ -155,6 +155,30 @@ public final class RepositoryAllowance {
         }
     }
 
+    /**
+     * Forgets every yes of the project's repositories, so a project made again under its name asks
+     * again for all of it.
+     *
+     * @throws IOException When a record cannot be removed.
+     */
+    public void forgetAll() throws IOException {
+        if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) {
+            return;
+        }
+        try (var records = Files.list(directory)) {
+            for (final Path record : records.toList()) {
+                Files.delete(record);
+            }
+        }
+        Files.delete(directory);
+        final Path project = directory.getParent();
+        try (var left = Files.list(project)) {
+            if (left.findAny().isEmpty()) {
+                Files.delete(project);
+            }
+        }
+    }
+
     /** What was allowed last; nothing when no record reads. */
     private List<Map<?, ?>> stored(final String repository) {
         if (!NAME.matcher(repository).matches()) {

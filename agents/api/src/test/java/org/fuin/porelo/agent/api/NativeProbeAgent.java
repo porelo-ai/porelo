@@ -7,4 +7,21 @@ public final class NativeProbeAgent extends YamlAgent {
     public NativeProbeAgent() {
         super("native-probe");
     }
+
+    @Override
+    public org.fuin.porelo.wire.adapter.AdapterDescription describe() {
+        return org.fuin.porelo.wire.adapter.AdapterDescription.of(
+                name(),
+                java.util.List.of(),
+                org.fuin.porelo.wire.adapter.AdapterDescription.Service.of(
+                        AgentContracts.AGENT,
+                        java.util.List.of("api-key"),
+                        "definition",
+                        "build-command"));
+    }
+
+    @Override
+    public java.util.List<String> headlessCommand(RunRequest request) {
+        return HeadlessCommandBuilder.build(definition(), request);
+    }
 }

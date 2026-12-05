@@ -594,7 +594,10 @@ class ConversationReadTest {
 
         @Override
         public WriteOutcome post(
-                final PullRequestRef ref, final byte[] document, final ForgeCredential credential) {
+                final PullRequestRef ref,
+                final byte[] document,
+                final boolean opens,
+                final ForgeCredential credential) {
             throw new UnsupportedOperationException("nothing is posted here");
         }
     }

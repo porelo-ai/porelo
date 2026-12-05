@@ -22,6 +22,26 @@ Technical specification for `$XDG_CONFIG_HOME/porelo/config.yml` and `/etc/porel
 - **Plain decimal numbers**: every number must be written as a plain decimal, such as `30` or `1.5`. YAML's
   other numeric forms—such as `010`, `0x1E`, `1_0`, or `1:30`—are refused by their key.
 
+## Sign-in clients
+
+`porelo credentials sign-in` signs in at a forge instance as an app that is registered there. At github.com Porelo's
+adapter ships an app of its own; at any other instance an administrator registers an app once. A client id entered
+here, keyed by the instance's address with its closing `/`, is the one signed in as, at github.com too, where it
+takes the place of the shipped app (`"https://github.com/"`):
+
+```yaml
+sign_in:
+  clients:
+    "https://git.example.org/": the-registered-client-id
+```
+
+| Key | Default | What it sets |
+|---|---|---|
+| `sign_in.clients` | none | The client id of the app registered at each instance, by its address |
+
+An address that is no instance address, a client id that holds a space or a control character, or an address written
+twice stops the command that reads it, naming the key.
+
 ## The host's settings
 
 A host running `porelo-host` has its own settings in `/etc/porelo-host/host.yml`, owned by root and readable

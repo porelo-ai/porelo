@@ -215,13 +215,13 @@ request's conversation as review documents. Send your comments and replies there
 message to `review` whose only part is a data part holding one review document of kind
 `submission`. In a guarded project nothing reaches the pull request before the owner account
 releases it; in an online project it goes there at once. The same document marks threads
-resolved when your task may resolve them: it resolves them as the account it writes as there.
+resolved when your task may resolve them: it resolves them under the instance's account there.
 
 What your task may send is set by the rights it was started with, never by a role: `reply`
 answers a thread, `openThreads` opens one, `resolveThreads` resolves one, and an item that
-needs a right your task lacks is refused, naming the right. Its items are written as the
-account its start chose, the one that opened the pull request unless it named the review
-account. Its own pull request is the one open from your task's branch, found anew at each
+needs a right your task lacks is refused, naming the right. Its items go out under the
+account of the forge instance, the one your person's credential belongs to, whoever opened
+the pull request. Its own pull request is the one open from your task's branch, found anew at each
 start, where it answers the threads reviewers opened. Your changes travel by commit through your
 task's gate, as all your work does; the pull request shows only what the gate passed on.
 

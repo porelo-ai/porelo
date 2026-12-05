@@ -1,195 +1,156 @@
 package org.fuin.porelo.app;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
+import org.fuin.porelo.build.api.ForgeAccess;
 import org.fuin.porelo.core.credential.Credential;
+import org.fuin.porelo.core.credential.CredentialAccountDiffers;
+import org.fuin.porelo.core.credential.CredentialException;
+import org.fuin.porelo.core.credential.CredentialRefusal;
 import org.fuin.porelo.core.credential.CredentialRegistry;
-import org.fuin.porelo.core.process.Command;
-import org.fuin.porelo.core.process.CommandException;
-import org.fuin.porelo.core.process.CommandResult;
+import org.fuin.porelo.core.credential.CredentialsCollide;
+import org.fuin.porelo.vault.VaultEntry;
+import org.fuin.porelo.vault.VaultFile;
 import org.fuin.porelo.wire.Directories;
+import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Writing down what this machine connects out with, and saying whether it would work.
- *
- * <p><strong>An interface may write these.</strong> Nothing here is secret - a kind, a destination,
- * a username, and where the value lives - so the record can be made over the socket while the value
- * is still typed at the machine. That split is what makes a wizard possible without ever carrying a
- * secret over the wire.
- */
+/** Checks and records a credential, with its secret bound before any reader receives it. */
 public final class CredentialDeclarations {
-
     private final PoreloContext context;
+    private final AccountProbe accounts;
+    private @Nullable List<ForgeAdapters.Described> described;
+    private static final ConcurrentHashMap<Path, ReentrantLock> LOCKS = new ConcurrentHashMap<>();
 
-    /**
-     * Constructor.
-     *
-     * @param context Where the file and the vault are.
-     */
-    public CredentialDeclarations(final PoreloContext context) {
+    /** Asks an instance whose secret this is; null means that it cannot answer. */
+    @FunctionalInterface
+    public interface AccountProbe {
+        /** Returns the instance's account answer, never the secret. */
+        Credential.@Nullable Account ask(Credential credential, @Nullable VaultEntry value);
+
+        /**
+         * Returns the answer when a use asks as the user its own address names.
+         *
+         * @param credential The record.
+         * @param value Its secret.
+         * @param user The ssh user the use connects as.
+         * @return The answer.
+         */
+        default Credential.@Nullable Account ask(
+                Credential credential, @Nullable VaultEntry value, String user) {
+            return ask(credential, value);
+        }
+    }
+
+    /** Uses the installed adapter or SSH identity question. */
+    public CredentialDeclarations(PoreloContext context) {
         this.context = context;
+        this.accounts =
+                new AccountProbe() {
+                    @Override
+                    public Credential.@Nullable Account ask(
+                            Credential credential, @Nullable VaultEntry value) {
+                        return account(credential, value, null);
+                    }
+
+                    @Override
+                    public Credential.@Nullable Account ask(
+                            Credential credential, @Nullable VaultEntry value, String user) {
+                        return account(credential, value, user);
+                    }
+                };
     }
 
-    /** Why a destination cannot be reached, or that it can. */
-    public enum Outcome {
-
-        /** A credential is declared and its value is there. */
-        READY,
-
-        /** Nothing is declared for this destination and no name implies one. */
-        NO_CREDENTIAL,
-
-        /** Something is declared in the vault, and the vault is shut. */
-        VAULT_LOCKED,
-
-        /** A record exists and its value does not: the file is gone, the variable unset. */
-        MISSING_VALUE,
-
-        /** An OAuth token whose moment has passed. */
-        EXPIRED,
-
-        /**
-         * There is no vault on this machine at all. Told apart from a shut one and from a value
-         * that was never stored, because it is a different thing to do first: somebody has to make
-         * the vault before anything can be put in it, and a wizard that sent them to {@code vault
-         * put} would fail at the last step with a message about a file.
-         */
-        NO_VAULT,
-
-        /**
-         * The host turned this key away. Not "nothing to say" - said, because a key registered
-         * nowhere looks perfectly good here and can only fail at the first fetch. Found by an
-         * interface whose check would otherwise have passed one.
-         */
-        KEY_REFUSED,
-
-        /** A local path. Nothing authenticates, and offering to store something would mislead. */
-        NOT_NEEDED
+    /** Uses an injected account question for a local test. */
+    public CredentialDeclarations(PoreloContext context, AccountProbe accounts) {
+        this.context = context;
+        this.accounts = accounts;
     }
 
     /**
-     * What a check found.
+     * Takes the adapters' descriptions as given, instead of asking each installed adapter, for a
+     * test that has none installed.
      *
-     * @param outcome What it is.
-     * @param credential The record that would be used, or {@code null}.
-     * @param storeCommand What to run on this machine to fix it, or "".
-     * @param detail One sentence for a person.
+     * @param rows What the adapters describe.
+     * @return This.
      */
+    CredentialDeclarations describedBy(final List<ForgeAdapters.Described> rows) {
+        this.described = rows;
+        return this;
+    }
+
+    /** Why a credential is ready or refused. */
+    public enum Outcome {
+        READY,
+        NO_CREDENTIAL,
+        VAULT_LOCKED,
+        MISSING_VALUE,
+        EXPIRED,
+        NO_VAULT,
+        KEY_REFUSED,
+        NOT_NEEDED,
+        FIELDS_CHANGED
+    }
+
+    /** A local availability check and its remedy. */
     public record Check(
             Outcome outcome, @Nullable Credential credential, String storeCommand, String detail) {
-
-        /**
-         * Returns what to run on this machine, as arguments rather than a line to split.
-         *
-         * @return The command, empty when nothing would help.
-         */
+        /** Returns arguments without shell splitting at the caller. */
         public List<String> storeArguments() {
-            return CredentialDeclarations.argumentsOf(storeCommand);
+            return argumentsOf(storeCommand);
         }
 
-        /**
-         * Returns what that command needs on its standard input, in words.
-         *
-         * @return The description, or "" when it asks for the value itself.
-         */
+        /** Names the standard input expected by a store command. */
         public String storeStdin() {
-            return storeCommand.contains("<") ? "the private key file" : "";
+            return credential == null ? "" : stdinFor(credential, storeArguments());
+        }
+    }
+
+    /** What storing or previewing answered; nothing holds a secret. */
+    public record Stored(
+            Credential record,
+            boolean replaced,
+            boolean recorded,
+            String outcome,
+            @Nullable String collidesWith,
+            String identity,
+            String detail,
+            List<String> storeCommand) {
+        /** Returns the agreed daemon response. */
+        public Map<String, Object> asMap(CredentialDeclarations declarations) {
+            final Map<String, Object> result = new LinkedHashMap<>();
+            result.put("record", declarations.asMap(record));
+            result.put("storeCommand", storeCommand);
+            result.put("storeStdin", stdinFor(record, storeCommand));
+            result.put("replaced", replaced);
+            result.put("recorded", recorded);
+            result.put("outcome", outcome);
+            if (collidesWith != null) result.put("collidesWith", collidesWith);
+            result.put("identity", identity);
+            result.put("detail", detail);
+            return result;
         }
     }
 
     /**
-     * Splits a store command into arguments, dropping the shell redirection a person reads.
-     *
-     * <p>A key is a file and cannot be typed at a prompt, so what a person is shown ends in {@code
-     * < <the private key file>}. A client runs the arguments and arranges the input itself, which
-     * is why the two are answered separately rather than a client splitting a line it did not
-     * write.
-     *
-     * @param command What a person would read.
-     * @return The arguments.
+     * Names what a store command expects on standard input, in words; empty when it expects none.
      */
-    public static List<String> argumentsOf(final String command) {
-        if (command.isEmpty()) {
-            return List.of();
-        }
-        final List<String> arguments = new ArrayList<>();
-        for (final String word : command.split("\\s+")) {
-            if (word.equals("<")) {
-                break;
-            }
-            arguments.add(word);
-        }
-        return List.copyOf(arguments);
-    }
-
-    /**
-     * Says which credential a destination would use and whether it would work.
-     *
-     * <p>Answers without touching the network, which is what makes it the call a dialog can make
-     * before offering to do the thing.
-     *
-     * @param url Where something would connect.
-     * @param purpose What for, such as {@code git}.
-     * @return What it found.
-     */
-    public Check check(final String url, final String purpose) {
-        final Credential declared = context.credentialRegistry().forUrl(purpose, url);
-        if (declared == null) {
-            if (GitCredentialNames.kindOf(url) == GitCredentialNames.Kind.NONE) {
-                return new Check(
-                        Outcome.NOT_NEEDED,
-                        null,
-                        "",
-                        "nothing authenticates to " + url + " - it is a path on this machine");
-            }
-            // Nothing declared, but the names a git URL implies may still hold something: a machine
-            // that has never written a registry is the ordinary case, not a broken one.
-            final Map<String, org.fuin.porelo.vault.VaultEntry> held =
-                    context.readableCredentials().orElse(null);
-            if (held == null) {
-                return locked(
-                        null,
-                        "this account's vault is shut or unreadable, so what it holds for "
-                                + url
-                                + " cannot be read");
-            }
-            for (final String candidate : GitCredentialNames.candidatesFor(url)) {
-                if (held.containsKey(candidate)) {
-                    return new Check(
-                            Outcome.READY,
-                            new Credential(
-                                    candidate,
-                                    GitCredentialNames.kindOf(url) == GitCredentialNames.Kind.KEY
-                                            ? Credential.Kind.SSH_KEY
-                                            : Credential.Kind.TOKEN,
-                                    CredentialRegistry.normalise(url),
-                                    null,
-                                    purpose,
-                                    Credential.Source.VAULT),
-                            "",
-                            "'" + candidate + "' in the vault reaches " + url);
-                }
-            }
-            return new Check(
-                    Outcome.NO_CREDENTIAL,
-                    null,
-                    GitCredentialNames.storeCommandFor(url),
-                    "nothing here reaches "
-                            + url
-                            + (GitCredentialNames.impliesNoToken(url)
-                                    ? " - " + NO_IMPLIED_TOKEN
-                                    : " - declare a credential for it, or store one"
-                                            + " under a name it implies"));
-        }
-        return checkDeclared(declared, url);
+    public static String stdinFor(Credential record, List<String> storeCommand) {
+        return storeCommand.isEmpty() || storeCommand.contains("--from-file")
+                ? ""
+                : "ssh-key".equals(record.kind()) ? "the private key file" : "the secret alone";
     }
 
     /** Why an https address holding an '@' finds no vault entry by name, and what reaches it. */
@@ -197,104 +158,193 @@ public final class CredentialDeclarations {
             "an https address holding an '@' takes no implied token: drop the user part from the"
                     + " address, or declare a credential for it";
 
-    private Check checkDeclared(final Credential declared, final String url) {
-        if (declared.expiredAt(java.time.Instant.now())) {
+    /**
+     * Says what declaring this would do, and writes nothing: every refusal a real declaration gives
+     * - an unknown adapter, a kind that cannot open that destination, a public key, a value that is
+     * not there, a shut vault - asked before the record exists.
+     */
+    public Check wouldDeclare(Credential credential) {
+        try {
+            checkAdapter(credential);
+            checkPossible(credential);
+        } catch (CredentialException ex) {
+            return new Check(Outcome.NO_CREDENTIAL, null, "", String.valueOf(ex.getMessage()));
+        }
+        if (credential.source() == Credential.Source.VAULT && !context.vault().exists()) {
+            return new Check(
+                    Outcome.NO_VAULT,
+                    credential,
+                    "porelo vault init",
+                    "this account has no vault yet, so there is nowhere to put '"
+                            + credential.id()
+                            + "'");
+        }
+        // A dry run opens the vault without what a first opening does.
+        return checkDeclared(credential, credential.prefix(), false);
+    }
+
+    private Check checkDeclared(Credential record) {
+        return checkDeclared(record, record.prefix(), true);
+    }
+
+    /**
+     * Says whether a declared record would work for an address, without a network call.
+     *
+     * @param record The record a need picked.
+     * @param url The address it is used for.
+     * @return The outcome.
+     */
+    public Check checkRecorded(Credential record, String url) {
+        return checkDeclared(record, url);
+    }
+
+    /**
+     * Checks a record against what serves it: an installed adapter's describe, or, for a model
+     * call, the provider's own file, which plays the adapter and takes its three kinds.
+     */
+    private void checkAdapter(Credential record) {
+        if (ProviderCredentials.isModel(context, record)) {
+            ProviderCredentials.requireKind(record);
+        } else {
+            require(record);
+        }
+    }
+
+    /** Describes each installed adapter once for this object, however many records it checks. */
+    private org.fuin.porelo.wire.adapter.AdapterDescription require(Credential record) {
+        if (described == null) described = CredentialAdapters.described(context);
+        return CredentialAdapters.require(described, record);
+    }
+
+    private Check checkDeclared(Credential record, String url) {
+        return checkDeclared(record, url, true);
+    }
+
+    private Check checkDeclared(Credential record, String url, boolean moving) {
+        try {
+            checkAdapter(record);
+        } catch (CredentialRefusal ex) {
+            // Refused at this record's use: the others are read as they were.
+            return new Check(
+                    Outcome.NO_CREDENTIAL,
+                    record,
+                    "",
+                    "'" + record.id() + "' is refused: " + ex.getMessage());
+        }
+        if (record.expiredAt(Instant.now())) {
             return new Check(
                     Outcome.EXPIRED,
-                    declared,
-                    storeCommandFor(declared),
+                    record,
+                    storeCommandFor(record),
                     "'"
-                            + declared.id()
+                            + record.id()
                             + "' expired at "
-                            + declared.expires()
-                            + " and nothing here can renew it without you; replace the value"
-                            + " at its declared source and update the declaration's expiration");
+                            + record.expires()
+                            + " and nothing here can renew it without you; replace the value at its"
+                            + " declared source"
+                            + (record.location() == null ? "" : " " + record.location())
+                            + " and update the declaration's expiration");
         }
-        return switch (declared.source()) {
-            case AGENT -> checkAgent(declared);
+        return switch (record.source()) {
+            case AGENT -> checkAgent(record);
             case FILE ->
-                    Files.isReadable(Path.of(declared.id()))
-                            ? new Check(
-                                    Outcome.READY,
-                                    declared,
-                                    "",
-                                    declared.id()
+                    Files.isReadable(Path.of(Objects.requireNonNull(record.location())))
+                            ? ready(
+                                    record,
+                                    record.location()
                                             + " is what reaches "
                                             + url
                                             + " - this machine does not protect it")
                             : new Check(
                                     Outcome.MISSING_VALUE,
-                                    declared,
+                                    record,
                                     "",
-                                    declared.id()
+                                    record.location()
                                             + " is declared for "
                                             + url
                                             + " and cannot be read; restore the file and make it"
                                             + " readable by this account, then retry");
             case ENVIRONMENT ->
-                    System.getenv(declared.id()) != null
-                            ? new Check(
-                                    Outcome.READY,
-                                    declared,
-                                    "",
+                    context.environment().apply(Objects.requireNonNull(record.location())) != null
+                            ? ready(
+                                    record,
                                     "$"
-                                            + declared.id()
+                                            + record.location()
                                             + " is what reaches "
                                             + url
                                             + " - this machine does not protect it")
                             : new Check(
                                     Outcome.MISSING_VALUE,
-                                    declared,
+                                    record,
                                     "",
                                     "$"
-                                            + declared.id()
+                                            + record.location()
                                             + " is declared for "
                                             + url
                                             + " and is not set; set it in the environment of the"
                                             + " process running Porelo, then retry");
-            case VAULT -> {
-                final Map<String, org.fuin.porelo.vault.VaultEntry> held =
-                        context.readableCredentials().orElse(null);
-                if (held == null) {
-                    yield locked(
-                            declared,
-                            "'"
-                                    + declared.id()
-                                    + "' is declared for "
-                                    + url
-                                    + " and this account's vault is shut or unreadable");
-                }
-                if (!context.vault().exists()) {
-                    // No vault at all. A readable, empty answer covers this and "the vault is open
-                    // and empty", and the two send a person to different places.
-                    yield new Check(
-                            Outcome.NO_VAULT,
-                            declared,
-                            "porelo vault init",
-                            "this account has no vault yet, so there is nowhere to put '"
-                                    + declared.id()
-                                    + "'");
-                }
-                yield held.containsKey(declared.id())
-                        ? new Check(
-                                Outcome.READY,
-                                declared,
-                                "",
-                                "'" + declared.id() + "' in the vault reaches " + url)
-                        : new Check(
-                                Outcome.MISSING_VALUE,
-                                declared,
-                                storeCommandFor(declared),
-                                "'"
-                                        + declared.id()
-                                        + "' is declared for "
-                                        + url
-                                        + " and the vault has no such entry");
-            }
+            case VAULT -> checkVault(record, url, moving);
         };
     }
 
-    private Check locked(final @Nullable Credential credential, final String detail) {
+    private Check ready(Credential record, String detail) {
+        return new Check(Outcome.READY, record, "", detail);
+    }
+
+    private Check checkVault(Credential record, String url, boolean moving) {
+        if (!context.vault().exists()) {
+            // No vault at all, which sends a person to 'vault init' rather than to store a secret.
+            return new Check(
+                    Outcome.NO_VAULT,
+                    record,
+                    "porelo vault init",
+                    "this account has no vault yet, so there is nowhere to put '"
+                            + record.id()
+                            + "'");
+        }
+        final var opener = moving ? context.opener() : context.openerWithoutMoving();
+        if (opener.isEmpty()) {
+            return locked(
+                    record,
+                    "'"
+                            + record.id()
+                            + "' is declared for "
+                            + url
+                            + " and this account's vault is shut or unreadable");
+        }
+        final VaultEntry entry = context.vault().read(opener.get()).get(record.vaultName());
+        if (entry == null) {
+            return new Check(
+                    Outcome.MISSING_VALUE,
+                    record,
+                    storeCommandFor(record),
+                    "'"
+                            + record.id()
+                            + "' is declared for "
+                            + url
+                            + " and the vault has no such entry");
+        }
+        try {
+            CredentialSecrets.release(record, entry);
+        } catch (CredentialRefusal ex) {
+            return new Check(
+                    Outcome.FIELDS_CHANGED,
+                    record,
+                    storeCommandFor(record),
+                    String.valueOf(ex.getMessage()));
+        }
+        return ready(
+                record,
+                "'"
+                        + record.id()
+                        + "' in the vault reaches "
+                        + url
+                        + (record.confirmed()
+                                ? " (account confirmed)"
+                                : " (account not confirmed)"));
+    }
+
+    private Check locked(@Nullable Credential credential, String detail) {
         if (context.vault().isHostVault()) {
             return new Check(
                     Outcome.VAULT_LOCKED,
@@ -318,7 +368,7 @@ public final class CredentialDeclarations {
                 detail + "; unlock it and check again before replacing any credential");
     }
 
-    private Check checkAgent(final Credential credential) {
+    private Check checkAgent(Credential credential) {
         final String socket = context.environment().apply("SSH_AUTH_SOCK");
         if (socket == null || socket.isBlank()) {
             return new Check(
@@ -328,14 +378,14 @@ public final class CredentialDeclarations {
                     "no SSH agent is available to this process; start or reconnect your agent,"
                             + " set SSH_AUTH_SOCK for Porelo, then retry");
         }
-        final CommandResult identities;
+        final org.fuin.porelo.core.process.CommandResult identities;
         try {
             identities =
                     context.runner()
                             .run(
-                                    Command.of("ssh-add", "-l")
+                                    org.fuin.porelo.core.process.Command.of("ssh-add", "-l")
                                             .withEnvironment(Map.of("SSH_AUTH_SOCK", socket)));
-        } catch (final CommandException ex) {
+        } catch (org.fuin.porelo.core.process.CommandException ex) {
             return new Check(
                     Outcome.KEY_REFUSED,
                     credential,
@@ -345,11 +395,7 @@ public final class CredentialDeclarations {
         }
         return switch (identities.exitCode()) {
             case 0 ->
-                    new Check(
-                            Outcome.READY,
-                            credential,
-                            "",
-                            "your own ssh-agent offers keys for " + credential.match());
+                    ready(credential, "your own ssh-agent offers keys for " + credential.prefix());
             case 1 ->
                     new Check(
                             Outcome.MISSING_VALUE,
@@ -367,372 +413,709 @@ public final class CredentialDeclarations {
         };
     }
 
-    /**
-     * Returns what to type on this machine to give a record its value.
-     *
-     * @param credential The record.
-     * @return The command, or "" when the value is not this machine's to store.
-     */
-    public static String storeCommandFor(final Credential credential) {
-        return storeCommandFor(credential, null);
+    /** Validates source and transport combinations independent of installed adapters. */
+    public static void checkPossible(Credential record) {
+        if (record.source() == Credential.Source.AGENT && !"ssh-key".equals(record.kind()))
+            throw new CredentialRefusal("KIND_REFUSED", "an SSH agent supplies an ssh-key");
+        if (record.source() == Credential.Source.FILE
+                && Objects.requireNonNull(record.location()).endsWith(".pub"))
+            throw new CredentialRefusal(
+                    "KEY_REFUSED", "a public key cannot sign; name its private half");
+        if (record.instance().adapter().equals("git")) {
+            final boolean ssh = record.instance().address().startsWith("ssh://");
+            if (ssh != "ssh-key".equals(record.kind()))
+                throw new CredentialRefusal(
+                        "KIND_REFUSED",
+                        "git over SSH needs ssh-key; HTTPS needs a token or basic credential");
+        }
+    }
+
+    /** Ids always come from the person; a missing id is refused by the record constructor. */
+    public static Credential named(Credential record) {
+        return record;
     }
 
     /**
-     * Returns what to type on this machine to give a record its value.
-     *
-     * @param credential The record.
-     * @param fromFile A file ON THAT MACHINE the value is in, or {@code null}. When it is given,
-     *     nothing has to be piped or typed: the machine reads its own disk. That is what makes "use
-     *     the key that is already here" one command a client runs unchanged, rather than a vault
-     *     name a client had to compose - and the name only exists once somebody has said what the
-     *     key is for, which is here.
-     * @return The command, or "" when the value is not this machine's to store.
+     * Writes a record as it is, with no value, account or collision check, for a test that needs a
+     * credentials file to read.
      */
-    public static String storeCommandFor(
-            final Credential credential, final @Nullable String fromFile) {
-        if (credential.source() != Credential.Source.VAULT) {
-            // It is already somewhere. Telling somebody to store it would be telling them to make
-            // the copy they declared this record to avoid.
-            return "";
-        }
-        if (fromFile != null && !fromFile.isBlank()) {
-            return "porelo vault put " + credential.id() + " --from-file " + fromFile;
-        }
-        return "porelo vault put "
-                + credential.id()
-                + (credential.kind() == Credential.Kind.SSH_KEY ? " < <the private key file>" : "")
-                + (credential.kind() == Credential.Kind.TOKEN ? " --type token" : "");
+    void recordOnly(Credential record) throws IOException {
+        underRegistryLockDoing(
+                () -> {
+                    final List<Credential> next =
+                            new ArrayList<>(
+                                    CredentialRegistry.read(
+                                                    context.paths().vault().credentialRegistry())
+                                            .all()
+                                            .stream()
+                                            .filter(old -> !old.id().equals(record.id()))
+                                            .toList());
+                    next.add(record);
+                    write(next);
+                });
+    }
+
+    /** Asks the account first, then serializes both the record change and the vault update. */
+    public Stored store(Credential given, @Nullable Object secret, boolean dryRun)
+            throws IOException {
+        return store(given, secret, dryRun, null);
     }
 
     /**
-     * Says what declaring this would do, and writes nothing.
-     *
-     * <p>Every refusal a real declaration gives - a kind that cannot open that destination, a
-     * public key, a value that is not there, a shut vault - asked before the record exists. The
-     * last step of a wizard, where somebody is about to rely on it.
-     *
-     * @param given What would be declared.
-     * @return What it would be, and what is in the way.
+     * Stores as {@link #store(Credential, Object, boolean)} does, with a vault opener already at
+     * hand, which a sign-in or an import opened before it asked.
      */
-    public Check wouldDeclare(final Credential given) {
-        final Credential credential;
+    public Stored store(
+            Credential given,
+            @Nullable Object secret,
+            boolean dryRun,
+            VaultFile.@Nullable Opener way)
+            throws IOException {
+        checkAdapter(given);
+        checkPossible(given);
+        checkPackages(given, secret);
+        if (given.expiredAt(Instant.now()))
+            throw new CredentialRefusal("EXPIRED", given.id() + " has expired");
+        // Opening comes before the registry lock, never inside it: the first opening moves old
+        // entries into the records under that lock. A dry run opens without moving anything.
+        final Optional<VaultFile.Opener> opener =
+                given.source() != Credential.Source.VAULT
+                        ? Optional.empty()
+                        : way != null
+                                ? Optional.of(way)
+                                : dryRun ? context.openerWithoutMoving() : context.opener();
+        return underRegistryLock(() -> storeLocked(given, secret, dryRun, opener));
+    }
+
+    /** Something that runs under the registry's locks and may fail on a file. */
+    @FunctionalInterface
+    interface Locked<T> {
+        /** Runs it. */
+        T run() throws IOException;
+    }
+
+    /** Something that runs under the registry's locks, answering nothing. */
+    @FunctionalInterface
+    interface Doing {
+        /** Runs it. */
+        void run() throws IOException;
+    }
+
+    /** Runs a change that answers nothing, as {@link #underRegistryLock}. */
+    void underRegistryLockDoing(Doing body) throws IOException {
+        underRegistryLock(
+                () -> {
+                    body.run();
+                    return Boolean.TRUE;
+                });
+    }
+
+    /**
+     * Runs a change of the records and of the vault under the registry's lock, for this process's
+     * threads and, through a file beside the registry, for every other process.
+     */
+    <T> T underRegistryLock(Locked<T> body) throws IOException {
+        final Path file = context.paths().vault().credentialRegistry().toAbsolutePath();
+        final ReentrantLock lock = LOCKS.computeIfAbsent(file, any -> new ReentrantLock());
+        if (lock.isHeldByCurrentThread()) {
+            // A file lock does not nest.
+            return body.run();
+        }
+        lock.lock();
         try {
-            credential = named(given);
-            checkPossible(credential);
-        } catch (final org.fuin.porelo.core.credential.CredentialException ex) {
-            return new Check(Outcome.NO_CREDENTIAL, null, "", String.valueOf(ex.getMessage()));
-        }
-        if (credential.source() == Credential.Source.VAULT && !context.vault().exists()) {
-            // Asked here as well as in check(), because a destination nothing yet covers answers
-            // NO_CREDENTIAL there - so the vault question never came up, and a machine with no
-            // vault at all was told to run 'vault put'.
-            return new Check(
-                    Outcome.NO_VAULT,
-                    credential,
-                    "porelo vault init",
-                    "this account has no vault yet, so there is nowhere to put '"
-                            + credential.id()
-                            + "'");
-        }
-        // The same question the check asks of a destination, asked of the record as it would be: is
-        // the value actually there. One implementation, so a dry run cannot answer differently from
-        // the thing it stands for.
-        return checkDeclared(credential, credential.match());
-    }
-
-    /**
-     * Returns this credential with a name, when whoever declared it gave none.
-     *
-     * <p><strong>One place, because it was two.</strong> A nameless declaration was fixed over the
-     * socket and not at the terminal, so {@code credentials declare --vault ""} still wrote an
-     * empty name and still offered {@code porelo vault put} with nothing after it - the same
-     * defect, on the half nobody had looked at, on the very commit that fixed the other half. Found
-     * by reading a published snapshot rather than by a test, which is the lesson.
-     *
-     * @param credential What was declared.
-     * @return The same credential, named after the destination when it had no name.
-     * @throws org.fuin.porelo.core.credential.CredentialException When no name can be built and
-     *     none was given.
-     */
-    /**
-     * Refuses a credential that cannot possibly open the destination it names.
-     *
-     * <p><strong>The machine judges this, not a client.</strong> git over https never asks an ssh
-     * agent anything, and an ssh destination never asks for a password - so an ssh key declared for
-     * {@code https://} is a record that can only ever fail, at the moment somebody is trying to get
-     * work done. It was accepted, and an interface had no business working out which combinations
-     * are possible. Asked for by an interface that had two of them on a machine.
-     *
-     * @param credential What was declared.
-     * @throws org.fuin.porelo.core.credential.CredentialException When the kind cannot open that
-     *     destination, saying which kind can.
-     */
-    public static void checkPossible(final Credential credential) {
-        final GitCredentialNames.Kind wants = GitCredentialNames.kindOf(credential.match());
-        if (wants == GitCredentialNames.Kind.NONE) {
-            // A path on this machine. Nothing authenticates to it, so a credential for it is a
-            // record that will never be read.
-            throw new org.fuin.porelo.core.credential.CredentialException(
-                    "nothing authenticates to"
-                            + " '"
-                            + credential.match()
-                            + "' - it is a path on this machine, not an"
-                            + " address something connects to");
-        }
-        if (credential.source() == Credential.Source.FILE && credential.id().endsWith(".pub")) {
-            // The public half is not a credential, and a machine can tell. Declared cleanly with
-            // 'present: true', it would have failed at the first fetch instead - which is the
-            // mistake anybody makes once and nobody enjoys finding.
-            throw new org.fuin.porelo.core.credential.CredentialException(
-                    credential.id()
-                            + " is a public key. A machine signs with the private half - the same path"
-                            + " without '.pub'.");
-        }
-        final boolean key = credential.kind() == Credential.Kind.SSH_KEY;
-        if (wants == GitCredentialNames.Kind.KEY && !key) {
-            throw new org.fuin.porelo.core.credential.CredentialException(
-                    "'"
-                            + credential.match()
-                            + "' is reached over ssh, which asks for a key and never for a token or a"
-                            + " password. Declare it as ssh-key, or name an https address.");
-        }
-        if (wants == GitCredentialNames.Kind.TOKEN && key) {
-            throw new org.fuin.porelo.core.credential.CredentialException(
-                    "'"
-                            + credential.match()
-                            + "' is reached over https, which asks for a token or a username and password"
-                            + " and never for an ssh key. Declare it as token, basic or oauth, or name an"
-                            + " ssh address.");
-        }
-    }
-
-    public static Credential named(final Credential credential) {
-        if (!credential.id().isBlank() || credential.source() == Credential.Source.AGENT) {
-            return credential;
-        }
-        final String implied =
-                GitCredentialNames.impliedName(
-                        credential.kind() == Credential.Kind.SSH_KEY
-                                ? GitCredentialNames.Kind.KEY
-                                : GitCredentialNames.Kind.TOKEN,
-                        credential.match());
-        if (implied == null) {
-            throw new org.fuin.porelo.core.credential.CredentialException(
-                    "'"
-                            + credential.match()
-                            + "' names no host to build a name from, so give the credential a name");
-        }
-        return new Credential(
-                implied,
-                credential.kind(),
-                credential.match(),
-                credential.user(),
-                credential.purpose(),
-                credential.source(),
-                credential.expires());
-    }
-
-    /**
-     * Writes a record down, replacing one for the same destination.
-     *
-     * @param credential What to record.
-     * @return What was written.
-     * @throws IOException If the file cannot be written.
-     */
-    public Credential declare(final Credential given) throws IOException {
-        // Named here, so every way in gets it: a nameless record is the one thing that cannot be
-        // stored into, removed, or reported about.
-        final Credential credential = named(given);
-        checkPossible(credential);
-        final List<Credential> kept = new ArrayList<>();
-        for (final Credential existing : written()) {
-            if (!existing.match().equals(credential.match())
-                    || !existing.purpose().equals(credential.purpose())) {
-                kept.add(existing);
+            Directories.create(file.getParent());
+            try (FileChannel channel =
+                            FileChannel.open(
+                                    file.resolveSibling(file.getFileName() + ".lock"),
+                                    StandardOpenOption.CREATE,
+                                    StandardOpenOption.WRITE);
+                    var ignored = channel.lock()) {
+                return body.run();
             }
+        } finally {
+            lock.unlock();
         }
-        kept.add(credential);
-        write(kept);
-        return credential;
     }
 
-    /** The vault entry the last forget left behind, or {@code null}. */
+    /**
+     * Asks an instance whose account a secret opens, as storing asks it.
+     *
+     * @return The answer, or {@code null} when the instance cannot be asked or refuses to say.
+     */
+    Credential.@Nullable Account asked(Credential credential, @Nullable VaultEntry value) {
+        return asked(credential, value, "git");
+    }
+
+    /** Asks as the ssh user a use connects as, which a record of a plain git host does not hold. */
+    Credential.@Nullable Account asked(
+            Credential credential, @Nullable VaultEntry value, String user) {
+        try {
+            return accounts.ask(credential, value, user);
+        } catch (RuntimeException ex) {
+            return null;
+        }
+    }
+
+    /** Which credentials this process already asked and got no answer for. */
+    private static final java.util.Set<String> UNANSWERED = ConcurrentHashMap.newKeySet();
+
+    /**
+     * Checks a credential whose account was not confirmed, at its first use.
+     *
+     * <p>The instance is asked as storing asks it. An answer confirms the credential and is
+     * recorded; no answer leaves it as it is, and is not asked again by this process. An answer
+     * that is not the account the record names refuses the credential by its id.
+     *
+     * @param record The credential about to be used.
+     * @param value Its secret.
+     * @return The credential as it stands after the check.
+     * @throws CredentialAccountDiffers When the instance names another account than the record.
+     * @throws IOException When the confirmed record cannot be written.
+     */
+    public Credential confirm(Credential record, VaultEntry value) throws IOException {
+        return confirmAs(record, value, "git");
+    }
+
+    /**
+     * Checks a credential at its first use, asking an ssh host as the user the use's address names.
+     *
+     * @param record The credential about to be used.
+     * @param value Its secret.
+     * @param url The address the use connects to.
+     * @return The credential as it stands after the check.
+     * @throws CredentialAccountDiffers When the instance names another account than the record.
+     * @throws IOException When the confirmed record cannot be written.
+     */
+    public Credential confirm(Credential record, VaultEntry value, String url) throws IOException {
+        final String user = ForgeIdentity.userIn(url);
+        return confirmAs(record, value, user == null ? "git" : user);
+    }
+
+    private Credential confirmAs(Credential record, VaultEntry value, String user)
+            throws IOException {
+        if (record.confirmed() || UNANSWERED.contains(record.id() + "@" + registryFile())) {
+            return record;
+        }
+        final Credential.Account answer = asked(record, value, user);
+        if (answer == null) {
+            UNANSWERED.add(record.id() + "@" + registryFile());
+            return record;
+        }
+        if (record.account() != null && !record.account().login().equals(answer.login())) {
+            throw new CredentialAccountDiffers(
+                    record.id(), record.account().login(), answer.login());
+        }
+        final Credential confirmed = record.withAccount(answer, true);
+        // Opened before the registry lock, never inside it.
+        final var opener = context.opener();
+        if (opener.isEmpty() || record.source() != Credential.Source.VAULT) {
+            return record;
+        }
+        final Credential[] result = {record};
+        underRegistryLockDoing(
+                () -> {
+                    final List<Credential> now = CredentialRegistry.read(registryFile()).all();
+                    // Nothing is done when the record or its secret is no longer what was asked.
+                    if (!now.contains(record)) return;
+                    final List<Credential> next = new ArrayList<>();
+                    for (final Credential each : now) {
+                        next.add(each.id().equals(record.id()) ? confirmed : each);
+                    }
+                    final boolean[] bound = {false};
+                    // The record and the binding of its secret change in one vault update.
+                    context.vault()
+                            .update(
+                                    opener.get(),
+                                    entries -> {
+                                        final VaultEntry held = entries.get(record.vaultName());
+                                        if (!value.equals(held)) return entries;
+                                        try {
+                                            write(next);
+                                        } catch (IOException ex) {
+                                            throw new java.io.UncheckedIOException(ex);
+                                        }
+                                        entries.put(
+                                                record.vaultName(),
+                                                CredentialSecrets.bind(confirmed, secretOf(value)));
+                                        bound[0] = true;
+                                        return entries;
+                                    });
+                    if (bound[0]) result[0] = confirmed;
+                });
+        return result[0];
+    }
+
+    /** The secret a bound entry holds, in the form it was bound in. */
+    static Object secretOf(VaultEntry held) {
+        return "parts".equals(held.settings().get("secret_form"))
+                ? Objects.requireNonNull(Json.parseExact(held.value()))
+                : held.value();
+    }
+
+    private Path registryFile() {
+        return context.paths().vault().credentialRegistry().toAbsolutePath();
+    }
+
+    private Stored storeLocked(
+            Credential given,
+            @Nullable Object secret,
+            boolean dryRun,
+            Optional<VaultFile.Opener> opened)
+            throws IOException {
+        final List<Credential> existing =
+                CredentialRegistry.read(context.paths().vault().credentialRegistry()).all();
+        checkCollision(given, existing);
+        final boolean replaced =
+                existing.stream().anyMatch(record -> record.id().equals(given.id()));
+        final VaultFile.Opener opener;
+        final VaultEntry value;
+        if (given.source() == Credential.Source.VAULT) {
+            if (!context.vault().exists())
+                return missing(
+                        given,
+                        "NO_VAULT",
+                        "initialize the vault first",
+                        List.of("porelo", "vault", "init"));
+            opener = opened.orElse(null);
+            if (opener == null)
+                return missing(
+                        given,
+                        "VAULT_LOCKED",
+                        "unlock the vault first",
+                        List.of("porelo", "vault", "unlock"));
+            final VaultEntry held = context.vault().read(opener).get(given.vaultName());
+            if (secret != null) value = CredentialSecrets.bind(given, secret);
+            else if (held == null) value = null;
+            else {
+                // The secret held was stored for the fields the record had then; it is offered to
+                // nothing under other fields, and the person is told to store it again.
+                final Credential before =
+                        existing.stream()
+                                .filter(record -> record.id().equals(given.id()))
+                                .findFirst()
+                                .orElse(null);
+                final Credential bound =
+                        given.account() == null && before != null
+                                ? given.withAccount(before.account(), before.confirmed())
+                                : given;
+                try {
+                    value = CredentialSecrets.release(bound, held);
+                } catch (CredentialRefusal ex) {
+                    return missing(
+                            given,
+                            "MISSING_VALUE",
+                            "the stored secret belongs to other fields of "
+                                    + given.id()
+                                    + "; supply it again on standard input",
+                            storeArgumentsFor(given));
+                }
+            }
+            if (value == null)
+                return missing(
+                        given,
+                        "MISSING_VALUE",
+                        "supply the secret on standard input",
+                        storeArgumentsFor(given));
+        } else {
+            opener = null;
+            if (given.source() == Credential.Source.AGENT && !holdsValue(given)) {
+                final Check agent = checkAgent(given);
+                return missing(given, agent.outcome().name(), agent.detail(), List.of());
+            }
+            if (!holdsValue(given))
+                return missing(
+                        given, "MISSING_VALUE", "the named source holds no value", List.of());
+            value = externalValue(given);
+        }
+        final Credential.Account answer = accounts.ask(given, value);
+        if (answer != null
+                && given.account() != null
+                && !given.account().login().equalsIgnoreCase(answer.login()))
+            throw new CredentialAccountDiffers(given.id(), given.account().login(), answer.login());
+        final Credential record =
+                given.withAccount(answer == null ? given.account() : answer, answer != null);
+        checkCollision(record, existing);
+        if (!dryRun) {
+            final List<Credential> next =
+                    new ArrayList<>(
+                            existing.stream()
+                                    .filter(old -> !old.id().equals(record.id()))
+                                    .toList());
+            next.add(record);
+            if (opener != null) {
+                final VaultEntry bound =
+                        CredentialSecrets.bind(
+                                record,
+                                "parts"
+                                                .equals(
+                                                        Objects.requireNonNull(value)
+                                                                .settings()
+                                                                .get("secret_form"))
+                                        ? Objects.requireNonNull(Json.parseExact(value.value()))
+                                        : value.value());
+                // The record is published only inside the same locked vault update as its value.
+                context.vault()
+                        .update(
+                                opener,
+                                entries -> {
+                                    try {
+                                        write(next);
+                                    } catch (IOException ex) {
+                                        throw new java.io.UncheckedIOException(ex);
+                                    }
+                                    entries.put(record.vaultName(), bound);
+                                    return entries;
+                                });
+            } else write(next);
+        }
+        return new Stored(
+                record,
+                replaced,
+                !dryRun,
+                "READY",
+                null,
+                answer == null ? "" : answer.login(),
+                record.confirmed() ? "account confirmed" : "stored account is not confirmed",
+                List.of());
+    }
+
+    private static Stored missing(
+            Credential record, String outcome, String detail, List<String> command) {
+        return new Stored(record, false, false, outcome, null, "", detail, command);
+    }
+
+    /**
+     * Refuses a package credential no repository can be read with, before it is stored: a login
+     * with a ':', a header the request's framing uses or that no request can carry, and a basic
+     * password too short to be kept out of what a repository answers. Never quotes the secret.
+     */
+    private static void checkPackages(Credential record, @Nullable Object secret) {
+        if (!org.fuin.porelo.build.api.ForgeContracts.BUILT_IN_PACKAGES.equals(
+                record.instance().adapter())) return;
+        final String unfit = PackagesNeed.unfit(record);
+        if (unfit != null)
+            throw new CredentialRefusal("INVALID", "the credential " + record.id() + " " + unfit);
+        if (secret instanceof String value) {
+            final String tooShort = PackagesNeed.unfitSecret(record, value);
+            if (tooShort != null)
+                throw new CredentialRefusal(
+                        "INVALID", "the credential " + record.id() + " " + tooShort);
+        }
+    }
+
+    private static void checkCollision(Credential record, List<Credential> records) {
+        for (final Credential existing : records)
+            if (!existing.id().equals(record.id())
+                    && (record.collides(existing) || samePackagesNeed(record, existing)))
+                throw new CredentialsCollide(record.id(), existing.id());
+    }
+
+    /**
+     * Tells whether two package credentials answer one need whatever their login or kind: a
+     * repository is read with one credential, so a second at the same address and path, of the same
+     * holder and exception, can only make a need ambiguous.
+     */
+    private static boolean samePackagesNeed(Credential record, Credential other) {
+        return org.fuin.porelo.build.api.ForgeContracts.BUILT_IN_PACKAGES.equals(
+                        record.instance().adapter())
+                && record.instance().adapter().equals(other.instance().adapter())
+                && PackagesNeed.sameOrigin(record.instance().address(), other.instance().address())
+                && packagesPath(record).equals(packagesPath(other))
+                && Objects.equals(record.exception(), other.exception())
+                && record.holder().equals(other.holder());
+    }
+
+    private static String packagesPath(Credential record) {
+        return record.instance().path() == null
+                ? ""
+                : record.instance().path().replaceAll("/+$", "");
+    }
+
+    private @Nullable VaultEntry externalValue(Credential record) throws IOException {
+        return switch (record.source()) {
+            case FILE ->
+                    new VaultEntry(
+                            Files.readString(Path.of(Objects.requireNonNull(record.location()))),
+                            record.kind());
+            case ENVIRONMENT ->
+                    new VaultEntry(
+                            Objects.requireNonNull(context.environment().apply(record.location())),
+                            record.kind());
+            case AGENT, VAULT -> null;
+        };
+    }
+
+    private Credential.@Nullable Account account(
+            Credential record, @Nullable VaultEntry value, @Nullable String user) {
+        if ("ssh-key".equals(record.kind())) {
+            // A proposed vault key is lent from memory before either file is changed.
+            // A key at a forge adapter's web address is asked at that instance's ssh host. Porelo's
+            // own git names no user once the record is made: declaring would ask a plain host as
+            // 'git', a user it may not have, and its refusal would say nothing of the key. A use
+            // knows its user, and asks as it.
+            if (user == null && "git".equals(record.instance().adapter())) return null;
+            final ForgeIdentity.Answer answer =
+                    ForgeIdentity.ask(
+                            context,
+                            asUser(sshAddress(record), user),
+                            "credential-account",
+                            record,
+                            value);
+            if (answer == null) return null;
+            if (answer.refused())
+                throw new CredentialRefusal("KEY_REFUSED", "the host refused the credential");
+            final java.util.regex.Matcher login =
+                    java.util.regex.Pattern.compile("Hi ([^!]+)!").matcher(answer.said());
+            return login.find() ? new Credential.Account(null, login.group(1)) : null;
+        }
+        if (!"token".equals(record.kind()) || value == null) return null;
+        final var description = require(record);
+        if (!description.serves("review", "account")) return null;
+        try {
+            return accountFrom(
+                    () ->
+                            ReviewAdapter.asking(
+                                    context,
+                                    record.instance().adapter(),
+                                    reader ->
+                                            reader.account(
+                                                    new ForgeAccess(
+                                                            record.instance().address(),
+                                                            CredentialSecrets.token(value)))));
+        } catch (org.fuin.porelo.build.api.BuildReaderException ex) {
+            // The reader could not be started: nothing was asked of the instance.
+            return null;
+        }
+    }
+
+    /**
+     * Reads the instance's answer to the account question.
+     *
+     * @param asking The call to the instance.
+     * @return The account, or {@code null} when the instance cannot be asked now: it is not
+     *     reachable, limits the asking, or its reader cannot be run.
+     * @throws CredentialRefusal {@code KEY_REFUSED} when the instance refused the token; it is
+     *     never stored as one whose account is merely not confirmed.
+     */
+    static Credential.@Nullable Account accountFrom(
+            java.util.function.Supplier<org.fuin.porelo.build.api.ReviewAccount> asking) {
+        try {
+            final var found = asking.get();
+            return new Credential.Account(found.id(), found.login());
+        } catch (org.fuin.porelo.build.api.ForgeReviewRefused ex) {
+            if (ex.reason()
+                    == org.fuin.porelo.build.api.ForgeReviewRefused.Reason.CREDENTIAL_REFUSED)
+                throw new CredentialRefusal("KEY_REFUSED", "the instance refused the token");
+            return null;
+        } catch (org.fuin.porelo.build.api.BuildReaderException ex) {
+            return null;
+        }
+    }
+
+    /** Puts the user a use connects as into an ssh address that names none. */
+    private static String asUser(String address, @Nullable String user) {
+        return user == null || !address.startsWith("ssh://")
+                ? address
+                : "ssh://" + user + "@" + address.substring("ssh://".length());
+    }
+
+    /** Returns where an ssh key of this record is offered: the instance's ssh host. */
+    static String sshAddress(Credential record) {
+        final String address = record.instance().address();
+        if (address.startsWith("ssh://")) return record.prefix();
+        final String authority = java.net.URI.create(address).getHost();
+        return "ssh://" + authority + "/";
+    }
+
+    /** Returns the shell command whose standard input is the secret alone. */
+    public static String storeCommandFor(Credential record) {
+        return storeCommandFor(record, null);
+    }
+
+    /**
+     * Returns the store command, reading the secret from a file on this machine when one is given.
+     */
+    public static String storeCommandFor(Credential record, @Nullable String fromFile) {
+        return storeArgumentsFor(record, fromFile).stream()
+                .map(CredentialDeclarations::shell)
+                .collect(java.util.stream.Collectors.joining(" "));
+    }
+
+    /** Returns a store command as arguments; it never includes a secret. */
+    public static List<String> storeArgumentsFor(Credential record) {
+        return storeArgumentsFor(record, null);
+    }
+
+    /** Returns a store command as arguments, reading a file on that machine when one is given. */
+    public static List<String> storeArgumentsFor(Credential record, @Nullable String fromFile) {
+        final List<String> args =
+                new ArrayList<>(
+                        List.of(
+                                "porelo",
+                                "credentials",
+                                "declare",
+                                "--id",
+                                record.id(),
+                                "--instance",
+                                record.instance().adapter() + "@" + record.prefix(),
+                                "--holder",
+                                record.holder().kind()
+                                        + (record.holder().identity() == null
+                                                ? ""
+                                                : ":" + record.holder().identity()),
+                                "--kind",
+                                record.kind()));
+        if (record.exception() != null)
+            args.addAll(
+                    List.of(
+                            "--service",
+                            record.exception().service()
+                                    + (record.exception().functions().isEmpty()
+                                            ? ""
+                                            : ":"
+                                                    + String.join(
+                                                            ",", record.exception().functions()))));
+        if (record.account() != null) args.addAll(List.of("--account", record.account().login()));
+        record.parameters().entrySet().stream()
+                .sorted(Map.Entry.comparingByKey())
+                .forEach(
+                        entry ->
+                                args.addAll(
+                                        List.of(
+                                                "--parameter",
+                                                entry.getKey() + "=" + entry.getValue())));
+        if (record.expires() != null) args.addAll(List.of("--expires", record.expires()));
+        if (record.source() != Credential.Source.VAULT)
+            args.addAll(
+                    List.of("--source", record.source().name().toLowerCase(java.util.Locale.ROOT)));
+        if (record.location() != null) args.addAll(List.of("--location", record.location()));
+        if (fromFile != null && !fromFile.isBlank()) args.addAll(List.of("--from-file", fromFile));
+        args.add("--json");
+        return List.copyOf(args);
+    }
+
+    private static String shell(String value) {
+        return value.matches("[a-zA-Z0-9_@:/.,=-]+")
+                ? value
+                : "'" + value.replace("'", "'\"'\"'") + "'";
+    }
+
+    /** Parses the shell quoting used only by the generated command. */
+    public static List<String> argumentsOf(String command) {
+        final List<String> result = new ArrayList<>();
+        final StringBuilder word = new StringBuilder();
+        char quote = 0;
+        for (int i = 0; i < command.length(); i++) {
+            final char c = command.charAt(i);
+            if (quote != 0) {
+                if (c == quote) quote = 0;
+                else word.append(c);
+            } else if (c == '\'' || c == '"') quote = c;
+            else if (c == '<') break;
+            else if (Character.isWhitespace(c)) {
+                if (!word.isEmpty()) {
+                    result.add(word.toString());
+                    word.setLength(0);
+                }
+            } else word.append(c);
+        }
+        if (!word.isEmpty()) result.add(word.toString());
+        return List.copyOf(result);
+    }
+
     private @Nullable String leftInVault;
 
-    /**
-     * Returns the vault entry the last {@link #forget} left behind: a secret is removed by a
-     * person, not by forgetting the declaration that used it.
-     *
-     * @return Its id, or {@code null} when it left none.
-     */
+    /** Returns the reserved entry left by the last forget. */
     public @Nullable String leftInVault() {
         return leftInVault;
     }
 
-    /**
-     * Forgets the record for a destination.
-     *
-     * @param match The destination, as a record gives it.
-     * @return What still holds a value, or {@code null} when nothing was forgotten.
-     * @throws IOException If the file cannot be written.
-     */
-    public @Nullable String forget(final String match) throws IOException {
-        final String wanted = CredentialRegistry.normalise(match);
-        final List<Credential> kept = new ArrayList<>();
-        Credential gone = null;
-        for (final Credential existing : written()) {
-            if (existing.match().equals(wanted)) {
-                gone = existing;
-            } else {
-                kept.add(existing);
-            }
-        }
-        if (gone == null) {
-            return null;
-        }
-        write(kept);
-        leftInVault = gone.source() == Credential.Source.VAULT ? gone.id() : null;
-        // The secret is NOT removed: a key in somebody's ~/.ssh is theirs, and a vault entry is
-        // removed by a person at the machine. Naming what is left lets an interface offer that
-        // second step instead of implying the secret is gone.
+    /** Forgets by record id and leaves its value at its source. */
+    public @Nullable String forget(String id) throws IOException {
+        final @Nullable String[] left = new @Nullable String[1];
+        underRegistryLock(
+                () -> {
+                    left[0] = forgetLocked(id);
+                    return Boolean.TRUE;
+                });
+        return left[0];
+    }
+
+    /** Tells whether a record has this id, as the file stands now. */
+    public boolean recorded(String id) {
+        return CredentialRegistry.read(context.paths().vault().credentialRegistry()).all().stream()
+                .anyMatch(record -> record.id().equals(id));
+    }
+
+    private @Nullable String forgetLocked(String id) throws IOException {
+        final var records =
+                CredentialRegistry.read(context.paths().vault().credentialRegistry()).all();
+        final var gone =
+                records.stream().filter(record -> record.id().equals(id)).findFirst().orElse(null);
+        if (gone == null) return null;
+        write(records.stream().filter(record -> !record.id().equals(id)).toList());
+        leftInVault = gone.source() == Credential.Source.VAULT ? gone.vaultName() : null;
         return switch (gone.source()) {
-            case VAULT ->
-                    "'"
-                            + gone.id()
-                            + "' is still in the vault"
-                            + " - 'porelo vault remove "
-                            + gone.id()
-                            + "' removes it";
-            case FILE -> gone.id() + " is untouched";
-            case ENVIRONMENT -> "$" + gone.id() + " is untouched";
-            case AGENT -> "";
+            case VAULT -> "'" + gone.id() + "' is still in the vault";
+            case FILE -> gone.location() + " is untouched";
+            case ENVIRONMENT -> "$" + gone.location() + " is untouched";
+            case AGENT -> "the ssh-agent is untouched";
         };
     }
 
-    /**
-     * Returns what the file holds, for a change that writes it back.
-     *
-     * <p>Read strictly, never as the empty registry a lookup falls back to: a file that cannot be
-     * read - a person's typo - was written over with the one record being declared, and every other
-     * was gone.
-     *
-     * @return The records.
-     * @throws org.fuin.porelo.core.credential.CredentialException When the file is there and cannot
-     *     be read; it is left as it is.
-     */
-    private List<Credential> written() {
-        return CredentialRegistry.read(context.paths().vault().credentialRegistry()).all();
-    }
-
-    private void write(final List<Credential> credentials) throws IOException {
+    void write(List<Credential> records) throws IOException {
         final Path file = context.paths().vault().credentialRegistry();
         Directories.create(file.getParent());
-        final StringBuilder text =
-                new StringBuilder(
-                        """
-                # What this machine connects out with. No secret is in here: this says what kind
-                # of credential each destination wants, and where its value lives. Written by
-                # 'porelo' and by an interface; safe to read with the vault shut, which is the
-                # point of keeping it outside.
-                credentials:
-                """);
-        for (final Credential credential : credentials) {
-            text.append("  - match: ").append(quoted(credential.match())).append('\n');
-            text.append("    kind: ")
-                    .append(credential.kind().name().toLowerCase(Locale.ROOT).replace('_', '-'))
-                    .append('\n');
-            text.append("    source: ")
-                    .append(credential.source().name().toLowerCase(Locale.ROOT))
-                    .append('\n');
-            switch (credential.source()) {
-                case VAULT ->
-                        text.append("    vault: ").append(quoted(credential.id())).append('\n');
-                case FILE -> text.append("    file: ").append(quoted(credential.id())).append('\n');
-                case ENVIRONMENT ->
-                        text.append("    env: ").append(quoted(credential.id())).append('\n');
-                case AGENT ->
-                        text.append("    vault: ").append(quoted(credential.id())).append('\n');
-            }
-            if (credential.user() != null && !credential.user().isBlank()) {
-                text.append("    user: ").append(quoted(credential.user())).append('\n');
-            }
-            if (!Credential.ANY.equals(credential.purpose())) {
-                text.append("    purpose: ").append(quoted(credential.purpose())).append('\n');
-            }
-            if (credential.expires() != null) {
-                text.append("    expires: ").append(quoted(credential.expires())).append('\n');
-            }
+        final Path pending = Files.createTempFile(file.getParent(), "credentials-", ".pending");
+        try {
+            // JSON is a YAML subset and gives every scalar one escaping and canonical
+            // representation.
+            Files.writeString(
+                    pending,
+                    Json.write(
+                                    Map.of(
+                                            "credentials",
+                                            records.stream().map(Credential::asMap).toList()))
+                            + "\n");
+            Files.move(
+                    pending,
+                    file,
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(pending);
         }
-        Files.writeString(file, text.toString(), StandardCharsets.UTF_8);
     }
 
-    /**
-     * Returns a value as one YAML double-quoted scalar. Written as it came, a backslash - a domain
-     * in a username - or a quote made the file unreadable, which reads as no declarations at all,
-     * and the next declaration wrote the file again with only itself in it.
-     *
-     * @param value The value.
-     * @return It quoted, every character YAML would read otherwise escaped.
-     */
-    static String quoted(final String value) {
-        final StringBuilder out = new StringBuilder(value.length() + 2).append('"');
-        for (int i = 0; i < value.length(); i++) {
-            final char c = value.charAt(i);
-            if (c == '"' || c == '\\') {
-                out.append('\\').append(c);
-            } else if (c < 0x20 || c == 0x7f || c == 0x85 || c == 0x2028 || c == 0x2029) {
-                out.append(String.format(Locale.ROOT, "\\u%04x", (int) c));
-            } else {
-                out.append(c);
-            }
-        }
-        return out.append('"').toString();
+    /** Quotes one scalar as accepted by YAML. */
+    static String quoted(String value) {
+        return Json.write(value);
     }
 
-    /**
-     * Returns every record with whether its value is actually there, for a listing.
-     *
-     * @return One map per record, ready for a wire.
-     */
+    /** Returns every record with its local availability, for the agreed wire shape. */
     public List<Map<String, Object>> asMaps() {
-        final List<Map<String, Object>> rows = new ArrayList<>();
-        for (final Credential credential : context.credentialRegistry().all()) {
-            final Map<String, Object> row = new LinkedHashMap<>();
-            row.put("id", credential.id());
-            row.put("kind", credential.kind().name());
-            row.put("match", credential.match());
-            row.put("user", credential.user() == null ? "" : credential.user());
-            row.put("purpose", credential.purpose());
-            row.put("source", credential.source().name());
-            row.put("protected", credential.protectedHere());
-            row.put("present", present(credential));
-            row.put("expires", credential.expires() == null ? "" : credential.expires());
-            rows.add(row);
-        }
-        return rows;
+        return context.credentialRegistry().all().stream().map(this::asMap).toList();
     }
 
-    /**
-     * Tells whether the value of a record is actually there right now.
-     *
-     * <p>Asked of a record that may not be in the file yet, which is what a dry run is about.
-     *
-     * @param credential The record.
-     * @return {@code true} when something holds its value.
-     */
-    public boolean holdsValue(final Credential credential) {
-        return present(credential);
+    /** Returns one record without carried values or its secret. */
+    public Map<String, Object> asMap(Credential record) {
+        final Map<String, Object> map = new LinkedHashMap<>(record.asMap());
+        map.put("carried", record.carried().keySet().stream().sorted().toList());
+        map.put("protected", record.protectedHere());
+        map.put("present", holdsValue(record));
+        return map;
     }
 
-    private boolean present(final Credential credential) {
-        return switch (credential.source()) {
-            case AGENT -> checkAgent(credential).outcome() == Outcome.READY;
-            case FILE -> Files.isReadable(Path.of(credential.id()));
-            case ENVIRONMENT -> System.getenv(credential.id()) != null;
+    /** Checks presence without giving out a value. */
+    public boolean holdsValue(Credential record) {
+        return switch (record.source()) {
             case VAULT ->
-                    context.readableCredentials()
-                            .map(held -> held.containsKey(credential.id()))
+                    context.opener()
+                            .map(open -> context.vault().read(open).containsKey(record.vaultName()))
                             .orElse(false);
+            case FILE -> Files.isReadable(Path.of(Objects.requireNonNull(record.location())));
+            case ENVIRONMENT -> context.environment().apply(record.location()) != null;
+            case AGENT -> checkAgent(record).outcome() == Outcome.READY;
         };
     }
 }

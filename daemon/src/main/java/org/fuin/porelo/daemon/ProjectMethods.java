@@ -535,7 +535,7 @@ final class ProjectMethods {
                             INTERFACE + ".DeployKeyRefused",
                             Map.of(
                                     "message",
-                                    "Porelo makes no deploy keys; git reaches the repository with your own ssh key (an ssh address) or your token stored as git.token."
+                                    "Porelo makes no deploy keys; git reaches the repository with your own ssh key (an ssh address) or your token declared as a credential for "
                                             + host
                                             + " (an https address)"));
                 });

@@ -183,31 +183,55 @@ class ProjectFileFaultsTest {
                         "as an option or a command"),
                 // The class.
                 refused(
-                        BASE + "builds:\n  forge: github\n  credential: gh\n",
+                        BASE + "builds:\n  adapter: github\n  address: https://github.com/\n",
                         6,
                         "builds",
                         "'builds' is for online projects only"),
                 refused(
-                        ONLINE + "builds:\n  forge: Git Hub\n  credential: gh\n",
+                        ONLINE + "builds:\n  adapter: Git Hub\n  address: https://github.com/\n",
+                        8,
+                        "builds.adapter",
+                        "must name an adapter"),
+                refused(
+                        ONLINE + "builds:\n  adapter: github\n",
+                        7,
+                        "builds.address",
+                        "must be the instance's https://host[:port]/ address"),
+                refused(
+                        ONLINE + "builds:\n  adapter: github\n  address: https://github.com\n",
+                        9,
+                        "builds.address",
+                        "must be the instance's https://host[:port]/ address"),
+                refused(
+                        ONLINE
+                                + "builds:\n  adapter: github\n  address: https://github.com/\n"
+                                + "  credential: Not An Id\n",
+                        10,
+                        "builds.credential",
+                        "names a credential by its id"),
+                refused(
+                        ONLINE + "builds:\n  forge: github\n  credential: gh\n",
                         8,
                         "builds.forge",
-                        "must name a build reader"),
+                        "'builds.forge' is now 'builds.adapter' and 'builds.address'"),
                 refused(
-                        ONLINE + "builds:\n  forge: github\n",
-                        7,
-                        "builds.credential",
-                        "must name the vault entry"),
-                refused(
-                        ONLINE + "builds:\n  forge: github\n  credential: gh\n  logs: some\n",
+                        ONLINE
+                                + "builds:\n  adapter: github\n  address: https://github.com/\n  logs: some\n",
                         10,
                         "builds.logs",
                         "is one of failure, all"),
                 refused(
                         ONLINE
-                                + "builds:\n  forge: github\n  credential: gh\n  api: http://forge.example/\n",
+                                + "builds:\n  adapter: github\n  address: https://github.com/\n  api: http://forge.example/\n",
                         10,
                         "builds.api",
                         "must be an https:// address"),
+                refused(
+                        ONLINE
+                                + "builds:\n  adapter: github\n  address: https://github.com/\n  api: https://forge.example/api\n  credential: gh\n",
+                        10,
+                        "builds.api",
+                        "is at another host than 'builds.address'"),
                 refused(
                         ONLINE.replace("  central: git@github.com:you/shop.git\n", ""),
                         1,

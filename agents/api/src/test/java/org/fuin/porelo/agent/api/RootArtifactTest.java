@@ -82,7 +82,7 @@ class RootArtifactTest {
     @Test
     void aRootArtifactIsFetchedAndCheckedAsRootBeforeTheRootFragments() {
 
-        final Agent agent = () -> read(DEFINITION);
+        final Agent agent = TestAgent.of(read(DEFINITION));
         final ImageLayer layer = agent.imageLayer();
         final List<String> asRoot = layer.asRoot();
 
@@ -110,7 +110,8 @@ class RootArtifactTest {
     @Test
     void anArtifactThatNamesNoOwnerIsTheAgentsAsToday() {
 
-        final Agent agent = () -> read(withRootArtifact("agent", "/home/agent/.local/bin/tool"));
+        final Agent agent =
+                TestAgent.of(read(withRootArtifact("agent", "/home/agent/.local/bin/tool")));
 
         assertThat(agent.imageLayer().asRoot()).isEmpty();
         assertThat(String.join("\n", agent.imageLayer().asAgent()))
@@ -171,7 +172,7 @@ class RootArtifactTest {
         assertThat(definition.unverifiedArtifacts())
                 .extracting(InstallArtifact::url)
                 .containsExactly("https://example.com/root.tar.gz");
-        assertThat(String.join("\n", ((Agent) () -> definition).imageLayer().asRoot()))
+        assertThat(String.join("\n", TestAgent.of(definition).imageLayer().asRoot()))
                 .contains("# UNVERIFIED: the publisher offers no digest");
     }
 

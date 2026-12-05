@@ -34,8 +34,10 @@ public final class SignInStartSteps {
         this.world = world;
     }
 
-    private static String call(String method, Map<String, Object> parameters) {
-        return "timeout 600 varlinkctl call unix:\"$XDG_RUNTIME_DIR/porelo/porelod.sock\" org.fuin.porelo.Tasks1."
+    static String call(String method, Map<String, Object> parameters) {
+        // varlinkctl gives up on a reply after 45 seconds by itself; a waiting start or a sign-in
+        // wait is allowed the full 600 that the surrounding timeout and the step's get allow.
+        return "timeout 600 varlinkctl call --timeout=600 unix:\"$XDG_RUNTIME_DIR/porelo/porelod.sock\" org.fuin.porelo.Tasks1."
                 + method
                 + " "
                 + Shell.quote(Json.write(parameters));

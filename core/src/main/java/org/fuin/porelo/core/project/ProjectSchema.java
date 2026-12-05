@@ -34,7 +34,8 @@ final class ProjectSchema {
                     key(
                             "",
                             "egress",
-                            "What a task may reach beyond what its agent needs; nothing else resolves at all.",
+                            "What a task may reach beyond what its agent needs; nothing else"
+                                    + " resolves at all.",
                             "map",
                             "",
                             false),
@@ -80,23 +81,24 @@ final class ProjectSchema {
                     key(
                             "",
                             "repositories",
-                            "The other repositories the work happens in, each by the name a task start"
-                                    + " takes; the project's own is always there.",
+                            "The other repositories the work happens in, each by the name a task"
+                                    + " start takes; the project's own is always there.",
                             "map",
                             "",
                             false),
                     key(
                             "",
                             "credentials",
-                            "Vault entries every task holds, each named with the destination it is for;"
-                                    + " only names, never values.",
+                            "Vault entries every task holds, each named with the destination it is"
+                                    + " for; only names, never values.",
                             "map",
                             "",
                             false),
                     key(
                             "",
                             "parameters",
-                            "The values a task of the project may be started with, by name; not secrets.",
+                            "The values a task of the project may be started with, by name; not"
+                                    + " secrets.",
                             "map",
                             "",
                             false),
@@ -152,24 +154,34 @@ final class ProjectSchema {
                             false),
                     key(
                             "builds",
-                            "forge",
-                            "Which forge runs the build, by the name its installed build reader declares.",
+                            "adapter",
+                            "The adapter that reads the builds, by the name 'porelo forge list'"
+                                    + " shows.",
+                            "string",
+                            "",
+                            true),
+                    key(
+                            "builds",
+                            "address",
+                            "The forge instance's https://host[:port]/ address, or http:// on this"
+                                    + " machine's loopback, ending in '/'.",
                             "string",
                             "",
                             true),
                     key(
                             "builds",
                             "credential",
-                            "The vault entry holding the forge token; it never enters a task.",
+                            "The id of the credential that reads the builds, where a person settled"
+                                    + " the choice; it never enters a task.",
                             "string",
                             "",
                             false),
                     key(
                             "builds",
                             "api",
-                            "The forge API's https:// address, or http:// on this machine's loopback"
-                                    + " (127.0.0.1, ::1, localhost) without user information; unset is"
-                                    + " the forge's own public one.",
+                            "The forge API's https:// address, or http:// on this machine's"
+                                    + " loopback (127.0.0.1, ::1, localhost) without user information;"
+                                    + " unset is the forge's own public one.",
                             "string",
                             "",
                             false),
@@ -181,6 +193,67 @@ final class ProjectSchema {
                             "string",
                             List.of(Builds.FAILURE, Builds.ALL),
                             Builds.FAILURE,
+                            false),
+                    key(
+                            "",
+                            "git",
+                            "The adapter instance the repositories are fetched and pushed at;"
+                                    + " unset, the one whose adapter hosts git at their upstream.",
+                            "map",
+                            "",
+                            false),
+                    key(
+                            "git",
+                            "adapter",
+                            "The adapter, by the name 'porelo forge list' shows.",
+                            "string",
+                            "",
+                            true),
+                    key(
+                            "git",
+                            "address",
+                            "The instance's https://host[:port]/ address, or http:// on this"
+                                    + " machine's loopback, ending in '/'.",
+                            "string",
+                            "",
+                            true),
+                    key(
+                            "",
+                            "reviews",
+                            "The adapter instance the pull requests are reviewed at; unset, the one"
+                                    + " whose adapter hosts git at their upstream.",
+                            "map",
+                            "",
+                            false),
+                    key(
+                            "reviews",
+                            "adapter",
+                            "The adapter, by the name 'porelo forge list' shows.",
+                            "string",
+                            "",
+                            true),
+                    key(
+                            "reviews",
+                            "address",
+                            "The instance's https://host[:port]/ address, or http:// on this"
+                                    + " machine's loopback, ending in '/'.",
+                            "string",
+                            "",
+                            true),
+                    key(
+                            "reviews",
+                            "credential",
+                            "The id of the credential that answers the review service, where a"
+                                    + " person settled the choice; unset, the need chooses it.",
+                            "string",
+                            "",
+                            false),
+                    key(
+                            "reviews",
+                            "comments",
+                            "How this project's review comments are read: trusted or extended.",
+                            "string",
+                            "extended",
                             false),
                     new ProjectKey(
                             "project",
@@ -196,7 +269,9 @@ final class ProjectSchema {
                     key(
                             "project",
                             "short",
-                            "Optional container spelling: lowercase letters, digits and hyphens, starting with a letter; at most 16 characters and no porelo- prefix.",
+                            "Optional container spelling: lowercase letters, digits and hyphens,"
+                                    + " starting with a letter; at most 16 characters and no porelo-"
+                                    + " prefix.",
                             "string",
                             "",
                             false),
@@ -218,9 +293,10 @@ final class ProjectSchema {
                     new ProjectKey(
                             "project",
                             "security_class",
-                            "How far the agent is trusted: offline reaches only declared host services,"
-                                    + " guarded pushes to Porelo's gate and holds no credential for the upstream, online pushes to"
-                                    + " the upstream itself.",
+                            "How far the agent is trusted: offline reaches only declared host"
+                                    + " services, guarded pushes to Porelo's gate and holds no"
+                                    + " credential for the upstream, online pushes to the upstream"
+                                    + " itself.",
                             "string",
                             List.of("offline", "guarded", "online"),
                             "",
@@ -244,7 +320,7 @@ final class ProjectSchema {
                             "project",
                             "review",
                             "Whether a merge in the project's own repository needs another"
-                                    + " person's approval: required, the default, or optional.",
+                                    + " person's approval: optional by default, or required.",
                             "string",
                             "",
                             false),
@@ -300,7 +376,8 @@ final class ProjectSchema {
                     key(
                             "egress",
                             "sets",
-                            "Curated sets of destinations by name; 'porelo shield sets' lists this machine's.",
+                            "Curated sets of destinations by name; 'porelo shield sets' lists this"
+                                    + " machine's.",
                             "list",
                             "[]",
                             false),
@@ -328,7 +405,8 @@ final class ProjectSchema {
                     key(
                             "limits",
                             "memory",
-                            "The most memory a task may use, as podman takes it; \"none\" opts out.",
+                            "The most memory a task may use, as podman takes it; \"none\" opts"
+                                    + " out.",
                             "string",
                             "8g",
                             false),
@@ -349,16 +427,17 @@ final class ProjectSchema {
                     key(
                             "limits",
                             "hand_in",
-                            "The largest file 'porelo task give' may hand to a running task, such as 64m;"
-                                    + " fixed when the task starts.",
+                            "The largest file 'porelo task give' may hand to a running task, such"
+                                    + " as 64m; fixed when the task starts.",
                             "string",
                             "64m",
                             false),
                     key(
                             "limits",
                             "subagents",
-                            "The most subagents a task's agent may run at the same time; 0 for none."
-                                    + " '--subagents' wins; an agent that cannot enforce it is refused.",
+                            "The most subagents a task's agent may run at the same time; 0 for"
+                                    + " none. '--subagents' wins; an agent that cannot enforce it is"
+                                    + " refused.",
                             "integer",
                             "0",
                             false),
@@ -383,9 +462,9 @@ final class ProjectSchema {
                     key(
                             "limits",
                             "shown",
-                            "The most pictures Porelo keeps of one task's Show over its own"
-                                    + " socket, at most 100; past it the oldest is pushed out. 0 for"
-                                    + " none. Read at each Show.",
+                            "The most pictures Porelo keeps of one task's Show over its own socket,"
+                                    + " at most 100; past it the oldest is pushed out. 0 for none. Read"
+                                    + " at each Show.",
                             "integer",
                             "0",
                             false),
@@ -407,9 +486,9 @@ final class ProjectSchema {
                     new ProjectKey(
                             "mail",
                             "outgoing_filter",
-                            "Whether the filter refuses what it finds in a task's outgoing"
-                                    + " message, the default, or only reports it; a person can still read a refused message and deliver"
-                                    + " it.",
+                            "Whether the filter refuses what it finds in a task's outgoing message,"
+                                    + " the default, or only reports it; a person can still read a"
+                                    + " refused message and deliver it.",
                             "string",
                             List.of("blocking", "reporting"),
                             "blocking",
@@ -417,8 +496,9 @@ final class ProjectSchema {
                     key(
                             "mail",
                             Mail.RULES,
-                            "How closely a message is watched, set once for every task: a mode for the"
-                                    + " project's own tasks, for its conversation and for everyone else.",
+                            "How closely a message is watched, set once for every task: a mode for"
+                                    + " the project's own tasks, for its conversation and for everyone"
+                                    + " else.",
                             "map",
                             "",
                             false),
@@ -466,8 +546,8 @@ final class ProjectSchema {
                     new ProjectKey(
                             "mail.peers.<peer>",
                             "trust",
-                            "Whether what arrives from the peer is checked again here:"
-                                    + " vouched for one of your own machines, external for anybody else.",
+                            "Whether what arrives from the peer is checked again here: vouched for"
+                                    + " one of your own machines, external for anybody else.",
                             "string",
                             List.of(Mail.Peer.VOUCHED, Mail.Peer.EXTERNAL),
                             Mail.Peer.EXTERNAL,
@@ -492,7 +572,7 @@ final class ProjectSchema {
                             "repositories.<repository>",
                             "review",
                             "Whether a merge on the host's forge needs another person's"
-                                    + " approval: required, the default, or optional.",
+                                    + " approval: required or optional; inherits the project's review when unset.",
                             "string",
                             "",
                             false),
@@ -523,8 +603,9 @@ final class ProjectSchema {
                     key(
                             "repositories.<repository>",
                             "issues",
-                            "The issue prefixes this repository owns, each one or more"
-                                    + " capital letters and named by no other repository; a task on it is told them.",
+                            "The issue prefixes this repository owns, each one or more capital"
+                                    + " letters and named by no other repository; a task on it is told"
+                                    + " them.",
                             "list",
                             "",
                             false),
@@ -569,9 +650,9 @@ final class ProjectSchema {
                     key(
                             "",
                             "mcp",
-                            "Allows each task of the project an MCP endpoint, through which it starts,"
-                                    + " lists and stops tasks within these limits; without it a task"
-                                    + " gets none.",
+                            "Allows each task of the project an MCP endpoint, through which it"
+                                    + " starts, lists and stops tasks within these limits; without it a"
+                                    + " task gets none.",
                             "map",
                             "",
                             false),
@@ -679,10 +760,14 @@ final class ProjectSchema {
                     key(
                             "tool_repositories[]",
                             "credential",
-                            "The vault entry the task's repository broker adds to each GET and"
-                                    + " HEAD under the URL; the task reaches the repository only"
-                                    + " through the broker, and holds no credential. Its host needs"
-                                    + " no egress line.",
+                            "The id of the credential that settles which one reads the"
+                                    + " repository, where more than one could. Without it the"
+                                    + " credential recorded at the manager's address and the path"
+                                    + " below it answers, the longest path winning. A repository a"
+                                    + " credential reads is read through the task's repository"
+                                    + " broker, which adds it to each GET and HEAD under the URL;"
+                                    + " the task holds no credential. A repository naming one needs"
+                                    + " no egress line for its host.",
                             "string",
                             "",
                             false),

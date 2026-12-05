@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -40,16 +41,20 @@ class AgentLoginFromDirectoryTest {
                         "the-agents-client"));
     }
 
-    private static VaultFile emptyVault(final Path dir) {
-        final VaultFile vault = new VaultFile(dir.resolve("vault.bin"));
-        vault.write(new java.util.LinkedHashMap<>(), PASSPHRASE);
-        return vault;
+    private static PoreloContext machine(final Path dir) {
+        final PoreloContext machine =
+                new PoreloContext(
+                        new FakeCommandRunner(),
+                        new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),
+                        arguments -> 0);
+        machine.vault().write(new java.util.LinkedHashMap<>(), PASSPHRASE);
+        return machine;
     }
 
     private static AgentLogin.Result keep(
-            final VaultFile vault, final Optional<Credential> found, final String tokenUrl) {
+            final PoreloContext machine, final Optional<Credential> found, final String tokenUrl) {
         return AgentLogin.keepFrom(
-                vault,
+                machine,
                 VaultFile.Opener.passphrase(PASSPHRASE),
                 "anthropic",
                 found,
@@ -61,9 +66,10 @@ class AgentLoginFromDirectoryTest {
 
     @Test
     void aSignInReadFromADirectoryIsKeptRenewableAsAfterASignInMadeHere(@TempDir Path dir) {
-        final VaultFile vault = emptyVault(dir);
+        final PoreloContext machine = machine(dir);
+        final VaultFile vault = machine.vault();
 
-        final AgentLogin.Result result = keep(vault, Optional.of(signIn()), null);
+        final AgentLogin.Result result = keep(machine, Optional.of(signIn()), null);
 
         final Map<String, VaultEntry> entries = vault.read(PASSPHRASE);
         assertThat(result.outcome()).as("it was kept").isEqualTo(AgentLogin.Outcome.STORED);
@@ -80,9 +86,10 @@ class AgentLoginFromDirectoryTest {
 
     @Test
     void aStandInsTokenEndpointReplacesTheAgents(@TempDir Path dir) {
-        final VaultFile vault = emptyVault(dir);
+        final PoreloContext machine = machine(dir);
+        final VaultFile vault = machine.vault();
 
-        keep(vault, Optional.of(signIn()), "http://127.0.0.1:8017/oauth/token");
+        keep(machine, Optional.of(signIn()), "http://127.0.0.1:8017/oauth/token");
 
         assertThat(vault.read(PASSPHRASE).get("anthropic").settings())
                 .as("the renewal goes to the stand-in, never to the endpoint the file named")
@@ -95,7 +102,8 @@ class AgentLoginFromDirectoryTest {
 
         // A sign-in naming candidates instead of its client is kept only once the service has
         // answered one pair; a service that cannot be reached leaves nothing in the vault.
-        final VaultFile vault = emptyVault(dir);
+        final PoreloContext machine = machine(dir);
+        final VaultFile vault = machine.vault();
         final Credential candidates =
                 new Credential(
                         "oauth",
@@ -109,7 +117,7 @@ class AgentLoginFromDirectoryTest {
                                 "secret-one"));
 
         final AgentLogin.Result result =
-                keep(vault, Optional.of(candidates), "http://127.0.0.1:9/token");
+                keep(machine, Optional.of(candidates), "http://127.0.0.1:9/token");
 
         assertThat(result.outcome()).isEqualTo(AgentLogin.Outcome.FAILED);
         assertThat(result.detail()).contains("could not be matched").contains("nothing was kept");
@@ -118,9 +126,10 @@ class AgentLoginFromDirectoryTest {
 
     @Test
     void aDirectoryWithNoSignInKeepsNothing(@TempDir Path dir) {
-        final VaultFile vault = emptyVault(dir);
+        final PoreloContext machine = machine(dir);
+        final VaultFile vault = machine.vault();
 
-        final AgentLogin.Result result = keep(vault, Optional.empty(), null);
+        final AgentLogin.Result result = keep(machine, Optional.empty(), null);
 
         assertThat(result.outcome())
                 .as("nothing found is said, not taken for a sign-in")
@@ -191,10 +200,11 @@ class AgentLoginFromDirectoryTest {
 
     @Test
     void aSignInWithoutARefreshTokenIsKeptAndSaidNotRenewable(@TempDir Path dir) {
-        final VaultFile vault = emptyVault(dir);
+        final PoreloContext machine = machine(dir);
+        final VaultFile vault = machine.vault();
 
         final AgentLogin.Result result =
-                keep(vault, Optional.of(new Credential("oauth", "at-1", Map.of())), null);
+                keep(machine, Optional.of(new Credential("oauth", "at-1", Map.of())), null);
 
         assertThat(result.outcome()).as("it is kept").isEqualTo(AgentLogin.Outcome.STORED);
         assertThat(result.detail())
@@ -204,10 +214,11 @@ class AgentLoginFromDirectoryTest {
 
     @Test
     void aStandInOffThisMachineIsRefusedByTheKeepingItselfNotOnlyByTheCommand(@TempDir Path dir) {
-        final VaultFile vault = emptyVault(dir);
+        final PoreloContext machine = machine(dir);
+        final VaultFile vault = machine.vault();
 
         final AgentLogin.Result result =
-                keep(vault, Optional.of(signIn()), "https://example.com/token");
+                keep(machine, Optional.of(signIn()), "https://example.com/token");
 
         assertThat(result.outcome())
                 .as("a caller that skips the command's check is refused too")
@@ -226,5 +237,113 @@ class AgentLoginFromDirectoryTest {
 
         assertThat(code).as("a dry run that would write is refused").isEqualTo(64);
         assertThat(err.toString()).as("it says why").contains("--dry-run");
+    }
+
+    /** A stand-in token endpoint on a loopback port that answers every request as given. */
+    private static com.sun.net.httpserver.HttpServer standIn(
+            final int status, final String body, final java.util.List<String> asked)
+            throws java.io.IOException {
+        final com.sun.net.httpserver.HttpServer server =
+                com.sun.net.httpserver.HttpServer.create(
+                        new java.net.InetSocketAddress(
+                                java.net.InetAddress.getLoopbackAddress(), 0),
+                        0);
+        server.createContext(
+                "/token",
+                exchange -> {
+                    asked.add(
+                            new String(
+                                    exchange.getRequestBody().readAllBytes(),
+                                    java.nio.charset.StandardCharsets.UTF_8));
+                    final byte[] answer = body.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                    exchange.getResponseHeaders().add("Content-Type", "application/json");
+                    exchange.sendResponseHeaders(status, answer.length);
+                    exchange.getResponseBody().write(answer);
+                    exchange.close();
+                });
+        server.start();
+        return server;
+    }
+
+    private static Credential ended(final boolean withRefresh) {
+        final Map<String, String> attributes = new java.util.LinkedHashMap<>();
+        if (withRefresh) {
+            attributes.put(Credential.REFRESH_TOKEN, "rt-1");
+        }
+        attributes.put(Credential.EXPIRES_AT, Long.toString(System.currentTimeMillis() - 60_000));
+        attributes.put(Credential.CLIENT_ID, "the-agents-client");
+        return new Credential("oauth", "at-ended", attributes);
+    }
+
+    private static AgentLogin.Result keepProvider(
+            final PoreloContext machine, final Credential found, final String tokenUrl) {
+        return AgentLogin.keepFrom(
+                machine,
+                VaultFile.Opener.passphrase(GrantedProvider.PASSPHRASE),
+                GrantedProvider.NAME,
+                Optional.of(found),
+                tokenUrl,
+                Set.of(),
+                Path.of("/run/kit/credentials"),
+                java.net.http.HttpClient.newHttpClient());
+    }
+
+    @Test
+    void aProvidersSignInWhoseTokenEndedIsRenewedOnceBeforeItIsKept(@TempDir Path dir)
+            throws Exception {
+        final java.util.List<String> asked = new java.util.concurrent.CopyOnWriteArrayList<>();
+        final com.sun.net.httpserver.HttpServer server =
+                standIn(
+                        200,
+                        "{\"access_token\":\"at-2\",\"refresh_token\":\"rt-2\",\"expires_in\":3600}",
+                        asked);
+        try {
+            final String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/token";
+            final PoreloContext machine = GrantedProvider.open(dir, "http://127.0.0.1:9", false);
+
+            final AgentLogin.Result result = keepProvider(machine, ended(true), url);
+
+            assertThat(result.outcome()).as(result.detail()).isEqualTo(AgentLogin.Outcome.STORED);
+            assertThat(asked).as("renewed once").hasSize(1);
+            final org.fuin.porelo.core.credential.Credential record =
+                    GrantedProvider.records(machine).get(0);
+            final ProviderViews.Lent lent =
+                    new ProviderCredentials(machine).lend(record).orElseThrow();
+            assertThat(lent.token()).isEqualTo("at-2");
+            assertThat(lent.refreshToken()).as("the rotated one is kept").isEqualTo("rt-2");
+            assertThat(Instant.parse(record.expires())).isAfter(Instant.now());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void aRefusedRenewalOfAnEndedProviderSignInKeepsNothingAndSaysSo(@TempDir Path dir)
+            throws Exception {
+        final java.util.List<String> asked = new java.util.concurrent.CopyOnWriteArrayList<>();
+        final com.sun.net.httpserver.HttpServer server =
+                standIn(400, "{\"error\":\"invalid_grant\"}", asked);
+        try {
+            final String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/token";
+            final PoreloContext machine = GrantedProvider.open(dir, "http://127.0.0.1:9", false);
+
+            final AgentLogin.Result result = keepProvider(machine, ended(true), url);
+
+            assertThat(result.outcome()).isEqualTo(AgentLogin.Outcome.FAILED);
+            assertThat(result.detail()).contains("nothing was kept");
+            assertThat(GrantedProvider.records(machine)).isEmpty();
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void anEndedProviderSignInWithNoRefreshTokenIsStillRefusedAsExpired(@TempDir Path dir) {
+        final PoreloContext machine = GrantedProvider.open(dir, "http://127.0.0.1:9", false);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> keepProvider(machine, ended(false), "http://127.0.0.1:9/token"))
+                .hasMessageContaining("has expired");
+        assertThat(GrantedProvider.records(machine)).isEmpty();
     }
 }

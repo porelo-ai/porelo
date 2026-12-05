@@ -344,9 +344,9 @@ public final class WaitingPushPlace implements ReviewPlace {
         Objects.requireNonNull(parts, "parts");
         Objects.requireNonNull(pinning, "pinning");
         Objects.requireNonNull(pullRequests, "pullRequests");
-        return name -> {
+        return (name, task, project) -> {
             if (name.regionMatches(true, 0, "https:", 0, "https:".length())) {
-                return pullRequests.named(name);
+                return pullRequests.named(name, task, project);
             }
             final String[] named = name.split("/", -1);
             if (named.length != 3) {

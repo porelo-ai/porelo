@@ -19,7 +19,6 @@ import org.fuin.porelo.organization.Organization;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.SigningKey;
-import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.wire.Json;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -92,6 +91,18 @@ class OrgHostRefreshCommandTest {
                 }
             };
 
+    /** Stores the secret of the declared record "central", bound to that record. */
+    private void keep(final String value) throws Exception {
+        final org.fuin.porelo.core.credential.Credential record =
+                org.fuin.porelo.core.credential.CredentialRegistry.read(
+                                context.paths().vault().credentialRegistry())
+                        .all()
+                        .get(0);
+        Files.deleteIfExists(context.vault().path());
+        context.vault()
+                .write(Map.of(record.vaultName(), CredentialSecrets.bind(record, value)), share);
+    }
+
     @BeforeEach
     void machine() throws Exception {
         key = publicKey(SigningKey.generate("invented host"));
@@ -122,7 +133,6 @@ class OrgHostRefreshCommandTest {
                                         return true;
                                     }
                                 });
-        context.vault().write(Map.of("central", new VaultEntry(TOKEN, "token")), share);
         final Path config = context.paths().xdg().config();
         Files.createDirectories(config);
         Files.writeString(
@@ -130,7 +140,9 @@ class OrgHostRefreshCommandTest {
                 "adapter: git\nsettings:\n  repository: https://forge.example.org/acme/organization.git\n");
         Files.writeString(
                 context.paths().vault().credentialRegistry(),
-                "credentials:\n  - match: https://forge.example.org/acme/\n    kind: token\n    source: vault\n    vault: central\n");
+                TestCredentials.adminYaml(
+                        "https://forge.example.org/acme/", "token", "vault", "central"));
+        keep(TOKEN);
         cli = PoreloCli.commandLine(context);
         cli.setOut(new PrintWriter(out));
         cli.setErr(new PrintWriter(err));
@@ -166,8 +178,7 @@ class OrgHostRefreshCommandTest {
             throws Exception {
         final String token = cleanedEcho ? TOKEN + "?tail" : TOKEN;
         if (cleanedEcho) {
-            Files.delete(context.vault().path());
-            context.vault().write(Map.of("central", new VaultEntry(token, "token")), share);
+            keep(token);
         }
         final String echo = cleanedEcho ? TOKEN + "\u001btail" : token;
         runner.answering(
@@ -291,15 +302,14 @@ class OrgHostRefreshCommandTest {
     void missingTokenNamesTheDeclarationBeforeConnecting() throws Exception {
         Files.writeString(
                 context.paths().vault().credentialRegistry(),
-                "credentials:\n  - match: https://forge.example.org/acme/\n    kind: token\n    source: vault\n    vault: absent\n");
+                TestCredentials.yaml(
+                        "https://forge.example.org/acme/", "token", "vault", "absent"));
         assertThat(run("--json")).as("no credential to hand over").isEqualTo(69);
         assertThat(err.toString())
                 .as("an actionable declaration")
                 .contains(
-                        "porelo credentials declare https://forge.example.org/acme/",
-                        "--kind token",
-                        "--vault",
-                        "porelo vault put");
+                        "porelo credentials declare --id <id> --instance git@https://forge.example.org/",
+                        "--service git:admin --kind token");
         assertThat(runner.invocations()).as("no connection").isEmpty();
     }
 
@@ -416,8 +426,7 @@ class OrgHostRefreshCommandTest {
     @ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = {"123456789", "true", "false"})
     void scalarTokenEchoesAreWithheld(String exposed) throws Exception {
-        Files.delete(context.vault().path());
-        context.vault().write(Map.of("central", new VaultEntry(exposed, "token")), share);
+        keep(exposed);
         runner.answering(
                 "porelo-host org refresh",
                 STATUS.replace("\"commit\":null", "\"commit\":" + exposed));

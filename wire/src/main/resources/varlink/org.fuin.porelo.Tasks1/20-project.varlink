@@ -471,8 +471,6 @@ type Proposal (
   unplaced: []ProposalUnplaced,
   # Values found but left out of the draft: unknown, or running into another.
   notPlaced: []ProposedValue,
-  # Each credential an adapter named, by its id, with what stores it on this machine.
-  credentials: []ProposedCredential,
   # Why a value was refused from the draft, one sentence each.
   refused: []string,
   # What an adapter could not look up, where what it read stands; one sentence each.
@@ -513,16 +511,6 @@ type ProposalUnplaced (
   line: int,
   note: string,
   adapter: string
-)
-
-# A credential an adapter named. Its value is never asked of an adapter and never answered.
-type ProposedCredential (
-  id: string,
-  # What to run ON THIS MACHINE to store its value, as arguments: its declared record's command,
-  # else the vault's own.
-  storeCommand: []string,
-  # What that command needs on its standard input, in words, or "" when it asks for the value.
-  storeStdin: string
 )
 
 # Records the person's answer to a proposal for a repository of 'default': ASKED, whichever the
@@ -772,7 +760,7 @@ type MachineKey (
 )
 
 # Retired: always answers DeployKeyRefused. Git uses the person's own ssh key for an ssh address,
-# or their token stored as git.token.<host> for an https address.
+# or a credential declared for the git instance and person at an HTTPS address.
 # x-mcp: false the project's configuration is the person's
 method DeployKey(
   project: string,

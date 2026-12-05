@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
@@ -24,7 +25,7 @@ import org.yaml.snakeyaml.constructor.SafeConstructor;
  * in here: names, kinds, destinations, usernames.
  *
  * <p><strong>The longest match wins.</strong> A URL is normalised - {@code git@host:path} is {@code
- * ssh://host/path} - and the record whose {@code match} is the longest prefix of it is the one
+ * ssh://host/path} - and the record whose instance prefix is the longest prefix of it is the one
  * used. That is how one credential covers a forge and another covers one group on it, without an
  * ordering rule nobody can remember.
  *
@@ -86,113 +87,230 @@ public final class CredentialRegistry {
         return new CredentialRegistry(read);
     }
 
-    private static Credential one(final Path file, final Map<?, ?> fields) {
-        final String match = text(fields, "match");
-        if (match == null || match.isBlank()) {
-            throw new CredentialException("a credential in " + file + " names no 'match'");
-        }
-        final Credential.Source source = source(file, text(fields, "source"));
-        final String id =
-                text(
-                        fields,
-                        source == Credential.Source.VAULT
-                                ? "vault"
-                                : source == Credential.Source.FILE
-                                        ? "file"
-                                        : source == Credential.Source.ENVIRONMENT
-                                                ? "env"
-                                                : "vault");
-        if (id == null && source != Credential.Source.AGENT) {
-            throw new CredentialException(
-                    "the credential for '"
-                            + match
-                            + "' in "
-                            + file
-                            + " says source '"
-                            + source.name().toLowerCase(Locale.ROOT)
-                            + "' and does not say where");
-        }
+    /** Reads one record from its public fields, refusing the old destination form. */
+    public static Credential fromMap(final Map<?, ?> fields) {
+        final Map<?, ?> instance = mapping(fields, "instance");
+        final Map<?, ?> holder = mapping(fields, "holder");
+        final Map<?, ?> scope = fields.get("exception") instanceof Map<?, ?> map ? map : null;
+        final Map<?, ?> account = fields.get("account") instanceof Map<?, ?> map ? map : null;
         return new Credential(
-                id == null ? "" : id,
-                kind(file, match, text(fields, "kind")),
-                normalise(match),
-                text(fields, "user"),
-                java.util.Objects.requireNonNullElse(text(fields, "purpose"), Credential.ANY),
-                source,
-                text(fields, "expires"));
+                required(fields, "id"),
+                new Credential.Instance(
+                        required(instance, "adapter"),
+                        required(instance, "address"),
+                        text(instance, "path")),
+                scope == null
+                        ? null
+                        : new Credential.Scope(
+                                required(scope, "service"), strings(scope.get("functions"))),
+                new Credential.Holder(required(holder, "kind"), text(holder, "identity")),
+                account == null
+                        ? null
+                        : new Credential.Account(text(account, "id"), required(account, "login")),
+                required(fields, "kind"),
+                values(fields.get("parameters")),
+                names(fields.get("carried")),
+                source(text(fields, "source")),
+                text(fields, "location"),
+                text(fields, "expires"),
+                Boolean.TRUE.equals(fields.get("confirmed")));
     }
 
-    private static Credential.Kind kind(
-            final Path file, final String match, final @Nullable String said) {
-        if (said == null) {
+    private static Credential one(final Path file, final Map<?, ?> fields) {
+        if (!fields.containsKey("instance")
+                && (fields.containsKey("match") || fields.containsKey("vault"))) {
             throw new CredentialException(
-                    "the credential for '"
-                            + match
-                            + "' in "
-                            + file
-                            + " does not say its 'kind': ssh-key, token, basic or oauth");
+                    file
+                            + " was written by an older Porelo: its entries name 'match' and"
+                            + " 'vault', which no credential is found by any more; move it aside"
+                            + " and declare the credentials again with 'porelo credentials"
+                            + " declare'");
         }
-        return switch (said.strip().toLowerCase(Locale.ROOT)) {
-            case "ssh-key", "ssh", "key" -> Credential.Kind.SSH_KEY;
-            case "token", "pat" -> Credential.Kind.TOKEN;
-            case "basic", "password" -> Credential.Kind.BASIC;
-            case "oauth" -> Credential.Kind.OAUTH;
-            default ->
-                    throw new CredentialException(
-                            "'"
-                                    + said
-                                    + "' in "
-                                    + file
-                                    + " is not a kind of credential: ssh-key, token, basic or oauth");
-        };
+        try {
+            return fromMap(fields);
+        } catch (CredentialException ex) {
+            throw new CredentialException(file + ": " + ex.getMessage());
+        }
     }
 
-    private static Credential.Source source(final Path file, final @Nullable String said) {
-        if (said == null) {
-            return Credential.Source.VAULT;
+    /** Reads a mapping of non-secret string values. */
+    public static Map<String, String> values(final @Nullable Object raw) {
+        if (raw == null) return Map.of();
+        if (!(raw instanceof Map<?, ?> map))
+            throw new CredentialException("credential values must be a mapping");
+        final Map<String, String> result = new java.util.LinkedHashMap<>();
+        for (final var entry : map.entrySet()) {
+            if (!(entry.getKey() instanceof String key)
+                    || !(entry.getValue() instanceof String value))
+                throw new CredentialException("credential values must be strings");
+            result.put(key, value);
         }
-        return switch (said.strip().toLowerCase(Locale.ROOT)) {
-            case "vault" -> Credential.Source.VAULT;
-            case "file" -> Credential.Source.FILE;
-            case "env", "environment" -> Credential.Source.ENVIRONMENT;
-            case "agent", "ssh-agent" -> Credential.Source.AGENT;
-            default ->
-                    throw new CredentialException(
-                            "'"
-                                    + said
-                                    + "' in "
-                                    + file
-                                    + " is not a source: vault, file, env or agent");
-        };
+        return result;
     }
 
-    private static @Nullable String text(final Map<?, ?> fields, final String key) {
-        final Object value = fields.get(key);
-        return value == null ? null : String.valueOf(value).strip();
+    /** Reads the names of the values carried beside a secret; their values are not in the file. */
+    public static Map<String, String> names(final @Nullable Object raw) {
+        if (raw == null) return Map.of();
+        if (!(raw instanceof List<?>))
+            throw new CredentialException("carried must be a list of names");
+        final Map<String, String> result = new java.util.LinkedHashMap<>();
+        for (final String name : strings(raw)) result.put(name, "");
+        return result;
+    }
+
+    /** Reads a function list. */
+    public static List<String> strings(final @Nullable Object raw) {
+        if (!(raw instanceof List<?> list))
+            throw new CredentialException("functions must be a list");
+        final List<String> result = new ArrayList<>();
+        for (final Object value : list) {
+            if (!(value instanceof String text))
+                throw new CredentialException("functions must be strings");
+            result.add(text);
+        }
+        return List.copyOf(result);
+    }
+
+    private static Map<?, ?> mapping(Map<?, ?> fields, String name) {
+        if (fields.get(name) instanceof Map<?, ?> map) return map;
+        throw new CredentialException("credential names no " + name);
+    }
+
+    private static String required(Map<?, ?> fields, String name) {
+        final String text = text(fields, name);
+        if (text == null || text.isBlank())
+            throw new CredentialException("credential names no " + name);
+        return text;
+    }
+
+    private static Credential.Source source(@Nullable String said) {
+        try {
+            return said == null
+                    ? Credential.Source.VAULT
+                    : Credential.Source.valueOf(said.toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException ex) {
+            throw new CredentialException("source is VAULT, FILE, ENVIRONMENT or AGENT");
+        }
+    }
+
+    private static @Nullable String text(Map<?, ?> fields, String name) {
+        final Object value = fields.get(name);
+        if (value == null) return null;
+        if (!(value instanceof String text))
+            throw new CredentialException(name + " must be a string");
+        return text;
     }
 
     /**
-     * Returns the credential for a destination, or {@code null}.
+     * Answers a need from the records of its instance.
      *
-     * @param purpose What the caller is doing, such as {@code git}.
-     * @param url Where it is connecting.
-     * @return The longest match that serves this purpose.
+     * <p>A candidate is of the need's adapter and address, below no path the need is not at, held
+     * by the holder and, when the need names one, the account, of a kind the service takes (and the
+     * one the need names), and either for the whole instance or an exception for the need's service
+     * that names the need's function or none. A need naming no function takes only a credential for
+     * the whole service. An exception naming the function wins over one for the whole service, that
+     * over one for the whole instance, then the longer path wins. Nothing is read of a secret.
+     *
+     * @param need What is needed.
+     * @param kindsTaken The kinds of credential the need's service takes.
+     * @return The one credential that answers it.
+     * @throws NoCredential When none does.
+     * @throws CredentialsCollide When two answer equally.
+     * @throws CredentialKindUnsaid When the need names no kind and the narrowest of two kinds
+     *     answer.
      */
-    public @Nullable Credential forUrl(final String purpose, final @Nullable String url) {
-        if (url == null) {
-            return null;
-        }
-        final String normalised = normalise(url);
-        Credential best = null;
+    public Credential answer(final CredentialNeed need, final Set<String> kindsTaken) {
+        final List<Credential> best = new ArrayList<>();
+        int bestRank = -1;
         for (final Credential candidate : credentials) {
-            if (!candidate.serves(purpose) || !candidate.covers(normalised)) {
+            final int rank = rank(candidate, need, kindsTaken);
+            if (rank < 0) {
                 continue;
             }
-            if (best == null || candidate.match().length() > best.match().length()) {
-                best = candidate;
+            if (rank > bestRank) {
+                best.clear();
+                bestRank = rank;
+            }
+            if (rank == bestRank) {
+                best.add(candidate);
             }
         }
-        return best;
+        if (best.isEmpty()) {
+            throw new NoCredential(need);
+        }
+        final Credential first = best.get(0);
+        for (final Credential other : best.subList(1, best.size())) {
+            if (!first.kind().equals(other.kind()) && need.kind() == null) {
+                throw new CredentialKindUnsaid(need, first, other);
+            }
+        }
+        if (best.size() > 1) {
+            throw new CredentialsCollide(need, first.id(), best.get(1).id());
+        }
+        return first;
+    }
+
+    /**
+     * Compares two instance addresses: 1 when they are one origin, a default port as good as none;
+     * 0 when the credential's names no port and the need's another, so that it stands for its host
+     * on any port; negative otherwise.
+     */
+    private static int origin(final String held, final String wanted) {
+        final java.net.URI own = java.net.URI.create(held);
+        final java.net.URI asked = java.net.URI.create(wanted);
+        if (!own.getScheme().equalsIgnoreCase(asked.getScheme())
+                || !own.getHost().equalsIgnoreCase(asked.getHost())) {
+            return -1;
+        }
+        final int fallback = "https".equalsIgnoreCase(own.getScheme()) ? 443 : -2;
+        final int ownPort = own.getPort() < 0 || own.getPort() == fallback ? -1 : own.getPort();
+        final int askedPort =
+                asked.getPort() < 0 || asked.getPort() == fallback ? -1 : asked.getPort();
+        if (ownPort == askedPort) {
+            return 1;
+        }
+        return ownPort < 0 ? 0 : -1;
+    }
+
+    /**
+     * How narrowly a credential answers a need: negative when it does not, else the function
+     * exception, the service exception or the whole instance, below the path's length.
+     */
+    private static int rank(
+            final Credential candidate, final CredentialNeed need, final Set<String> kindsTaken) {
+        final Credential.Instance own = candidate.instance();
+        final Credential.Instance wanted = need.instance();
+        final int origin = origin(own.address(), wanted.address());
+        if (!own.adapter().equals(wanted.adapter())
+                || origin < 0
+                || !candidate.holder().equals(need.holder())
+                || !kindsTaken.contains(candidate.kind())
+                || need.kind() != null && !need.kind().equals(candidate.kind())
+                || need.account() != null && !need.account().equals(candidate.login())) {
+            return -1;
+        }
+        final String below = own.path() == null ? "" : own.path().replaceAll("/+$", "");
+        final int length = below.isEmpty() ? 0 : below.length() + 1;
+        if (!below.isEmpty()) {
+            final String at = wanted.path() == null ? "" : wanted.path();
+            if (!at.equals(below) && !at.startsWith(below + "/")) {
+                return -1;
+            }
+        }
+        final Credential.Scope scope = candidate.exception();
+        final int standing;
+        if (scope == null) {
+            standing = 0;
+        } else if (!scope.service().equals(need.service())) {
+            return -1;
+        } else if (scope.functions().isEmpty()) {
+            standing = 1;
+        } else if (need.function() != null && scope.functions().contains(need.function())) {
+            standing = 2;
+        } else {
+            return -1;
+        }
+        return standing * 100_000 + origin * 50_000 + length;
     }
 
     /**
@@ -205,7 +323,7 @@ public final class CredentialRegistry {
     }
 
     /**
-     * Writes a URL the way {@code match} is compared against.
+     * Writes a URL the way the instance prefix is compared against.
      *
      * <p>{@code git@github.com:acme/x.git} and {@code ssh://git@github.com/acme/x.git} are the same
      * destination written two ways, and a person should not have to write a record for each.

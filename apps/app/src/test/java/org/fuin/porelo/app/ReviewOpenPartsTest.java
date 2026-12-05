@@ -54,7 +54,10 @@ class ReviewOpenPartsTest {
                                                 "github.com",
                                                 "github",
                                                 CommentReading.EXTENDED,
-                                                null)))
+                                                new org.fuin.porelo.core.project.ServiceInstance(
+                                                        "github",
+                                                        "https://" + "github.com" + "/",
+                                                        null))))
                 .as("the machine's reader of a pull request there")
                 .isPresent();
     }
@@ -72,7 +75,10 @@ class ReviewOpenPartsTest {
                                                 "forge.stub.invalid",
                                                 "stand-in-forge-nobody-packages",
                                                 CommentReading.EXTENDED,
-                                                null)))
+                                                new org.fuin.porelo.core.project.ServiceInstance(
+                                                        "stand-in-forge-nobody-packages",
+                                                        "https://" + "forge.stub.invalid" + "/",
+                                                        null))))
                 .as("no adapter to read it with")
                 .isEmpty();
     }

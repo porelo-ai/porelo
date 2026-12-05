@@ -97,9 +97,10 @@ class AgentSignInsTest {
     }
 
     @Test
-    void anEntryStillUnderTheAgentsOwnNameCountsAsSignedIn() {
+    void anEntryUnderTheAgentsOwnNameIsNoSignInForItsProvider() {
 
-        // A start still uses it, so a play that asked for a sign-in here would ask for nothing.
+        // A start does not look there, so a play that counted it would ask for no sign-in and the
+        // start would be refused.
         final Map<String, Object> report =
                 AgentSignIns.report(
                         List.of(anthropicAgent("one")),
@@ -108,9 +109,9 @@ class AgentSignInsTest {
                         Optional.of(Map.of("one", VaultEntry.of(SECRET))));
 
         assertThat(rows(report).get(0))
-                .as("the legacy entry")
-                .containsEntry("credential", "one")
-                .containsEntry("signed_in", true);
+                .as("the entry under the agent's name")
+                .containsEntry("credential", "anthropic")
+                .containsEntry("signed_in", false);
     }
 
     @Test

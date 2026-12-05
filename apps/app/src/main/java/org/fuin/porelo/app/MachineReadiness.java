@@ -126,6 +126,8 @@ public final class MachineReadiness {
         final java.util.List<String> answers = new java.util.ArrayList<>();
         final java.util.List<String> silent = new java.util.ArrayList<>();
         final java.util.List<String> exposing = new java.util.ArrayList<>();
+        final java.util.List<String> described = new java.util.ArrayList<>();
+        final java.util.List<String> refused = new java.util.ArrayList<>();
         found.forEach(
                 (transport, executable) -> {
                     try {
@@ -142,10 +144,22 @@ public final class MachineReadiness {
                                                                 context.limits().line(),
                                                                 "describe")));
                         if (result.successful()) {
-                            answers.add(transport);
                             if (exposesSecrets(result.standardOutput())) {
                                 exposing.add(transport);
                             }
+                            try {
+                                final TransportDescription read =
+                                        TransportDescription.read(
+                                                executable, result.standardOutput());
+                                described.add(transport + ": " + services(read));
+                            } catch (final org.fuin.porelo.wire.adapter.AdapterRefused ex) {
+                                refused.add(
+                                        transport
+                                                + " is refused: "
+                                                + TransportDescription.shown(ex, executable));
+                                return;
+                            }
+                            answers.add(transport);
                         } else {
                             silent.add(transport);
                         }
@@ -165,16 +179,45 @@ public final class MachineReadiness {
                                                 + " another process of the account can read them:"
                                                 + " update it")
                         .collect(java.util.stream.Collectors.joining());
-        if (silent.isEmpty()) {
-            return Probe.ok(name, String.join(", ", answers) + exposed);
+        final String services = described.isEmpty() ? "" : "; " + String.join("; ", described);
+        if (silent.isEmpty() && refused.isEmpty()) {
+            return Probe.ok(name, String.join(", ", answers) + exposed + services);
         }
+        final java.util.List<String> said = new java.util.ArrayList<>();
+        if (!silent.isEmpty()) {
+            said.add(String.join(", ", silent) + " did not answer 'describe'");
+            if (!answers.isEmpty()) {
+                said.add(String.join(", ", answers) + " did");
+            }
+        }
+        said.addAll(refused);
         return Probe.degraded(
                 name,
-                String.join(", ", silent)
-                        + " did not answer 'describe'"
-                        + (answers.isEmpty() ? "" : "; " + String.join(", ", answers) + " did")
-                        + exposed,
+                String.join("; ", said) + exposed + services,
                 "run the adapter by hand to see why");
+    }
+
+    /**
+     * Says a transport's services as its describe names them: service, contract, version,
+     * functions.
+     */
+    private static String services(final TransportDescription read) {
+        final org.fuin.porelo.wire.adapter.AdapterDescription description = read.description();
+        if (description == null) {
+            return "no service";
+        }
+        return description.services().stream()
+                .map(
+                        service ->
+                                service.name()
+                                        + " "
+                                        + service.contract()
+                                        + " "
+                                        + service.version()
+                                        + " ("
+                                        + String.join(", ", service.functions())
+                                        + ")")
+                .collect(java.util.stream.Collectors.joining(", "));
     }
 
     /**
@@ -513,41 +556,32 @@ public final class MachineReadiness {
         return Probe.ok(name, held == 0 ? "nothing held" : held + " held");
     }
 
-    static Probe forges(final ForgeInstanceFile forges) {
-        final String name = "forges";
-        final java.util.List<org.fuin.porelo.gate.review.ForgeInstance> all;
-        try {
-            all = forges.all();
-        } catch (final org.fuin.porelo.gate.review.ForgeFileUnreadable ex) {
+    static Probe forges(final java.util.List<ForgeAdapters.Described> adapters) {
+        final var reviews =
+                adapters.stream()
+                        .filter(
+                                each ->
+                                        each.description() != null
+                                                && java.util.Objects.requireNonNull(
+                                                                each.description())
+                                                        .service("review")
+                                                        .isPresent())
+                        .toList();
+        final var refused = adapters.stream().filter(each -> each.refused() != null).toList();
+        if (!refused.isEmpty()) {
             return Probe.degraded(
-                    name,
-                    ex.getMessage() + "; no pull request's review can start until it is mended",
-                    "edit " + forges.file());
-        }
-        final java.util.Optional<String> loosened = forges.loosened();
-        if (loosened.isPresent()) {
-            return Probe.degraded(name, loosened.get(), "chmod 600 " + forges.file());
-        }
-        final long unreadable =
-                all.stream().filter(instance -> instance.unreadable() != null).count();
-        if (unreadable > 0) {
-            return Probe.degraded(
-                    name,
-                    unreadable + " of " + all.size() + " cannot be read and are read as extended",
+                    "forges",
+                    refused.stream()
+                            .map(each -> each.name() + ": " + each.refused())
+                            .collect(java.util.stream.Collectors.joining(", ")),
                     "porelo forge list");
         }
         return Probe.ok(
-                name,
-                all.isEmpty()
-                        ? "none known"
-                        : all.stream()
-                                .map(
-                                        instance ->
-                                                instance.host()
-                                                        + " "
-                                                        + instance.reading()
-                                                                .name()
-                                                                .toLowerCase(java.util.Locale.ROOT))
+                "forges",
+                reviews.isEmpty()
+                        ? "no installed adapter describes a review service"
+                        : reviews.stream()
+                                .map(ForgeAdapters.Described::name)
                                 .collect(java.util.stream.Collectors.joining(", ")));
     }
 
@@ -1074,7 +1108,12 @@ public final class MachineReadiness {
     java.util.List<Probe> reported() {
         final java.util.List<Probe> all = new java.util.ArrayList<>(machine());
         all.add(privateFiles(new LooseFiles(context.paths().xdg())));
-        all.add(forges(ForgeInstanceFile.of(context)));
+        all.add(
+                forges(
+                        ForgeAdapters.of(context)
+                                .described(
+                                        context.limits()
+                                                .machines(ForgeListCommand.DESCRIBE_WAIT))));
         all.add(holds(context.paths().gate().reviewHolds()));
         all.addAll(keepassxc());
         return java.util.List.copyOf(all);

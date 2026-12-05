@@ -54,23 +54,22 @@ class CredentialDeclarationsTest {
         final PoreloContext context = context(dir);
         final CredentialDeclarations declarations = new CredentialDeclarations(context);
 
-        declarations.declare(
-                new Credential(
+        declarations.recordOnly(
+                TestCredentials.of(
                         "github-work",
-                        Credential.Kind.SSH_KEY,
+                        "ssh-key",
                         "ssh://github.com",
                         null,
                         "git",
                         Credential.Source.VAULT));
 
         // Through the reader, not through the object it was given: the file is the interface.
-        final Credential read =
-                context.credentialRegistry().forUrl("git", "git@github.com:acme/x.git");
+        final Credential read = new NeedCredentials(context).git("git@github.com:acme/x.git", null);
         assertThat(read).isNotNull();
         assertThat(read.id()).isEqualTo("github-work");
-        assertThat(read.kind()).isEqualTo(Credential.Kind.SSH_KEY);
+        assertThat(read.kind()).isEqualTo("ssh-key");
         // git@host:path and ssh://host/path are one destination written two ways.
-        assertThat(read.match()).isEqualTo("ssh://github.com");
+        assertThat(read.prefix()).isEqualTo("ssh://github.com/");
     }
 
     @Test
@@ -81,26 +80,26 @@ class CredentialDeclarationsTest {
         // itself: a domain user 'CORP\jdoe' took every other record with it.
         final PoreloContext context = context(dir);
         final CredentialDeclarations declarations = new CredentialDeclarations(context);
-        declarations.declare(
-                new Credential(
+        declarations.recordOnly(
+                TestCredentials.of(
                         "forge",
-                        Credential.Kind.BASIC,
+                        "basic",
                         "https://forge.corp.example",
                         "CORP\\jdoe",
                         "git",
                         Credential.Source.VAULT));
-        declarations.declare(
-                new Credential(
-                        "quoted\"name",
-                        Credential.Kind.TOKEN,
+        declarations.recordOnly(
+                TestCredentials.of(
+                        "quoted-name",
+                        "token",
                         "https://other.example",
                         null,
                         "git",
                         Credential.Source.VAULT));
-        declarations.declare(
-                new Credential(
+        declarations.recordOnly(
+                TestCredentials.of(
                         "github-work",
-                        Credential.Kind.SSH_KEY,
+                        "ssh-key",
                         "ssh://github.com",
                         null,
                         "git",
@@ -109,11 +108,11 @@ class CredentialDeclarationsTest {
         assertThat(context.credentialRegistry().all())
                 .as("every record, through the reader")
                 .extracting(Credential::id)
-                .containsExactly("forge", "quoted\"name", "github-work");
+                .containsExactly("forge", "quoted-name", "github-work");
         final Credential forge =
-                context.credentialRegistry().forUrl("git", "https://forge.corp.example/x.git");
+                new NeedCredentials(context).git("https://forge.corp.example/x.git", null);
         assertThat(forge).isNotNull();
-        assertThat(forge.user()).as("the user as it was given").isEqualTo("CORP\\jdoe");
+        assertThat(forge.login()).as("the user as it was given").isEqualTo("CORP\\jdoe");
     }
 
     @Test
@@ -137,10 +136,10 @@ class CredentialDeclarationsTest {
         org.assertj.core.api.Assertions.assertThatThrownBy(
                         () ->
                                 new CredentialDeclarations(context)
-                                        .declare(
-                                                new Credential(
+                                        .recordOnly(
+                                                TestCredentials.of(
                                                         "github-work",
-                                                        Credential.Kind.SSH_KEY,
+                                                        "ssh-key",
                                                         "ssh://github.com",
                                                         null,
                                                         "git",
@@ -160,31 +159,28 @@ class CredentialDeclarationsTest {
         // nobody can remember.
         final PoreloContext context = context(dir);
         final CredentialDeclarations declarations = new CredentialDeclarations(context);
-        declarations.declare(
-                new Credential(
+        declarations.recordOnly(
+                TestCredentials.of(
                         "forge",
-                        Credential.Kind.TOKEN,
+                        "token",
                         "https://gitlab.example",
                         null,
                         "git",
                         Credential.Source.VAULT));
-        declarations.declare(
-                new Credential(
+        declarations.recordOnly(
+                TestCredentials.of(
                         "acme-only",
-                        Credential.Kind.TOKEN,
+                        "token",
                         "https://gitlab.example/acme/",
                         null,
                         "git",
                         Credential.Source.VAULT));
 
-        assertThat(
-                        context.credentialRegistry()
-                                .forUrl("git", "https://gitlab.example/acme/x.git")
-                                .id())
+        assertThat(new NeedCredentials(context).git("https://gitlab.example/acme/x.git", null).id())
                 .isEqualTo("acme-only");
         assertThat(
-                        context.credentialRegistry()
-                                .forUrl("git", "https://gitlab.example/other/x.git")
+                        new NeedCredentials(context)
+                                .git("https://gitlab.example/other/x.git", null)
                                 .id())
                 .isEqualTo("forge");
     }
@@ -199,17 +195,17 @@ class CredentialDeclarationsTest {
         final Path key = dir.resolve("id_ed25519");
         Files.writeString(key, "-----BEGIN OPENSSH PRIVATE KEY-----\n", StandardCharsets.UTF_8);
         new CredentialDeclarations(context)
-                .declare(
-                        new Credential(
+                .recordOnly(
+                        TestCredentials.of(
                                 key.toString(),
-                                Credential.Kind.SSH_KEY,
+                                "ssh-key",
                                 "ssh://github.com",
                                 null,
                                 "git",
                                 Credential.Source.FILE));
 
         final CredentialDeclarations.Check check =
-                new CredentialDeclarations(context).check("git@github.com:acme/x.git", "git");
+                new NeedCredentials(context).checkGit("git@github.com:acme/x.git");
 
         assertThat(check.outcome()).isEqualTo(CredentialDeclarations.Outcome.READY);
         assertThat(check.credential().protectedHere()).isFalse();
@@ -225,17 +221,17 @@ class CredentialDeclarationsTest {
 
         final PoreloContext context = context(dir);
         new CredentialDeclarations(context)
-                .declare(
-                        new Credential(
+                .recordOnly(
+                        TestCredentials.of(
                                 dir.resolve("went-away").toString(),
-                                Credential.Kind.SSH_KEY,
+                                "ssh-key",
                                 "ssh://github.com",
                                 null,
                                 "git",
                                 Credential.Source.FILE));
 
         final CredentialDeclarations.Check check =
-                new CredentialDeclarations(context).check("git@github.com:acme/x.git", "git");
+                new NeedCredentials(context).checkGit("git@github.com:acme/x.git");
 
         assertThat(check.outcome()).isEqualTo(CredentialDeclarations.Outcome.MISSING_VALUE);
         assertThat(check.detail()).contains("cannot be read");
@@ -246,7 +242,7 @@ class CredentialDeclarationsTest {
 
         // Offering to store a credential for a directory would waste somebody's afternoon.
         final CredentialDeclarations.Check check =
-                new CredentialDeclarations(context(dir)).check(dir.toString(), "git");
+                new NeedCredentials(context(dir)).checkGit(dir.toString());
 
         assertThat(check.outcome()).isEqualTo(CredentialDeclarations.Outcome.NOT_NEEDED);
         assertThat(check.storeCommand()).isEmpty();
@@ -257,22 +253,21 @@ class CredentialDeclarationsTest {
 
         final PoreloContext context = context(dir);
         new CredentialDeclarations(context)
-                .declare(
-                        new Credential(
+                .recordOnly(
+                        TestCredentials.of(
                                 "github-work",
-                                Credential.Kind.SSH_KEY,
+                                "ssh-key",
                                 "ssh://github.com",
                                 null,
                                 "git",
                                 Credential.Source.VAULT));
 
-        final String left = new CredentialDeclarations(context).forget("ssh://github.com");
+        final String left = new CredentialDeclarations(context).forget("github-work");
 
-        assertThat(left).contains("still in the vault").contains("porelo vault remove github-work");
-        assertThat(context.credentialRegistry().forUrl("git", "git@github.com:acme/x.git"))
-                .isNull();
+        assertThat(left).contains("still in the vault").contains("github-work");
+        assertThat(new NeedCredentials(context).git("git@github.com:acme/x.git", null)).isNull();
         // Forgetting one that was never there is not an error, and says nothing was forgotten.
-        assertThat(new CredentialDeclarations(context).forget("ssh://github.com")).isNull();
+        assertThat(new CredentialDeclarations(context).forget("github-work")).isNull();
     }
 
     @Test
@@ -282,10 +277,10 @@ class CredentialDeclarationsTest {
         // A 401 from a forge reads like a revoked account. This machine knows better and says so.
         final PoreloContext context = context(dir);
         new CredentialDeclarations(context)
-                .declare(
-                        new Credential(
+                .recordOnly(
+                        TestCredentials.of(
                                 "oauth-token",
-                                Credential.Kind.OAUTH,
+                                "token",
                                 "https://forge.example",
                                 null,
                                 "git",
@@ -293,117 +288,93 @@ class CredentialDeclarationsTest {
                                 "2020-01-01T00:00:00Z"));
 
         final CredentialDeclarations.Check check =
-                new CredentialDeclarations(context).check("https://forge.example/x.git", "git");
+                new NeedCredentials(context).checkGit("https://forge.example/x.git");
 
         assertThat(check.outcome()).isEqualTo(CredentialDeclarations.Outcome.EXPIRED);
         assertThat(check.detail()).contains("nothing here can renew it without you");
     }
 
     @Test
-    void namesARecordNobodyNamed_whicheverWayItWasDeclared(@TempDir final Path dir)
-            throws IOException {
+    void anIdIsNeverMadeFromTheOtherFields(@TempDir final Path dir) {
 
-        // Fixed over the socket and not at the terminal, so 'credentials declare --vault ""' still
-        // wrote an empty name and still offered 'porelo vault put' with nothing after it. Found by
-        // running a PUBLISHED snapshot rather than by a test - so the naming lives in one place
-        // now, and this measures that place.
-        final PoreloContext context = context(dir);
-
-        final Credential named =
-                new CredentialDeclarations(context)
-                        .declare(
-                                new Credential(
+        // The person names a credential; a blank id used to be filled in from the destination.
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () ->
+                                TestCredentials.of(
                                         "",
-                                        Credential.Kind.TOKEN,
+                                        "token",
                                         "https://forge.invalid/",
                                         null,
                                         "git",
-                                        Credential.Source.VAULT));
-
-        assertThat(named.id()).isEqualTo("git.token.forge.invalid");
-        assertThat(CredentialDeclarations.storeCommandFor(named))
-                .isEqualTo("porelo vault put git.token.forge.invalid --type token");
-        // And what was written is what is read back.
-        assertThat(context.credentialRegistry().forUrl("git", "https://forge.invalid/x.git").id())
-                .isEqualTo("git.token.forge.invalid");
+                                        Credential.Source.VAULT))
+                .as("a record without a given name is refused by its outcome")
+                .isInstanceOfSatisfying(
+                        org.fuin.porelo.core.credential.CredentialRefusal.class,
+                        refusal -> assertThat(refusal.outcome()).isEqualTo("ID_INVALID"));
     }
 
     @Test
-    void refusesToNameADestinationWithNoHost(@TempDir final Path dir) {
+    void refusesToRecordADestinationWithNoHost() {
 
-        // Nothing to build a name from, and a nameless record is the one thing that cannot be
-        // stored into, removed, or reported about.
-        org.assertj.core.api.Assertions.assertThatThrownBy(
-                        () ->
-                                new CredentialDeclarations(context(dir))
-                                        .declare(
-                                                new Credential(
-                                                        "",
-                                                        Credential.Kind.TOKEN,
-                                                        "/a/path",
-                                                        null,
-                                                        "git",
-                                                        Credential.Source.VAULT)))
-                .isInstanceOf(org.fuin.porelo.core.credential.CredentialException.class)
-                .hasMessageContaining("names no host")
-                .hasMessageContaining("give the credential a name");
+        // Nothing to say where the secret goes, and a path on this machine is nothing anything
+        // connects to: no credential would ever be read for it.
+        for (final String path : new String[] {"/a/path", "/home/me/git/acme"}) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(
+                            () ->
+                                    TestCredentials.of(
+                                            "k",
+                                            "ssh-key",
+                                            path,
+                                            null,
+                                            "git",
+                                            Credential.Source.FILE))
+                    .as("an address needs a scheme and a host: %s", path)
+                    .isInstanceOf(org.fuin.porelo.core.credential.CredentialException.class)
+                    .hasMessageContaining("instance needs an address");
+        }
     }
 
     @Test
-    void refusesAKindThatCannotOpenThatDestination(@TempDir final Path dir) {
+    void refusesAKindThatCannotOpenThatDestination(@TempDir final Path dir) throws IOException {
 
         // git over https never asks an ssh agent anything, and an ssh destination never asks for a
         // password - so these records could only ever fail, at the moment somebody is trying to get
-        // work done. Two of them were accepted onto a machine before this. The machine judges it,
-        // because an interface has no business working out which combinations are possible.
+        // work done. The machine judges it, because an interface has no business working out which
+        // combinations are possible.
+        final Path key = dir.resolve("key");
+        Files.writeString(key, "marker");
         final CredentialDeclarations declarations = new CredentialDeclarations(context(dir));
 
         org.assertj.core.api.Assertions.assertThatThrownBy(
                         () ->
-                                declarations.declare(
-                                        new Credential(
-                                                "k",
-                                                Credential.Kind.SSH_KEY,
+                                declarations.store(
+                                        TestCredentials.of(
+                                                key.toString(),
+                                                "ssh-key",
                                                 "https://github.com/acme/",
                                                 null,
                                                 "git",
-                                                Credential.Source.FILE)))
-                .isInstanceOf(org.fuin.porelo.core.credential.CredentialException.class)
-                .hasMessageContaining("reached over https")
-                .hasMessageContaining("token, basic or oauth");
+                                                Credential.Source.FILE),
+                                        null,
+                                        true))
+                .isInstanceOf(org.fuin.porelo.core.credential.CredentialRefusal.class)
+                .hasMessageContaining("git over SSH needs ssh-key")
+                .hasMessageContaining("HTTPS needs a token or basic");
 
         org.assertj.core.api.Assertions.assertThatThrownBy(
                         () ->
-                                declarations.declare(
-                                        new Credential(
-                                                "t",
-                                                Credential.Kind.TOKEN,
+                                declarations.store(
+                                        TestCredentials.of(
+                                                key.toString(),
+                                                "token",
                                                 "ssh://github.com",
                                                 null,
                                                 "git",
-                                                Credential.Source.VAULT)))
-                .isInstanceOf(org.fuin.porelo.core.credential.CredentialException.class)
-                .hasMessageContaining("reached over ssh")
-                .hasMessageContaining("ssh-key");
-    }
-
-    @Test
-    void refusesACredentialForSomethingNothingConnectsTo(@TempDir final Path dir) {
-
-        // A path on this machine. A record for it would never be read by anything.
-        org.assertj.core.api.Assertions.assertThatThrownBy(
-                        () ->
-                                new CredentialDeclarations(context(dir))
-                                        .declare(
-                                                new Credential(
-                                                        "k",
-                                                        Credential.Kind.SSH_KEY,
-                                                        "/home/me/git/acme",
-                                                        null,
-                                                        "git",
-                                                        Credential.Source.FILE)))
-                .isInstanceOf(org.fuin.porelo.core.credential.CredentialException.class)
-                .hasMessageContaining("nothing authenticates to");
+                                                Credential.Source.FILE),
+                                        null,
+                                        true))
+                .isInstanceOf(org.fuin.porelo.core.credential.CredentialRefusal.class)
+                .hasMessageContaining("git over SSH needs ssh-key");
     }
 
     /** A context whose vault holds these entries, opened as a typed passphrase opens it. */
@@ -430,8 +401,7 @@ class CredentialDeclarationsTest {
                                 "git.token", VaultEntry.of("plain-test-value")));
 
         final CredentialDeclarations.Check check =
-                new CredentialDeclarations(context)
-                        .check("https://evil.example#@github.com/x", "git");
+                new NeedCredentials(context).checkGit("https://evil.example#@github.com/x");
 
         assertThat(check.outcome())
                 .as("neither github.com's token nor the plain one reaches evil.example")
@@ -451,8 +421,7 @@ class CredentialDeclarationsTest {
                                 "git.ssh", VaultEntry.of("plain-test-value")));
 
         final CredentialDeclarations.Check check =
-                new CredentialDeclarations(context)
-                        .check("ssh://evil.example#@github.com/x", "git");
+                new NeedCredentials(context).checkGit("ssh://evil.example#@github.com/x");
 
         assertThat(check.outcome())
                 .as("no key reaches an address two readers take for two hosts")
@@ -469,18 +438,17 @@ class CredentialDeclarationsTest {
         final PoreloContext context =
                 holding(dir, java.util.Map.of("forge", VaultEntry.of("github-test-value")));
         new CredentialDeclarations(context)
-                .declare(
-                        new Credential(
+                .recordOnly(
+                        TestCredentials.of(
                                 "forge",
-                                Credential.Kind.TOKEN,
+                                "token",
                                 "https://github.com",
                                 null,
                                 "git",
                                 Credential.Source.VAULT));
 
         final CredentialDeclarations.Check check =
-                new CredentialDeclarations(context)
-                        .check("https://evil.example#@github.com/x", "git");
+                new NeedCredentials(context).checkGit("https://evil.example#@github.com/x");
 
         assertThat(check.outcome())
                 .as("github.com's record does not reach evil.example")
@@ -491,8 +459,8 @@ class CredentialDeclarationsTest {
     @Test
     void anHttpsAddressWithAUserIsToldItTakesNoImpliedToken(@TempDir final Path dir) {
         final CredentialDeclarations.Check check =
-                new CredentialDeclarations(holding(dir, java.util.Map.of()))
-                        .check("https://someone@forge.example/x.git", "git");
+                new NeedCredentials(holding(dir, java.util.Map.of()))
+                        .checkGit("https://someone@forge.example/x.git");
 
         assertThat(check.outcome())
                 .as("nothing reaches it")

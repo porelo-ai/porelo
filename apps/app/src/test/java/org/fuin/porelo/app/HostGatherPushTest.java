@@ -10,10 +10,13 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.fuin.porelo.build.api.ForgeContracts;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.vault.VaultFile;
+import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -24,6 +27,12 @@ import org.junit.jupiter.params.provider.ValueSource;
 class HostGatherPushTest {
     private static final char[] PASSPHRASE = "test-gather-vault".toCharArray();
     private static final String CENTRAL = "central-fixture-token-for-tests";
+    private static final AdapterDescription FORGEJO =
+            AdapterDescription.of(
+                    "forgejo",
+                    java.util.List.of(),
+                    AdapterDescription.Service.of(
+                            ForgeContracts.BUILD, java.util.List.of("token"), "read-status"));
     private static final String LOCAL = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b";
     @TempDir Path dir;
     private PoreloContext context;
@@ -115,6 +124,38 @@ class HostGatherPushTest {
         runner.answering("/usr/bin/curl ", "001f# service=git-receive-pack\n0000\n200");
     }
 
+    private static java.util.List<String> strings(final Object list) {
+        return ((java.util.List<?>) list).stream().map(String::valueOf).toList();
+    }
+
+    private static final String CENTRAL_ID = "central-example";
+
+    /** The person's token for pushing at the central forge, declared where git pushes to it. */
+    private Credential central() {
+        return new Credential(
+                CENTRAL_ID,
+                Credential.Instance.at("git", "https://central.example/"),
+                null,
+                NeedCredentials.PERSON,
+                null,
+                "token",
+                Map.of(),
+                Map.of(),
+                Credential.Source.VAULT,
+                null,
+                null,
+                false);
+    }
+
+    private void centralVault(boolean open) {
+        try {
+            new CredentialDeclarations(context).recordOnly(central());
+        } catch (java.io.IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
+        vault(Map.of(central().vaultName(), CredentialSecrets.bind(central(), CENTRAL)), open);
+    }
+
     private void vault(Map<String, VaultEntry> entries, boolean open) {
         context.vault().write(entries, PASSPHRASE.clone());
         if (open)
@@ -143,6 +184,13 @@ class HostGatherPushTest {
         push.taken = path -> path;
         push.found = program -> Path.of("/usr/bin", program);
         push.terminal = () -> false;
+        push.declarations =
+                declaring ->
+                        new CredentialDeclarations(declaring, (record, value) -> null)
+                                .describedBy(
+                                        java.util.List.of(
+                                                new ForgeAdapters.Described(
+                                                        "forgejo", false, FORGEJO, null)));
         push.uid = () -> 1000L;
         push.files.openedAttributes =
                 path -> {
@@ -171,7 +219,7 @@ class HostGatherPushTest {
     @Test
     void refusedCentralAuthenticationHasANamedOutcomeWithoutPromptWords() {
         // A central refusal must not cause a prompt, replacement request, or credential leak.
-        vault(Map.of("forge.example.org.central", VaultEntry.of(CENTRAL)), true);
+        centralVault(true);
         runner.answering(
                 "/usr/bin/curl ",
                 CENTRAL + " " + LOCAL + " " + basic(CENTRAL) + " " + basic(LOCAL) + "\n401");
@@ -179,7 +227,24 @@ class HostGatherPushTest {
         final var failure = refused(push(), events);
         assertThat(failure.kind()).isEqualTo(HostGatherRefusal.Kind.CENTRAL_TOKEN_REFUSED);
         assertThat(failure.details())
-                .containsEntry("credential", "forge.example.org.central")
+                .containsEntry("credential", CENTRAL_ID)
+                .containsEntry(
+                        "need",
+                        Map.of(
+                                "instance",
+                                Map.of(
+                                        "adapter",
+                                        "git",
+                                        "address",
+                                        "https://central.example/",
+                                        "path",
+                                        "acme/first.git"),
+                                "service",
+                                "git",
+                                "function",
+                                "push",
+                                "holder",
+                                Map.of("kind", "PERSON")))
                 .containsEntry("forge", "central.example")
                 .containsEntry("status", 401)
                 .containsEntry("storeCommand", java.util.List.of());
@@ -192,9 +257,53 @@ class HostGatherPushTest {
     }
 
     @Test
+    void noCentralCredentialIsRefusedByTheNeedWithTheCommandThatDeclaresIt() {
+        // The push names what it needs at the central, never an entry named after the forge.
+        vault(Map.of(), true);
+        final var failure = refused(push(), new java.util.ArrayList<>());
+
+        assertThat(failure.kind()).isEqualTo(HostGatherRefusal.Kind.MISSING_CENTRAL_TOKEN);
+        assertThat(failure.details()).doesNotContainKey("credential");
+        assertThat(failure.details().get("need").toString())
+                .contains("https://central.example/", "push", "PERSON");
+        assertThat(strings(failure.details().get("storeCommand")))
+                .startsWith("porelo", "credentials", "declare", "--id")
+                .contains("--instance", "git@https://central.example/acme/first.git");
+        assertThat(failure.getMessage()).doesNotContain(".central");
+        assertThat(runner.invocations()).noneMatch(command -> command.arguments().contains("push"));
+    }
+
+    @Test
+    void aCentralCredentialWithoutItsValueIsRefusedByItsId() throws Exception {
+        new CredentialDeclarations(context).recordOnly(central());
+        vault(Map.of(), true);
+        final var failure = refused(push(), new java.util.ArrayList<>());
+
+        assertThat(failure.kind()).isEqualTo(HostGatherRefusal.Kind.MISSING_CENTRAL_TOKEN);
+        assertThat(failure.details()).containsEntry("credential", CENTRAL_ID);
+        assertThat(strings(failure.details().get("storeCommand"))).contains("--id", CENTRAL_ID);
+    }
+
+    @Test
+    void thePersonsTokenAtTheHostsForgeIsDeclaredAsACredentialWithNoOldName() throws Exception {
+        centralVault(true);
+        push().push("acme", java.util.List.of(), (repository, stage) -> {}, () -> true);
+
+        final Credential person =
+                context.credentialRegistry().all().stream()
+                        .filter(each -> each.id().equals("host-forge-example-org-person"))
+                        .findFirst()
+                        .orElseThrow();
+        assertThat(person.holder()).isEqualTo(NeedCredentials.PERSON);
+        assertThat(person.instance().address()).isEqualTo("http://127.0.0.1:3001/");
+        assertThat(context.vault().read(VaultFile.Opener.passphrase(PASSPHRASE.clone())).keySet())
+                .doesNotContain("forge.example.org.person", "forge.example.org.central");
+    }
+
+    @Test
     void shutVaultHasANamedOutcomeAndRunsNothing() {
         // A daemon must never prompt or rotate the host token while the vault is shut.
-        vault(Map.of("forge.example.org.central", VaultEntry.of(CENTRAL)), false);
+        centralVault(false);
         final var failure = refused(push(), new java.util.ArrayList<>());
         assertThat(failure.kind()).isEqualTo(HostGatherRefusal.Kind.VAULT_SHUT);
         assertThat(failure.details())
@@ -206,7 +315,7 @@ class HostGatherPushTest {
     @Test
     void repliesAndProgressNeverContainEitherTokenOrGitOutput() throws Exception {
         // A hostile Git answer must not carry credentials or arbitrary output into the window.
-        vault(Map.of("forge.example.org.central", VaultEntry.of(CENTRAL)), true);
+        centralVault(true);
         runner.answering(
                 "/usr/bin/git ", CENTRAL + " " + LOCAL + " " + basic(CENTRAL) + " " + basic(LOCAL));
         final var events = new java.util.ArrayList<Map<String, Object>>();
@@ -239,7 +348,7 @@ class HostGatherPushTest {
     @Test
     void nothingToPushHasItsOwnOutcome() {
         // A no-op release must not be reported as a newly published main.
-        vault(Map.of("forge.example.org.central", VaultEntry.of(CENTRAL)), true);
+        centralVault(true);
         pushOutput = "=\trefs/heads/main:refs/heads/main\t[up to date]\n";
         final var failure = refused(push(), new java.util.ArrayList<>());
         assertThat(failure.kind()).isEqualTo(HostGatherRefusal.Kind.NOTHING_TO_PUSH);
@@ -256,7 +365,7 @@ class HostGatherPushTest {
     @Test
     void overlapCannotRevokeTheActiveTransfersToken() throws Exception {
         // A second release must not rotate the host token while the first release uses it.
-        vault(Map.of("forge.example.org.central", VaultEntry.of(CENTRAL)), true);
+        centralVault(true);
         final var push = push();
         final var nested = new java.util.concurrent.atomic.AtomicReference<HostGatherRefusal>();
         push.push(
@@ -277,7 +386,7 @@ class HostGatherPushTest {
     @Test
     void disconnectAfterConfirmedPushKeepsItsResultAndStartsNoLaterRepository() throws Exception {
         // Disconnect after a remote write must not erase its confirmation or start another write.
-        vault(Map.of("forge.example.org.central", VaultEntry.of(CENTRAL)), true);
+        centralVault(true);
         final Path configuration = home.resolve(".config/porelo-host/push/acme.conf");
         Files.writeString(
                 configuration,
@@ -312,7 +421,7 @@ class HostGatherPushTest {
     @Test
     void failedFinalNotificationRetainsTheConfirmedPush() {
         // A broken progress sink must not turn a confirmed remote write into an unreported write.
-        vault(Map.of("forge.example.org.central", VaultEntry.of(CENTRAL)), true);
+        centralVault(true);
         final var error =
                 org.junit.jupiter.api.Assertions.assertThrows(
                         HostGatherRefusal.class,
@@ -334,7 +443,7 @@ class HostGatherPushTest {
     void aLostPushAcknowledgementIsNotAConfirmedRefusal() {
         // Retrying a possibly completed release requires the window to distinguish an unknown
         // outcome.
-        vault(Map.of("forge.example.org.central", VaultEntry.of(CENTRAL)), true);
+        centralVault(true);
         pushCode = 128;
         pushError = "fatal: the remote end hung up unexpectedly " + CENTRAL;
         final var error = refused(push(), new java.util.ArrayList<>());

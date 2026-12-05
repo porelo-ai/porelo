@@ -32,12 +32,17 @@ class HostForgeSettingsTest {
     }
 
     @Test
-    void aValidFileNamesTheForgeItsEntriesAndItsPortAsANumber() throws Exception {
+    void aValidFileNamesTheForgeItsInstanceAndItsPortAsANumber() throws Exception {
         final HostForgeSettings settings = read(VALID);
         assertThat(settings).isNotNull();
         assertThat(settings.port()).isEqualTo(3001);
-        assertThat(settings.personEntry()).isEqualTo("forge.example.org.person");
-        assertThat(settings.centralEntry()).isEqualTo("forge.example.org.central");
+        assertThat(settings.address()).isEqualTo("http://127.0.0.1:3001/");
+        assertThat(settings.instance().adapter()).isEqualTo("forgejo");
+        assertThat(settings.instance().address()).isEqualTo("http://127.0.0.1:3001/");
+        assertThat(settings.personId()).isEqualTo("host-forge-example-org-person");
+        assertThat(settings.personNeed("review", "read").holder())
+                .isEqualTo(NeedCredentials.PERSON);
+        assertThat(settings.personNeed("review", "read").function()).isEqualTo("read");
         assertThat(HostForgeSettings.refusal(settings, dir.resolve("forge.conf"), true)).isNull();
     }
 

@@ -50,7 +50,7 @@ public record Repository(
         String review,
         @Nullable String central) {
 
-    /** A merge needs another person's approval; what a file that says nothing means. */
+    /** A merge needs another person's approval; only where a file says so. */
     public static final String REVIEW_REQUIRED = "required";
 
     /** The author may merge their own. */
@@ -105,7 +105,7 @@ public record Repository(
             java.util.List<String> issues,
             @Nullable String agent,
             @Nullable String nickname) {
-        this(name, upstream, description, issues, agent, nickname, null, REVIEW_REQUIRED, null);
+        this(name, upstream, description, issues, agent, nickname, null, REVIEW_OPTIONAL, null);
     }
 
     /** What an issue prefix looks like: one or more capital letters. */

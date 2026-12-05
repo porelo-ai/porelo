@@ -214,7 +214,7 @@ class TaskStopAsksAgentTest {
                     AgentDefinitionReader.read(
                             new StringReader(Files.readString(Path.of(args[0]))), args[0]);
             final String socket = args[args.length - 1];
-            try (AgentServer server = new AgentServer(() -> definition, Path.of(socket))) {
+            try (AgentServer server = new AgentServer(TestAgent.of(definition), Path.of(socket))) {
                 System.out.println("ready " + socket);
                 System.out.flush();
                 server.serve();

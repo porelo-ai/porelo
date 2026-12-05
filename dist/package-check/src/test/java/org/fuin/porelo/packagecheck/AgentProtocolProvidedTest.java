@@ -9,7 +9,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class AgentProtocolProvidedTest {
 
-    private static final int LOWEST = AgentProtocol.LOWEST;
+    private static final int VERSION = AgentProtocol.VERSION;
 
     private final Reports out = new Reports();
 
@@ -35,15 +35,15 @@ class AgentProtocolProvidedTest {
     }
 
     @Test
-    void passesBothPackagesProvidingTheLowestProtocolPoreloAccepts() {
-        AgentProtocolProvided.check(deb(LOWEST), rpmProvides(rpm(LOWEST)), out.report);
+    void passesBothPackagesProvidingTheAgentProtocolPoreloServes() {
+        AgentProtocolProvided.check(deb(VERSION), rpmProvides(rpm(VERSION)), out.report);
 
         assertThat(out.report.failures()).as(out.text()).isZero();
     }
 
     @Test
-    void failsAPackageProvidingOneBelowTheLowestAndNamesBothNumbers() {
-        AgentProtocolProvided.check(deb(LOWEST - 1), rpmProvides(rpm(LOWEST)), out.report);
+    void failsAPackageProvidingOneBelowTheVersionAndNamesBothNumbers() {
+        AgentProtocolProvided.check(deb(VERSION - 1), rpmProvides(rpm(VERSION)), out.report);
 
         assertThat(out.report.failures())
                 .as(
@@ -51,13 +51,13 @@ class AgentProtocolProvidedTest {
                 .isEqualTo(1);
         assertThat(out.text())
                 .as("the failure names what the deb provides and what porelo needs")
-                .contains("the deb provides agent protocol " + (LOWEST - 1))
-                .contains("porelo's lowest is " + LOWEST);
+                .contains("the deb provides agent protocol " + (VERSION - 1))
+                .contains("porelo's version is " + VERSION);
     }
 
     @Test
     void failsAPackageProvidingNoAgentProtocol() {
-        AgentProtocolProvided.check(deb(LOWEST), rpmProvides(), out.report);
+        AgentProtocolProvided.check(deb(VERSION), rpmProvides(), out.report);
 
         assertThat(out.report.failures())
                 .as("an rpm without the capability makes dnf refuse every agent package")
@@ -70,7 +70,7 @@ class AgentProtocolProvidedTest {
     void failsACapabilityWithoutAVersion(String form) {
         // Unversioned, no agent's '>=' or '<=' is met; a number in the name is the old form.
         AgentProtocolProvided.check(
-                String.format(form, LOWEST), rpmProvides(rpm(LOWEST)), out.report);
+                String.format(form, VERSION), rpmProvides(rpm(VERSION)), out.report);
 
         assertThat(out.report.failures()).isEqualTo(1);
     }
@@ -78,10 +78,10 @@ class AgentProtocolProvidedTest {
     @Test
     void failsAPackageProvidingTwoAgentProtocols() {
         AgentProtocolProvided.check(
-                deb(LOWEST) + ", " + deb(LOWEST + 1), rpmProvides(rpm(LOWEST)), out.report);
+                deb(VERSION) + ", " + deb(VERSION + 1), rpmProvides(rpm(VERSION)), out.report);
 
         assertThat(out.report.failures())
-                .as("the package provides one number, its lowest, never a list to choose from")
+                .as("the package provides one number, its version, never a list to choose from")
                 .isEqualTo(1);
     }
 
@@ -94,7 +94,7 @@ class AgentProtocolProvidedTest {
             })
     void failsANameThatOnlyHoldsTheCapability(String form) {
         AgentProtocolProvided.check(
-                String.format(form, LOWEST), rpmProvides(rpm(LOWEST)), out.report);
+                String.format(form, VERSION), rpmProvides(rpm(VERSION)), out.report);
 
         assertThat(out.report.failures())
                 .as("another package's capability is no agent protocol porelo provides")
@@ -102,11 +102,11 @@ class AgentProtocolProvidedTest {
     }
 
     @Test
-    void failsAProtocolThatOnlyBeginsWithTheLowest() {
-        AgentProtocolProvided.check(deb(LOWEST * 10), rpmProvides(rpm(LOWEST)), out.report);
+    void failsAProtocolThatOnlyBeginsWithTheVersion() {
+        AgentProtocolProvided.check(deb(VERSION * 10), rpmProvides(rpm(VERSION)), out.report);
 
         assertThat(out.report.failures()).isEqualTo(1);
-        assertThat(out.text()).contains("the deb provides agent protocol " + LOWEST * 10);
+        assertThat(out.text()).contains("the deb provides agent protocol " + VERSION * 10);
     }
 
     @ParameterizedTest
@@ -120,7 +120,7 @@ class AgentProtocolProvidedTest {
     void failsAnRpmCapabilityThatIsNoPlainNumber(String form) {
         // An epoch passes '<= 5', a tilde fails '>= 3', unversioned meets every bound.
         AgentProtocolProvided.check(
-                deb(LOWEST), rpmProvides(rpm(LOWEST), String.format(form, LOWEST)), out.report);
+                deb(VERSION), rpmProvides(rpm(VERSION), String.format(form, VERSION)), out.report);
 
         assertThat(out.report.failures()).as(out.text()).isEqualTo(1);
     }
@@ -128,7 +128,7 @@ class AgentProtocolProvidedTest {
     @Test
     void failsTheRightNumberTwice() {
         AgentProtocolProvided.check(
-                deb(LOWEST) + ", " + deb(LOWEST), rpmProvides(rpm(LOWEST)), out.report);
+                deb(VERSION) + ", " + deb(VERSION), rpmProvides(rpm(VERSION)), out.report);
 
         assertThat(out.report.failures())
                 .as("one provide of one number, not a list, even of the right one")
@@ -138,8 +138,8 @@ class AgentProtocolProvidedTest {
     @Test
     void failsAnotherNameThatEndsInTheCapability() {
         AgentProtocolProvided.check(
-                "foo+porelo-agent-protocol (= " + LOWEST + ")",
-                rpmProvides(rpm(LOWEST)),
+                "foo+porelo-agent-protocol (= " + VERSION + ")",
+                rpmProvides(rpm(VERSION)),
                 out.report);
 
         assertThat(out.report.failures()).isEqualTo(1);

@@ -1,7 +1,6 @@
 package org.fuin.porelo.agent.api;
 
 import java.nio.file.Path;
-import java.util.Map;
 
 /**
  * The {@code main} every agent binary shares.
@@ -14,11 +13,12 @@ import java.util.Map;
  * }
  * </pre>
  *
- * Two modes, and both are useful, each after an optional {@code --limits <line>}, the four factors
+ * Three modes, and all are useful, each after an optional {@code --limits <line>}, the four factors
  * every time limit follows, which the agent receives through {@link Agent#withLimits}. {@code
- * serve} is what Porelo spawns. {@code describe} prints the definition as JSON, which makes an
- * installed agent inspectable with nothing but the binary and {@code jq} - worth having when an
- * operator is asking why Porelo will not use an agent they just installed.
+ * serve} is what Porelo spawns. {@code describe} prints the adapter description as JSON, which
+ * makes an installed agent inspectable with nothing but the binary and {@code jq} - worth having
+ * when an operator is asking why Porelo will not use an agent they just installed. {@code
+ * definition} prints the agent's definition as JSON, which the describe no longer carries.
  */
 public final class AgentMain {
 
@@ -74,12 +74,13 @@ public final class AgentMain {
                 case "describe" -> {
                     out.println(
                             org.fuin.porelo.wire.Json.write(
-                                    Map.of(
-                                            "protocolVersion",
-                                                    Integer.valueOf(AgentProtocol.VERSION),
-                                            "definition",
-                                                    AgentDefinitionJson.write(
-                                                            agent.definition()))));
+                                    agent.describe().checked(AgentContracts.KNOWN).asMap()));
+                    return 0;
+                }
+                case "definition" -> {
+                    out.println(
+                            org.fuin.porelo.wire.Json.write(
+                                    AgentDefinitionJson.write(agent.definition())));
                     return 0;
                 }
                 case "serve" -> {
@@ -103,7 +104,10 @@ public final class AgentMain {
                     return 0;
                 }
                 default -> {
-                    err.println("unknown mode '" + mode + "', expected 'describe' or 'serve'");
+                    err.println(
+                            "unknown mode '"
+                                    + mode
+                                    + "', expected 'describe', 'definition' or 'serve'");
                     return 2;
                 }
             }

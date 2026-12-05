@@ -28,14 +28,21 @@ class OwnPullRequestsTest {
 
     private static final String URL = "https://forge.example.org/uc/web-app/pull/7";
 
-    private static final String ENTRY = "git.token.forge.example.org";
+    private static final String ENTRY = "read-token";
 
     private static final ForgeInstance FORGE =
-            new ForgeInstance("forge.example.org", "forgejo", CommentReading.EXTENDED, null);
+            new ForgeInstance(
+                    "forge.example.org",
+                    "forgejo",
+                    CommentReading.EXTENDED,
+                    new org.fuin.porelo.core.project.ServiceInstance(
+                            "forgejo", "https://" + "forge.example.org" + "/", null));
 
     private final List<String> lent = new ArrayList<>();
 
     private final List<String> asked = new ArrayList<>();
+
+    private final List<String> lentAt = new ArrayList<>();
 
     private Optional<String> open = Optional.of(URL);
 
@@ -43,22 +50,59 @@ class OwnPullRequestsTest {
 
     private final OwnPullRequests own =
             new OwnPullRequests(
-                    (adapter, credential, upstream, branch) -> {
+                    (adapter, api, credential, upstream, branch) -> {
                         asked.add(
                                 adapter + " " + credential.token() + " " + upstream + " " + branch);
                         return open;
                     },
                     entry -> {
-                        lent.add(entry);
-                        return new ForgeCredential(entry, "lent-for-one-call");
+                        lent.add(ReviewStandIns.id(entry));
+                        lentAt.add(entry.need().instance().path());
+                        return new ForgeCredential(ReviewStandIns.id(entry), "lent-for-one-call");
                     });
+
+    @Test
+    void anOwnLookupSendsTheTokenOnlyToItsResolvedReviewOrigin() throws Exception {
+        final String origin = "https://reviews.example:8443/";
+        final var instance =
+                new ForgeInstance(
+                        "reviews.example",
+                        "forgejo",
+                        CommentReading.EXTENDED,
+                        new org.fuin.porelo.core.project.ServiceInstance(
+                                "forgejo", origin, "review-token"));
+        final List<String> targets = new ArrayList<>();
+        final List<String> apis = new ArrayList<>();
+        final var lookup =
+                new OwnPullRequests(
+                        (adapter, api, credential, upstream, branch) -> {
+                            targets.add(upstream);
+                            apis.add(api);
+                            return Optional.of(origin + "uc/web-app/pull/7");
+                        },
+                        need -> {
+                            assertThat(need.need().instance().address())
+                                    .as("the selected credential's instance")
+                                    .isEqualTo(origin);
+                            return new ForgeCredential("review-token", "harmless");
+                        });
+        lookup.of(instance, UPSTREAM, "porelo/fix");
+        assertThat(apis)
+                .as("a non-public instance's token reaches the adapter with that instance's API")
+                .containsExactly(origin);
+        assertThat(targets)
+                .as("the selected credential never accompanies the original git origin")
+                .containsExactly(origin + "uc/web-app.git");
+    }
 
     @Test
     void theOneOpenFromTheBranchIsThePullRequest() throws Exception {
         final PullRequestRef ref = own.of(FORGE, UPSTREAM, "porelo/fix");
 
         assertThat(ref.url()).as("its address").isEqualTo(URI.create(URL));
-        assertThat(lent).as("the forge's read credential, lent").containsExactly(ENTRY);
+        assertThat(lent)
+                .as("the read at the forge's instance, lent")
+                .containsExactly(ReviewStandIns.id("read", "https://forge.example.org/"));
         assertThat(asked)
                 .as("the adapter asked once, with the lent token, the upstream and the branch")
                 .containsExactly("forgejo lent-for-one-call " + UPSTREAM + " porelo/fix");
@@ -95,20 +139,33 @@ class OwnPullRequestsTest {
     }
 
     @Test
-    void aForgeEntryWithoutAnAdapterLendsNoCredentialAndAsksNothing() {
-        final ForgeInstance bare =
-                new ForgeInstance("forge.example.org", null, CommentReading.EXTENDED, "no adapter");
+    void anAnswerAtASiblingRepositoryOfTheSameInstanceIsRefusedAndNoNeedIsStatedForIt() {
+        open = Optional.of("https://forge.example.org/uc/secret/pulls/3");
 
         final PlaceUnreadable refused =
                 catchThrowableOfType(
-                        () -> own.of(bare, UPSTREAM, "porelo/fix"), PlaceUnreadable.class);
+                        () -> own.of(FORGE, UPSTREAM, "porelo/fix"), PlaceUnreadable.class);
 
         assertThat(refused).as("refused").isNotNull();
         assertThat(refused.reason())
-                .as("no adapter reads it")
-                .isEqualTo(PlaceUnreadable.Reason.FORGE_ADAPTER_MISSING);
-        assertThat(lent).as("no credential lent").isEmpty();
-        assertThat(asked).as("nothing asked").isEmpty();
+                .as("an answer at another repository is no answer")
+                .isEqualTo(PlaceUnreadable.Reason.UNREACHABLE);
+        assertThat(refused.getMessage()).as("says why").contains("another repository");
+        assertThat(lentAt)
+                .as("no need was stated for the sibling's path, only for the project's own")
+                .containsExactly("uc/web-app");
+    }
+
+    @Test
+    void anAnswerAtASiblingWhoseNameOnlyBeginsLikeTheRepositoryIsRefused() {
+        open = Optional.of("https://forge.example.org/uc/web-app-secret/pull/3");
+
+        final PlaceUnreadable refused =
+                catchThrowableOfType(
+                        () -> own.of(FORGE, UPSTREAM, "porelo/fix"), PlaceUnreadable.class);
+
+        assertThat(refused).as("refused").isNotNull();
+        assertThat(refused.reason()).isEqualTo(PlaceUnreadable.Reason.UNREACHABLE);
     }
 
     @Test
@@ -130,13 +187,17 @@ class OwnPullRequestsTest {
 
         final PlaceUnreadable refused =
                 catchThrowableOfType(
-                        () -> OwnPullRequests.Credentials.of(context).lend(ENTRY),
+                        () ->
+                                OwnPullRequests.Credentials.of(context)
+                                        .lend(ReviewStandIns.need(ENTRY, URL, "read")),
                         PlaceUnreadable.class);
 
         assertThat(refused).as("refused").isNotNull();
         assertThat(refused.reason())
                 .as("no token to lend")
                 .isEqualTo(PlaceUnreadable.Reason.MISSING_FORGE_TOKEN);
-        assertThat(refused.getMessage()).as("names the entry").contains(ENTRY);
+        assertThat(refused.getMessage())
+                .as("names the complete need")
+                .contains("review: read", "forge.example.org", "person");
     }
 }

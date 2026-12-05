@@ -61,9 +61,13 @@ public class ProjectInitCommand extends OrgReading {
     /** The machine the answer was made on, for the offers that follow a person's reading. */
     private @Nullable PoreloContext proposedOn;
 
+    /** What the last answer proposed, for the credentials the tools' settings offered. */
+    private @Nullable ProjectProposal proposed;
+
     @Override
     Map<String, @Nullable Object> answer(PoreloContext machine) throws IOException {
         proposedOn = machine;
+        proposed = null;
         if (yes && project == null) throw new Refused(Refused.USAGE, "--yes needs --project", null);
         if (project != null) {
             final String cramped = ProjectProposal.crampedProject(project);
@@ -101,6 +105,7 @@ public class ProjectInitCommand extends OrgReading {
                         from,
                         review == null ? null : ProjectRepositoryCommand.review(review),
                         project);
+        proposed = made;
         final List<Map<String, Object>> plugins = new ArrayList<>();
         // A yes is refused, as it would change a file that exists: nothing is made, so nothing is
         // looked up, and the proxy goes nowhere.
@@ -143,7 +148,7 @@ public class ProjectInitCommand extends OrgReading {
                         "unplaced",
                         "not_placed",
                         "by_hand",
-                        "credentials_needed",
+                        "credentials_offered",
                         "refused",
                         "notes",
                         "plugins"))
@@ -158,92 +163,116 @@ public class ProjectInitCommand extends OrgReading {
         }
         // Only here, where a person reads the answer: with --json a program reads it, and nobody
         // is asked.
+        final ProjectProposal left = proposed;
+        if (left != null)
+            for (final OfferedCredentials.Left each : left.notOfferedCredentials())
+                line(each.words());
         final PoreloContext machine = proposedOn;
-        if (machine != null) offerCredentials(machine, answer);
+        if (machine != null) {
+            offerSettingsCredentials(machine);
+        }
     }
 
     /**
-     * Offers each credential the draft names and the vault does not hold yet, once, at a terminal:
-     * accepted, the command that stores it runs on this terminal - {@code porelo vault put} or a
-     * declared credential's own - and reads the value itself, without echo. The value never passes
-     * through this command, so it is in no answer, line or argument here.
+     * Offers each credential a build tool's own settings hold, once, at a terminal, with one
+     * question for each: {@code y} stores it under the suggested id, another id stores it under
+     * that one, anything else leaves it. A secret the tool keeps in the clear is asked of its
+     * adapter after the answer and written to the vault at once; one it keeps encrypted with a
+     * password only the person knows is typed at the terminal by the command that stores the
+     * record. The secret is in no answer, line or argument here.
      *
      * @param machine The machine.
-     * @param answer The answer the person read.
      */
-    private void offerCredentials(
-            final PoreloContext machine, final Map<String, @Nullable Object> answer) {
-        if (asker == Offer.Asker.NOBODY) return;
-        final List<String> ids = new ArrayList<>();
-        if (answer.get("credentials_needed") instanceof List<?> needed)
-            for (final Object each : needed)
-                if (each instanceof Map<?, ?> credential
-                        && credential.get("id") instanceof String id) ids.add(id);
-        if (ids.isEmpty()) return;
-        final var held = machine.readableCredentials();
-        if (held.isEmpty()) {
-            // Not an error: the proposal stands, and storing waits until the vault is open.
+    private void offerSettingsCredentials(final PoreloContext machine) {
+        final ProjectProposal made = proposed;
+        if (asker == Offer.Asker.NOBODY || made == null || made.offeredCredentials().isEmpty())
+            return;
+        if (machine.readableCredentials().isEmpty()) {
             saying(
-                    "the vault is locked or does not open, so no credential is offered; unlock it"
-                            + " with 'porelo vault unlock', then run 'porelo vault put <id>'");
+                    "the vault is locked or does not open, so the credentials the tools' settings"
+                            + " hold are not offered; unlock it with 'porelo vault unlock', then"
+                            + " run this again");
             return;
         }
-        for (final String id : ids) {
-            if (held.get().containsKey(id)) continue;
-            final List<String> command = storeCommand(machine, id);
-            if (command == null) continue;
-            final String said = "porelo " + String.join(" ", command);
-            final String given = asker.ask("'" + id + "' is not in the vault. Store it now? [y/N]");
-            if (given == null) return;
-            final String chosen = given.strip().toLowerCase(java.util.Locale.ROOT);
-            if (!chosen.equals("y") && !chosen.equals("yes")) continue;
-            if (command.contains("--from-file")) {
-                // A key is a file and cannot be typed: its path is asked, as credentials check
-                // asks it.
-                final String path = asker.ask("Path of the private key to store:");
-                if (path == null || path.isBlank()) {
-                    saying("'" + id + "' was not stored; run '" + said + "'");
+        final java.nio.file.Path home = machine.paths().xdg().home();
+        // A tool's server serves several offers with its one secret: asked once, stored for each.
+        final Map<String, String> secrets = new java.util.HashMap<>();
+        for (final OfferedCredentials.Proposed each : made.offeredCredentials()) {
+            String id = null;
+            while (true) {
+                final String given =
+                        asker.ask(
+                                "Store "
+                                        + each.words()
+                                        + " from the settings of "
+                                        + each.adapter()
+                                        + "? [y/N, or another id]");
+                if (given == null) return;
+                final String chosen = given.strip();
+                final String lower = chosen.toLowerCase(java.util.Locale.ROOT);
+                if (lower.equals("y") || lower.equals("yes")) {
+                    id = each.id();
+                    break;
+                }
+                if (lower.isEmpty() || lower.equals("n") || lower.equals("no")) break;
+                if (chosen.matches(
+                        org.fuin.porelo.core.project.ToolRepository.CREDENTIAL_PATTERN)) {
+                    id = chosen;
+                    break;
+                }
+                saying(
+                        "that is no credential id: a lower-case letter, then lower-case letters,"
+                                + " digits and '-', at most 63 of them; answer y, n or an id");
+            }
+            if (id == null) continue;
+            try {
+                final org.fuin.porelo.core.credential.Credential record = each.recordAs(id);
+                if (each.offer().typed()) {
+                    final List<String> run = new ArrayList<>(List.of(PoreloBinary.path()));
+                    final List<String> arguments = CredentialDeclarations.storeArgumentsFor(record);
+                    run.addAll(arguments.subList(1, arguments.size()));
+                    if (machine.exec().applyAsInt(run) != 0)
+                        saying("'" + id + "' was not stored; run the command that stores it again");
                     continue;
                 }
-                command.set(command.size() - 1, path.strip());
+                final var plugin =
+                        org.fuin.porelo.ecosystem.api.InstalledEcosystems.all(
+                                        machine.paths().ecosystemDirectories(), machine.limits())
+                                .stream()
+                                .filter(one -> one.name().equals(each.adapter()))
+                                .findFirst()
+                                .orElse(null);
+                if (plugin == null) {
+                    saying("'" + id + "' was not stored: " + each.adapter() + " is gone");
+                    continue;
+                }
+                // Asked only now, after the answer; handed to the vault at once and held nowhere.
+                String secret = secrets.get(each.offer().id());
+                if (secret == null) {
+                    secret =
+                            detector.offeredSecret(
+                                    plugin, checkout, home, each.offer().id(), machine.limits());
+                    secrets.put(each.offer().id(), secret);
+                }
+                OfferedCredentials.store(machine, record, secret);
+                saying("stored the credential '" + id + "'");
+            } catch (org.fuin.porelo.ecosystem.api.OfferGone ex) {
+                saying("'" + id + "' was not stored: its secret is no longer in your settings");
+            } catch (org.fuin.porelo.core.credential.CredentialException
+                    | org.fuin.porelo.ecosystem.api.EcosystemRefused
+                    | org.fuin.porelo.ecosystem.api.EcosystemException
+                    | IOException ex) {
+                // What an adapter or a store refuses may quote a stranger's words: not repeated.
+                saying("'" + id + "' was not stored: " + describing(ex));
             }
-            final List<String> run = new ArrayList<>(List.of(PoreloBinary.path()));
-            run.addAll(command);
-            if (machine.exec().applyAsInt(run) != 0)
-                saying("'" + id + "' was not stored; run '" + said + "'");
         }
     }
 
-    /**
-     * Returns the arguments after {@code porelo} that store a credential here: its declared
-     * record's, else {@code vault put}'s; a key's ends in {@code --from-file} and a path to fill.
-     *
-     * @param machine The machine.
-     * @param id The credential's id.
-     * @return The arguments, or {@code null} when the value is not this machine's vault's to hold.
-     */
-    private static @Nullable List<String> storeCommand(
-            final PoreloContext machine, final String id) {
-        List<org.fuin.porelo.core.credential.Credential> declarations;
-        try {
-            declarations = machine.credentialRegistry().all();
-        } catch (final RuntimeException ex) {
-            // A registry that cannot be read is the start's to report, as vault put leaves it.
-            declarations = List.of();
-        }
-        for (final org.fuin.porelo.core.credential.Credential declared : declarations) {
-            if (!declared.id().equals(id)) continue;
-            final List<String> arguments =
-                    CredentialDeclarations.argumentsOf(
-                            CredentialDeclarations.storeCommandFor(declared));
-            if (arguments.isEmpty()) return null;
-            final List<String> command = new ArrayList<>(arguments.subList(1, arguments.size()));
-            if (declared.kind() == org.fuin.porelo.core.credential.Credential.Kind.SSH_KEY) {
-                command.add("--from-file");
-                command.add("<path>");
-            }
-            return command;
-        }
-        return new ArrayList<>(List.of("vault", "put", id));
+    private static String describing(final Exception ex) {
+        return ex instanceof org.fuin.porelo.core.credential.CredentialRefusal refusal
+                ? String.valueOf(refusal.getMessage())
+                : ex instanceof org.fuin.porelo.ecosystem.api.EcosystemRefused
+                        ? "the adapter holds no plain secret for it"
+                        : "it could not be asked or written";
     }
 }

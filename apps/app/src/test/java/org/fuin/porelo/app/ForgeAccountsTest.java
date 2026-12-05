@@ -62,6 +62,7 @@ class ForgeAccountsTest {
                 public WriteOutcome post(
                         final PullRequestRef ref,
                         final byte[] document,
+                        final boolean opens,
                         final ForgeCredential credential) {
                     throw new UnsupportedOperationException("an account writes nothing");
                 }
@@ -69,23 +70,30 @@ class ForgeAccountsTest {
 
     private final ForgeAccounts accounts =
             new ForgeAccounts(
-                    forge::facts, entry -> new ForgeCredential(entry, "token-of-" + entry));
+                    (ref, need, credential) -> forge.facts(ref, credential),
+                    entry -> new ForgeCredential(ReviewStandIns.id(entry), "token-of-" + entry));
 
     @Test
     void theAccountIsTheViewerOfThePullRequestsFactsReadWithTheEntrysToken() throws Exception {
-        assertThat(accounts.of(REF, ENTRY))
+        assertThat(accounts.of(REF, ReviewStandIns.need(ENTRY, REF.url().toString(), "read")))
                 .as("the account the forge says the token stands for")
                 .isEqualTo(new ForgeAccount("github.com", "583231", "octocat"));
         assertThat(asked)
-                .as("the place's pull request, read with that entry's token")
-                .containsExactly("https://github.com/uc/shop/pull/7 with " + ENTRY);
+                .as("the place's pull request, read with the read lent for its instance")
+                .containsExactly(
+                        "https://github.com/uc/shop/pull/7 with "
+                                + ReviewStandIns.id("read", "https://github.com/"));
     }
 
     @Test
     void aForgeThatDoesNotSayWhichAccountIsUnreachable() {
         viewer = null;
 
-        assertThatThrownBy(() -> accounts.of(REF, ENTRY))
+        assertThatThrownBy(
+                        () ->
+                                accounts.of(
+                                        REF,
+                                        ReviewStandIns.need(ENTRY, REF.url().toString(), "read")))
                 .as("no account is never guessed")
                 .isInstanceOfSatisfying(
                         PlaceUnreadable.class,
@@ -99,7 +107,11 @@ class ForgeAccountsTest {
     void anAccountOfAnotherForgeIsUnreachable() {
         viewer = new ForgeAccount("gitlab.com", "583231", "octocat");
 
-        assertThatThrownBy(() -> accounts.of(REF, ENTRY))
+        assertThatThrownBy(
+                        () ->
+                                accounts.of(
+                                        REF,
+                                        ReviewStandIns.need(ENTRY, REF.url().toString(), "read")))
                 .as("an account the pull request's forge did not answer is none of its own")
                 .isInstanceOfSatisfying(
                         PlaceUnreadable.class,
@@ -113,13 +125,18 @@ class ForgeAccountsTest {
     void aTokenTheVaultCannotLendIsPassedOnAsItsRefusal() {
         final ForgeAccounts lacking =
                 new ForgeAccounts(
-                        forge::facts,
+                        (ref, need, credential) -> forge.facts(ref, credential),
                         entry -> {
                             throw new PlaceUnreadable(
-                                    PlaceUnreadable.Reason.MISSING_FORGE_TOKEN, entry);
+                                    PlaceUnreadable.Reason.MISSING_FORGE_TOKEN,
+                                    entry.need().words());
                         });
 
-        assertThatThrownBy(() -> lacking.of(REF, ENTRY))
+        assertThatThrownBy(
+                        () ->
+                                lacking.of(
+                                        REF,
+                                        ReviewStandIns.need(ENTRY, REF.url().toString(), "read")))
                 .as("the vault's refusal, never a read without a token")
                 .isInstanceOfSatisfying(
                         PlaceUnreadable.class,

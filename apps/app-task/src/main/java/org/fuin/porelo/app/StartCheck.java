@@ -382,6 +382,8 @@ public final class StartCheck {
      * @param commit With {@link Outcome#SETTINGS_UNSIGNED}, the commit that changed it unsigned,
      *     else "".
      * @param missing Entries missing for optional services beside the agent.
+     * @param loginCommand What to run to sign the agent in, which Porelo then renews, or empty;
+     *     said before {@code importCommand}, which is the alternative.
      */
     public record Result(
             Outcome outcome,
@@ -398,7 +400,8 @@ public final class StartCheck {
             String settingsHash,
             String file,
             String commit,
-            java.util.List<MissingCredential> missing) {
+            java.util.List<MissingCredential> missing,
+            java.util.List<String> loginCommand) {
 
         /** Creates an answer before optional services have been checked. */
         public Result(
@@ -431,6 +434,7 @@ public final class StartCheck {
                     settingsHash,
                     file,
                     commit,
+                    java.util.List.of(),
                     java.util.List.of());
         }
 
@@ -570,21 +574,21 @@ public final class StartCheck {
                     choice.signedIn(),
                     importCommand,
                     settingsToAllow,
-                    settingsHash);
+                    settingsHash,
+                    file,
+                    commit,
+                    missing,
+                    loginCommand);
         }
 
         /**
-         * Returns this answer with the import that would store what is missing.
+         * Returns this answer with the ways that would store what is missing: the sign-in first,
+         * the import as the alternative.
          *
-         * @param command Its arguments after {@code porelo}, or empty.
-         * @return The same answer, with the whole command.
+         * @param ways The ways.
+         * @return The same answer, with each whole command.
          */
-        Result importing(final java.util.List<String> command) {
-            final java.util.List<String> whole = new java.util.ArrayList<>();
-            if (!command.isEmpty()) {
-                whole.add("porelo");
-                whole.addAll(command);
-            }
+        Result importing(final AgentChoice.SignInWays ways) {
             return new Result(
                     outcome,
                     agent,
@@ -595,9 +599,22 @@ public final class StartCheck {
                     agentSource,
                     agentFoundIn,
                     signedIn,
-                    java.util.List.copyOf(whole),
+                    whole(ways.importing()),
                     settingsToAllow,
-                    settingsHash);
+                    settingsHash,
+                    file,
+                    commit,
+                    missing,
+                    whole(ways.login()));
+        }
+
+        private static java.util.List<String> whole(final java.util.List<String> command) {
+            final java.util.List<String> whole = new java.util.ArrayList<>();
+            if (!command.isEmpty()) {
+                whole.add("porelo");
+                whole.addAll(command);
+            }
+            return java.util.List.copyOf(whole);
         }
 
         /**
@@ -647,6 +664,7 @@ public final class StartCheck {
             map.put("agentSource", agentSource);
             map.put("agentFoundIn", agentFoundIn);
             map.put("signedIn", signedIn);
+            map.put("loginCommand", loginCommand);
             map.put("importCommand", importCommand);
             map.put("settingsToAllow", settingsToAllow);
             map.put("settingsHash", settingsHash);
@@ -1272,6 +1290,36 @@ public final class StartCheck {
             final boolean needsRepository,
             final boolean onHost,
             final OrganizationProjects projects) {
+        return withBuilds(
+                context,
+                rest,
+                projectFile,
+                needsRepository,
+                onHost,
+                projects,
+                HostCentral.ATTRIBUTES);
+    }
+
+    /**
+     * As above, with the host's forge settings read through the given ownership check.
+     *
+     * @param context Where the vault is.
+     * @param rest What the required checks answered.
+     * @param projectFile The project, or {@code null} when none was chosen.
+     * @param needsRepository Whether the task would have a branch whose builds it follows.
+     * @param onHost Whether this machine is a host.
+     * @param projects The host's current project files.
+     * @param attributes Where the forge settings' ownership is read from.
+     * @return The answer with any missing builds credential.
+     */
+    public static Result withBuilds(
+            final PoreloContext context,
+            final Result rest,
+            final @Nullable Path projectFile,
+            final boolean needsRepository,
+            final boolean onHost,
+            final OrganizationProjects projects,
+            final org.fuin.porelo.wire.RootOwnedFile.Attributes attributes) {
         if (!rest.ready() || projectFile == null || !needsRepository || !onHost) {
             return rest;
         }
@@ -1293,7 +1341,12 @@ public final class StartCheck {
                     "",
                     "the vault is shut; run 'porelo vault unlock', then ask again");
         }
-        final MissingCredential missing = BuildsWiring.missing(context, builds, "ask-again");
+        final MissingCredential missing;
+        try {
+            missing = BuildsWiring.missing(context, builds, "ask-again", attributes);
+        } catch (org.fuin.porelo.core.project.ProjectException ex) {
+            return refused(Outcome.NO_PROJECT_FILE, String.valueOf(ex.getMessage()));
+        }
         if (missing == null) {
             return rest;
         }
@@ -1312,7 +1365,8 @@ public final class StartCheck {
                 rest.settingsHash(),
                 rest.file(),
                 rest.commit(),
-                java.util.List.of(missing));
+                java.util.List.of(missing),
+                rest.loginCommand());
     }
 
     /**
@@ -2403,7 +2457,7 @@ public final class StartCheck {
                     "'" + agent.name() + "' needs no brokered credential");
         }
 
-        final String credential = choice.credentialName(agent);
+        final String credential = choice.credentialLabel(agent);
         final var stored = context.readableCredentials();
         if (stored.isEmpty()) {
             return new Result(
@@ -2416,19 +2470,31 @@ public final class StartCheck {
                             + "' is there cannot be"
                             + " answered; 'porelo vault unlock' at the machine");
         }
-        if (!stored.get().containsKey(credential)) {
+        final boolean answered = choice.held(agent) != null;
+        if (choice.refusal() != null) {
+            return new Result(
+                    Outcome.CREDENTIAL_MISSING,
+                    agent.name(),
+                    provider,
+                    credential,
+                    choice.refusal());
+        }
+        if (!answered) {
             // The sign-in first, for an agent that has one: a new person told only what is
             // missing went on to the one start that needs no credential, a shell where the
             // agent said "Not logged in".
             final AgentChoice.Found found =
                     chosen.chosen() != null ? chosen.chosen() : AgentChoice.found(context, agent);
-            final java.util.List<String> imports =
-                    AgentChoice.importCommand(
-                            found,
-                            provider,
-                            agent.definition().provider() == null
-                                    ? null
-                                    : agent.definition().provider().defaultProvider());
+            final AgentChoice.SignInWays ways =
+                    AgentChoice.SignInWays.of(
+                            agent.name(),
+                            AgentLogin.signsInHere(context, agent.definition()),
+                            AgentChoice.importCommand(
+                                    found,
+                                    provider,
+                                    agent.definition().provider() == null
+                                            ? null
+                                            : agent.definition().provider().defaultProvider()));
             return new Result(
                             Outcome.CREDENTIAL_MISSING,
                             agent.name(),
@@ -2437,20 +2503,8 @@ public final class StartCheck {
                             "the vault holds no credential for '"
                                     + credential
                                     + "'"
-                                    + (!imports.isEmpty()
-                                            ? "; copy what '"
-                                                    + agent.name()
-                                                    + "' already holds: 'porelo "
-                                                    + String.join(" ", imports)
-                                                    + "'"
-                                            : !AgentLogin.signsInHere(context, agent.definition())
-                                                    ? ""
-                                                    : "; sign in with '"
-                                                            + agent.name()
-                                                            + "' first: 'porelo vault login "
-                                                            + agent.name()
-                                                            + "'"))
-                    .importing(imports);
+                                    + (ways.none() ? "" : "; " + ways.say()))
+                    .importing(ways);
         }
         final var unusable = choice.unbrokerable(agent);
         if (unusable != null) {

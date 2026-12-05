@@ -19,7 +19,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import org.fuin.porelo.ecosystem.api.InstalledEcosystem.Answer;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
@@ -126,54 +125,23 @@ class InstalledEcosystemTest {
     }
 
     @Test
-    void refusesAPluginBelowTheLowestVersionNamingBoth() throws IOException {
-        final Path executable = named("fake", Version.class, "0");
-        assertThatThrownBy(() -> new InstalledEcosystem(executable, run()))
-                .isInstanceOf(EcosystemException.class)
-                .hasMessageContaining(executable.toString())
-                .hasMessageContaining("version 0")
-                .hasMessageContaining("at least " + EcosystemProtocol.LOWEST)
-                .hasMessageContaining("Upgrade the ecosystem adapter");
-        assertThat(run()).as("a refused plugin leaves nothing behind").isEmptyDirectory();
-    }
-
-    @Test
-    void measuresAVersionAgainstTheLowestAndNotTheCurrentOne() {
-        final Path plugin = Path.of("/opt/fake");
-        final int above = EcosystemProtocol.VERSION + 1;
-        final int below = EcosystemProtocol.VERSION - 1;
-
-        assertThat(InstalledEcosystem.refusal(plugin, EcosystemProtocol.VERSION, above))
-                .as("the current version is refused where the lowest is above it")
-                .contains("version " + EcosystemProtocol.VERSION)
-                .contains("at least " + above);
-        assertThat(InstalledEcosystem.refusal(plugin, below, below))
-                .as("a version below the current one is accepted at the lowest")
-                .isNull();
-    }
-
-    @Test
-    void refusesAFractionalVersionAndAcceptsOneBeyondAnInt() throws IOException {
-        assertThatThrownBy(
-                        () -> {
-                            try (InstalledEcosystem ignored =
-                                    new InstalledEcosystem(
-                                            named("fake", Version.class, "1.5"), run())) {}
-                        })
-                .as("1.5 is no version, and is not read as 1")
-                .isInstanceOf(EcosystemException.class)
-                .hasMessageContaining("Upgrade the ecosystem adapter");
-        try (InstalledEcosystem plugin =
-                new InstalledEcosystem(named("fake", Version.class, "4294967297"), run())) {
-            assertThat(plugin.ecosystem()).as("newer, and not wrapped around").isEqualTo("fake");
+    void refusesAPluginOfAnotherContractVersionNamingTheProgram() throws IOException {
+        for (final String version : List.of("3", "5", "1.5", "4294967297")) {
+            final Path executable = named("fake", Version.class, version);
+            assertThatThrownBy(() -> new InstalledEcosystem(executable, run()))
+                    .as("version %s, older or newer, is refused alike", version)
+                    .isInstanceOf(EcosystemException.class)
+                    .hasMessageContaining(executable.toString());
+            assertThat(run()).as("a refused plugin leaves nothing behind").isEmptyDirectory();
         }
     }
 
     @Test
-    void acceptsAPluginOfANewerVersionAndIgnoresTheFieldsItAdded() throws IOException {
+    void acceptsAPluginOfTheContractVersionAndIgnoresTheFieldsItAdded() throws IOException {
         try (InstalledEcosystem plugin =
                 new InstalledEcosystem(
-                        named("fake", Version.class, String.valueOf(Integer.MAX_VALUE)), run())) {
+                        named("fake", Version.class, String.valueOf(EcosystemProtocol.VERSION)),
+                        run())) {
 
             assertThat(plugin.detect(Path.of("/work/project"), HOME).findings())
                     .extracting(Finding::key)
@@ -316,7 +284,7 @@ class InstalledEcosystemTest {
 
             assertThat(plugin.resolve(Path.of("/work/project"), HOME, List.of(asked)))
                     .as("what it was given and where crossed the socket, and its answer came back")
-                    .contains(
+                    .containsExactlyElementsOf(
                             List.of(
                                     new Finding(
                                             Finding.Part.TOOLS,
@@ -343,16 +311,33 @@ class InstalledEcosystemTest {
     void aPluginWithoutResolveCannotSayWhichIsNeverNothingFound() throws IOException {
         try (InstalledEcosystem plugin =
                 InstalledEcosystem.forResolve(named("fake", DescribeOnly.class), run(), Map.of())) {
-            assertThat(plugin.resolve(Path.of("/work/project"), HOME, List.of()))
-                    .as("a plugin built before Resolve answers MethodNotFound")
-                    .isEqualTo(Optional.empty());
+            assertThatThrownBy(() -> plugin.resolve(Path.of("/work/project"), HOME, List.of()))
+                    .as(
+                            "a describe that leaves resolve out is never asked, and the function is named")
+                    .isInstanceOf(org.fuin.porelo.wire.adapter.FunctionNotSupported.class)
+                    .hasMessageContaining("resolve");
         }
         try (InstalledEcosystem plugin =
                 InstalledEcosystem.forResolve(
                         withoutAShell("fake", ReportsEnvironment.class), run(), Map.of())) {
-            assertThat(plugin.resolve(Path.of("/work/project"), HOME, List.of()))
-                    .as("a plugin that keeps the interface's default cannot say either")
-                    .isEqualTo(Optional.empty());
+            assertThatThrownBy(() -> plugin.resolve(Path.of("/work/project"), HOME, List.of()))
+                    .as("a plugin that keeps the interface's default answers NotSupported")
+                    .isInstanceOf(org.fuin.porelo.wire.adapter.FunctionNotSupported.class)
+                    .hasMessageContaining("resolve");
+        }
+    }
+
+    @Test
+    void aPluginWithoutOfferedCredentialsCannotSayAndIsNeverAsked() throws IOException {
+        try (InstalledEcosystem plugin =
+                new InstalledEcosystem(named("fake", DescribeOnly.class), run())) {
+            assertThatThrownBy(() -> plugin.offeredCredentials(Path.of("/work/project"), HOME))
+                    .as("a describe that leaves it out is never asked, and the function is named")
+                    .isInstanceOf(org.fuin.porelo.wire.adapter.FunctionNotSupported.class)
+                    .hasMessageContaining("offered-credentials");
+            assertThatThrownBy(() -> plugin.offeredSecret(Path.of("/work/project"), HOME, "corp"))
+                    .isInstanceOf(org.fuin.porelo.wire.adapter.FunctionNotSupported.class)
+                    .hasMessageContaining("offered-secret");
         }
     }
 
@@ -388,7 +373,7 @@ class InstalledEcosystemTest {
                         withoutAShell("fake", ReportsProxy.class), run(), given)) {
 
             // Names and a comparison only: a red run must not print a value.
-            assertThat(plugin.resolve(Path.of("/work"), HOME, List.of()).orElseThrow())
+            assertThat(plugin.resolve(Path.of("/work"), HOME, List.of()))
                     .extracting(Finding::key, Finding::value)
                     .as("each proxy setting given, as given, and no other variable, a blank none")
                     .containsExactlyInAnyOrder(
@@ -419,29 +404,41 @@ class InstalledEcosystemTest {
         }
 
         @Override
+        public org.fuin.porelo.wire.adapter.AdapterDescription describe() {
+            return org.fuin.porelo.wire.adapter.AdapterDescription.of(
+                    ecosystem(),
+                    java.util.List.of(),
+                    org.fuin.porelo.wire.adapter.AdapterDescription.Service.of(
+                            EcosystemContracts.BUILD_TOOL,
+                            java.util.List.of("basic", "header"),
+                            "detect",
+                            "configure",
+                            "resolve"));
+        }
+
+        @Override
         public Detection detect(final Path directory, final Path home) {
             return new Detection(List.of(), List.of());
         }
 
         @Override
-        public Optional<List<Finding>> resolve(
+        public List<Finding> resolve(
                 final Path directory, final Path home, final List<Finding> findings) {
-            return Optional.of(
-                    System.getenv().entrySet().stream()
-                            .map(
-                                    each ->
-                                            new Finding(
-                                                    Finding.Part.TOOLS,
-                                                    "env." + each.getKey(),
-                                                    VALUE.equals(each.getValue())
-                                                            ? "as given"
-                                                            : "another value",
-                                                    "",
-                                                    0,
-                                                    Finding.Origin.MACHINE,
-                                                    false,
-                                                    ""))
-                            .toList());
+            return System.getenv().entrySet().stream()
+                    .map(
+                            each ->
+                                    new Finding(
+                                            Finding.Part.TOOLS,
+                                            "env." + each.getKey(),
+                                            VALUE.equals(each.getValue())
+                                                    ? "as given"
+                                                    : "another value",
+                                            "",
+                                            0,
+                                            Finding.Origin.MACHINE,
+                                            false,
+                                            ""))
+                    .toList();
         }
 
         @Override
@@ -555,6 +552,19 @@ class InstalledEcosystemTest {
         }
 
         @Override
+        public org.fuin.porelo.wire.adapter.AdapterDescription describe() {
+            return org.fuin.porelo.wire.adapter.AdapterDescription.of(
+                    ecosystem(),
+                    java.util.List.of(),
+                    org.fuin.porelo.wire.adapter.AdapterDescription.Service.of(
+                            EcosystemContracts.BUILD_TOOL,
+                            java.util.List.of("basic", "header"),
+                            "detect",
+                            "configure",
+                            "resolve"));
+        }
+
+        @Override
         public Detection detect(final Path directory, final Path home) {
             return new Detection(
                     List.of(),
@@ -624,7 +634,9 @@ class InstalledEcosystemTest {
         assertPlain(
                 catchThrowable(
                         () -> new InstalledEcosystem(named("fake", Hostile.class, "name"), run())),
-                "calls itself");
+                // A name that is no name is refused by the description's own check, which says so
+                // without repeating it.
+                "no name");
 
         try (InstalledEcosystem plugin =
                 new InstalledEcosystem(named("fake", Hostile.class, "answers"), run())) {
@@ -716,15 +728,14 @@ class InstalledEcosystemTest {
             try (VarlinkServer server =
                     new VarlinkServer(Path.of(arguments[1]), EcosystemProtocol.INTERFACE)) {
                 final Thread spewing = Thread.ofPlatform().daemon().unstarted(() -> spew(out));
+                server.serving(
+                        org.fuin.porelo.wire.adapter.AdapterProtocol.INTERFACE,
+                        "interface org.fuin.porelo.Adapter1");
                 server.method(
+                        org.fuin.porelo.wire.adapter.AdapterProtocol.INTERFACE,
                         "Describe",
                         (parameters, replies) ->
-                                replies.last(
-                                        Map.of(
-                                                "protocolVersion",
-                                                EcosystemProtocol.VERSION,
-                                                "ecosystem",
-                                                "fake")));
+                                replies.last(new FakeEcosystem().describe().asMap()));
                 server.method(
                         "Detect",
                         (parameters, replies) -> {
@@ -808,15 +819,19 @@ class InstalledEcosystemTest {
             final boolean name = "name".equals(arguments[2]);
             try (VarlinkServer server =
                     new VarlinkServer(Path.of(arguments[1]), EcosystemProtocol.INTERFACE)) {
+                server.serving(
+                        org.fuin.porelo.wire.adapter.AdapterProtocol.INTERFACE,
+                        "interface org.fuin.porelo.Adapter1");
                 server.method(
+                        org.fuin.porelo.wire.adapter.AdapterProtocol.INTERFACE,
                         "Describe",
                         (parameters, replies) ->
                                 replies.last(
-                                        Map.of(
-                                                "protocolVersion",
+                                        described(
+                                                name ? WORDS : "fake",
                                                 EcosystemProtocol.VERSION,
-                                                "ecosystem",
-                                                name ? WORDS : "fake")));
+                                                "detect",
+                                                "configure")));
                 server.method(
                         "Detect",
                         (parameters, replies) -> {
@@ -879,17 +894,14 @@ class InstalledEcosystemTest {
                         arguments[2].contains(".")
                                 ? Double.valueOf(arguments[2])
                                 : Long.valueOf(arguments[2]);
+                server.serving(
+                        org.fuin.porelo.wire.adapter.AdapterProtocol.INTERFACE,
+                        "interface org.fuin.porelo.Adapter1");
                 server.method(
+                        org.fuin.porelo.wire.adapter.AdapterProtocol.INTERFACE,
                         "Describe",
                         (parameters, replies) ->
-                                replies.last(
-                                        Map.of(
-                                                "protocolVersion",
-                                                version,
-                                                "ecosystem",
-                                                "fake",
-                                                "since",
-                                                "a field added later")));
+                                replies.last(described("fake", version, "detect", "configure")));
                 server.method(
                         "Detect",
                         (parameters, replies) ->
@@ -914,6 +926,31 @@ class InstalledEcosystemTest {
                 server.run();
             }
         }
+    }
+
+    /**
+     * A describe of the build-tool service at a given version, in the shape every adapter answers.
+     */
+    static Map<String, Object> described(
+            final String adapter, final Object version, final String... functions) {
+        return Map.of(
+                "adapter",
+                adapter,
+                "services",
+                List.of(
+                        Map.of(
+                                "name",
+                                "build-tool",
+                                "contract",
+                                "Ecosystem",
+                                "version",
+                                version,
+                                "functions",
+                                List.of(functions),
+                                "credentialKinds",
+                                List.of("basic", "header"))),
+                "since",
+                "a field added later");
     }
 
     /** A plugin that serves no Describe at all. */
@@ -947,15 +984,19 @@ class InstalledEcosystemTest {
             final String[] arguments = served(given);
             try (VarlinkServer server =
                     new VarlinkServer(Path.of(arguments[1]), EcosystemProtocol.INTERFACE)) {
+                server.serving(
+                        org.fuin.porelo.wire.adapter.AdapterProtocol.INTERFACE,
+                        "interface org.fuin.porelo.Adapter1");
                 server.method(
+                        org.fuin.porelo.wire.adapter.AdapterProtocol.INTERFACE,
                         "Describe",
                         (parameters, replies) ->
                                 replies.last(
-                                        Map.of(
-                                                "protocolVersion",
-                                                EcosystemProtocol.LOWEST,
-                                                "ecosystem",
-                                                "fake")));
+                                        described(
+                                                "fake",
+                                                EcosystemProtocol.VERSION,
+                                                "detect",
+                                                "configure")));
                 server.method(
                         "Configure",
                         (parameters, replies) -> {
@@ -982,15 +1023,14 @@ class InstalledEcosystemTest {
             final String[] arguments = served(given);
             try (VarlinkServer server =
                     new VarlinkServer(Path.of(arguments[1]), EcosystemProtocol.INTERFACE)) {
+                server.serving(
+                        org.fuin.porelo.wire.adapter.AdapterProtocol.INTERFACE,
+                        "interface org.fuin.porelo.Adapter1");
                 server.method(
+                        org.fuin.porelo.wire.adapter.AdapterProtocol.INTERFACE,
                         "Describe",
                         (parameters, replies) ->
-                                replies.last(
-                                        Map.of(
-                                                "protocolVersion",
-                                                EcosystemProtocol.VERSION,
-                                                "ecosystem",
-                                                "fake")));
+                                replies.last(new FakeEcosystem().describe().asMap()));
                 server.method(
                         "Detect",
                         (parameters, replies) ->

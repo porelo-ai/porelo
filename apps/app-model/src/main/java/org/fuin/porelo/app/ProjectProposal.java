@@ -72,10 +72,8 @@ final class ProjectProposal {
 
     private final Map<Key, List<Map<String, Object>>> groups = new LinkedHashMap<>();
     private final List<Map<String, Object>> unplaced = new ArrayList<>();
-    private final Map<String, Object> credentials = new LinkedHashMap<>();
-
-    /** The adapters that named each credential, so a credential goes to its own adapter's. */
-    private final Map<String, java.util.Set<String>> credentialPlugins = new LinkedHashMap<>();
+    private final List<OfferedCredentials.Proposed> offered = new ArrayList<>();
+    private final List<OfferedCredentials.Left> notOffered = new ArrayList<>();
 
     private final List<Map<String, Object>> extensionValues = new ArrayList<>();
     private List<ToolRepositoryEntry> toolRepositories = List.of();
@@ -216,6 +214,9 @@ final class ProjectProposal {
                     notes.add(looked.note());
                 }
                 add(description.name(), looked.detection());
+                if (lookUp) {
+                    notes.addAll(offers(machine, asking, description, checkout, home));
+                }
                 answered = new AdapterDone(description.name(), AdapterDone.RECOGNIZED, "");
             } catch (org.fuin.porelo.ecosystem.api.EcosystemRefused ex) {
                 answered = new AdapterDone(description.name(), ex.reason().wire(), ex.detail());
@@ -229,6 +230,95 @@ final class ProjectProposal {
             done.accept(answered);
         }
         return notes;
+    }
+
+    /**
+     * Asks an adapter that serves {@code offered-credentials} for the credentials its tool's
+     * settings hold, and keeps each as a proposal to store a record at its address and path. An
+     * adapter that does not serve it, or that cannot answer, leaves the draft as it is; what it
+     * could not say is a note.
+     */
+    private List<String> offers(
+            final PoreloContext machine,
+            final EcosystemDetector asking,
+            final org.fuin.porelo.ecosystem.api.InstalledEcosystems.Description plugin,
+            final java.nio.file.Path checkout,
+            final java.nio.file.Path home) {
+        final org.fuin.porelo.wire.adapter.AdapterDescription described = plugin.description();
+        if (described == null || !described.serves("build-tool", "offered-credentials")) {
+            return List.of();
+        }
+        final List<String> notes = new ArrayList<>();
+        try {
+            final java.util.Set<String> taken = new java.util.HashSet<>();
+            machine.credentialRegistry().all().forEach(each -> taken.add(each.id()));
+            offered.forEach(each -> taken.add(each.id()));
+            final org.fuin.porelo.ecosystem.api.Offers found =
+                    asking.offeredCredentials(plugin, checkout, home, machine.limits());
+            found.notOffered()
+                    .forEach(
+                            each ->
+                                    notOffered.add(
+                                            new OfferedCredentials.Left(plugin.name(), each)));
+            final java.util.Set<String> seen = new java.util.HashSet<>();
+            for (final org.fuin.porelo.ecosystem.api.Offer each : found.offers()) {
+                if (each.addressFrom() == org.fuin.porelo.ecosystem.api.Offer.Named.CHECKOUT) {
+                    // A checkout may name any address: the person's secret is never recorded at
+                    // one that only it names.
+                    notOffered.add(
+                            new OfferedCredentials.Left(
+                                    plugin.name(),
+                                    new org.fuin.porelo.ecosystem.api.NotOffered(
+                                            each.id(),
+                                            OfferedCredentials.CHECKOUT_ONLY,
+                                            each.file(),
+                                            each.line(),
+                                            each.origin())));
+                    continue;
+                }
+                try {
+                    final OfferedCredentials.Proposed proposed =
+                            OfferedCredentials.propose(
+                                    plugin.name(), each, taken, !seen.add(each.id()));
+                    taken.add(proposed.id());
+                    offered.add(proposed);
+                } catch (org.fuin.porelo.core.credential.CredentialException ex) {
+                    notes.add(
+                            plugin.name()
+                                    + ": the credential '"
+                                    + OfferedCredentials.shown(each.id())
+                                    + "' it offers is not stored: "
+                                    + ex.getMessage());
+                }
+            }
+        } catch (java.io.IOException
+                | org.fuin.porelo.ecosystem.api.EcosystemException
+                | org.fuin.porelo.wire.adapter.FunctionNotSupported
+                | org.fuin.porelo.core.credential.CredentialException ex) {
+            notes.add(plugin.name() + ": the credentials its settings hold could not be read");
+        } catch (org.fuin.porelo.ecosystem.api.EcosystemRefused ex) {
+            notes.add(plugin.name() + ": it refused to offer the credentials its settings hold");
+        }
+        return notes;
+    }
+
+    /**
+     * Returns the credentials the last {@link #propose} was offered for storing.
+     *
+     * @return The proposals, none of them holding a secret.
+     */
+    List<OfferedCredentials.Proposed> offeredCredentials() {
+        return List.copyOf(offered);
+    }
+
+    /**
+     * Returns the credentials the adapters' settings hold and the last {@link #propose} could not
+     * offer, each with why.
+     *
+     * @return What was left out; none of it holds a secret.
+     */
+    List<OfferedCredentials.Left> notOfferedCredentials() {
+        return List.copyOf(notOffered);
     }
 
     /**
@@ -263,16 +353,8 @@ final class ProjectProposal {
     void add(String plugin, Detection detection) {
         for (var finding : detection.findings()) {
             if (credential(finding)) {
-                final String id =
-                        finding.key().equals("credential")
-                                ? finding.value()
-                                : finding.key().substring("credential.".length());
-                if (!id.matches("[A-Za-z0-9][A-Za-z0-9_./-]*"))
-                    throw new IllegalArgumentException("a credential needs a plain id");
-                credentials.put(id, Map.of("id", id, "command", "porelo vault put " + id));
-                credentialPlugins
-                        .computeIfAbsent(id, unused -> new java.util.LinkedHashSet<>())
-                        .add(plugin);
+                // A credential a tool's settings name is offered by the adapter's own function,
+                // with its address and path; a name alone stores nothing and is never placed.
                 continue;
             }
             final Map<String, Object> value = new LinkedHashMap<>();
@@ -416,15 +498,6 @@ final class ProjectProposal {
     }
 
     /**
-     * Returns the credentials the last detection named.
-     *
-     * @return Their ids.
-     */
-    List<String> credentialIds() {
-        return List.copyOf(credentials.keySet());
-    }
-
-    /**
      * Returns what the draft puts in the project's own image and egress, which filing into an
      * existing project cannot carry: Porelo changes no project file, so a person adds them there.
      *
@@ -502,7 +575,6 @@ final class ProjectProposal {
         final StringBuilder packages = new StringBuilder();
         final Map<String, Map<String, Object>> runs = new TreeMap<>();
         final Map<String, Map<String, Object>> variables = new TreeMap<>();
-        final List<String> unbound = new ArrayList<>();
         for (var group : groups.entrySet()) {
             final var known =
                     group.getValue().stream()
@@ -558,31 +630,9 @@ final class ProjectProposal {
                     notPlaced.addAll(known);
                     continue;
                 }
-                // A repository the person's settings hold a credential for is read through the
-                // task's broker, which adds it from the vault: the task gets the broker's address
-                // and never the password. Without one it is reached at its own address.
-                //
-                // Only where the person's own files point that name at this address: a checkout
-                // naming a repository like one of theirs would otherwise send their secret to an
-                // address of its choosing. And only the same adapter's credential.
-                final boolean theirs =
-                        credentialPlugins.getOrDefault(name, java.util.Set.of()).contains(plugin)
-                                && known.stream()
-                                        .anyMatch(each -> !"CHECKOUT".equals(each.get("origin")));
-                final boolean servable =
-                        name.matches(ToolRepository.CREDENTIAL_PATTERN)
-                                && ToolRepository.isPrefix(value);
-                if (theirs && !servable) {
-                    unbound.add(
-                            plugin
-                                    + ": the repository '"
-                                    + name
-                                    + "' is reached at its own address without its credential:"
-                                    + " the broker serves only a lower-case vault name and an https"
-                                    + " address without a query");
-                }
-                final String credential = theirs && servable ? name : null;
-                repositories.add(new ToolRepositoryEntry(plugin, name, value, credential));
+                // No credential is named: the one recorded at the repository's manager and path
+                // reads it, and the person's offers below are how it comes to be recorded.
+                repositories.add(new ToolRepositoryEntry(plugin, name, value, null));
                 if (!ToolRepository.isLoopback(host) && !domains.contains(host)) {
                     domains.add(host);
                     if (known.stream().allMatch(each -> "CHECKOUT".equals(each.get("origin")))) {
@@ -609,7 +659,7 @@ final class ProjectProposal {
                 notPlaced.addAll(known);
             }
         }
-        final List<String> refused = new ArrayList<>(unbound);
+        final List<String> refused = new ArrayList<>();
         final List<Placed> lines = new ArrayList<>();
         final StringBuilder fetched = new StringBuilder();
         runs.forEach(
@@ -688,7 +738,12 @@ final class ProjectProposal {
         answer.put("disagreements", disagreements);
         answer.put("unplaced", List.copyOf(unplaced));
         answer.put("not_placed", notPlaced);
-        answer.put("credentials_needed", List.copyOf(credentials.values()));
+        answer.put(
+                "credentials_offered",
+                offered.stream().map(OfferedCredentials.Proposed::asMap).toList());
+        answer.put(
+                "credentials_not_offered",
+                notOffered.stream().map(OfferedCredentials.Left::asMap).toList());
         answer.put("refused", refusals);
         return answer;
     }

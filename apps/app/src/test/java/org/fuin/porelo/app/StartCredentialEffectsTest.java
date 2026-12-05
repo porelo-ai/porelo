@@ -600,12 +600,21 @@ class StartCredentialEffectsTest {
                         Files.createDirectories(
                                 context.paths().tasks().taskRecord("porelo-p-work")));
         Files.createDirectories(context.vault().path().getParent());
-        context.vault()
-                .write(
-                        Map.of("anthropic", org.fuin.porelo.vault.VaultEntry.of("fixture")),
-                        "test passphrase".toCharArray());
+        context.vault().write(Map.of(), "test passphrase".toCharArray());
         try {
-            assertThat(context.openerAsking(false, sink)).as("the test vault is open").isPresent();
+            final var opener = context.openerAsking(false, sink);
+            assertThat(opener).as("the test vault is open").isPresent();
+            new ProviderCredentials(context)
+                    .store(
+                            context.providers().get("anthropic"),
+                            ProviderCredentials.Signed.of(
+                                    ProviderCredentials.API_KEY,
+                                    "fixture",
+                                    null,
+                                    null,
+                                    Map.of(),
+                                    null),
+                            opener.get());
             assertThat(launch.startExisting(sink, sink))
                     .as("the stopped task is handled")
                     .isNotNull();

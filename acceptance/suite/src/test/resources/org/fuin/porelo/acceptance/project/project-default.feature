@@ -56,7 +56,7 @@ Feature: Work starts without a project, in the project every machine has
             git -C "$base/seed" push -q "$base/$repo.git" HEAD:main
             ssh-keygen -q -t ed25519 -N '' -C "porelo-acceptance-$repo" -f "$base/key"
             # Taken back whatever happens below: the key is allowed into this account for this scenario only.
-            trap 'porelo credentials forget "$origin" > /dev/null 2>&1; sed -i "/porelo-acceptance-$repo\$/d" ~/.ssh/authorized_keys; ssh-agent -k > /dev/null 2>&1' EXIT
+            trap 'porelo credentials forget acceptance-ssh-agent > /dev/null 2>&1; sed -i "/porelo-acceptance-$repo\$/d" ~/.ssh/authorized_keys; ssh-agent -k > /dev/null 2>&1' EXIT
             cat "$base/key.pub" >> ~/.ssh/authorized_keys
             eval "$(ssh-agent -s)" > /dev/null && ssh-add -q "$base/key"
             origin="ssh://$USER@127.0.0.1$base/$repo.git"
@@ -96,12 +96,13 @@ Feature: Work starts without a project, in the project every machine has
             echo "trial exit $?"
             git --git-dir="$base/$repo.git" show-ref --verify --quiet refs/heads/porelo/sshwork
             echo "branch after trial $?"
-            porelo credentials declare "$origin" --kind ssh-key --agent --key "$fingerprint"
+            porelo credentials declare --id acceptance-ssh-agent --instance "git@$origin" --holder PERSON --kind ssh-key \
+                --source agent --location "$fingerprint"
             porelo gate approve sshwork --project default --branch porelo/sshwork --commit "$reviewed" > "$base/approve" 2>&1
             echo "approve exit $?"
             git --git-dir="$base/$repo.git" log --format='%s' -1 porelo/sshwork | sed 's/^/arrived: /'
             porelo task remove porelo-default_sshwork --force > /dev/null 2>&1
-            porelo credentials forget "$origin" > /dev/null
+            porelo credentials forget acceptance-ssh-agent > /dev/null
             porelo project default remove "$repo" > /dev/null
             ssh-agent -k > /dev/null
             sed -i "/porelo-acceptance-$repo\$/d" ~/.ssh/authorized_keys
@@ -192,7 +193,7 @@ Feature: Work starts without a project, in the project every machine has
                 "$port" "$base" "$base" "$base" > "$base/sshd_config"
             # Taken back whatever happens below.
             trap 'kill "$(cat "$base/sshd.pid" 2>/dev/null)" 2>/dev/null; porelo project default remove "$repo" > /dev/null 2>&1
-                porelo vault remove git.ssh.127.0.0.1 > /dev/null 2>&1; sed -i "/^\[127\.0\.0\.1\]:$port /d" "$known" 2>/dev/null' EXIT
+                porelo credentials forget acceptance-refused-key > /dev/null 2>&1; sed -i "/^\[127\.0\.0\.1\]:$port /d" "$known" 2>/dev/null' EXIT
             /usr/sbin/sshd -f "$base/sshd_config" -E "$base/sshd.log" || cat "$base/sshd.log"
             for i in $(seq 1 20); do ssh-keyscan -T 2 -p "$port" 127.0.0.1 2>/dev/null | grep -q ed25519 && break; sleep 0.5; done
             porelo credentials trust-host "127.0.0.1:$port" \
@@ -213,8 +214,8 @@ Feature: Work starts without a project, in the project every machine has
             porelo credentials check "$origin" > "$base/check" 2>&1; echo "check before storing exit $?"
             # Nothing stored yet: it says so, with the command that stores it, before it would connect.
             head -1 "$base/check" | awk '{ print $1 }' | sed 's/^/check said: /'
-            grep -c "porelo vault put git.ssh.127.0.0.1" "$base/check" | sed 's/^/store command named: /'
-            porelo vault put git.ssh.127.0.0.1 --from-file "$base/key" > /dev/null 2>&1
+            grep -c "porelo credentials declare" "$base/check" | sed 's/^/store command named: /'
+            porelo credentials declare --id acceptance-refused-key --instance "git@$origin" --holder PERSON --kind ssh-key < "$base/key" > /dev/null 2>&1
             porelo credentials check "$origin" > "$base/check" 2>&1; echo "check after storing exit $?"
             grep -o "^read " "$base/check"
             can_start | grep -oE '"outcome":"[A-Z_]+"' | sed 's/^/after storing: /'

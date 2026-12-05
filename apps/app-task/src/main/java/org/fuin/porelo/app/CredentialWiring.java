@@ -147,24 +147,27 @@ final class CredentialWiring {
     static final String REPOSITORY_RELAY = "repository-relay";
 
     /**
-     * Starts the task's repository broker for the repositories its project declares with a
-     * credential: GET and HEAD under each one's prefix, the vault's credential added on the host.
-     * Nothing credential-shaped enters the task, not even a token; the task is known by the socket.
+     * Starts the task's repository broker for the repositories a credential reads: GET and HEAD
+     * under each one's prefix, the credential added on the host. Nothing credential-shaped enters
+     * the task, not even a token; the task is known by the socket.
      *
-     * <p>A repository whose credential the vault cannot give is said and left out, as another
-     * credential of the task is: its build then meets the repository's own refusal.
+     * <p>A repository whose credential cannot be given - the one its project names is not declared
+     * or does not fit, two answer it equally, the vault is locked or holds no secret for it - is
+     * said and left out, as another credential of the task is: its build then meets the
+     * repository's own refusal. One that no credential reads is reached through the egress and is
+     * not the broker's.
      *
-     * @param declared The project's tool repositories.
+     * @param declared The project's tool repositories, each with the credential that reads it.
      * @param container The container.
      * @param out Where progress is reported.
      * @param err Where problems are reported.
      * @return The broker's socket and each repository's address for the environment, or {@code
-     *     null} when the project declares none with a credential, or none could be served.
+     *     null} when no credential reads any, or none could be served.
      * @throws BrokerDown When the broker was started and did not come up within the helpers'
      *     patience; it is ended by its own handle, never left running.
      */
     @Nullable RepositoryPlumbing startRepositories(
-            java.util.List<org.fuin.porelo.core.project.ToolRepository> declared,
+            java.util.List<PackagesNeed.Resolved> declared,
             String container,
             PrintWriter out,
             PrintWriter err) {
@@ -181,24 +184,30 @@ final class CredentialWiring {
                                 "--pid-file",
                                 state.resolve(REPOSITORY_BROKER + ".pid").toString()));
         final java.util.Map<String, String> environment = new java.util.LinkedHashMap<>();
-        for (final org.fuin.porelo.core.project.ToolRepository each : declared) {
-            final String credential = each.credential();
-            if (credential == null) {
+        for (final PackagesNeed.Resolved each : declared) {
+            if (!each.brokered()) {
                 continue;
             }
+            final org.fuin.porelo.core.project.ToolRepository repository = each.repository();
+            final org.fuin.porelo.core.credential.Credential credential = each.credential();
             final String missing =
-                    reason(
-                            credentialUnavailable(context.readableCredentials(), credential),
-                            credential);
+                    each.problem() != null || credential == null
+                            ? each.problem()
+                            : secretUnavailable(credential);
             if (missing != null) {
-                out.println("repository " + each.name() + " none - " + missing);
+                out.println("repository " + repository.name() + " none - " + missing);
                 continue;
             }
             command.add("--repository");
-            command.add(each.name() + "=" + credential + "|" + each.url());
+            command.add(
+                    repository.name()
+                            + "="
+                            + java.util.Objects.requireNonNull(credential).id()
+                            + "|"
+                            + repository.url());
             environment.put(
-                    "PORELO_REPOSITORY_" + variableSuffix(each.name()) + "_URL",
-                    TaskWiring.repositoryUrl(each.name()));
+                    "PORELO_REPOSITORY_" + variableSuffix(repository.name()) + "_URL",
+                    TaskWiring.repositoryUrl(repository.name()));
         }
         if (environment.isEmpty()) {
             out.flush();
@@ -251,6 +260,28 @@ final class CredentialWiring {
                 (variable, url) -> out.println("repository " + url + " as " + variable));
         out.flush();
         return new RepositoryPlumbing(socket, java.util.Map.copyOf(environment));
+    }
+
+    /**
+     * Says why a credential's secret cannot be read, or {@code null} when it can, without telling a
+     * locked vault from one that holds none.
+     */
+    private @Nullable String secretUnavailable(
+            final org.fuin.porelo.core.credential.Credential credential) {
+        if (credential.source() == org.fuin.porelo.core.credential.Credential.Source.VAULT
+                && context.vault().exists()
+                && context.opener().isEmpty()) {
+            return reason(StartCredentials.State.VAULT_LOCKED, credential.id());
+        }
+        final String secret = new NeedCredentials(context).value(credential, null);
+        if (secret == null) {
+            return "the credential '"
+                    + credential.id()
+                    + "' holds no secret the vault, a variable or a file can give";
+        }
+        // One that the broker would refuse takes only its own repository out, never the others.
+        final String unfit = PackagesNeed.unfitSecret(credential, secret);
+        return unfit == null ? null : "the credential '" + credential.id() + "' " + unfit;
     }
 
     /**
@@ -489,7 +520,44 @@ final class CredentialWiring {
                 : StartCredentials.State.MISSING;
     }
 
+    /**
+     * Returns whether the vault holds what a name stands for: an entry, or for a name that is a
+     * record's secret, the record's secret as bound to its present fields.
+     */
+    static StartCredentials.State credentialUnavailable(PoreloContext context, String name) {
+        if (!name.startsWith(VaultNames.CREDENTIAL_PREFIX)
+                && context.providers().containsKey(name)) {
+            // A task started before a provider's credential was a record names the provider: an
+            // entry under that name is never lent, so the task is started again.
+            return context.readableCredentials().isEmpty()
+                    ? StartCredentials.State.VAULT_LOCKED
+                    : StartCredentials.State.MISSING;
+        }
+        if (!name.startsWith(VaultNames.CREDENTIAL_PREFIX)) {
+            return credentialUnavailable(context.readableCredentials(), name);
+        }
+        if (context.readableCredentials().isEmpty()) {
+            return StartCredentials.State.VAULT_LOCKED;
+        }
+        final String id = name.substring(VaultNames.CREDENTIAL_PREFIX.length());
+        final NeedCredentials needs = new NeedCredentials(context);
+        return context.credentialRegistry().all().stream()
+                        .filter(record -> record.id().equals(id))
+                        .anyMatch(record -> needs.secretOf(record) != null)
+                ? StartCredentials.State.PRESENT
+                : StartCredentials.State.MISSING;
+    }
+
     /** Renders a credential state for a person at a terminal. */
+    static @Nullable String reason(
+            StartCredentials.State state, String name, @Nullable String unsaid) {
+        // Two kinds answered and none was named: both are said, not a credential called missing.
+        return state == StartCredentials.State.MISSING && unsaid != null
+                ? unsaid + "; name the kind with --credential-type <kind>"
+                : reason(state, name);
+    }
+
+    /** Says why a credential is not usable, or {@code null} when it is. */
     static @Nullable String reason(StartCredentials.State state, String name) {
         return switch (state) {
             case PRESENT -> null;
@@ -534,7 +602,27 @@ final class CredentialWiring {
         if (route == null || choice.tokenVariable(agent) == null) {
             return StartCredentials.State.PRESENT;
         }
-        return credentialUnavailable(context.readableCredentials(), choice.credentialName(agent));
+        return availability(agent);
+    }
+
+    /**
+     * Says whether the credential this task's call needs can be had: a record of its provider that
+     * answers it, or for an agent that brokers no provider, the entry of the agent's name.
+     *
+     * @param agent The agent.
+     * @return The state, with a shut vault distinct from a missing credential.
+     */
+    StartCredentials.State availability(org.fuin.porelo.agent.api.InstalledAgent agent) {
+        final var stored = context.readableCredentials();
+        if (stored.isEmpty()) {
+            return StartCredentials.State.VAULT_LOCKED;
+        }
+        if (choice.provider(agent) == null) {
+            return credentialUnavailable(stored, agent.name());
+        }
+        return choice.held(agent) != null
+                ? StartCredentials.State.PRESENT
+                : StartCredentials.State.MISSING;
     }
 
     @Nullable CredentialPlumbing startVault(
@@ -576,9 +664,7 @@ final class CredentialWiring {
         extras.forEach(
                 (name, destination) -> {
                     final String missing =
-                            reason(
-                                    credentialUnavailable(context.readableCredentials(), name),
-                                    name);
+                            reason(credentialUnavailable(context.namedCredentials(), name), name);
                     if (missing != null) {
                         out.println("credential " + name + " none - " + missing);
                     } else {
@@ -884,7 +970,7 @@ final class CredentialWiring {
         final SelectedProvider selection = choice.provider(agent);
         final org.fuin.porelo.agent.api.ProviderRoute route =
                 selection == null ? null : selection.route();
-        final String type = choice.credentialType(choice.credentialName(agent));
+        final String type = choice.credentialType(agent);
         final String variable = choice.tokenVariable(agent);
         if (route == null || variable == null) {
             // Nothing to proxy through. Not an error - an agent may take no credential at all - but
@@ -913,19 +999,25 @@ final class CredentialWiring {
             }
             return null;
         }
+        // Asked once: the record found here is the one the route is made for.
+        final ProviderCredentials.Held held = choice.held(agent);
+        final String unsaid = choice.refusal();
+        final StartCredentials.State state =
+                held != null
+                        ? StartCredentials.State.PRESENT
+                        : context.readableCredentials().isEmpty()
+                                ? StartCredentials.State.VAULT_LOCKED
+                                : StartCredentials.State.MISSING;
         final String unavailable =
-                reason(
-                        credentialUnavailable(
-                                context.readableCredentials(), choice.credentialName(agent)),
-                        choice.credentialName(agent));
-        if (unavailable != null) {
+                reason(state, selection == null ? agent.name() : selection.name(), unsaid);
+        if (unavailable != null || held == null) {
             out.println("token     none - " + unavailable);
             return null;
         }
         final String query = route.authQueryFor(type);
         return new AgentRoute(
                 java.util.Objects.requireNonNull(selection, "a route has a provider").name(),
-                choice.credentialName(agent),
+                held.record().vaultName(),
                 variable,
                 route,
                 new Destination(

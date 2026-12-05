@@ -13,7 +13,6 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Map;
 import java.util.Optional;
-import org.fuin.porelo.agent.api.Agent;
 import org.fuin.porelo.agent.api.AgentDefinition;
 import org.fuin.porelo.agent.api.AgentDefinitionReader;
 import org.fuin.porelo.agent.api.AgentDirectory;
@@ -23,6 +22,7 @@ import org.fuin.porelo.agent.api.CredentialExtractor;
 import org.fuin.porelo.app.CredentialImport;
 import org.fuin.porelo.app.PoreloContext;
 import org.fuin.porelo.app.PoreloPaths;
+import org.fuin.porelo.app.ProviderViews;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.VaultEntry;
@@ -333,7 +333,7 @@ class CredentialCarryingTest {
                     };
             try (AgentServer server =
                     new AgentServer(
-                            new Agent() {
+                            new TestAgent() {
                                 @Override
                                 public AgentDefinition definition() {
                                     return definition;
@@ -451,10 +451,11 @@ class CredentialCarryingTest {
                         here::opener);
         assertThat(imported.outcome()).isEqualTo(CredentialImport.Outcome.IMPORTED);
         assertThat(sealed).containsEntry("name", imported.name());
-        final VaultEntry stored = host.vault().read(PASSPHRASE).get(imported.name());
+        final VaultEntry stored = ProviderViews.readable(host).orElseThrow().get(imported.name());
         assertThat(stored).isNotNull();
         assertThat(stored.value()).isEqualTo(SIGN_IN);
-        assertThat(stored).isEqualTo(here.vault().read(PASSPHRASE).get(imported.name()));
+        assertThat(stored)
+                .isEqualTo(ProviderViews.readable(here).orElseThrow().get(imported.name()));
     }
 
     @Test

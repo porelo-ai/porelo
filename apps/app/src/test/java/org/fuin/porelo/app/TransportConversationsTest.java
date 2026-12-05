@@ -81,7 +81,7 @@ class TransportConversationsTest {
                 .containsEntry("POLLER", "p-1");
         assertThat(org.fuin.porelo.wire.Json.parse(part.input()))
                 .as("the project's settings reach stdin")
-                .isEqualTo(Map.of("server", "https://example.org"));
+                .isEqualTo(Map.of("homeserver", "https://example.org"));
         assertThat(part.describe())
                 .as("credentials never become arguments")
                 .doesNotContain("a-1", "p-1");
@@ -125,17 +125,14 @@ class TransportConversationsTest {
     }
 
     @Test
-    void aJoinIntoTheVaultKeepsTheTokenAndShowsNoSecret() throws Exception {
+    void aJoinIntoTheVaultKeepsTheTokenAsAnInvitationRecordAndShowsNoSecret() throws Exception {
         // Run by an agent, the output is its transcript: no password and no token may reach it.
         final PoreloContext context = removalContext("guarded", false);
-        Files.writeString(
-                dir.resolve("project.yml"),
-                "credentials:\n  talk-carol: conversation\n",
-                java.nio.file.StandardOpenOption.APPEND);
         runner.answering(
                 " join ",
-                "{\"login\":{\"user\":\"@carol\",\"password\":\"pw-SECRET\",\"room\":\"!room-p\"},"
-                        + "\"shown\":\"user @carol password pw-SECRET\","
+                "{\"login\":{\"user\":\"@carol-x:example.org\",\"password\":\"pw-SECRET\","
+                        + "\"room\":\"!room-p\"},"
+                        + "\"shown\":\"user carol password pw-SECRET\","
                         + "\"secrets\":{\"PORELO_MATRIX_ACCESS_TOKEN\":\"tok-SECRET\"}}");
 
         final TalkReply reply = talk(context, "join", "p", "carol", "--into-vault", "talk-carol");
@@ -144,9 +141,6 @@ class TransportConversationsTest {
         assertThat(reply.out())
                 .as("the agent learns its room from this line alone, since the room acts by its id")
                 .contains(" in !room-p", "'talk-carol'");
-        assertThat(reply.out())
-                .as("a needed login must not be mistaken for an unused entry and removed")
-                .contains("used for  p's conversation");
         assertThat(reply.out() + reply.err())
                 .as("neither the password nor the token is shown")
                 .doesNotContain("pw-SECRET", "tok-SECRET");
@@ -156,11 +150,156 @@ class TransportConversationsTest {
                 .singleElement()
                 .as("the transport is asked for a token, not a password")
                 .satisfies(line -> assertThat(line).contains(" join ", "--token"));
-        final org.fuin.porelo.vault.VaultEntry kept =
-                context.vault().read(PASSPHRASE).get("talk-carol");
+        final org.fuin.porelo.core.credential.Credential record =
+                context.credentialRegistry().all().stream()
+                        .filter(each -> each.id().equals("talk-carol"))
+                        .findFirst()
+                        .orElseThrow();
+        assertThat(record.instance().adapter()).isEqualTo("room");
+        assertThat(record.instance().address()).isEqualTo("https://example.org/");
+        assertThat(record.exception().service()).isEqualTo("chat");
+        assertThat(record.exception().functions()).containsExactly("read", "send");
+        assertThat(record.holder().kind()).isEqualTo("PERSON");
+        assertThat(record.login())
+                .as("the account the homeserver's answer names, not the person's login")
+                .isEqualTo("@carol-x:example.org");
+        assertThat(record.confirmed()).as("the join's answer confirms it").isTrue();
+        final org.fuin.porelo.vault.VaultEntry kept = new NeedCredentials(context).secretOf(record);
         assertThat(kept).isNotNull();
         assertThat(kept.value()).isEqualTo("tok-SECRET");
-        assertThat(kept.type()).isEqualTo("token");
+        assertThat(context.vault().read(PASSPHRASE))
+                .as("the token is under the record's reserved name alone")
+                .doesNotContainKey("talk-carol");
+        assertThat(context.readableCredentials().orElseThrow())
+                .as("it is no plain entry")
+                .doesNotContainKey("talk-carol");
+        assertThat(context.namedCredentials().orElseThrow().get("talk-carol"))
+                .as("a project's credentials: names it by its id, and a task is lent this value")
+                .isNotNull()
+                .extracting(org.fuin.porelo.vault.VaultEntry::value)
+                .isEqualTo("tok-SECRET");
+    }
+
+    private static final String TOKEN_ANSWER =
+            "\"secrets\":{\"PORELO_MATRIX_ACCESS_TOKEN\":\"tok-SECRET\"}";
+
+    private org.fuin.porelo.core.credential.Credential recorded(
+            final PoreloContext context, final String id, final String address, final String login)
+            throws Exception {
+        final org.fuin.porelo.core.credential.Credential record =
+                new org.fuin.porelo.core.credential.Credential(
+                        id,
+                        org.fuin.porelo.core.credential.Credential.Instance.at("room", address),
+                        new org.fuin.porelo.core.credential.Credential.Scope(
+                                "chat", List.of("read", "send")),
+                        NeedCredentials.PERSON,
+                        new org.fuin.porelo.core.credential.Credential.Account(null, login),
+                        "token",
+                        Map.of(),
+                        Map.of(),
+                        org.fuin.porelo.core.credential.Credential.Source.VAULT,
+                        null,
+                        null,
+                        false);
+        new CredentialDeclarations(context).recordOnly(record);
+        return record;
+    }
+
+    private org.fuin.porelo.core.credential.Credential joined(final PoreloContext context)
+            throws Exception {
+        return context.credentialRegistry().all().stream()
+                .filter(each -> each.id().equals("talk-carol"))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    @Test
+    void aJoinWhoseAnswerNamesNoAccountKeepsThePersonsLoginUnconfirmed() throws Exception {
+        final PoreloContext context = removalContext("guarded", false);
+        runner.answering(" join ", "{\"login\":{\"room\":\"!room-p\"}," + TOKEN_ANSWER + "}");
+
+        final TalkReply reply = talk(context, "join", "p", "carol", "--into-vault", "talk-carol");
+
+        assertThat(reply.code()).as(reply.err()).isZero();
+        assertThat(joined(context).login()).isEqualTo("carol");
+        assertThat(joined(context).confirmed()).as("nothing confirmed it").isFalse();
+    }
+
+    @Test
+    void aJoinWhoseAnswerNamesAnAccountThatCannotBeKeptKeepsNothing() throws Exception {
+        final PoreloContext context = removalContext("guarded", false);
+        runner.answering(
+                " join ",
+                "{\"login\":{\"user\":\"ca\\u0007rol\",\"room\":\"!room-p\"},"
+                        + TOKEN_ANSWER
+                        + "}");
+
+        final TalkReply reply = talk(context, "join", "p", "carol", "--into-vault", "talk-carol");
+
+        assertThat(reply.code()).isEqualTo(69);
+        assertThat(reply.err()).contains("named one that cannot be kept");
+        assertThat(context.credentialRegistry().all())
+                .noneMatch(each -> each.id().equals("talk-carol"));
+    }
+
+    @Test
+    void anIdOfAnotherInstanceIsRefusedBeforeTheJoin() throws Exception {
+        final PoreloContext context = removalContext("guarded", false);
+        recorded(context, "talk-carol", "https://other.example/", "carol");
+
+        final TalkReply reply = talk(context, "join", "p", "carol", "--into-vault", "talk-carol");
+
+        assertThat(reply.code()).isEqualTo(64);
+        assertThat(reply.err()).contains("another instance or scope");
+        assertThat(runner.lines()).noneMatch(line -> line.contains("--person carol"));
+    }
+
+    @Test
+    void aStoreThatWouldBeRefusedLeavesNoAccountMadeOrReset() throws Exception {
+        final PoreloContext context = removalContext("guarded", false);
+        // Another id holding the same instance, scope, holder and account: a second one collides.
+        recorded(context, "talk-first", "https://example.org/", "carol");
+
+        final TalkReply reply =
+                talk(context, "join", "p", "carol", "--reset", "--into-vault", "talk-carol");
+
+        assertThat(reply.code()).isEqualTo(64);
+        assertThat(reply.err()).contains("no account is made");
+        assertThat(runner.lines())
+                .as("the transport's join never ran, so nothing was made or reset")
+                .noneMatch(line -> line.contains("--person carol"));
+    }
+
+    @Test
+    void aNamedGateKeepsTheInvitationAtItsNameAndASocketGateIsRefused() throws Exception {
+        final PoreloContext context = removalContext("guarded", false);
+        final Path file = dir.resolve("project.yml");
+        final String text = Files.readString(file);
+        runner.answering(
+                " join ", "{\"login\":{\"user\":\"carol\",\"room\":\"!r\"}," + TOKEN_ANSWER + "}");
+
+        Files.writeString(file, text.replace("https://example.org", "unix:/run/porelo/room.sock"));
+        final TalkReply socket = talk(context, "join", "p", "carol", "--into-vault", "talk-carol");
+        assertThat(socket.code()).isEqualTo(64);
+        assertThat(socket.err()).contains("a gate on a socket has no address");
+
+        Files.writeString(file, text.replace("https://example.org", "https://gate.host.localhost"));
+        final TalkReply named = talk(context, "join", "p", "carol", "--into-vault", "talk-carol");
+        assertThat(named.code()).as(named.err()).isZero();
+        assertThat(joined(context).instance().address()).isEqualTo("https://gate.host.localhost/");
+    }
+
+    @Test
+    void aJoinIntoTheVaultNamesNoIdAnIdCannotBe() throws Exception {
+        final PoreloContext context = removalContext("guarded", false);
+
+        final TalkReply reply = talk(context, "join", "p", "carol", "--into-vault", "Talk.Carol");
+
+        assertThat(reply.code()).isEqualTo(64);
+        assertThat(reply.err()).contains("not an id a credential can have");
+        assertThat(runner.lines())
+                .as("the transport's join never ran for the refused id")
+                .noneMatch(line -> line.contains("--person carol"));
     }
 
     @Test
@@ -197,7 +336,7 @@ class TransportConversationsTest {
         final PoreloContext context = removalContext("guarded", false);
         Files.delete(context.vault().path());
 
-        final TalkReply reply = talk(context, "join", "p", "carol", "--into-vault", "talk.carol");
+        final TalkReply reply = talk(context, "join", "p", "carol", "--into-vault", "talk-carol");
 
         assertThat(reply.code()).isEqualTo(69);
         assertThat(reply.err())
@@ -387,7 +526,9 @@ class TransportConversationsTest {
             throws Exception {
         runner.answering(
                 "describe",
-                "{\"scheme\":\"room\",\"poll\":true,\"persons\":true,\"takes\":[\"login\"],\"lifecycle\":[\"setup\",\"join\""
+                "{"
+                        + TransportFixture.SERVICES
+                        + "\"scheme\":\"room\",\"poll\":true,\"persons\":true,\"takes\":[\"login\"],\"lifecycle\":[\"setup\",\"join\""
                         + (offersPart ? ",\"part\"" : "")
                         + "]}");
         runner.answering(
@@ -405,7 +546,7 @@ class TransportConversationsTest {
         final String yaml =
                 "project:\n  name: p\n  security_class: "
                         + securityClass
-                        + "\nimage:\n  from: ubuntu:24.04\nmail:\n  transports:\n    room:\n      server: https://example.org\n";
+                        + "\nimage:\n  from: ubuntu:24.04\nmail:\n  transports:\n    room:\n      homeserver: https://example.org\n";
         final Path file = dir.resolve("project.yml");
         Files.writeString(file, yaml);
         new ProjectRegistry(context.paths().projects().projectRegistry()).remember("p", file);
@@ -456,7 +597,9 @@ class TransportConversationsTest {
     void aTaskIsEnrolledUnderItsAgentNameWhereTheTransportShowsOne() throws Exception {
         runner.answering(
                 "describe",
-                "{\"scheme\":\"room\",\"poll\":true,\"display\":true,"
+                "{"
+                        + TransportFixture.SERVICES
+                        + "\"scheme\":\"room\",\"poll\":true,\"display\":true,"
                         + "\"lifecycle\":[\"setup\",\"enroll\"]}");
         runner.answering(
                 "setup",
@@ -502,7 +645,9 @@ class TransportConversationsTest {
             throws Exception {
         runner.answering(
                 "describe",
-                "{\"scheme\":\"room\",\"poll\":true,\"display\":true,"
+                "{"
+                        + TransportFixture.SERVICES
+                        + "\"scheme\":\"room\",\"poll\":true,\"display\":true,"
                         + "\"lifecycle\":[\"setup\",\"enroll\",\"retire\"]}");
         runner.answering(
                 "setup",
@@ -744,7 +889,7 @@ class TransportConversationsTest {
                     "project:\n  name: "
                             + name
                             + "\n  security_class: guarded\nimage:\n  from: ubuntu:24.04\n"
-                            + "mail:\n  transports:\n    room:\n      server: https://example.org\n");
+                            + "mail:\n  transports:\n    room:\n      homeserver: https://example.org\n");
             new ProjectRegistry(context.paths().projects().projectRegistry()).remember(name, file);
         }
         lifecycle.setup("room", "a", Map.of());
@@ -839,7 +984,9 @@ class TransportConversationsTest {
         lifecycle.enroll("room", "p", "porelo-p_unit", "scout", Map.of(), false);
         runner.answering(
                 "describe",
-                "{\"scheme\":\"room\",\"poll\":true,\"display\":true,\"secrets\":\"input\","
+                "{"
+                        + TransportFixture.SERVICES
+                        + "\"scheme\":\"room\",\"poll\":true,\"display\":true,\"secrets\":\"input\","
                         + "\"lifecycle\":[\"setup\",\"enroll\",\"retire\",\"members\"]}");
         runner.answering(
                 " members ",
@@ -879,7 +1026,9 @@ class TransportConversationsTest {
                         return new org.fuin.porelo.core.process.CommandResult(
                                 command,
                                 0,
-                                "{\"scheme\":\"room\",\"poll\":true,"
+                                "{"
+                                        + TransportFixture.named(command)
+                                        + "\"scheme\":\"room\",\"poll\":true,"
                                         + "\"lifecycle\":[\"setup\",\"enroll\",\"retire\"]}",
                                 "");
                     }
@@ -1120,7 +1269,9 @@ class TransportConversationsTest {
                         return new org.fuin.porelo.core.process.CommandResult(
                                 command,
                                 0,
-                                "{\"scheme\":\"room\",\"display\":true,"
+                                "{"
+                                        + TransportFixture.named(command)
+                                        + "\"scheme\":\"room\",\"display\":true,"
                                         + "\"lifecycle\":[\"setup\",\"enroll\"]}",
                                 "");
                     }
@@ -1235,7 +1386,9 @@ class TransportConversationsTest {
     void aTransportThatShowsNoNameIsGivenNone() throws Exception {
         runner.answering(
                 "describe",
-                "{\"scheme\":\"room\",\"poll\":true,\"lifecycle\":[\"setup\",\"enroll\"]}");
+                "{"
+                        + TransportFixture.SERVICES
+                        + "\"scheme\":\"room\",\"poll\":true,\"lifecycle\":[\"setup\",\"enroll\"]}");
         runner.answering(
                 "setup",
                 "{\"account\":{\"ADMIN\":\"a-1\"},\"secrets\":{\"POLLER\":\"p-1\"},\"conversation\":\"!room-p\",\"reaches\":[\"127.0.0.1\"]}");
@@ -1265,7 +1418,9 @@ class TransportConversationsTest {
         final List<String> shown = new java.util.ArrayList<>();
         runner.answering(
                 "describe",
-                "{\"scheme\":\"room\",\"poll\":true,\"persons\":true,\"shown\":true,\"mention\":true,\"lifecycle\":[\"setup\",\"enroll\",\"join\"]"
+                "{"
+                        + TransportFixture.SERVICES
+                        + "\"scheme\":\"room\",\"poll\":true,\"persons\":true,\"shown\":true,\"mention\":true,\"lifecycle\":[\"setup\",\"enroll\",\"join\"]"
                         + input(onInput)
                         + "}");
         runner.answering(
@@ -1521,7 +1676,10 @@ class TransportConversationsTest {
     /** Two guarded projects, p and q, each with its room set up and its secrets in the vault. */
     private PoreloContext twoProjects(final FakeCommandRunner supplied) throws Exception {
         supplied.answering(
-                "describe", "{\"scheme\":\"room\",\"poll\":true,\"lifecycle\":[\"setup\"]}");
+                "describe",
+                "{"
+                        + TransportFixture.SERVICES
+                        + "\"scheme\":\"room\",\"poll\":true,\"lifecycle\":[\"setup\"]}");
         supplied.answering(
                 "setup",
                 "{\"secrets\":{\"POLLER\":\"p-1\"},\"conversation\":\"!r\","
@@ -2037,7 +2195,9 @@ class TransportConversationsTest {
             keyring.store(PASSPHRASE);
             runner.answering(
                     "describe",
-                    "{\"scheme\":\"room\",\"poll\":true,\"confirms\":\"read\","
+                    "{"
+                            + TransportFixture.SERVICES
+                            + "\"scheme\":\"room\",\"poll\":true,\"confirms\":\"read\","
                             + "\"direct\":true,"
                             + "\"lifecycle\":[\"setup\",\"enroll\",\"retire\",\"join\"]"
                             + input(onInput)
@@ -2131,7 +2291,9 @@ class TransportConversationsTest {
             keyring.store(PASSPHRASE);
             runner.answering(
                     "describe",
-                    "{\"scheme\":\"room\",\"poll\":true,\"confirms\":\"read\","
+                    "{"
+                            + TransportFixture.SERVICES
+                            + "\"scheme\":\"room\",\"poll\":true,\"confirms\":\"read\","
                             + "\"lifecycle\":[\"setup\",\"enroll\"]}");
             runner.answering(
                     "setup",
@@ -2190,7 +2352,9 @@ class TransportConversationsTest {
             keyring.store(PASSPHRASE);
             runner.answering(
                     "describe",
-                    "{\"scheme\":\"room\",\"lifecycle\":[\"setup\",\"enroll\"],"
+                    "{"
+                            + TransportFixture.SERVICES
+                            + "\"scheme\":\"room\",\"lifecycle\":[\"setup\",\"enroll\"],"
                             + "\"takes\":[\"login\"]}");
             runner.answering(
                     "setup",
@@ -2227,7 +2391,9 @@ class TransportConversationsTest {
             keyring.store(PASSPHRASE);
             runner.answering(
                     "describe",
-                    "{\"scheme\":\"room\",\"lifecycle\":[\"setup\",\"enroll\"],"
+                    "{"
+                            + TransportFixture.SERVICES
+                            + "\"scheme\":\"room\",\"lifecycle\":[\"setup\",\"enroll\"],"
                             + "\"takes\":[\"login\"]}");
             runner.answering(
                     "setup",
@@ -2264,7 +2430,9 @@ class TransportConversationsTest {
             keyring.store(PASSPHRASE);
             runner.answering(
                     "describe",
-                    "{\"scheme\":\"room\",\"lifecycle\":[\"setup\",\"enroll\"],"
+                    "{"
+                            + TransportFixture.SERVICES
+                            + "\"scheme\":\"room\",\"lifecycle\":[\"setup\",\"enroll\"],"
                             + "\"takes\":[\"login\"]}");
             runner.answering(
                     "setup",
@@ -2310,7 +2478,9 @@ class TransportConversationsTest {
             keyring.store(PASSPHRASE);
             runner.answering(
                     "describe",
-                    "{\"scheme\":\"room\",\"lifecycle\":[\"setup\",\"enroll\"],"
+                    "{"
+                            + TransportFixture.SERVICES
+                            + "\"scheme\":\"room\",\"lifecycle\":[\"setup\",\"enroll\"],"
                             + "\"takes\":[\"login\"]}");
             runner.answering(
                     "setup",
@@ -2371,7 +2541,9 @@ class TransportConversationsTest {
             keyring.store(PASSPHRASE);
             runner.answering(
                     "describe",
-                    "{\"scheme\":\"room\",\"poll\":true,\"confirms\":\"read\","
+                    "{"
+                            + TransportFixture.SERVICES
+                            + "\"scheme\":\"room\",\"poll\":true,\"confirms\":\"read\","
                             + "\"lifecycle\":[\"setup\",\"enroll\"]}");
             runner.answering(
                     "setup",
@@ -2429,7 +2601,9 @@ class TransportConversationsTest {
             keyring.store(PASSPHRASE);
             runner.answering(
                     "describe",
-                    "{\"scheme\":\"room\",\"poll\":true,\"confirms\":\"read\","
+                    "{"
+                            + TransportFixture.SERVICES
+                            + "\"scheme\":\"room\",\"poll\":true,\"confirms\":\"read\","
                             + "\"lifecycle\":[\"setup\",\"enroll\"]"
                             + input(onInput)
                             + "}");
@@ -2488,7 +2662,9 @@ class TransportConversationsTest {
                         return new org.fuin.porelo.core.process.CommandResult(
                                 command,
                                 0,
-                                "{\"scheme\":\"room\",\"lifecycle\":[\"setup\",\"enroll\"]}",
+                                "{"
+                                        + TransportFixture.named(command)
+                                        + "\"scheme\":\"room\",\"lifecycle\":[\"setup\",\"enroll\"]}",
                                 "");
                     }
                     if (!arguments.contains("enroll")) {
@@ -2665,7 +2841,9 @@ class TransportConversationsTest {
             keyring.store(PASSPHRASE);
             runner.answering(
                     "describe",
-                    "{\"scheme\":\"room\",\"lifecycle\":[\"setup\",\"enroll\",\"retire\",\"clear\"]}");
+                    "{"
+                            + TransportFixture.SERVICES
+                            + "\"scheme\":\"room\",\"lifecycle\":[\"setup\",\"enroll\",\"retire\",\"clear\"]}");
             runner.answering(
                     "setup",
                     "{\"account\":{\"ADMIN\":\"a-1\"},\"secrets\":{\"POLLER\":\"p-1\"},"
@@ -2714,7 +2892,9 @@ class TransportConversationsTest {
             keyring.store(PASSPHRASE);
             runner.answering(
                     "describe",
-                    "{\"scheme\":\"room\",\"poll\":true,\"persons\":true,\"waits\":true,"
+                    "{"
+                            + TransportFixture.SERVICES
+                            + "\"scheme\":\"room\",\"poll\":true,\"persons\":true,\"waits\":true,"
                             + "\"lifecycle\":[\"setup\",\"enroll\",\"retire\",\"join\"]}");
             runner.answering(
                     "setup",
@@ -2765,7 +2945,9 @@ class TransportConversationsTest {
             keyring.store(PASSPHRASE);
             runner.answering(
                     "describe",
-                    "{\"scheme\":\"room\",\"poll\":true,"
+                    "{"
+                            + TransportFixture.SERVICES
+                            + "\"scheme\":\"room\",\"poll\":true,"
                             + "\"lifecycle\":[\"setup\",\"enroll\",\"retire\",\"join\"]}");
             runner.answering(
                     "setup",

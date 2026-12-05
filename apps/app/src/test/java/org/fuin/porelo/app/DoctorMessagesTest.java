@@ -19,7 +19,9 @@ class DoctorMessagesTest {
     private static final String SCHEME = "room";
 
     private static final String DESCRIBED =
-            "{\"scheme\":\"room\",\"poll\":true,\"lifecycle\":[\"setup\",\"enroll\"]}";
+            "{"
+                    + TransportFixture.SERVICES
+                    + "\"scheme\":\"room\",\"poll\":true,\"lifecycle\":[\"setup\",\"enroll\"]}";
 
     @TempDir Path dir;
 

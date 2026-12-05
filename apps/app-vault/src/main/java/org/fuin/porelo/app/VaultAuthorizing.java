@@ -9,6 +9,7 @@ import org.fuin.porelo.supervisor.DeviceGrant;
 import org.fuin.porelo.supervisor.TokenPurchase;
 import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.vault.VaultFile;
+import org.jspecify.annotations.Nullable;
 
 /** Selects authorization flows and keeps grants independently of the calling interface. */
 public final class VaultAuthorizing {
@@ -16,6 +17,7 @@ public final class VaultAuthorizing {
     private final VaultFile vault;
     private final Supplier<VaultFile.Opener> opener;
     private final Consumer<String> clear;
+    private final @Nullable PoreloContext context;
 
     /**
      * Constructor.
@@ -28,9 +30,18 @@ public final class VaultAuthorizing {
             final VaultFile vault,
             final Supplier<VaultFile.Opener> opener,
             final Consumer<String> clear) {
+        this(vault, opener, clear, null);
+    }
+
+    private VaultAuthorizing(
+            final VaultFile vault,
+            final Supplier<VaultFile.Opener> opener,
+            final Consumer<String> clear,
+            final @Nullable PoreloContext context) {
         this.vault = vault;
         this.opener = opener;
         this.clear = clear;
+        this.context = context;
     }
 
     /**
@@ -44,7 +55,8 @@ public final class VaultAuthorizing {
         return new VaultAuthorizing(
                 context.vault(),
                 context::requireOpener,
-                name -> AuthorizationsNeeded.clear(context, name));
+                name -> AuthorizationsNeeded.clear(context, name),
+                context);
     }
 
     /**
@@ -154,50 +166,10 @@ public final class VaultAuthorizing {
         ServiceRegistration.complete(context, name, http);
         final VaultEntry entry = context.credentials().get(name);
         if (entry != null && DeviceGrant.KIND.equals(entry.type())) {
-            final DeviceGrant grant =
-                    new DeviceGrant(DeviceGrant.Client.of(entry.value(), entry.settings()), http)
-                            .limitedBy(context.limits());
-            return new Flow() {
-
-                private DeviceGrant.@org.jspecify.annotations.Nullable Started started;
-
-                @Override
-                public Shown start() throws TokenPurchase.Refused {
-                    final DeviceGrant.Started now = grant.start();
-                    started = now;
-                    return new Shown(now.link(), now.userCode(), 0, now.expiresIn());
-                }
-
-                @Override
-                public DeviceGrant.Outcome await()
-                        throws TokenPurchase.Refused, InterruptedException {
-                    return grant.await(
-                            java.util.Objects.requireNonNull(started),
-                            duration -> Thread.sleep(duration));
-                }
-            };
+            return device(context, DeviceGrant.Client.of(entry.value(), entry.settings()), http);
         }
         if (entry != null && CodeGrant.KIND.equals(entry.type())) {
-            final CodeGrant grant =
-                    new CodeGrant(CodeGrant.Client.of(entry.value(), entry.settings()), http)
-                            .limitedBy(context.limits());
-            return new Flow() {
-
-                private CodeGrant.@org.jspecify.annotations.Nullable Started started;
-
-                @Override
-                public Shown start() throws TokenPurchase.Refused {
-                    final CodeGrant.Started now = grant.start(REDIRECT_WAIT);
-                    started = now;
-                    return new Shown(now.link(), "", now.port(), now.expiresIn());
-                }
-
-                @Override
-                public DeviceGrant.Outcome await()
-                        throws TokenPurchase.Refused, InterruptedException {
-                    return grant.await(java.util.Objects.requireNonNull(started));
-                }
-            };
+            return browser(context, CodeGrant.Client.of(entry.value(), entry.settings()), http);
         }
         throw new IllegalArgumentException(
                 "'"
@@ -217,6 +189,97 @@ public final class VaultAuthorizing {
     }
 
     /**
+     * Returns the device code flow for a client, however it was made known.
+     *
+     * @param context Where the account's limits are.
+     * @param client The client.
+     * @param http How the service is reached.
+     * @return The flow.
+     */
+    static Flow device(
+            final PoreloContext context,
+            final DeviceGrant.Client client,
+            final java.net.http.HttpClient http) {
+        final DeviceGrant grant = new DeviceGrant(client, http).limitedBy(context.limits());
+        return new Flow() {
+
+            private DeviceGrant.@org.jspecify.annotations.Nullable Started started;
+
+            @Override
+            public Shown start() throws TokenPurchase.Refused {
+                final DeviceGrant.Started now = grant.start();
+                started = now;
+                return new Shown(now.link(), now.userCode(), 0, now.expiresIn());
+            }
+
+            @Override
+            public DeviceGrant.Outcome await() throws TokenPurchase.Refused, InterruptedException {
+                return grant.await(
+                        java.util.Objects.requireNonNull(started),
+                        duration -> Thread.sleep(duration));
+            }
+        };
+    }
+
+    /**
+     * Returns the redirect flow for a client, however it was made known.
+     *
+     * @param context Where the account's limits are.
+     * @param client The client.
+     * @param http How the service is reached.
+     * @return The flow.
+     */
+    static Flow browser(
+            final PoreloContext context,
+            final CodeGrant.Client client,
+            final java.net.http.HttpClient http) {
+        final CodeGrant grant = new CodeGrant(client, http).limitedBy(context.limits());
+        return new Flow() {
+
+            private CodeGrant.@org.jspecify.annotations.Nullable Started started;
+
+            @Override
+            public Shown start() throws TokenPurchase.Refused {
+                final CodeGrant.Started now = grant.start(REDIRECT_WAIT);
+                started = now;
+                return new Shown(now.link(), "", now.port(), now.expiresIn());
+            }
+
+            @Override
+            public DeviceGrant.Outcome await() throws TokenPurchase.Refused, InterruptedException {
+                return grant.await(java.util.Objects.requireNonNull(started));
+            }
+        };
+    }
+
+    /**
+     * Says what the person is to do: the link, the code where there is one, the port to forward
+     * where the answer comes back to this machine, and how long the decision is waited for.
+     *
+     * @param started What the flow started with.
+     * @param out Where it is said.
+     */
+    static void show(final Shown started, final java.io.PrintWriter out) {
+        out.println("open      " + started.link());
+        if (!started.code().isEmpty()) {
+            out.println("code      " + started.userCode());
+        }
+        if (started.port() > 0) {
+            // The answer comes back to this machine's loopback; from elsewhere, the port has to
+            // follow.
+            out.println(
+                    "from elsewhere, forward the answer's port first:  ssh -L "
+                            + started.port()
+                            + ":127.0.0.1:"
+                            + started.port()
+                            + " <this machine>");
+        }
+        out.println(
+                "waiting   up to " + started.expiresIn().toMinutes() + " minutes for a decision");
+        out.flush();
+    }
+
+    /**
      * Whether a grant was kept, and what to tell the person about it.
      *
      * @param kept Whether it is in the vault now.
@@ -232,6 +295,11 @@ public final class VaultAuthorizing {
      * @return Whether it was kept and what to tell the person.
      */
     public Kept keepGranted(final String name, final DeviceGrant.Outcome outcome) {
+        final org.fuin.porelo.agent.api.ProviderDefinition provider =
+                context == null ? null : context.providers().get(name);
+        if (provider != null) {
+            return keepForProvider(provider, name, outcome);
+        }
         if (outcome.refreshToken() == null
                 && outcome.expiresIn() == null
                 && outcome.accessToken() != null) {
@@ -250,6 +318,70 @@ public final class VaultAuthorizing {
         }
         keep(name, outcome.refreshToken());
         return new Kept(true, "");
+    }
+
+    /**
+     * Keeps what a provider was granted as the provider's record: a token that never ends as an
+     * {@code access-token}, a renewable grant as an {@code oauth} sign-in whose renewal client is
+     * the one the grant was made to.
+     */
+    private Kept keepForProvider(
+            final org.fuin.porelo.agent.api.ProviderDefinition provider,
+            final String name,
+            final DeviceGrant.Outcome outcome) {
+        final PoreloContext machine = java.util.Objects.requireNonNull(context);
+        final String token = outcome.accessToken();
+        if (token == null || token.isBlank()) {
+            return new Kept(false, "the service gave no access token, so nothing was kept");
+        }
+        final ProviderCredentials.Signed signed;
+        final String detail;
+        if (outcome.refreshToken() == null && outcome.expiresIn() == null) {
+            signed =
+                    ProviderCredentials.Signed.of(
+                            ProviderCredentials.ACCESS_TOKEN, token, null, null, Map.of(), null);
+            detail =
+                    "the service gave a token that does not expire, which removing it here cannot"
+                            + " revoke";
+        } else if (outcome.refreshToken() == null) {
+            return new Kept(
+                    false,
+                    "the service granted no refresh token, so the grant would end within the hour;"
+                            + " ask for a scope that permits one - often 'offline_access' - and"
+                            + " authorize again");
+        } else {
+            final VaultEntry client = machine.credentials().get(name);
+            if (client == null) {
+                return new Kept(false, "the vault holds no client for '" + name + "'");
+            }
+            final org.fuin.porelo.supervisor.Grants.Service service =
+                    org.fuin.porelo.supervisor.Grants.service(
+                            client.type(), client.value(), client.settings());
+            signed =
+                    ProviderCredentials.Signed.of(
+                            ProviderCredentials.OAUTH,
+                            token,
+                            outcome.refreshToken(),
+                            service.clientSecret(),
+                            Map.of(
+                                    ProviderCredentials.TOKEN_URL,
+                                    service.tokenUrl(),
+                                    ProviderCredentials.CLIENT_ID,
+                                    service.clientId()),
+                            outcome.expiresIn() == null
+                                    ? null
+                                    : Instant.now().plus(outcome.expiresIn()));
+            detail = "";
+        }
+        try {
+            new ProviderCredentials(machine).store(provider, signed, opener.get());
+        } catch (java.io.IOException ex) {
+            throw new org.fuin.porelo.vault.VaultException(
+                    "cannot keep the grant: " + ex.getMessage());
+        }
+        // The question is answered: an interface showing it sees "granted" next.
+        clear.accept(name);
+        return new Kept(true, detail);
     }
 
     /**

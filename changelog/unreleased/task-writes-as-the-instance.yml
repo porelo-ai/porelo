@@ -1,0 +1,2 @@
+title: "A task writes at every pull request under the forge instance's account, whoever opened it: the `--write-as` option and the `writeAs` member of Tasks1 `Start`, `CanStart`, `Task` and `TaskRecord` are gone, a start naming `writeAs` is refused as `InvalidParameter` for `Start` and `CanStart` and as `ParameterNotAllowed` for a child started through the task endpoint, and a start no longer asks the vault for `git.author.<forge host>`"
+type: changed

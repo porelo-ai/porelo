@@ -66,6 +66,35 @@ class BeginRunTest {
     @Test
     void aPullRequestAtAForgeTheMachineDoesNotKnowIsRefusedTyped() throws Exception {
         final PoreloContext context = context();
+        final Path project = context.paths().projects().defaultProjectFile("uc");
+        Files.createDirectories(project.getParent());
+        Files.writeString(
+                project,
+                """
+                project:
+                  name: uc
+                  security_class: guarded
+                  upstream: https://review.stub.invalid/uc/shop.git
+                image:
+                  from: ubuntu:24.04
+                """);
+        final Path durable = context.paths().tasks().taskRecord(TASK);
+        org.fuin.porelo.wire.Sidecar.recordId(durable, "a".repeat(64));
+        Files.setPosixFilePermissions(
+                durable, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        new org.fuin.porelo.wire.Sidecar(
+                        org.fuin.porelo.wire.Sidecar.VERSION,
+                        "uc",
+                        "guarded",
+                        "ruleset.nft",
+                        "dns.conf",
+                        "porelo",
+                        context.paths().tasks().containerState(TASK).toString(),
+                        "shop-2",
+                        null,
+                        null,
+                        org.fuin.porelo.wire.LimitFactors.DEFAULT)
+                .writeTo(durable.resolve("sidecar.json"));
         RunPlace.atPullRequest(
                         org.fuin.porelo.gate.review.TaskParts.anothersWork(
                                 java.util.List.of(
@@ -82,5 +111,31 @@ class BeginRunTest {
                 "org.fuin.porelo.Tasks1.UnknownForge",
                 "the contract's own refusal");
         assertThat(runs.of(TASK)).as("no run").isEmpty();
+    }
+
+    @Test
+    void aPullRequestWithoutItsTasksProjectIdentityIsRefusedTyped() throws Exception {
+        final PoreloContext context = context();
+        RunPlace.atPullRequest(
+                        org.fuin.porelo.gate.review.TaskParts.anothersWork(
+                                java.util.List.of(org.fuin.porelo.gate.review.Right.REPLY)),
+                        "shop-2",
+                        "https://review.stub.invalid/uc/shop/pull/7")
+                .writeTo(Files.createDirectories(context.paths().tasks().containerState(TASK)));
+        final HeldRuns runs = new HeldRuns();
+        final ReviewParts parts = ReviewParts.of(context, runs);
+        assertThatThrownBy(() -> parts.begun(TASK))
+                .as("missing project metadata cannot escape as an untyped exception")
+                .isInstanceOfSatisfying(
+                        VarlinkException.class,
+                        ex -> {
+                            assertThat(ex.getErrorName())
+                                    .as("the contract's refusal")
+                                    .isEqualTo("org.fuin.porelo.Tasks1.PlaceUnreadable");
+                            assertThat(ex.getParameters())
+                                    .as("the missing project is named")
+                                    .containsEntry("reason", "NotInProject");
+                        });
+        assertThat(runs.of(TASK)).as("no run without its project's instance").isEmpty();
     }
 }

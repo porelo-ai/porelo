@@ -1,10 +1,12 @@
 package org.fuin.porelo.agent.impl.stub;
 
 import org.fuin.porelo.agent.api.Agent;
+import org.fuin.porelo.agent.api.AgentContracts;
 import org.fuin.porelo.agent.api.AgentDefinition;
 import org.fuin.porelo.agent.api.AgentDefinitionReader;
 import org.fuin.porelo.agent.api.AgentException;
 import org.fuin.porelo.agent.api.AgentMain;
+import org.fuin.porelo.wire.adapter.AdapterDescription;
 
 /**
  * The agent the acceptance suite drives.
@@ -20,10 +22,8 @@ import org.fuin.porelo.agent.api.AgentMain;
  * cannot tell you is whether a real CLI honors a socket or stays inside its declared domains - that
  * belongs to the agent's own repository.
  *
- * <p>One override, and only the one every agent with a login has: where its login leaves the
- * credential. The agent API reads that in code, not data. Everything else is {@code stub.yaml},
- * which is the point: if this agent needed behavior Porelo could not express as data, the suite
- * would be testing the exception rather than the rule.
+ * <p>The adapter names its functions explicitly. Behaviors expressible as data call the agent API's
+ * helpers with {@code stub.yaml}; the login extractor and output readers are implemented here.
  */
 public final class StubAgent implements Agent {
 
@@ -104,6 +104,56 @@ public final class StubAgent implements Agent {
         } catch (java.io.IOException ex) {
             throw new AgentException("cannot read which binary runs: " + ex.getMessage(), ex);
         }
+    }
+
+    @Override
+    public AdapterDescription describe() {
+        return AdapterDescription.of(
+                definition.name(),
+                java.util.List.of(),
+                AdapterDescription.Service.of(
+                        AgentContracts.AGENT,
+                        java.util.List.of("api-key", "oauth"),
+                        "definition",
+                        "build-command",
+                        "extract-credential",
+                        "find",
+                        "container-setup",
+                        "format-log",
+                        "ended",
+                        "tool-events",
+                        "image-layer",
+                        "headless"));
+    }
+
+    @Override
+    public java.util.List<String> headlessCommand(org.fuin.porelo.agent.api.RunRequest request) {
+        return org.fuin.porelo.agent.api.HeadlessCommandBuilder.build(definition, request);
+    }
+
+    @Override
+    public org.fuin.porelo.agent.api.ContainerSetup containerSetup() {
+        return org.fuin.porelo.agent.api.ContainerSetup.none();
+    }
+
+    @Override
+    public org.fuin.porelo.agent.api.LogFormatter logFormatter() {
+        return org.fuin.porelo.agent.api.LogFormatter.plain();
+    }
+
+    @Override
+    public java.util.List<org.fuin.porelo.agent.api.ToolEvent> toolEvents(String line) {
+        return java.util.List.of();
+    }
+
+    @Override
+    public org.fuin.porelo.agent.api.ImageLayer imageLayer() {
+        return definition.imageLayer();
+    }
+
+    @Override
+    public org.fuin.porelo.agent.api.HeadlessFlags headless() {
+        return definition.headless();
     }
 
     @Override

@@ -12,6 +12,7 @@ import org.fuin.porelo.ecosystem.api.File;
 import org.fuin.porelo.ecosystem.api.Finding;
 import org.fuin.porelo.ecosystem.api.InstalledEcosystem;
 import org.fuin.porelo.ecosystem.api.InstalledEcosystems;
+import org.fuin.porelo.ecosystem.api.Offers;
 import org.fuin.porelo.ecosystem.api.Repository;
 
 /** Asks an installed build-tool plugin what it recognizes; a test answers without a socket. */
@@ -69,7 +70,7 @@ public interface EcosystemDetector {
             try (var installed =
                     InstalledEcosystem.forResolve(
                             plugin.executable(), temporary, proxies, limits)) {
-                return installed.resolve(checkout, home, detected);
+                return Optional.of(installed.resolve(checkout, home, detected));
             } finally {
                 Files.deleteIfExists(temporary);
             }
@@ -134,6 +135,64 @@ public interface EcosystemDetector {
         final Path temporary = Files.createTempDirectory("porelo-configure-");
         try (var installed = new InstalledEcosystem(plugin.executable(), temporary, limits)) {
             return installed.configure(repositories, extension);
+        } finally {
+            Files.deleteIfExists(temporary);
+        }
+    }
+
+    /**
+     * Asks one plugin the credentials its tool's settings hold, starting it itself, whatever
+     * detector asks; only one whose describe names {@code offered-credentials} is asked.
+     *
+     * @param plugin The plugin.
+     * @param checkout The directory.
+     * @param home The person's home.
+     * @param limits The factors the plugin is started under.
+     * @return The offers and what was left out.
+     * @throws IOException When it cannot be asked.
+     * @throws org.fuin.porelo.ecosystem.api.EcosystemRefused When it refuses.
+     * @throws org.fuin.porelo.ecosystem.api.EcosystemException When it fails.
+     */
+    default Offers offeredCredentials(
+            final InstalledEcosystems.Description plugin,
+            final Path checkout,
+            final Path home,
+            final org.fuin.porelo.wire.LimitFactors limits)
+            throws IOException {
+        final Path temporary = Files.createTempDirectory("porelo-offers-");
+        try (var installed = new InstalledEcosystem(plugin.executable(), temporary, limits)) {
+            return installed.offeredCredentials(checkout, home);
+        } finally {
+            Files.deleteIfExists(temporary);
+        }
+    }
+
+    /**
+     * Asks one plugin the plain secret of an offer the person confirmed, starting it itself. The
+     * caller writes it to the vault at once.
+     *
+     * @param plugin The plugin.
+     * @param checkout The directory.
+     * @param home The person's home.
+     * @param id The offer's id.
+     * @param limits The factors the plugin is started under.
+     * @return The secret alone.
+     * @throws IOException When it cannot be asked.
+     * @throws org.fuin.porelo.ecosystem.api.OfferGone When the id is gone, typed, or has no plain
+     *     secret.
+     * @throws org.fuin.porelo.ecosystem.api.EcosystemRefused When it refuses.
+     * @throws org.fuin.porelo.ecosystem.api.EcosystemException When it fails.
+     */
+    default String offeredSecret(
+            final InstalledEcosystems.Description plugin,
+            final Path checkout,
+            final Path home,
+            final String id,
+            final org.fuin.porelo.wire.LimitFactors limits)
+            throws IOException {
+        final Path temporary = Files.createTempDirectory("porelo-offer-");
+        try (var installed = new InstalledEcosystem(plugin.executable(), temporary, limits)) {
+            return installed.offeredSecret(checkout, home, id);
         } finally {
             Files.deleteIfExists(temporary);
         }

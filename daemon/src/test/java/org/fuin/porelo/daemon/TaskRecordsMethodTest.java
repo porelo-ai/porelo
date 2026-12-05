@@ -92,6 +92,87 @@ class TaskRecordsMethodTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void aStoredRecordThatStillCarriesWriteAsRoleAndReadsIsAnsweredWithoutThem(
+            @TempDir final Path dir) throws Exception {
+        final XdgPaths xdg =
+                XdgPaths.of(
+                        name ->
+                                switch (name) {
+                                    case "XDG_STATE_HOME" -> dir.resolve("state").toString();
+                                    case "XDG_DATA_HOME" -> dir.resolve("data").toString();
+                                    case "XDG_CONFIG_HOME" -> dir.resolve("config").toString();
+                                    case "XDG_RUNTIME_DIR" -> dir.resolve("run").toString();
+                                    default -> null;
+                                },
+                        dir);
+        final var context =
+                new PoreloContext(
+                        new FakeCommandRunner(),
+                        new PoreloPaths(xdg, dir.resolve("bin")),
+                        args -> 0);
+        final String task = "porelo-uc-older";
+        final TaskWorkRecords records = new TaskWorkRecords(context);
+        records.started(
+                task,
+                "uc",
+                "older",
+                new TaskWorkList(java.util.List.of(new TaskWork("ISSUE-2", "Implementing"))),
+                "worker-one",
+                null,
+                "agent");
+        final Path file = context.paths().tasks().workRecord(task);
+        final Map<String, Object> stored =
+                new java.util.LinkedHashMap<>(
+                        (Map<String, Object>)
+                                Json.parseExact(
+                                        java.nio.file.Files.readString(
+                                                file, java.nio.charset.StandardCharsets.UTF_8)));
+        stored.put("writeAs", "author");
+        stored.put("role", "reviewer");
+        stored.put("reads", java.util.List.of("shop-1"));
+        java.nio.file.Files.writeString(
+                file, Json.write(stored), java.nio.charset.StandardCharsets.UTF_8);
+        final String gone = "writeAs, role and reads are not answered";
+
+        final var answered = records.since("uc", Instant.parse("2026-01-01T00:00:00Z"));
+        assertThat(answered).as("the stored record is answered").hasSize(1);
+        assertThat(answered.get(0))
+                .as(gone)
+                .doesNotContainKeys("writeAs", "role", "reads")
+                .containsEntry("task", task);
+        assertThat(records.record("uc", task, (String) stored.get("startedAt")))
+                .as("the record RecordCalls reads")
+                .hasValueSatisfying(
+                        record ->
+                                assertThat(record)
+                                        .as(gone)
+                                        .doesNotContainKeys("writeAs", "role", "reads")
+                                        .containsEntry("task", task));
+
+        try (VarlinkServer server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
+            Thread.ofVirtual().start(server);
+            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+                final var reply =
+                        client.call(
+                                PoreloDaemon.INTERFACE + ".Records",
+                                Map.of("project", "uc", "since", "2026-01-01T00:00:00Z"));
+                assertThat((java.util.List<Map<String, Object>>) reply.get("records"))
+                        .as("the daemon's Records answer")
+                        .singleElement()
+                        .satisfies(
+                                record ->
+                                        assertThat(record)
+                                                .as(gone)
+                                                .doesNotContainKeys("writeAs", "role", "reads"));
+            }
+        }
+        assertThat(java.nio.file.Files.readString(file))
+                .as("the stored file is left as it was")
+                .contains("writeAs");
+    }
+
+    @Test
     void aLaterPageOfRecordsReadsNoRecordFileAndAReadingGoneIsReadAgain() throws Exception {
         // Each page of a project's records read and parsed every record file of it again.
         final java.util.concurrent.atomic.AtomicReference<Instant> now =

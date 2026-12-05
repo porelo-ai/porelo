@@ -94,8 +94,7 @@ final class McpMethods {
                     // comments reach a run is its choice.
                     "HeldItems",
                     "DecideItem",
-                    "Forges",
-                    "ForgeSet",
+                    "Adapters",
                     // What any task reported back, for whoever started it: never another agent's
                     // prompt.
                     "Reports");

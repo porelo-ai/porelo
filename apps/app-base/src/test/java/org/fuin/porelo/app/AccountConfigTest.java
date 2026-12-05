@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.io.StringReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -67,6 +68,38 @@ class AccountConfigTest {
         assertThat(config.cardDays()).as("left out, today's value").isEqualTo(30);
         assertThat(config.renewNoticeDays()).isEqualTo(7);
         assertThat(config.askedAboutDays()).isEqualTo(7);
+    }
+
+    @Test
+    void aSignInClientIsNamedByTheInstancesAddress() {
+        final AccountConfig config =
+                read(
+                        """
+                        sign_in:
+                          clients:
+                            "https://Forge.Example:3000/": registered-client
+                        """);
+
+        assertThat(config.signInClients())
+                .as("by the address as an instance is written, one form")
+                .containsExactly(Map.entry("https://forge.example:3000/", "registered-client"));
+        assertThat(AccountConfig.DEFAULT.signInClients()).as("none by default").isEmpty();
+    }
+
+    @Test
+    void aSignInClientThatIsNoClientOrNamesNoInstanceIsRefusedByItsKey() {
+        assertThatThrownBy(() -> read("sign_in:\n  clients:\n    forge.example: id\n"))
+                .as("an address without a scheme")
+                .hasMessageContaining("sign_in.clients names 'forge.example'");
+        assertThatThrownBy(
+                        () ->
+                                read(
+                                        "sign_in:\n  clients:\n    \"https://forge.example/\": two words\n"))
+                .as("a client id with a space")
+                .hasMessageContaining("sign_in.clients.https://forge.example/ is a client id");
+        assertThatThrownBy(() -> read("sign_in:\n  secret: x\n"))
+                .as("no setting but clients")
+                .hasMessageContaining("sign_in.secret");
     }
 
     @Test

@@ -114,7 +114,6 @@ class TaskShowMethodsTest {
                                 org.fuin.porelo.gate.review.TaskParts.Workspace.OWN,
                                 List.of(),
                                 true,
-                                org.fuin.porelo.gate.review.TaskParts.Account.AUTHOR,
                                 java.util.Set.of(
                                         org.fuin.porelo.gate.review.Right.PUSH,
                                         org.fuin.porelo.gate.review.Right.REPLY),

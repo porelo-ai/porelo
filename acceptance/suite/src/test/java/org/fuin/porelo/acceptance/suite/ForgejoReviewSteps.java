@@ -11,7 +11,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
-import org.fuin.porelo.acceptance.PoreloSteps;
 import org.fuin.porelo.acceptance.World;
 import org.fuin.porelo.machines.Ssh;
 import org.jspecify.annotations.Nullable;
@@ -27,8 +26,6 @@ public final class ForgejoReviewSteps {
 
     private final PullRequestReviewSteps review;
 
-    private final PoreloSteps credentials;
-
     private @Nullable ForgejoScratch forgejo;
 
     private @Nullable String certificateReceipt;
@@ -38,12 +35,10 @@ public final class ForgejoReviewSteps {
      *
      * @param world The scenario's world.
      * @param review The steps that run, hold and release at a pull request.
-     * @param credentials The shared steps that put credentials in the scenario's vault.
      */
-    public ForgejoReviewSteps(World world, PullRequestReviewSteps review, PoreloSteps credentials) {
+    public ForgejoReviewSteps(World world, PullRequestReviewSteps review) {
         this.world = world;
         this.review = review;
-        this.credentials = credentials;
     }
 
     /**
@@ -59,19 +54,23 @@ public final class ForgejoReviewSteps {
                 new ForgejoScratch(identity, Files.createTempDirectory(target, "forgejo-scratch-"));
     }
 
-    /** Stores the token under the same host name the pull request reference uses. */
+    /** Declares the token as the person's credential of the instance for review and for git. */
     @Given("the Forgejo test token is the credential of the test instance")
     public void theTokenIsTheInstancesCredential() throws IOException {
         final ForgejoScratch.Identity identity = ForgejoScratch.Identity.of(System::getenv);
-        credentials.theVaultHolds(
-                "PORELO_FORGEJO_TEST_TOKEN", "git.token." + identity.origin().getHost(), "api-key");
+        final String instance =
+                identity.origin().getScheme() + "://" + identity.origin().getRawAuthority() + "/";
+        review.theCredentialsHold(
+                "PORELO_FORGEJO_TEST_TOKEN", "forgejo-review", "forgejo@" + instance, "token");
+        review.theCredentialsHold(
+                "PORELO_FORGEJO_TEST_TOKEN", "forgejo-git", "git@" + instance, "token");
     }
 
-    /** Registers the installed adapter for the URL's host, which also names its credential. */
+    /** Checks the installed adapter and records the exact review origin for the project. */
     @Given("the installed forge adapter {string} reads the Forgejo test instance")
     public void theAdapterReads(String adapter) throws IOException {
         final ForgejoScratch.Identity identity = ForgejoScratch.Identity.of(System::getenv);
-        review.theAdapterReads(adapter, identity.origin().getHost());
+        review.theAdapterReads(adapter, identity.origin().toString());
     }
 
     /** Appends the public CA through SSH and records cleanup before the remote mutation. */
@@ -194,7 +193,8 @@ public final class ForgejoReviewSteps {
      * @throws IOException If Forgejo cannot be reached.
      */
     @Given(
-            "in its next run the stub agent comments on its line at the pull request on Forgejo: {string}")
+            "in its next run the stub agent comments on its line at the pull request on Forgejo:"
+                    + " {string}")
     public void theStubComments(String text) throws IOException {
         final ForgejoScratch scratch = forgejo();
         scratch.commitToHead(
@@ -218,15 +218,14 @@ public final class ForgejoReviewSteps {
      * Runs a task at the pull request on Forgejo with the stub agent.
      *
      * @param task The task's name.
-     * @param account The account its items are written as, {@code author} or {@code review}.
      * @param rights The rights it names, separated by commas.
      * @throws IOException If the machine cannot be reached.
      */
     @When(
-            "the task {string} is run by the stub agent as {word} with the rights {string} at the"
+            "the task {string} is run by the stub agent with the rights {string} at the"
                     + " pull request on Forgejo")
-    public void aRun(String task, String account, String rights) throws IOException {
-        review.aRun(task, account, rights, forgejo().url());
+    public void aRun(String task, String rights) throws IOException {
+        review.aRun(task, rights, forgejo().url());
     }
 
     /**

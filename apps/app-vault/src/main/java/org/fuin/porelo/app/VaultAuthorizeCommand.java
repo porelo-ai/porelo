@@ -88,25 +88,7 @@ public class VaultAuthorizeCommand implements Callable<Integer>, PoreloFactory.C
         }
         try {
             final VaultAuthorizing.Shown started = grant.start();
-            out.println("open      " + started.link());
-            if (!started.code().isEmpty()) {
-                out.println("code      " + started.userCode());
-            }
-            if (started.port() > 0) {
-                // The answer comes back to this machine's loopback; from elsewhere, the port has to
-                // follow.
-                out.println(
-                        "from elsewhere, forward the answer's port first:  ssh -L "
-                                + started.port()
-                                + ":127.0.0.1:"
-                                + started.port()
-                                + " <this machine>");
-            }
-            out.println(
-                    "waiting   up to "
-                            + started.expiresIn().toMinutes()
-                            + " minutes for a decision");
-            out.flush();
+            VaultAuthorizing.show(started, out);
             final DeviceGrant.Outcome outcome = grant.await();
             switch (outcome.state()) {
                 case "granted" -> {

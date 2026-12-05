@@ -121,7 +121,7 @@ public class DoctorCommand implements Callable<Integer>, PoreloFactory.ContextAw
         return MachineReadiness.holds(root);
     }
 
-    static Probe forges(final ForgeInstanceFile forges) {
+    static Probe forges(final java.util.List<ForgeAdapters.Described> forges) {
         return MachineReadiness.forges(forges);
     }
 

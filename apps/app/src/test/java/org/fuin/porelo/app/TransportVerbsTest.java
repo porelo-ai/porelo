@@ -128,7 +128,9 @@ class TransportVerbsTest {
         // Harm: message delivery bypasses the fence or maps another task's host services.
         final FakeCommandRunner runner =
                 new TransportTestRunner()
-                        .answering("describe", "{\"scheme\":\"room\"}")
+                        .answering(
+                                "describe",
+                                "{" + TransportFixture.SERVICES + "\"scheme\":\"room\"}")
                         .answering(" send ", "{}");
         final PoreloContext context = context(runner);
         lifecycle(context);
@@ -171,7 +173,11 @@ class TransportVerbsTest {
         // polling.
         final FakeCommandRunner runner =
                 new TransportTestRunner()
-                        .answering("describe", "{\"scheme\":\"room\",\"poll\":true}");
+                        .answering(
+                                "describe",
+                                "{"
+                                        + TransportFixture.SERVICES
+                                        + "\"scheme\":\"room\",\"poll\":true}");
         final PoreloContext context = context(runner);
         lifecycle(context);
         final Mailbox mailbox = new Mailbox(dir.resolve("mailbox"));
@@ -232,7 +238,9 @@ class TransportVerbsTest {
         final TransportLifecycle lifecycle = lifecycle(context);
         final String adapter =
                 dir.resolve("adapters").resolve(TransportDirectory.PREFIX + "room").toString();
-        runner.answering("describe", "{\"scheme\":\"room\",\"lifecycle\":[\"join\"]}");
+        runner.answering(
+                "describe",
+                "{" + TransportFixture.SERVICES + "\"scheme\":\"room\",\"lifecycle\":[\"join\"]}");
         runner.answering(" join ", "{}");
         remember(context, "p", List.of("127.0.0.1:8008"));
         register(context, "guarded");
@@ -275,7 +283,9 @@ class TransportVerbsTest {
                         transports,
                         dir.resolve("host"),
                         name -> Path.of("/usr/bin", name));
-        runner.answering("describe", "{\"scheme\":\"room\",\"lifecycle\":[\"join\"]}");
+        runner.answering(
+                "describe",
+                "{" + TransportFixture.SERVICES + "\"scheme\":\"room\",\"lifecycle\":[\"join\"]}");
         runner.answering(" join ", "{}");
         remember(context, "p", List.of("127.0.0.1:8008", "192.0.2.10"));
         remember(context, "other", List.of("127.0.0.1:8009", "192.0.2.20"));
@@ -371,11 +381,43 @@ class TransportVerbsTest {
     }
 
     @Test
+    void aRefusedDescriptionStopsCleanupAsARefusalNamingItAndKeepsTheConversation()
+            throws Exception {
+        // Harm: the refusal of an unreadable description escaped cleanup as a bare exception, and
+        // cleanup neither named the program nor went on with the other items.
+        final FakeCommandRunner runner =
+                new FakeCommandRunner()
+                        .answering(
+                                "describe",
+                                ("{" + TransportFixture.SERVICES + "\"lifecycle\":[\"clear\"]}")
+                                        .replace("\"version\":1", "\"version\":2"))
+                        .answering(" clear", "{}");
+        final PoreloContext context = context(runner);
+        final TransportLifecycle lifecycle = lifecycle(context);
+        remember(context, "p", List.of("127.0.0.1:8008"));
+
+        assertThatThrownBy(() -> lifecycle.clear("room", "p", Map.of()))
+                .isInstanceOfSatisfying(
+                        TransportLifecycle.Refused.class,
+                        refused ->
+                                assertThat(refused.getMessage())
+                                        .contains("room")
+                                        .contains("refused")
+                                        .contains("porelo-message-transport-room"));
+        assertThat(context.paths().xdg().state().resolve("transport/room/p.json")).exists();
+        assertThat(runner.invocations())
+                .as("clear itself was never run")
+                .noneMatch(command -> command.describe().contains(" clear"));
+    }
+
+    @Test
     void accountCleanupRetainsSetupReachesWhileProjectCleanupRemovesTheirFiles() throws Exception {
         // Harm: account cleanup loses its mapped homeserver after the last project is cleared.
         final FakeCommandRunner runner =
                 new FakeCommandRunner()
-                        .answering("describe", "{\"lifecycle\":[\"clear\"]}")
+                        .answering(
+                                "describe",
+                                "{" + TransportFixture.SERVICES + "\"lifecycle\":[\"clear\"]}")
                         .answering(" clear", "{}");
         final PoreloContext context = context(runner);
         final TransportLifecycle lifecycle = lifecycle(context);
@@ -427,7 +469,9 @@ class TransportVerbsTest {
                         new TransportDirectory(List.of(adapters)),
                         dir.resolve("host"),
                         name -> Path.of("/usr/bin", name));
-        runner.answering("describe", "{\"scheme\":\"room\",\"lifecycle\":[\"join\"]}");
+        runner.answering(
+                "describe",
+                "{" + TransportFixture.SERVICES + "\"scheme\":\"room\",\"lifecycle\":[\"join\"]}");
         runner.answering(" join ", "{}");
         remember(context, "p", List.of("/run/porelo-matrix/client.sock", "192.0.2.10"));
         register(context, "guarded");

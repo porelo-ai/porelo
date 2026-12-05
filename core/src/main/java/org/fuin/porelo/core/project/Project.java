@@ -44,6 +44,10 @@ package org.fuin.porelo.core.project;
  *     which Porelo passes on and never reads; empty when it keeps none.
  * @param secrets What a start does about a credential found in the workspace: {@value
  *     #SECRETS_WARN}, the default, says it and goes on; {@value #SECRETS_REFUSE} ends the start.
+ * @param git The instance its repositories are fetched and pushed at, or {@code null} for the one
+ *     whose adapter hosts git at their upstream.
+ * @param reviews The instance its pull requests are reviewed at, or {@code null} for the one whose
+ *     adapter hosts git at their upstream.
  */
 public record Project(
         String name,
@@ -70,7 +74,94 @@ public record Project(
         @org.jspecify.annotations.Nullable String shortName,
         java.util.List<ToolRepository> toolRepositories,
         java.util.Map<String, java.util.Map<String, Object>> extensions,
-        String secrets) {
+        String secrets,
+        @org.jspecify.annotations.Nullable ServiceInstance git,
+        @org.jspecify.annotations.Nullable ServiceInstance reviews) {
+
+    /**
+     * Constructor for a project that names no instance for git or reviews.
+     *
+     * @param name Short name.
+     * @param description Human-readable description.
+     * @param securityClass Trust level.
+     * @param baseImage Base image.
+     * @param imageSnippet Extra build lines, or {@code null}.
+     * @param upstream Where approved work goes, or {@code null}.
+     * @param limits What a task may consume.
+     * @param egress What the project's own tooling may reach.
+     * @param packageSources Where apt fetches from, or {@code null} for the default.
+     * @param mail The peers its tasks may address.
+     * @param repositories The work repositories it names.
+     * @param credentials Vault entries every task holds, by the destination each is for.
+     * @param builds Where its builds are read, or {@code null}.
+     * @param imageVariant The repository whose own image this is, or {@code null}.
+     * @param parameters What a start may be given.
+     * @param nickname The name its own repository's agent goes by, or {@code null}.
+     * @param branch How a task's branch at its forge is named, or {@code null}.
+     * @param review Whether a merge in its own repository needs approval.
+     * @param imageEnv Variables its own image sets.
+     * @param baseBranch Starting branch, or {@code null}.
+     * @param providers The model each provider's tasks run on, by provider.
+     * @param shortName Optional container spelling, or {@code null}.
+     * @param toolRepositories The repositories its build tools reach.
+     * @param extensions The block the file keeps for each ecosystem adapter.
+     * @param secrets What a start does about a credential found in the workspace.
+     */
+    public Project(
+            String name,
+            String description,
+            SecurityClass securityClass,
+            String baseImage,
+            @org.jspecify.annotations.Nullable String imageSnippet,
+            @org.jspecify.annotations.Nullable String upstream,
+            Limits limits,
+            Egress egress,
+            java.util.@org.jspecify.annotations.Nullable List<String> packageSources,
+            Mail mail,
+            java.util.List<Repository> repositories,
+            java.util.Map<String, String> credentials,
+            @org.jspecify.annotations.Nullable Builds builds,
+            @org.jspecify.annotations.Nullable String imageVariant,
+            Parameters parameters,
+            @org.jspecify.annotations.Nullable String nickname,
+            @org.jspecify.annotations.Nullable BranchScheme branch,
+            String review,
+            java.util.Map<String, String> imageEnv,
+            @org.jspecify.annotations.Nullable String baseBranch,
+            java.util.Map<String, ModelDefault> providers,
+            @org.jspecify.annotations.Nullable String shortName,
+            java.util.List<ToolRepository> toolRepositories,
+            java.util.Map<String, java.util.Map<String, Object>> extensions,
+            String secrets) {
+        this(
+                name,
+                description,
+                securityClass,
+                baseImage,
+                imageSnippet,
+                upstream,
+                limits,
+                egress,
+                packageSources,
+                mail,
+                repositories,
+                credentials,
+                builds,
+                imageVariant,
+                parameters,
+                nickname,
+                branch,
+                review,
+                imageEnv,
+                baseBranch,
+                providers,
+                shortName,
+                toolRepositories,
+                extensions,
+                secrets,
+                null,
+                null);
+    }
 
     /** A credential found in the workspace is said, and the start goes on. */
     public static final String SECRETS_WARN = "warn";
@@ -431,7 +522,7 @@ public record Project(
     }
 
     /**
-     * Constructor for a project that says nothing of a review: one is required.
+     * Constructor for a project that says nothing of a review: one is optional.
      *
      * @param name Short name.
      * @param description Human-readable description.
@@ -487,7 +578,7 @@ public record Project(
                 parameters,
                 nickname,
                 branch,
-                Repository.REVIEW_REQUIRED);
+                Repository.REVIEW_OPTIONAL);
     }
 
     /**
@@ -1334,7 +1425,9 @@ public record Project(
                 shortName,
                 toolRepositories,
                 extensions,
-                secrets);
+                secrets,
+                git,
+                reviews);
     }
 
     /**
@@ -1369,7 +1462,9 @@ public record Project(
                 shortName,
                 toolRepositories,
                 extensions,
-                secrets);
+                secrets,
+                git,
+                reviews);
     }
 
     /**
@@ -1404,7 +1499,9 @@ public record Project(
                 shortName,
                 toolRepositories,
                 extensions,
-                secrets);
+                secrets,
+                git,
+                reviews);
     }
 
     /**
@@ -1552,6 +1649,8 @@ public record Project(
                 shortName,
                 toolRepositories,
                 extensions,
-                secrets);
+                secrets,
+                git,
+                reviews);
     }
 }

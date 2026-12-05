@@ -53,13 +53,15 @@ class EcosystemsMethodTest {
         }
 
         @Override
-        public String ecosystem() {
-            return "maven";
-        }
-
-        @Override
-        public String version() {
-            return "1.4.0";
+        public org.fuin.porelo.wire.adapter.AdapterDescription describe() {
+            return org.fuin.porelo.wire.adapter.AdapterDescription.of(
+                    "maven",
+                    List.of(),
+                    org.fuin.porelo.wire.adapter.AdapterDescription.Service.of(
+                            org.fuin.porelo.ecosystem.api.EcosystemContracts.BUILD_TOOL,
+                            List.of("basic", "header"),
+                            "detect",
+                            "configure"));
         }
 
         @Override
@@ -130,7 +132,7 @@ class EcosystemsMethodTest {
     }
 
     @Test
-    void listsTheInstalledPluginsWithTheirVersions() throws Exception {
+    void listsTheInstalledPluginsWithTheirServices() throws Exception {
         serving(
                 client -> {
                     final var reply = client.call(PoreloDaemon.INTERFACE + ".Ecosystems", Map.of());
@@ -141,12 +143,21 @@ class EcosystemsMethodTest {
                                     org.assertj.core.api.InstanceOfAssertFactories.map(
                                             String.class, Object.class))
                             .containsEntry("name", "maven")
-                            .containsEntry("version", "1.4.0")
+                            .containsEntry("adapter", "maven")
                             .containsEntry(
-                                    "protocolVersion",
-                                    Long.valueOf(
-                                            org.fuin.porelo.ecosystem.api.EcosystemProtocol
-                                                    .VERSION))
+                                    "services",
+                                    List.of(
+                                            Map.of(
+                                                    "name",
+                                                    "build-tool",
+                                                    "contract",
+                                                    "Ecosystem",
+                                                    "version",
+                                                    Long.valueOf(4),
+                                                    "functions",
+                                                    List.of("detect", "configure"),
+                                                    "credentialKinds",
+                                                    List.of("basic", "header"))))
                             .doesNotContainKey("refusal");
                     assertThat(reply).as("no checkout, nothing asked").doesNotContainKey("placing");
                 });

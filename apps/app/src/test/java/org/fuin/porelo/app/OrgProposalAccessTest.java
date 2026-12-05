@@ -81,7 +81,8 @@ class OrgProposalAccessTest {
             Files.createDirectories(declarations.getParent());
             Files.writeString(
                     declarations,
-                    "credentials:\n  - match: https://forge.example.org/acme/\n    kind: token\n    source: env\n    env: GIT_TRACE\n");
+                    TestCredentials.yaml(
+                            "https://forge.example.org/acme/", "token", "env", "GIT_TRACE"));
             try (var lease =
                     OrganizationAccess.lent(machine, "")
                             .lend("https://forge.example.org/acme/organization.git")) {
@@ -266,9 +267,8 @@ class OrgProposalAccessTest {
         Files.createDirectories(declarations.getParent());
         Files.writeString(
                 declarations,
-                "credentials:\n  - match: https://forge.example.org/acme/\n    kind: token\n    source: file\n    file: "
-                        + file
-                        + "\n");
+                TestCredentials.yaml(
+                        "https://forge.example.org/acme/", "token", "file", String.valueOf(file)));
         return machine;
     }
 
@@ -289,9 +289,11 @@ class OrgProposalAccessTest {
             Files.createDirectories(declarations.getParent());
             Files.writeString(
                     declarations,
-                    "credentials:\n  - match: https://forge.example.org/acme/\n    kind: token\n    source: file\n    file: "
-                            + file
-                            + "\n");
+                    TestCredentials.yaml(
+                            "https://forge.example.org/acme/",
+                            "token",
+                            "file",
+                            String.valueOf(file)));
             try (var lease =
                     OrganizationAccess.lent(machine, "")
                             .lend("https://forge.example.org/acme/organization.git")) {
@@ -314,9 +316,7 @@ class OrgProposalAccessTest {
         Files.createDirectories(declarations.getParent());
         Files.writeString(
                 declarations,
-                "credentials:\n  - match: https://forge.example.org/acme/\n    kind: token\n    source: env\n    env: "
-                        + variable
-                        + "\n");
+                TestCredentials.yaml("https://forge.example.org/acme/", "token", "env", variable));
         return machine;
     }
 
@@ -331,7 +331,8 @@ class OrgProposalAccessTest {
         Files.createDirectories(declarations.getParent());
         Files.writeString(
                 declarations,
-                "credentials:\n  - match: https://forge.example.org/acme/\n    kind: token\n    source: env\n    env: FORGE_TOKEN\n");
+                TestCredentials.yaml(
+                        "https://forge.example.org/acme/", "token", "env", "FORGE_TOKEN"));
         return machine;
     }
 }

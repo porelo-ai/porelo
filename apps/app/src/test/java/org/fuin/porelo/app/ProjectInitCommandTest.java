@@ -290,7 +290,8 @@ class ProjectInitCommandTest {
         assertThat((List<Object>) answer.get("notes"))
                 .as("a plugin built before the lookup cannot say, which is never nothing found")
                 .containsExactly(
-                        "healthy could not look up what it read: it cannot say; what it read"
+                        "healthy could not look up what it read: the program healthy does not serve the"
+                                + " function resolve; what it read"
                                 + " stands");
     }
 
@@ -403,13 +404,7 @@ class ProjectInitCommandTest {
         var answer = answer(checkout);
         assertThat(answer.toString())
                 .as("all plugin outcomes remain visible without the password")
-                .contains(
-                        "recognized",
-                        "Unreadable",
-                        "NotRecognized",
-                        "broken",
-                        "private",
-                        "vault put")
+                .contains("recognized", "Unreadable", "NotRecognized", "broken")
                 .doesNotContain("password-fixture");
         assertThat(answer.get("draft").toString())
                 .as("the recognized plugin contributes its host")
@@ -426,6 +421,7 @@ class ProjectInitCommandTest {
 
     final List<List<String>> ran = new java.util.ArrayList<>();
     final List<String> asked = new java.util.ArrayList<>();
+    final java.util.ArrayDeque<String> answers = new java.util.ArrayDeque<>();
     final StringWriter commandSaid = new StringWriter();
 
     @org.junit.jupiter.api.AfterEach
@@ -485,7 +481,7 @@ class ProjectInitCommandTest {
         init.asker =
                 question -> {
                     asked.add(question);
-                    return answer;
+                    return answers.isEmpty() ? answer : answers.poll();
                 };
         line.setOut(new PrintWriter(said, true));
         line.setErr(new PrintWriter(said, true));
@@ -501,9 +497,9 @@ class ProjectInitCommandTest {
     }
 
     @Test
-    void aNamedCredentialAcceptedIsStoredAsVaultPutStoresItAndItsValueIsSaidNowhere()
+    void aCredentialTheSettingsOfferIsStoredWithOneConfirmationAndItsSecretIsSaidNowhere()
             throws Exception {
-        install("healthy");
+        install("offering");
         final Path checkout = checkout("https://example.org/sample.git");
         vault(true, "a");
         typing();
@@ -514,50 +510,51 @@ class ProjectInitCommandTest {
                 .isZero();
 
         assertThat(asked)
-                .as("the credential the draft names is offered once")
+                .as("one question for the one offer")
                 .singleElement()
                 .satisfies(
-                        question -> assertThat(question).contains("'private'").endsWith("[y/N]"));
-        assertThat(vaultHolds().get("private"))
-                .as("stored under its id, as vault put stores it")
+                        question ->
+                                assertThat(question)
+                                        .contains("'corp-nexus'", "https://repo.example.org/maven")
+                                        .contains("builder")
+                                        .contains(".m2/settings.xml:7 in your settings")
+                                        .endsWith("[y/N, or another id]"));
+        assertThat(said.toString())
+                .as("what the adapter left out is listed with its reason and place, no secret")
+                .contains(
+                        "not offered: 'Old Server' from the settings of offering,"
+                                + " held in .m2/settings.xml:12 in your settings:"
+                                + " 'it names no login'");
+        assertThat(context().credentialRegistry().all())
+                .singleElement()
+                .satisfies(
+                        record -> {
+                            assertThat(record.id()).isEqualTo("corp-nexus");
+                            assertThat(record.instance())
+                                    .isEqualTo(
+                                            new org.fuin.porelo.core.credential.Credential.Instance(
+                                                    "packages",
+                                                    "https://repo.example.org/",
+                                                    "maven"));
+                            assertThat(record.login()).isEqualTo("builder");
+                            assertThat(record.kind()).isEqualTo("basic");
+                        });
+        assertThat(vaultHolds().get("credential/corp-nexus"))
+                .as("the adapter's plain secret, the password alone, bound to the record")
                 .isNotNull()
                 .extracting(org.fuin.porelo.vault.VaultEntry::value)
-                .isEqualTo(TYPED);
-        assertThat(ran)
-                .as("vault put itself, run on this terminal")
-                .singleElement()
-                .satisfies(
-                        command ->
-                                assertThat(command.subList(1, command.size()))
-                                        .containsExactly("vault", "put", "private"));
-        assertThat(String.join(" ", ran.getFirst()))
-                .as("the value is on no command line")
-                .doesNotContain(TYPED);
+                .isEqualTo(FakePlugin.OFFERED_SECRET);
+        assertThat(ran).as("no command ran on the terminal: nothing was typed").isEmpty();
         assertThat(said.toString())
-                .as("the draft and every line said hold the id only")
-                .contains("private")
-                .doesNotContain(TYPED);
-        assertThat(commandSaid.toString()).as("vault put says nothing of it").doesNotContain(TYPED);
-        assertThat(Json.write(answer(checkout)))
-                .as("the answer holds the id only")
-                .contains("private")
-                .doesNotContain(TYPED);
+                .as("the secret is in no line said")
+                .doesNotContain(FakePlugin.OFFERED_SECRET);
     }
 
     @Test
-    void aDeclaredCredentialIsStoredByItsOwnStoreCommand() throws Exception {
-        install("healthy");
+    void aSecretTheToolKeepsEncryptedIsTypedAtTheTerminalByTheStoreCommand() throws Exception {
+        install("offering-typed");
         final Path checkout = checkout("https://example.org/sample.git");
         vault(true, "a");
-        new CredentialDeclarations(context())
-                .declare(
-                        new org.fuin.porelo.core.credential.Credential(
-                                "private",
-                                org.fuin.porelo.core.credential.Credential.Kind.TOKEN,
-                                "https://repo.example.org",
-                                null,
-                                "git",
-                                org.fuin.porelo.core.credential.Credential.Source.VAULT));
         typing();
 
         assertThat(initAnswering(checkout, new StringWriter(), "y")).isZero();
@@ -568,43 +565,152 @@ class ProjectInitCommandTest {
                         command ->
                                 assertThat(command.subList(1, command.size()))
                                         .containsExactly(
-                                                "vault", "put", "private", "--type", "token"));
-        assertThat(vaultHolds().get("private"))
+                                                "credentials",
+                                                "declare",
+                                                "--id",
+                                                "corp-nexus",
+                                                "--instance",
+                                                "packages@https://repo.example.org/maven",
+                                                "--holder",
+                                                "PERSON",
+                                                "--kind",
+                                                "basic",
+                                                "--account",
+                                                "builder",
+                                                "--json"));
+        assertThat(vaultHolds().get("credential/corp-nexus"))
+                .as("typed by the person, never asked of the adapter")
                 .isNotNull()
-                .extracting(org.fuin.porelo.vault.VaultEntry::type)
-                .isEqualTo("token");
+                .extracting(org.fuin.porelo.vault.VaultEntry::value)
+                .isEqualTo(TYPED);
     }
 
     @Test
-    void aDeclinedOfferStoresNothing() throws Exception {
-        install("healthy");
+    void anAddressOnlyTheCheckoutNamesIsNeverOfferedAndSaysWhy() throws Exception {
+        install("offering-checkout");
+        final Path checkout = checkout("https://example.org/sample.git");
+        vault(true, "a");
+        typing();
+        final StringWriter said = new StringWriter();
+
+        assertThat(initAnswering(checkout, said, "y")).as("%s", said).isZero();
+
+        assertThat(asked)
+                .as(
+                        "a checkout may name any address: no question, the person's secret goes nowhere")
+                .isEmpty();
+        assertThat(context().credentialRegistry().all()).isEmpty();
+        assertThat(vaultHolds()).containsOnlyKeys("a");
+        assertThat(said.toString())
+                .contains(
+                        "not offered: 'Corp Nexus' from the settings of offering-checkout,"
+                                + " held in .m2/settings.xml:7 in your settings:"
+                                + " 'only the checkout names this address'");
+        final Map<?, ?> drafted = answer(checkout);
+        assertThat((List<?>) drafted.get("credentials_offered"))
+                .as("the draft names no credential for it")
+                .isEmpty();
+        assertThat(String.valueOf(drafted.get("credentials_not_offered")))
+                .contains("only the checkout names this address");
+    }
+
+    @Test
+    void anIdThatIsNoCredentialIdIsSaidAndAskedAgain() throws Exception {
+        install("offering");
+        final Path checkout = checkout("https://example.org/sample.git");
+        vault(true, "a");
+        typing();
+        answers.addAll(List.of("My Nexus!", "Corp_Nexus", "my-nexus"));
+        final StringWriter said = new StringWriter();
+
+        assertThat(initAnswering(checkout, said, "n")).as("%s", said).isZero();
+
+        assertThat(asked).as("asked again after each id that does not fit").hasSize(3);
+        assertThat(said.toString())
+                .contains("that is no credential id: a lower-case letter, then lower-case")
+                .contains("answer y, n or an id");
+        assertThat(context().credentialRegistry().all())
+                .extracting(org.fuin.porelo.core.credential.Credential::id)
+                .containsExactly("my-nexus");
+    }
+
+    @Test
+    void anotherIdTypedForAnOfferNamesTheRecord() throws Exception {
+        install("offering");
+        final Path checkout = checkout("https://example.org/sample.git");
+        vault(true, "a");
+        typing();
+
+        assertThat(initAnswering(checkout, new StringWriter(), "my-nexus")).isZero();
+
+        assertThat(context().credentialRegistry().all())
+                .extracting(org.fuin.porelo.core.credential.Credential::id)
+                .containsExactly("my-nexus");
+    }
+
+    @Test
+    void aDeclinedOfferedCredentialIsNotStoredAndTheAnswerHoldsNoSecret() throws Exception {
+        install("offering");
         final Path checkout = checkout("https://example.org/sample.git");
         vault(true, "a");
         typing();
 
         assertThat(initAnswering(checkout, new StringWriter(), "n")).isZero();
 
-        assertThat(asked).as("offered once").hasSize(1);
-        assertThat(ran).as("nothing run").isEmpty();
-        assertThat(vaultHolds()).as("nothing stored").containsOnlyKeys("a");
+        assertThat(context().credentialRegistry().all()).isEmpty();
+        assertThat(vaultHolds()).containsOnlyKeys("a");
+        final String answered = Json.write(answer(checkout));
+        assertThat(answered)
+                .as("the answer proposes the offer and holds no secret")
+                .contains("credentials_offered", "corp-nexus", "builder")
+                .doesNotContain(FakePlugin.OFFERED_SECRET);
     }
 
     @Test
-    void aCredentialTheVaultHoldsIsNotOffered() throws Exception {
-        install("healthy");
+    void anOfferWhoseSecretIsGoneFromTheSettingsIsSaidAndNothingIsStored() throws Exception {
+        install("offering-gone");
         final Path checkout = checkout("https://example.org/sample.git");
-        vault(true, "private");
+        vault(true, "a");
         typing();
+        final StringWriter said = new StringWriter();
 
-        assertThat(initAnswering(checkout, new StringWriter(), "y")).isZero();
+        assertThat(initAnswering(checkout, said, "y")).as("said, no error: %s", said).isZero();
 
-        assertThat(asked).as("nothing to offer").isEmpty();
-        assertThat(ran).isEmpty();
+        assertThat(said.toString())
+                .contains("'corp-nexus' was not stored: its secret is no longer in your settings");
+        assertThat(context().credentialRegistry().all()).isEmpty();
+        assertThat(vaultHolds()).containsOnlyKeys("a");
+    }
+
+    @Test
+    void severalOffersOfOneServerIdAreOneCredentialEachAndTheSecretIsAskedOnce() throws Exception {
+        install("offering-shared");
+        final Path checkout = checkout("https://example.org/sample.git");
+        vault(true, "a");
+        typing();
+        final StringWriter said = new StringWriter();
+
+        assertThat(initAnswering(checkout, said, "y")).as("%s", said).isZero();
+
+        assertThat(asked).as("one confirmation for each address").hasSize(2);
+        assertThat(context().credentialRegistry().all())
+                .extracting(org.fuin.porelo.core.credential.Credential::id)
+                .as("the first keeps the server id, the repeat gets the host, none collides")
+                .containsExactlyInAnyOrder("corp-nexus", "corp-nexus-mirror-example-org");
+        assertThat(vaultHolds().get("credential/corp-nexus").value())
+                .isEqualTo(FakePlugin.OFFERED_SECRET);
+        assertThat(vaultHolds().get("credential/corp-nexus-mirror-example-org").value())
+                .as("the server's one secret, stored for each record")
+                .isEqualTo(FakePlugin.OFFERED_SECRET);
+        assertThat(Files.readAllLines(directory.resolve("secret-asked")))
+                .as("the adapter was asked for the secret of the id once")
+                .hasSize(1);
+        assertThat(said.toString()).doesNotContain(FakePlugin.OFFERED_SECRET);
     }
 
     @Test
     void aLockedVaultIsSaidAndNothingIsOffered() throws Exception {
-        install("healthy");
+        install("offering");
         final Path checkout = checkout("https://example.org/sample.git");
         vault(false, "a");
         typing();
@@ -619,7 +725,7 @@ class ProjectInitCommandTest {
 
     @Test
     void withJsonNothingIsOffered() throws Exception {
-        install("healthy");
+        install("offering");
         final Path checkout = checkout("https://example.org/sample.git");
         vault(true, "a");
         typing();
@@ -663,8 +769,23 @@ class ProjectInitCommandTest {
         }
 
         @Override
-        public String ecosystem() {
-            return name;
+        public org.fuin.porelo.wire.adapter.AdapterDescription describe() {
+            return org.fuin.porelo.wire.adapter.AdapterDescription.of(
+                    name,
+                    List.of(),
+                    org.fuin.porelo.wire.adapter.AdapterDescription.Service.of(
+                            org.fuin.porelo.ecosystem.api.EcosystemContracts.BUILD_TOOL,
+                            List.of("basic", "header"),
+                            name.equals("resolving")
+                                    ? new String[] {"detect", "configure", "resolve"}
+                                    : name.startsWith("offering")
+                                            ? new String[] {
+                                                "detect",
+                                                "configure",
+                                                "offered-credentials",
+                                                "offered-secret"
+                                            }
+                                            : new String[] {"detect", "configure"}));
         }
 
         @Override
@@ -674,6 +795,20 @@ class ProjectInitCommandTest {
                         EcosystemRefused.Reason.UNREADABLE, "settings.xml cannot be read");
             if (name.equals("unrecognized"))
                 throw new EcosystemRefused(EcosystemRefused.Reason.NOT_RECOGNIZED, "");
+            if (name.startsWith("offering"))
+                // What it offers is asked by its own function; it names no credential here.
+                return new Detection(
+                        List.of(
+                                new Finding(
+                                        Finding.Part.RULES,
+                                        "host.repo.example.org",
+                                        "yes",
+                                        "settings.xml",
+                                        1,
+                                        Finding.Origin.CHECKOUT,
+                                        false,
+                                        "")),
+                        List.of());
             try {
                 if (!Files.readString(checkout.resolve("settings.xml")).contains("<server>"))
                     throw new IllegalStateException("fixture needs server settings");
@@ -690,23 +825,75 @@ class ProjectInitCommandTest {
                                     1,
                                     Finding.Origin.CHECKOUT,
                                     false,
-                                    ""),
-                            new Finding(
-                                    Finding.Part.RULES,
-                                    "credential.private",
-                                    "",
-                                    "settings.xml",
-                                    1,
-                                    Finding.Origin.CHECKOUT,
-                                    false,
                                     "")),
                     List.of());
         }
 
+        /** The secret an offering fixture answers, in the clear as a settings file holds it. */
+        static final String OFFERED_SECRET = "adapter-secret-0123";
+
+        private org.fuin.porelo.ecosystem.api.Offer offer(
+                String id, String address, boolean typed) {
+            return new org.fuin.porelo.ecosystem.api.Offer(
+                    id,
+                    address,
+                    name.equals("offering-checkout")
+                            ? org.fuin.porelo.ecosystem.api.Offer.Named.CHECKOUT
+                            : org.fuin.porelo.ecosystem.api.Offer.Named.YOURS,
+                    org.fuin.porelo.ecosystem.api.Offer.Kind.BASIC,
+                    "builder",
+                    "",
+                    ".m2/settings.xml",
+                    7,
+                    org.fuin.porelo.ecosystem.api.Offer.Origin.YOURS,
+                    typed);
+        }
+
         @Override
-        public java.util.Optional<List<Finding>> resolve(
-                Path checkout, Path home, List<Finding> findings) {
-            if (!name.equals("resolving")) return java.util.Optional.empty();
+        public org.fuin.porelo.ecosystem.api.Offers offeredCredentials(Path checkout, Path home) {
+            final List<org.fuin.porelo.ecosystem.api.NotOffered> left =
+                    List.of(
+                            new org.fuin.porelo.ecosystem.api.NotOffered(
+                                    "Old Server",
+                                    "it names no login",
+                                    ".m2/settings.xml",
+                                    12,
+                                    org.fuin.porelo.ecosystem.api.Offer.Origin.YOURS));
+            if (name.equals("offering-shared"))
+                // One server, several repositories: its one secret serves them all.
+                return new org.fuin.porelo.ecosystem.api.Offers(
+                        List.of(
+                                offer("Corp Nexus", "https://repo.example.org/maven/", false),
+                                offer("Corp Nexus", "https://mirror.example.org/maven/", false)),
+                        left);
+            return new org.fuin.porelo.ecosystem.api.Offers(
+                    List.of(
+                            offer(
+                                    "Corp Nexus",
+                                    "https://repo.example.org/maven/",
+                                    name.equals("offering-typed"))),
+                    left);
+        }
+
+        @Override
+        public String offeredSecret(Path checkout, Path home, String id) {
+            try {
+                // Seen by a test how often a secret was asked: the plugin is a process of its own.
+                Files.writeString(
+                        home.resolve("secret-asked"),
+                        id + "\n",
+                        java.nio.file.StandardOpenOption.CREATE,
+                        java.nio.file.StandardOpenOption.APPEND);
+            } catch (java.io.IOException ex) {
+                throw new IllegalStateException(ex);
+            }
+            if (name.equals("offering-typed") || name.equals("offering-gone"))
+                throw new org.fuin.porelo.ecosystem.api.OfferGone(id);
+            return OFFERED_SECRET;
+        }
+
+        @Override
+        public List<Finding> resolve(Path checkout, Path home, List<Finding> findings) {
             try {
                 // Seen by a test that no lookup was made.
                 Files.writeString(home.resolve("looked-up"), "");
@@ -726,7 +913,7 @@ class ProjectInitCommandTest {
                             Finding.Origin.CHECKOUT,
                             false,
                             ""));
-            return java.util.Optional.of(resolved);
+            return resolved;
         }
 
         @Override

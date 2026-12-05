@@ -118,7 +118,8 @@ class HostStopSecretsCommandTest {
     }
 
     @Test
-    void aStoredBuildCredentialNamesTheProjectThatUsesIt() throws Exception {
+    void anEntryNamedLikeABuildCredentialsIdIsSaidToBeUsedByThatCredentialsInstance()
+            throws Exception {
         final String input =
                 "vault-new "
                         + b64(VAULT_PASSPHRASE)
@@ -126,6 +127,23 @@ class HostStopSecretsCommandTest {
                         + b64(KEY_SECRET)
                         + "\n";
         final CommandLine line = cli(input, false, false, List.of(), List.of());
+        // The credential a project's builds name, declared as the person's token at its instance.
+        new CredentialDeclarations(context)
+                .recordOnly(
+                        new org.fuin.porelo.core.credential.Credential(
+                                "build-reader",
+                                org.fuin.porelo.core.credential.Credential.Instance.at(
+                                        "github", "https://github.com/"),
+                                null,
+                                NeedCredentials.PERSON,
+                                null,
+                                "token",
+                                java.util.Map.of(),
+                                java.util.Map.of(),
+                                org.fuin.porelo.core.credential.Credential.Source.VAULT,
+                                null,
+                                null,
+                                false));
         OrganizationProjects.of(context)
                 .write(
                         new OrganizationProjects.Placed(
@@ -140,17 +158,20 @@ class HostStopSecretsCommandTest {
                                 List.of(),
                                 new org.fuin.porelo.core.project.Builds(
                                         "github",
-                                        "build-reader",
+                                        "https://github.com/",
                                         "",
-                                        org.fuin.porelo.core.project.Builds.FAILURE)));
+                                        org.fuin.porelo.core.project.Builds.FAILURE,
+                                        "build-reader")));
 
         assertThat(line.execute("host", "stop-secrets", "--stdin", "vault-new", "keys"))
-                .as("the stop stores the build reader's credential")
+                .as("the stop stores the plain entry")
                 .isZero();
 
         assertThat(out.toString())
-                .as("a needed credential must not be mistaken for an unused entry and removed")
-                .contains("used for  shop's build reader");
+                .as(
+                        "an entry a declared credential is named by is in use and is not offered for removal")
+                .contains("used for  https://github.com/")
+                .doesNotContain("unused");
         assertThat(err.toString()).as("a project's credential name is valid").isEmpty();
         assertThat(out.toString() + err)
                 .as("reporting a use never reports the credential")

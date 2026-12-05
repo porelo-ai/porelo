@@ -100,8 +100,8 @@ A transport configuration refusal
   A task's message is handed
   only to the task it names here; a person's words in the room reach every task of the project.
 - **A person joins** with `porelo talk join PROJECT PERSON`, which makes them an account, invites it into the
-  room and prints the login once for their client; `--into-vault ENTRY` keeps the person's access token in the vault
-  instead and prints no password but the room's id, which is how an agent joins; `--display NAME` is the name the room
+  room and prints the login once for their client; `--into-vault ID` keeps the person's access token in the vault
+  as a credential of that id instead and prints no password but the room's id, which is how an agent joins; `--display NAME` is the name the room
   shows for them, which is how others address them.
 
   `porelo talk members PROJECT` lists who joined and their

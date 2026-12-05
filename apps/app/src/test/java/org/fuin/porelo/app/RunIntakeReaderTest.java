@@ -75,7 +75,6 @@ class RunIntakeReaderTest {
                     TaskParts.Workspace.FOREIGN,
                     List.of(),
                     false,
-                    TaskParts.Account.REVIEW,
                     Set.of(Right.OPEN_THREADS, Right.REPLY),
                     false);
 
@@ -132,20 +131,22 @@ class RunIntakeReaderTest {
                             throw new UnsupportedOperationException("not pinned here");
                         });
         final ReviewPlaces places =
-                name -> PLACE.equals(name) ? Optional.of(waiting) : Optional.empty();
+                (name, lookupTask, project) ->
+                        PLACE.equals(name) ? Optional.of(waiting) : Optional.empty();
         sender =
                 new ReleasedSender(
                         holds,
                         places,
                         rights,
                         entry -> {
-                            lent.add(entry);
-                            return new ForgeCredential(entry, "secret");
+                            lent.add(ReviewStandIns.id(entry));
+                            return new ForgeCredential(ReviewStandIns.id(entry), "secret");
                         },
                         Clock.systemUTC(),
                         project -> {
                             throw new IllegalStateException("a waiting push never asks the class");
-                        });
+                        },
+                        lookupTask -> "uc");
         final ProfileReading reading =
                 (final byte[] document, final ProfileChannel channel) ->
                         new ProfileRead(submitted, Set.of(), Completeness.COMPLETE);
@@ -308,7 +309,11 @@ class RunIntakeReaderTest {
         }
 
         @Override
-        public String postingEntry(final String task, final ReviewPlace place) {
+        public org.fuin.porelo.gate.review.ReviewNeed postingNeed(
+                final String task,
+                final ReviewPlace place,
+                final String function,
+                final @org.jspecify.annotations.Nullable String account) {
             entriesAsked.add(task);
             throw new IllegalStateException("a gate push uses no forge account");
         }

@@ -63,3 +63,4 @@ You want to choose which key to change.
 | `identity.renew_notice_days` | 7 | How many days before its end a card is shown as due |
 | `messages.asked_about_days` | 7 | How long a sent message is asked about |
 | `records.kept_days` | 30 | How many days a task's recorded terminal session is read back; older ones count as gone |
+| `sign_in.clients` | none | The client id of the app registered at a forge instance, by the instance's address, for `porelo credentials sign-in` |

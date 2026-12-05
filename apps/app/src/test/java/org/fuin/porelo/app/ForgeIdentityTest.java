@@ -71,9 +71,9 @@ class ForgeIdentityTest {
                 context,
                 "git@forge.example:team/repo.git",
                 "probe",
-                new org.fuin.porelo.core.credential.Credential(
+                TestCredentials.of(
                         key,
-                        org.fuin.porelo.core.credential.Credential.Kind.SSH_KEY,
+                        "ssh-key",
                         "ssh://forge.example/team/repo.git",
                         null,
                         "git",

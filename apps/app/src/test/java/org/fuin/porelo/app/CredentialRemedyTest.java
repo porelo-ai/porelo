@@ -15,9 +15,9 @@ class CredentialRemedyTest {
     void onlyAMissingOrExpiredVaultValueIsOfferedForStorage(
             CredentialDeclarations.Outcome outcome) {
         final Credential credential =
-                new Credential(
+                TestCredentials.of(
                         "forge",
-                        Credential.Kind.TOKEN,
+                        "token",
                         "https://forge.example.org",
                         null,
                         "git",
@@ -43,13 +43,8 @@ class CredentialRemedyTest {
             names = {"AGENT", "FILE", "ENVIRONMENT"})
     void aValueOwnedElsewhereIsNeverOfferedForVaultStorage(Credential.Source source) {
         final Credential credential =
-                new Credential(
-                        "forge",
-                        Credential.Kind.TOKEN,
-                        "https://forge.example.org",
-                        null,
-                        "git",
-                        source);
+                TestCredentials.of(
+                        "forge", "token", "https://forge.example.org", null, "git", source);
         final var check =
                 new CredentialDeclarations.Check(
                         CredentialDeclarations.Outcome.MISSING_VALUE,

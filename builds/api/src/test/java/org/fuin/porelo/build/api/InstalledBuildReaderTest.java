@@ -10,6 +10,10 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.wire.adapter.AdapterDescription;
+import org.fuin.porelo.wire.adapter.AdapterProtocol;
+import org.fuin.porelo.wire.adapter.AdapterRefused;
+import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
@@ -135,7 +139,7 @@ class InstalledBuildReaderTest {
                 .isInstanceOf(BuildReaderException.class)
                 .hasMessageContaining(executable.toString())
                 .hasMessageContaining("org.fuin.porelo.Build1")
-                .hasMessageContaining("org.fuin.porelo.Build2");
+                .hasMessageContaining("no " + AdapterProtocol.INTERFACE);
         assertThat(socket()).as("a refused adapter leaves no socket").doesNotExist();
         final long pid = Long.parseLong(Files.readString(directory.resolve("reader.pid")));
         assertThat(ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false))
@@ -159,8 +163,9 @@ class InstalledBuildReaderTest {
         assertThatThrownBy(
                         () -> new InstalledBuildReader(java(OtherVersion.class), "fake", socket()))
                 .isInstanceOf(BuildReaderException.class)
-                .hasMessageContaining("version 99")
-                .hasMessageContaining("this Porelo speaks version " + BuildProtocol.VERSION);
+                .hasMessageContaining("The adapter fake")
+                .hasMessageContaining("Build version 99")
+                .hasMessageContaining("does not speak");
     }
 
     @Test
@@ -168,7 +173,7 @@ class InstalledBuildReaderTest {
         assertThatThrownBy(
                         () -> new InstalledBuildReader(java(FakeReader.class), "github", socket()))
                 .isInstanceOf(BuildReaderException.class)
-                .hasMessageContaining("reads 'fake', not 'github'");
+                .hasMessageContaining("is the adapter 'fake', not 'github'");
     }
 
     @Test
@@ -309,42 +314,195 @@ class InstalledBuildReaderTest {
     }
 
     @Test
-    void opensAPullRequestOnceAndThenFindsTheOpenOne() throws IOException {
+    void asksNoLogsOfAnAdapterThatDoesNotServeReadLog() throws IOException {
+        // A call for a log the adapter does not serve would be answered NotSupported and no build
+        // read at all: the build is asked for with no logs instead.
+        try (InstalledBuildReader reader =
+                new InstalledBuildReader(java(StatusOnly.class), "fake", socket())) {
+
+            assertThat(reader.description().serves("build", "read-log")).isFalse();
+            final Build failed = reader.build(TARGET, "f".repeat(40), Build.Logs.ALL);
+            assertThat(failed.verdict()).isEqualTo(Build.FAILURE);
+            assertThat(failed.jobs())
+                    .singleElement()
+                    .satisfies(job -> assertThat(job.log()).as("no log asked, none sent").isNull());
+            assertThat(failed.detail())
+                    .as("the downgrade is said, naming the adapter and the function")
+                    .contains("fake")
+                    .contains("read-log");
+            assertThat(reader.build(TARGET, "f".repeat(40), Build.Logs.NONE).detail())
+                    .as("nothing is said of logs that were not asked for")
+                    .isEmpty();
+        }
         try (InstalledBuildReader reader =
                 new InstalledBuildReader(java(FakeReader.class), "fake", socket())) {
 
-            assertThat(reader.openPullRequest(TARGET, "porelo/t", null))
-                    .as("no title given: the reader takes its own")
-                    .isEqualTo(
-                            new PullRequest(
-                                    "https://forge.example/owner/name/pulls/1#head subject", true));
-            assertThat(reader.openPullRequest(TARGET, "porelo/t", "Fix the login"))
-                    .as("asked again, the open one is answered and nothing is opened")
-                    .isEqualTo(
-                            new PullRequest(
-                                    "https://forge.example/owner/name/pulls/1#Fix the login",
-                                    false));
+            final Build served = reader.build(TARGET, "f".repeat(40), Build.Logs.ALL);
+            assertThat(served.jobs())
+                    .singleElement()
+                    .satisfies(job -> assertThat(job.log()).as("served: asked").isNotNull());
+            assertThat(served.detail()).as("nothing to say").doesNotContain("read-log");
         }
     }
 
     @Test
-    void hearsAReaderThatOpensNoPullRequestAsOneThatCannotSay() throws IOException {
-        try (InstalledBuildReader reader =
-                new InstalledBuildReader(java(ReadsOnly.class), "fake", socket())) {
+    void refusesAnAdapterWhoseBuildServiceTakesNoTokenBeforeAnythingIsSent() throws IOException {
+        final Path executable = java(SshKeyOnly.class);
+        assertThatThrownBy(() -> new InstalledBuildReader(executable, "fake", socket()))
+                .isInstanceOf(BuildReaderException.class)
+                .hasMessageContaining("build service of the adapter fake")
+                .hasMessageContaining("takes no credential of kind token")
+                .hasMessageContaining(executable.toString())
+                .hasCauseInstanceOf(AdapterRefused.class)
+                .satisfies(
+                        refused ->
+                                assertThat(((AdapterRefused) refused.getCause()).reason())
+                                        .isEqualTo(AdapterRefused.Reason.CREDENTIAL_KIND_REFUSED));
+        assertThat(directory.resolve("called"))
+                .as("no Head or Build reached the adapter, so no token was sent")
+                .doesNotExist();
+    }
 
-            assertThat(reader.openPullRequest(TARGET, "porelo/t", null)).isNull();
+    /** An adapter whose build service takes an ssh key alone; any call it gets is recorded. */
+    public static final class SshKeyOnly {
+
+        /**
+         * Serves.
+         *
+         * @param arguments {@code --limits <line> serve <socket>}: the socket comes last.
+         */
+        public static void main(final String[] arguments) {
+            final Path socket = Path.of(arguments[arguments.length - 1]);
+            try (VarlinkServer server = new VarlinkServer(socket, AdapterProtocol.INTERFACE)) {
+                server.method(
+                        "Describe",
+                        (parameters, replies) ->
+                                replies.last(
+                                        AdapterDescription.of(
+                                                        "fake",
+                                                        List.of(),
+                                                        AdapterDescription.Service.of(
+                                                                ForgeContracts.BUILD,
+                                                                List.of("ssh-key"),
+                                                                "read-status"))
+                                                .asMap()));
+                server.serving(BuildProtocol.INTERFACE, "interface " + BuildProtocol.INTERFACE);
+                server.method(
+                        BuildProtocol.INTERFACE,
+                        "Head",
+                        (parameters, replies) -> {
+                            record(socket, "Head");
+                            replies.last(Map.of("commit", ""));
+                        });
+                System.out.println("ready " + socket);
+                System.out.flush();
+                server.run();
+            }
         }
-        try (InstalledBuildReader reader =
-                new InstalledBuildReader(java(EarlierContract.class), "fake", socket())) {
 
-            assertThat(reader.openPullRequest(TARGET, "porelo/t", null))
-                    .as("a reader built before the method existed")
-                    .isNull();
+        private static void record(final Path socket, final String call) {
+            try {
+                Files.writeString(socket.resolveSibling("called"), call);
+            } catch (IOException ex) {
+                throw new java.io.UncheckedIOException(ex);
+            }
         }
     }
 
-    /** A reader that reads builds and opens no pull request. */
-    public static final class ReadsOnly implements BuildReader {
+    @Test
+    void hearsAFunctionTheDescribeNamedAndTheAdapterRefusesAsNotSupportedByName()
+            throws IOException {
+        try (InstalledBuildReader reader =
+                new InstalledBuildReader(java(Leaky.class), "fake", socket())) {
+
+            assertThatThrownBy(() -> reader.head(TARGET, "unsupported"))
+                    .isInstanceOfSatisfying(
+                            FunctionNotSupported.class,
+                            refused -> {
+                                assertThat(refused.function()).isEqualTo("read-log");
+                                assertThat(refused.getMessage()).contains("fake").contains("build");
+                            });
+        }
+    }
+
+    @Test
+    void anAdaptersErrorTextNeverCarriesTheLentToken() throws IOException {
+        try (InstalledBuildReader reader =
+                new InstalledBuildReader(java(Leaky.class), "fake", socket())) {
+
+            assertThatThrownBy(() -> reader.head(TARGET, "refused"))
+                    .as("a refusal's detail")
+                    .isInstanceOfSatisfying(
+                            BuildRefused.class,
+                            refused ->
+                                    assertThat(refused.detail())
+                                            .contains("[token]")
+                                            .doesNotContain(TARGET.token())
+                                            .hasSizeLessThan(1024));
+            assertThatThrownBy(() -> reader.head(TARGET, "other"))
+                    .as("an error the contract does not name")
+                    .isInstanceOf(BuildReaderException.class)
+                    .hasMessageContaining("[token]")
+                    .hasMessageNotContaining(TARGET.token())
+                    .satisfies(failed -> assertThat(failed.getMessage().length()).isLessThan(1024));
+        }
+    }
+
+    /** An adapter that answers Head with errors that echo the token. */
+    public static final class Leaky {
+
+        /**
+         * Serves.
+         *
+         * @param arguments {@code --limits <line> serve <socket>}: the socket comes last.
+         */
+        public static void main(final String[] arguments) {
+            final Path socket = Path.of(arguments[arguments.length - 1]);
+            try (VarlinkServer server = new VarlinkServer(socket, AdapterProtocol.INTERFACE)) {
+                server.method(
+                        "Describe",
+                        (parameters, replies) -> replies.last(new FakeReader().describe().asMap()));
+                server.serving(BuildProtocol.INTERFACE, "interface " + BuildProtocol.INTERFACE);
+                server.method(
+                        BuildProtocol.INTERFACE,
+                        "Head",
+                        (parameters, replies) -> {
+                            final String token = String.valueOf(parameters.get("token"));
+                            switch (String.valueOf(parameters.get("branch"))) {
+                                case "unsupported" ->
+                                        throw new VarlinkException(
+                                                BuildProtocol.NOT_SUPPORTED,
+                                                Map.of("function", "read-log"));
+                                case "refused" ->
+                                        throw new VarlinkException(
+                                                BuildProtocol.INTERFACE + ".CredentialRefused",
+                                                Map.of(
+                                                        "detail",
+                                                        "Bearer " + token + " " + "z".repeat(5000),
+                                                        "retryAfter",
+                                                        0L));
+                                default ->
+                                        throw new VarlinkException(
+                                                BuildProtocol.INTERFACE + ".Mystery",
+                                                Map.of(
+                                                        "message",
+                                                        "Bearer "
+                                                                + token
+                                                                + " "
+                                                                + "z".repeat(5000)));
+                            }
+                        });
+                System.out.println("ready " + socket);
+                System.out.flush();
+                server.run();
+            }
+        }
+    }
+
+    /** A reader that serves the build status and no log. */
+    public static final class StatusOnly implements BuildReader {
+
+        private final FakeReader builds = new FakeReader();
 
         /**
          * Runs it.
@@ -352,50 +510,26 @@ class InstalledBuildReaderTest {
          * @param arguments As every reader takes them.
          */
         public static void main(final String[] arguments) {
-            BuildMain.run(new ReadsOnly(), arguments);
+            BuildMain.run(new StatusOnly(), arguments);
         }
 
         @Override
-        public String forge() {
-            return "fake";
+        public AdapterDescription describe() {
+            return AdapterDescription.of(
+                    "fake",
+                    List.of(),
+                    AdapterDescription.Service.of(
+                            ForgeContracts.BUILD, List.of("token"), "read-status"));
         }
 
         @Override
         public String head(final Target target, final String branch) {
-            return "";
+            return builds.head(target, branch);
         }
 
         @Override
         public Build build(final Target target, final String commit, final Build.Logs logs) {
-            return Build.unknown("");
-        }
-    }
-
-    /** A reader of this contract's version from before {@code OpenPullRequest}. */
-    public static final class EarlierContract {
-
-        /**
-         * Serves Describe alone.
-         *
-         * @param arguments {@code --limits <line> serve <socket>}: the socket comes last.
-         */
-        public static void main(final String[] arguments) {
-            try (VarlinkServer server =
-                    new VarlinkServer(
-                            Path.of(arguments[arguments.length - 1]), BuildProtocol.INTERFACE)) {
-                server.method(
-                        "Describe",
-                        (parameters, replies) ->
-                                replies.last(
-                                        Map.of(
-                                                "protocolVersion",
-                                                BuildProtocol.VERSION,
-                                                "forge",
-                                                "fake")));
-                System.out.println("ready " + arguments[arguments.length - 1]);
-                System.out.flush();
-                server.run();
-            }
+            return builds.build(target, commit, logs);
         }
     }
 
@@ -410,7 +544,7 @@ class InstalledBuildReaderTest {
         public static void main(final String[] arguments) {
             try (VarlinkServer server =
                     new VarlinkServer(
-                            Path.of(arguments[arguments.length - 1]), BuildProtocol.INTERFACE)) {
+                            Path.of(arguments[arguments.length - 1]), AdapterProtocol.INTERFACE)) {
                 server.method(
                         "Describe",
                         (parameters, replies) -> {
@@ -425,7 +559,7 @@ class InstalledBuildReaderTest {
         }
     }
 
-    /** A reader that answers Describe with a protocol version no Porelo speaks. */
+    /** A reader that describes a build service of a version no Porelo speaks. */
     public static final class OtherVersion {
 
         /**
@@ -436,11 +570,22 @@ class InstalledBuildReaderTest {
         public static void main(final String[] arguments) {
             try (VarlinkServer server =
                     new VarlinkServer(
-                            Path.of(arguments[arguments.length - 1]), BuildProtocol.INTERFACE)) {
+                            Path.of(arguments[arguments.length - 1]), AdapterProtocol.INTERFACE)) {
                 server.method(
                         "Describe",
                         (parameters, replies) ->
-                                replies.last(Map.of("protocolVersion", 99, "forge", "fake")));
+                                replies.last(
+                                        new AdapterDescription(
+                                                        "fake",
+                                                        List.of(
+                                                                new AdapterDescription.Service(
+                                                                        "build",
+                                                                        "Build",
+                                                                        99,
+                                                                        List.of("read-status"),
+                                                                        List.of("token"))),
+                                                        List.of())
+                                                .asMap()));
                 System.out.println("ready " + arguments[arguments.length - 1]);
                 System.out.flush();
                 server.run();

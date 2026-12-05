@@ -1,7 +1,6 @@
 package org.fuin.porelo.app;
 
 import java.io.PrintWriter;
-import java.util.Map;
 import org.fuin.porelo.vault.VaultEntry;
 import org.jspecify.annotations.Nullable;
 
@@ -58,77 +57,76 @@ final class CredentialChoice {
      *
      * <p><strong>The provider's name, not the agent's.</strong> A credential belongs to whoever
      * issued it: pointing a second agent at a provider the first already uses meant storing the
-     * same key twice, under two agent names, with neither saying which provider it was for.
-     *
-     * <p>A vault written before that change is still read: an entry under the agent's own name is
-     * used when there is none under the provider's, so nobody's stored credential stops working on
-     * upgrade. {@link #reportLegacyCredential} is what tells them to move it.
+     * same key twice, under two agent names, with neither saying which provider it was for. An
+     * entry under the agent's name answers nothing.
      *
      * @param agent The agent.
-     * @return Vault key.
+     * @return The record's secret name, or {@code null} when no record answers: an entry under the
+     *     provider's name is never lent in its place.
      */
-    String credentialName(org.fuin.porelo.agent.api.InstalledAgent agent) {
-        return credentialName(agent, context.credentials());
-    }
-
-    private String credentialName(
-            org.fuin.porelo.agent.api.InstalledAgent agent, Map<String, VaultEntry> entries) {
-        final SelectedProvider selection = provider(agent);
-        return SelectedProvider.credentialKey(
-                entries.keySet(), agent.name(), selection == null ? null : selection.name());
+    @Nullable String credentialName(org.fuin.porelo.agent.api.InstalledAgent agent) {
+        final ProviderCredentials.Held held = held(agent);
+        return held == null ? null : held.record().vaultName();
     }
 
     /**
-     * Says once that a credential is stored under the old key.
+     * Returns the name a refusal calls this task's credential by: the provider's, not the agent's.
+     * It names what is missing and is never looked up.
      *
      * @param agent The agent.
-     * @param out Where to report.
+     * @return The name.
      */
-    void reportLegacyCredential(
-            org.fuin.porelo.agent.api.@org.jspecify.annotations.Nullable InstalledAgent agent,
-            PrintWriter out) {
-        if (agent == null) {
-            return;
-        }
+    String credentialLabel(org.fuin.porelo.agent.api.InstalledAgent agent) {
         final SelectedProvider selection = provider(agent);
-        if (selection != null
-                && credentialName(agent).equals(agent.name())
-                && !agent.name().equals(selection.name())) {
-            if (offer != Offer.NOBODY
-                    && offer.confirm(
-                            "credential stored under '"
-                                    + agent.name()
-                                    + "', which is this"
-                                    + " agent's name; it belongs to '"
-                                    + selection.name()
-                                    + "'",
-                            "Move it there now, without entering it" + " again?",
-                            "",
-                            false)) {
-                try {
-                    final var opener = context.opener();
-                    if (opener.isPresent()) {
-                        context.vault()
-                                .update(
-                                        opener.get(),
-                                        entries -> moved(entries, agent.name(), selection.name()));
-                        out.println("credential moved to '" + selection.name() + "'");
-                        return;
-                    }
-                } catch (final RuntimeException ex) {
-                    out.println("credential could not be moved: " + ex.getMessage());
-                }
-            }
-            out.println(
-                    "credential stored under '"
-                            + agent.name()
-                            + "', which is this agent's"
-                            + " name; it belongs to '"
-                            + selection.name()
-                            + "'. Move it with:"
-                            + " porelo vault put "
-                            + selection.name());
+        return SelectedProvider.credentialKey(
+                agent.name(), selection == null ? null : selection.name());
+    }
+
+    /**
+     * Finds the record a call of this task needs, by what it states: the provider at its upstream,
+     * the person, and the kind the start named (else the only kind there is).
+     *
+     * <p>Asked afresh each time: a sign-in made while a start waits is found by the next question.
+     *
+     * @param agent The agent.
+     * @return The record and its secret, or {@code null} when none answers, the vault is shut, or
+     *     two kinds answer and none was named; {@link #refusal} then says which.
+     */
+    ProviderCredentials.@Nullable Held held(org.fuin.porelo.agent.api.InstalledAgent agent) {
+        final SelectedProvider selection = provider(agent);
+        unsaid = null;
+        if (selection == null) {
+            return null;
         }
+        try {
+            return new ProviderCredentials(context)
+                    .held(selection.definition(), requestedType, agentPreference(agent))
+                    .orElse(null);
+        } catch (org.fuin.porelo.core.credential.CredentialRefusal ex) {
+            unsaid = ex.getMessage();
+            return null;
+        }
+    }
+
+    /** What the last {@link #held} refused with, or {@code null}. */
+    private @Nullable String unsaid;
+
+    /**
+     * Returns why the last question of {@link #held} was refused rather than unanswered.
+     *
+     * @return The refusal's words, which name both kinds, or {@code null}.
+     */
+    @Nullable String refusal() {
+        return unsaid;
+    }
+
+    /**
+     * The kinds the agent prefers when a start names none, first first. An agent states no
+     * preference yet, so two kinds of one provider are refused until the start names one.
+     */
+    private static java.util.List<String> agentPreference(
+            org.fuin.porelo.agent.api.InstalledAgent agent) {
+        return java.util.List.of();
     }
 
     /**
@@ -149,25 +147,6 @@ final class CredentialChoice {
     }
 
     /**
-     * Returns the entries with one moved to another name, whole - never over what that name holds
-     * already.
-     *
-     * @param entries The vault's entries.
-     * @param from The name it is under.
-     * @param to The name it belongs under.
-     * @return The entries after the move.
-     */
-    static java.util.Map<String, org.fuin.porelo.vault.VaultEntry> moved(
-            final java.util.Map<String, org.fuin.porelo.vault.VaultEntry> entries,
-            final String from,
-            final String to) {
-        if (entries.containsKey(from) && !entries.containsKey(to)) {
-            entries.put(to, entries.remove(from));
-        }
-        return entries;
-    }
-
-    /**
      * Returns the variable this task's credential belongs in.
      *
      * <p>The agent's own answer if it gives one, otherwise the provider's. Most agents no longer
@@ -179,7 +158,7 @@ final class CredentialChoice {
      */
     @org.jspecify.annotations.Nullable
     String tokenVariable(org.fuin.porelo.agent.api.InstalledAgent agent) {
-        final String type = credentialType(credentialName(agent));
+        final String type = credentialType(agent);
         final SelectedProvider selection = provider(agent);
         return selection == null
                 ? agent.definition().tokenVariable(type)
@@ -239,11 +218,19 @@ final class CredentialChoice {
                                             agent.definition().configDirectory(),
                                             context.paths().xdg().home()))
                             .orElse(null);
-            final String stored =
+            final SelectedProvider selection = provider(agent);
+            final org.fuin.porelo.agent.api.ProviderDefinition answered =
                     held != null && held.provider() != null
-                            ? held.provider()
-                            : credentialName(agent);
-            if (staleCredential(context.credentials().get(stored), held)) {
+                            ? context.providers().get(held.provider())
+                            : selection == null ? null : selection.definition();
+            final VaultEntry stored =
+                    answered == null || held == null
+                            ? null
+                            : new ProviderCredentials(context)
+                                    .held(answered, held.type(), java.util.List.of())
+                                    .map(ProviderCredentials.Held::view)
+                                    .orElse(null);
+            if (staleCredential(stored, held)) {
                 if (offer != Offer.NOBODY
                         && offer.confirm(
                                 "the vault's copy of the credential is older than the one '"
@@ -294,12 +281,15 @@ final class CredentialChoice {
         if (agent == null || selection == null) {
             return null;
         }
-        final var entries = context.credentials();
-        final var entry = entries.get(credentialName(agent, entries));
+        final ProviderCredentials.Held held = held(agent);
+        final VaultEntry entry = held == null ? null : held.view();
+        if (held == null && unsaid != null) {
+            return new Refusal(unsaid, "name the kind with --credential-type <kind>");
+        }
         if (entry == null && requestedType == null) {
             return null;
         }
-        final String type = credentialType(entry);
+        final String type = credentialType(agent);
         final String reason = selection.route().unbrokerableReason(type);
         final String lacking =
                 entry == null
@@ -342,27 +332,19 @@ final class CredentialChoice {
     }
 
     /**
-     * Returns which credential kind this task uses.
+     * Returns which credential kind this task uses: the kind of the record that answers it, which
+     * the start's {@code --credential-type} named or the only one there is; an API key when no
+     * record answers yet.
      *
-     * <p>The kind belongs to the secret, so the stored entry decides it and the flag only
-     * overrides. Before it was stored the flag was the only source, and forgetting it failed
-     * looking exactly like a wrong key.
-     *
-     * @param agentName Name the credential is stored under.
+     * @param agent The agent.
      * @return The kind.
      */
-    String credentialType(String agentName) {
+    String credentialType(org.fuin.porelo.agent.api.InstalledAgent agent) {
         if (requestedType != null) {
             return requestedType;
         }
-        return credentialType(context.credentials().get(agentName));
-    }
-
-    private String credentialType(@Nullable VaultEntry entry) {
-        if (requestedType != null) {
-            return requestedType;
-        }
-        return entry == null || entry.type() == null ? DEFAULT_CREDENTIAL_TYPE : entry.type();
+        final ProviderCredentials.Held held = held(agent);
+        return held == null ? DEFAULT_CREDENTIAL_TYPE : held.record().kind();
     }
 
     /**

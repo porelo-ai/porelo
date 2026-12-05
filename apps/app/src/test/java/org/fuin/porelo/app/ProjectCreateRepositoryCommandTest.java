@@ -7,6 +7,7 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintWriter;
+import java.io.StringReader;
 import java.io.StringWriter;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -586,28 +587,35 @@ class ProjectCreateRepositoryCommandTest {
             // Harm: a sole admin's first task waits for an approval nobody can give.
             members(false, false);
             assertThat(run("solo", tip(organization))).as("creation: %s", err).isZero();
-            assertThat(git(project, "show", "HEAD:project.yml"))
-                    .as("a single unlocked admin must get an explicit optional review")
-                    .contains("review: optional");
+            assertThat(reviewOf(project))
+                    .as("the first file leaves review to the optional default")
+                    .isEqualTo("optional");
         }
 
         @Test
-        void twoUnlockedAdminsKeepRequiredReviewByDefault() throws Exception {
-            // Harm: a shared project's first task bypasses the other admin's review.
+        void twoUnlockedAdminsAlsoNeedNoReviewByDefault() throws Exception {
+            // Harm: extra admins must not add an approval the project never asked for.
             members(true, false);
             assertThat(run("shared", tip(organization))).as("creation: %s", err).isZero();
             assertThat(projectFile().read(PROJECT, read().signingKeys("demo")).project().review())
-                    .as("two unlocked admins must retain required review")
-                    .isEqualTo("required");
+                    .as("two unlocked admins also get optional review")
+                    .isEqualTo("optional");
         }
 
         @Test
         void aLockedSecondAdminCannotSupplyTheDefaultReview() throws Exception {
             // Harm: counting a locked admin strands the sole active admin's work.
             assertThat(run("locked-second", tip(organization))).as("creation: %s", err).isZero();
-            assertThat(git(project, "show", "HEAD:project.yml"))
+            assertThat(reviewOf(project))
                     .as("a locked second admin must not require an unavailable review")
-                    .contains("review: optional");
+                    .isEqualTo("optional");
+        }
+
+        private String reviewOf(final Path repository) {
+            return ProjectReader.read(
+                            new StringReader(git(repository, "show", "HEAD:project.yml")),
+                            "project.yml")
+                    .review();
         }
 
         private void members(final boolean second, final boolean locked) throws Exception {
@@ -651,20 +659,18 @@ class ProjectCreateRepositoryCommandTest {
             assertThat(answer().get("again"))
                     .as("the existing receipt is returned")
                     .isEqualTo(true);
-            assertThat(git(project, "show", "HEAD:project.yml"))
+            assertThat(reviewOf(project))
                     .as("the ignored argument cannot change the signed file")
-                    .contains("review: optional");
+                    .isEqualTo("optional");
             assertThat(answer().containsKey("note"))
                     .as("an ignored argument cannot justify a review warning")
                     .isFalse();
         }
 
-        @ParameterizedTest
-        @ValueSource(booleans = {false, true})
-        void aPartialCreationKeepsItsDefaultWhenTheAdminCountChanges(final boolean second)
-                throws Exception {
-            // Harm: a changed membership strands a first commit under an unchanged retry id.
-            members(second, false);
+        @Test
+        void aPartialCreationIsFinishedByItsRetry() throws Exception {
+            // Harm: a creation cut off after its first commit cannot be finished under its id.
+            members(false, false);
             final String[] arguments = {
                 "project", "create-repository", "demo", "--id", "membership-default", "--json"
             };
@@ -673,12 +679,10 @@ class ProjectCreateRepositoryCommandTest {
                     .as("the first commit must succeed before interruption: %s", err)
                     .isEqualTo(69);
             final String first = git(project, "show", "HEAD:project.yml");
-            members(!second, false);
-            assertThat(execute(arguments))
-                    .as("unchanged retry must finish after membership changes: %s", err)
-                    .isZero();
+            assertThat(first).as("the first file leaves review unset").doesNotContain("review:");
+            assertThat(execute(arguments)).as("unchanged retry must finish: %s", err).isZero();
             assertThat(git(project, "show", "HEAD:project.yml"))
-                    .as("the first file's original review choice must stand")
+                    .as("the retry keeps the first file")
                     .isEqualTo(first);
             assertThat(git(project, "rev-list", "--count", "HEAD"))
                     .as("retry must reuse the first signed commit")
@@ -763,9 +767,9 @@ class ProjectCreateRepositoryCommandTest {
             assertThat(addingAndCreating("mia", "one-step")).as("what it said: %s", err).isZero();
 
             assertThat(answer().get("address")).isEqualTo("git@github.com:acme/fresh.git");
-            assertThat(git(project.resolveSibling("fresh.git"), "show", "HEAD:project.yml"))
-                    .as("one-step creation must also choose optional for its sole admin")
-                    .contains("review: optional");
+            assertThat(reviewOf(project.resolveSibling("fresh.git")))
+                    .as("one-step creation also leaves review to the optional default")
+                    .isEqualTo("optional");
             assertThat(answer().get("id"))
                     .as("the id the person asked under, which finds both parts again")
                     .isEqualTo("one-step");

@@ -1,7 +1,6 @@
 package org.fuin.porelo.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.io.IOException;
 import java.net.URI;
@@ -24,18 +23,17 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * The account a task writes under at a pull request that is not open from its own branch: the
- * starting person's own, never the pull request's author's.
+ * The account a task writes under at a pull request: the forge instance's, whoever opened the pull
+ * request.
  *
- * <p>Guards against a task writing its comments and replies under an account the starting person
- * does not hold, and against a start that names that account getting as far as a run, a lent token
- * or anything made.
+ * <p>Guards against a start asking the vault for an entry of the account that opened the pull
+ * request, and against a task brought back being refused for an account its record once held.
  */
 class ColleaguesPullRequestAccountTest {
 
     private static final String PULL_REQUEST = "https://forge.example.org/uc/web-app/pull/7";
 
-    private static final String FORGE_ENTRY = "git.token.forge.example.org";
+    private static final String FORGE_ENTRY = "read-token";
 
     private static final String AUTHOR_ENTRY = "git.author.forge.example.org";
 
@@ -89,14 +87,75 @@ class ColleaguesPullRequestAccountTest {
                 """);
     }
 
+    private final List<String> instancesAsked = new ArrayList<>();
+    private org.fuin.porelo.gate.review.@Nullable PlaceUnreadable lookupFailure;
+
     @Test
-    void aStartAtAColleaguesPullRequestNamingNoAccountWritesAsTheStartingPerson() {
+    void aProjectEditDuringBranchLookupCannotChangeTheStartsReviewInstance() throws Exception {
+        final String first =
+                Files.readString(projectFile)
+                        + "reviews:\n  adapter: first\n  address: https://forge.example.org/\n";
+        Files.writeString(projectFile, first);
+        check().taken(
+                        projectFile,
+                        "fix",
+                        "web",
+                        asked(Set.of(Right.REPLY)),
+                        false,
+                        null,
+                        new RunPlaceCheck.Place.PullRequest(PULL_REQUEST),
+                        () -> {
+                            try {
+                                Files.writeString(
+                                        projectFile,
+                                        first.replace("adapter: first", "adapter: second"));
+                            } catch (java.io.IOException ex) {
+                                throw new java.io.UncheckedIOException(ex);
+                            }
+                            return BRANCH;
+                        },
+                        () -> null);
+        assertThat(instancesAsked)
+                .as("one project snapshot governs every credential lookup")
+                .isNotEmpty()
+                .containsOnly("first");
+    }
+
+    @Test
+    void aLiveUnknownInstanceKeepsTheTopLevelContractRefusal() {
+        lookupFailure =
+                new org.fuin.porelo.gate.review.PlaceUnreadable(
+                        org.fuin.porelo.gate.review.PlaceUnreadable.Reason.UNKNOWN_FORGE,
+                        "no installed adapter describes a review service");
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () ->
+                                check().taken(
+                                                projectFile,
+                                                "fix",
+                                                "web",
+                                                asked(Set.of(Right.REPLY)),
+                                                false,
+                                                null,
+                                                new RunPlaceCheck.Place.PullRequest(PULL_REQUEST),
+                                                () -> BRANCH,
+                                                () -> null))
+                .as("the resolver's exception has the same contract as absence")
+                .isInstanceOfSatisfying(
+                        RunPlaceCheck.Refused.class,
+                        ex ->
+                                assertThat(ex.refusal().name())
+                                        .as("the public refusal")
+                                        .isEqualTo("UnknownForge"));
+    }
+
+    @Test
+    void aStartAtAColleaguesPullRequestRecordsNoAccountAndAsksForNoAuthorsEntry() {
         final StartParts taken =
                 check().taken(
                                 projectFile,
                                 "fix",
                                 "web",
-                                asked(Set.of(Right.REPLY), null),
+                                asked(Set.of(Right.REPLY)),
                                 false,
                                 null,
                                 new RunPlaceCheck.Place.PullRequest(PULL_REQUEST),
@@ -104,134 +163,85 @@ class ColleaguesPullRequestAccountTest {
                                 () -> null);
 
         assertThat(taken.parts().document())
-                .as("the account recorded for the task")
-                .containsEntry("writeAs", "review");
+                .as("the record keeps no account for the task")
+                .doesNotContainKey("writeAs");
         assertThat(asked)
-                .as("the forge's own entry, the starting person's, and never the author's")
+                .as("the forge's own entry, and never an author's")
                 .contains(FORGE_ENTRY)
                 .doesNotContain(AUTHOR_ENTRY);
         assertThat(started).as("the start goes on").hasSize(1);
     }
 
     @Test
-    void aStartAtAColleaguesPullRequestNamingTheAuthorIsRefusedBeforeAnythingIsMade() {
-        for (final boolean authorHeld : List.of(true, false)) {
-            asked.clear();
-            final RunPlaceCheck.Refusal refusal =
-                    refused(asked(Set.of(Right.REPLY), "author"), () -> null, authorHeld);
-
-            assertThat(refusal.error())
-                    .as(
-                            "the author named at a colleague's pull request, entry held: %s",
-                            authorHeld)
-                    .isEqualTo("org.varlink.service.InvalidParameter");
-            assertThat(refusal.fields())
-                    .as("the parameter it names")
-                    .isEqualTo(java.util.Map.of("parameter", "writeAs"));
-            assertThat(asked)
-                    .as("the author's entry is not asked for")
-                    .doesNotContain(AUTHOR_ENTRY);
-        }
-        assertThat(started).as("nothing reached the run's start").isEmpty();
-    }
-
-    @Test
-    void aStartNamingTheAuthorAtAPullRequestOpenedByHandFromAnotherBranchIsRefused() {
-        openFromBranch = Optional.of("https://forge.example.org/uc/web-app/pull/8");
-
-        final RunPlaceCheck.Refusal refusal =
-                refused(asked(Set.of(Right.REPLY), "author"), () -> null, true);
-
-        assertThat(lookedUp)
-                .as("the forge was asked which pull request is the task's")
-                .isNotEmpty();
-        assertThat(refusal.fields())
-                .as("a pull request not open from the task's branch, whoever opened it")
-                .isEqualTo(java.util.Map.of("parameter", "writeAs"));
-        assertThat(started).as("nothing reached the run's start").isEmpty();
-    }
-
-    @Test
-    void aTaskBroughtBackThatRecordedTheAuthorAtAColleaguesPullRequestIsRefused() {
-        final TaskParts recorded = asked(Set.of(Right.REPLY), "author").atAnothersWork();
-
-        final RunPlaceCheck.Refusal refusal = refused(asked(null, null), () -> recorded, true);
-
-        assertThat(refusal.fields())
-                .as("the recorded account is refused as a named one is")
-                .isEqualTo(java.util.Map.of("parameter", "writeAs"));
-        assertThat(asked).as("the author's entry is not asked for").doesNotContain(AUTHOR_ENTRY);
-        assertThat(started).as("nothing reached the run's start").isEmpty();
-    }
-
-    @Test
-    void atTheTasksOwnPullRequestNoAccountOrTheAuthorStillWritesAsTheAuthor() {
+    void atTheTasksOwnPullRequestTheStartGoesOnWithoutTheVaultHoldingAnAuthorsEntry() {
         openFromBranch = Optional.of(PULL_REQUEST);
 
-        for (final String named : new String[] {null, "author"}) {
-            final StartParts taken =
-                    check().taken(
-                                    projectFile,
-                                    "fix",
-                                    "web",
-                                    asked(null, named),
-                                    false,
-                                    null,
-                                    new RunPlaceCheck.Place.PullRequest(PULL_REQUEST),
-                                    () -> BRANCH,
-                                    () -> null);
+        final StartParts taken =
+                check().taken(
+                                projectFile,
+                                "fix",
+                                "web",
+                                asked(null),
+                                false,
+                                null,
+                                new RunPlaceCheck.Place.PullRequest(PULL_REQUEST),
+                                () -> BRANCH,
+                                () -> null);
 
-            assertThat(taken.parts().writesAsOpener())
-                    .as("its own pull request, account named: %s", named)
-                    .isTrue();
-        }
-        assertThat(asked).as("the author's entry is asked for").contains(AUTHOR_ENTRY);
+        assertThat(taken.parts().worksOnItsOwn()).as("its own work").isTrue();
+        assertThat(asked)
+                .as("no author's entry is asked for, held or not")
+                .doesNotContain(AUTHOR_ENTRY);
+        assertThat(started).as("the start goes on").hasSize(1);
     }
 
-    private static TaskParts.Asked asked(
-            final @Nullable Set<Right> rights, final @Nullable String writeAs) {
-        return new TaskParts.Asked(rights, null, writeAs, null, false, false, false, false);
+    @Test
+    void aTaskBroughtBackThatRecordedAnotherTasksWorkIsNotRefusedForAnAccount() {
+        final java.util.Map<String, Object> older =
+                new java.util.LinkedHashMap<>(
+                        asked(Set.of(Right.REPLY)).atAnothersWork().document());
+        older.put("writeAs", "author");
+        final TaskParts recorded = TaskParts.of(older);
+
+        final StartParts taken =
+                check().taken(
+                                projectFile,
+                                "fix",
+                                "web",
+                                asked(null),
+                                false,
+                                null,
+                                new RunPlaceCheck.Place.PullRequest(PULL_REQUEST),
+                                () -> BRANCH,
+                                () -> recorded);
+
+        assertThat(taken.parts()).as("the recorded parts are kept").isEqualTo(recorded);
+        assertThat(started).as("the start goes on").hasSize(1);
     }
 
-    private RunPlaceCheck.Refusal refused(
-            final TaskParts.Asked start,
-            final java.util.function.Supplier<@Nullable TaskParts> recorded,
-            final boolean authorHeld) {
-        final RunPlaceCheck.Refused refused =
-                catchThrowableOfType(
-                        RunPlaceCheck.Refused.class,
-                        () ->
-                                check(authorHeld)
-                                        .taken(
-                                                projectFile,
-                                                "fix",
-                                                "web",
-                                                start,
-                                                false,
-                                                null,
-                                                new RunPlaceCheck.Place.PullRequest(PULL_REQUEST),
-                                                () -> BRANCH,
-                                                recorded));
-        assertThat(refused).as("the start is refused").isNotNull();
-        return refused.refusal();
+    private static TaskParts.Asked asked(final @Nullable Set<Right> rights) {
+        return new TaskParts.Asked(rights, null, null, false, false, false, false);
     }
 
     private RunPlaceCheck check() {
-        return check(true);
-    }
-
-    private RunPlaceCheck check(final boolean authorHeld) {
         return new RunPlaceCheck(
                 context,
                 new RunPlaceCheck.Forges() {
                     @Override
-                    public Optional<ForgeInstance> of(final URI url) {
+                    public Optional<ForgeInstance> of(
+                            final URI url, final org.fuin.porelo.core.project.ServiceInstance named)
+                            throws org.fuin.porelo.gate.review.PlaceUnreadable {
+                        if (lookupFailure != null) throw lookupFailure;
+                        if (named != null) instancesAsked.add(named.adapter());
                         return Optional.of(
                                 new ForgeInstance(
                                         "forge.example.org",
                                         "forgejo",
                                         CommentReading.EXTENDED,
-                                        null));
+                                        new org.fuin.porelo.core.project.ServiceInstance(
+                                                "forgejo",
+                                                "https://" + "forge.example.org" + "/",
+                                                null)));
                     }
 
                     @Override
@@ -240,17 +250,18 @@ class ColleaguesPullRequestAccountTest {
                     }
 
                     @Override
-                    public Optional<Boolean> holds(final String entry) {
-                        asked.add(entry);
-                        return Optional.of(!AUTHOR_ENTRY.equals(entry) || authorHeld);
+                    public Optional<Boolean> holds(
+                            final org.fuin.porelo.gate.review.ReviewNeed need) {
+                        asked.add(need.credential() == null ? "read-token" : need.credential());
+                        return Optional.of(!AUTHOR_ENTRY.equals(need.credential()));
                     }
                 },
                 new OwnPullRequests(
-                        (name, credential, upstream, branch) -> {
+                        (name, api, credential, upstream, branch) -> {
                             lookedUp.add(branch);
                             return openFromBranch;
                         },
-                        entry -> new ForgeCredential(entry, "lent")),
-                (task, place, ref) -> started.add(place));
+                        entry -> new ForgeCredential(ReviewStandIns.id(entry), "lent")),
+                (project, task, place, ref, instance) -> started.add(place));
     }
 }

@@ -6,6 +6,17 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class GatePushToCentralTest {
+    private static final java.util.Map<String, Object> NEED =
+            java.util.Map.of(
+                    "instance",
+                    java.util.Map.of("adapter", "git", "address", "https://central.example/"),
+                    "service",
+                    "git",
+                    "function",
+                    "push",
+                    "holder",
+                    java.util.Map.of("kind", "PERSON"));
+
     @Test
     void mcpNeverOffersThePersonsRelease() {
         // A task must never spend the person's central credential to release its own work.
@@ -25,8 +36,12 @@ class GatePushToCentralTest {
                                                     1,
                                                     "fatal: could not read Username secret-fixture",
                                                     java.util.Map.of(
+                                                            "need",
+                                                            NEED,
                                                             "credential",
-                                                            "forge.example.central",
+                                                            "central-example",
+                                                            "storeCommand",
+                                                            List.of(),
                                                             "repository",
                                                             "first",
                                                             "forge",
@@ -41,11 +56,66 @@ class GatePushToCentralTest {
                             assertThat(error.getErrorName())
                                     .isEqualTo(PoreloDaemon.INTERFACE + ".CentralTokenRefused");
                             assertThat(error.getParameters())
-                                    .containsEntry("credential", "forge.example.central")
+                                    .containsEntry("credential", "central-example")
+                                    .containsEntry("need", NEED)
                                     .containsEntry("forge", "central.example")
                                     .containsEntry("status", 401);
                             assertThat(error.getParameters().toString())
                                     .doesNotContain("Username", "secret-fixture");
+                        });
+    }
+
+    @Test
+    void aCentralRefusalWithoutItsNeedFailsLoudlyAndNeverSendsAnEmptyOne() {
+        // A refusal that names no Need would reach the window as "", which it cannot read.
+        for (final var kind :
+                List.of(
+                        org.fuin.porelo.app.HostGatherRefusal.Kind.CENTRAL_TOKEN_REFUSED,
+                        org.fuin.porelo.app.HostGatherRefusal.Kind.MISSING_CENTRAL_TOKEN)) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(
+                            () ->
+                                    GateMethods.pushToCentral(
+                                            (progress, open) -> {
+                                                throw new org.fuin.porelo.app.HostGatherRefusal(
+                                                        kind,
+                                                        69,
+                                                        "refused",
+                                                        java.util.Map.of(
+                                                                "storeCommand", List.of()));
+                                            },
+                                            new Captured(true)))
+                    .as("%s", kind)
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("names no need");
+        }
+    }
+
+    @Test
+    void aMissingCentralTokenCarriesTheNeedAsTheContractsNeed() {
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () ->
+                                GateMethods.pushToCentral(
+                                        (progress, open) -> {
+                                            throw new org.fuin.porelo.app.HostGatherRefusal(
+                                                    org.fuin.porelo.app.HostGatherRefusal.Kind
+                                                            .MISSING_CENTRAL_TOKEN,
+                                                    69,
+                                                    "missing",
+                                                    java.util.Map.of(
+                                                            "need",
+                                                            NEED,
+                                                            "storeCommand",
+                                                            List.of("porelo", "credentials")));
+                                        },
+                                        new Captured(true)))
+                .isInstanceOfSatisfying(
+                        org.fuin.porelo.wire.varlink.VarlinkException.class,
+                        error -> {
+                            assertThat(error.getErrorName())
+                                    .isEqualTo(PoreloDaemon.INTERFACE + ".MissingCentralToken");
+                            assertThat(error.getParameters())
+                                    .containsEntry("need", NEED)
+                                    .doesNotContainKey("credential");
                         });
     }
 

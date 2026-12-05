@@ -56,6 +56,9 @@ public class VaultRemoveCommand implements Callable<Integer>, PoreloFactory.Cont
             err.flush();
             return 69;
         }
+        if (name.startsWith(VaultNames.CREDENTIAL_PREFIX)) {
+            return removeRecordSecret(out, err);
+        }
         if (name.startsWith(VaultNames.HOST_IDENTITY_PREFIX)) {
             // Removed by hand, its keys would stay registered at the central forge unnamed.
             err.println(
@@ -79,8 +82,16 @@ public class VaultRemoveCommand implements Callable<Integer>, PoreloFactory.Cont
 
         final VaultEntry grant;
         final org.fuin.porelo.vault.VaultFile.Opener opener;
+        final java.util.List<CredentialChange.Granted> granted;
         try {
             opener = context.requireOpener();
+            final org.fuin.porelo.agent.api.ProviderDefinition declared =
+                    context.providers().get(name);
+            granted =
+                    declared == null
+                            ? java.util.List.of()
+                            : CredentialChange.granted(
+                                    context, declared, context.credentials().get(name), opener);
             // Through the one view of grants: the credentials hide them, so a grant looked up there
             // was never found, and every removal deleted it here without telling the service.
             grant = context.readableGrants().map(grants -> grants.get(name)).orElse(null);
@@ -89,37 +100,22 @@ public class VaultRemoveCommand implements Callable<Integer>, PoreloFactory.Cont
             err.flush();
             return 70;
         }
-        if (grant != null && CredentialLifetime.HELD.equals(grant.type())) {
-            // A token that never expires, granted to a public client: the service revokes it only
-            // for the application's owner, which this machine is not. Forgetting it here leaves it
-            // working there, so that is done only when the person says they know.
-            final String where = revokedWhere(context.credentials().get(name));
-            if (!withoutRevoking
-                    && withoutRevokingAfterAll(
-                            name,
-                            where,
-                            Offer.atTerminal()
-                                    ? new Offer(Offer.Asker.terminal(), false, false, err)
-                                    : Offer.NOBODY)) {
-                withoutRevoking = true;
+        if (!granted.isEmpty()) {
+            // A provider's grant is its records: each is ended at the service as a grant entry is.
+            for (final CredentialChange.Granted each : granted) {
+                final int ended =
+                        each.refreshToken() == null
+                                ? neverEnding(out, err)
+                                : revoking(each.refreshToken(), out, err);
+                if (ended != 0) {
+                    return ended;
+                }
             }
-            if (!withoutRevoking) {
-                err.println(
-                        "porelo: '"
-                                + name
-                                + "' holds a token that does not expire, and nothing here can revoke it:"
-                                + " only the application's owner can. Revoke it "
-                                + where
-                                + ", then run 'porelo vault remove "
-                                + name
-                                + " --without-revoking'");
-                err.flush();
-                return 1;
+        } else if (grant != null && CredentialLifetime.HELD.equals(grant.type())) {
+            final int ended = neverEnding(out, err);
+            if (ended != 0) {
+                return ended;
             }
-            out.println(
-                    "not revoked at the service: the token works there until it is revoked "
-                            + where);
-            out.flush();
         } else if (CredentialChange.ownSignIn(grant, context.credentials().get(name))) {
             // What renews an agent's own sign-in. The service has no revocation Porelo knows of;
             // the person ends the session there by signing out. Forgotten here with the token it
@@ -128,26 +124,10 @@ public class VaultRemoveCommand implements Callable<Integer>, PoreloFactory.Cont
                     "forgotten what renewed this sign-in; signing out at the service ends the session there too");
             out.flush();
         } else if (grant != null) {
-            final String refused = revoke(context, context.credentials().get(name), grant.value());
-            if (refused == null) {
-                out.println("revoked   " + name + " at the service");
-            } else if (withoutRevoking) {
-                out.println("not revoked at the service: " + refused);
-            } else {
-                // Kept rather than deleted: deleting it would leave a grant alive there that nobody
-                // here can revoke.
-                err.println("porelo: " + refused);
-                err.println(
-                        "porelo: '"
-                                + name
-                                + "' is kept; revoke the grant at the service and run"
-                                + " 'porelo vault remove "
-                                + name
-                                + " --without-revoking'");
-                err.flush();
-                return 1;
+            final int ended = revoking(grant.value(), out, err);
+            if (ended != 0) {
+                return ended;
             }
-            out.flush();
         }
 
         final int unregistered = unregister(out, err);
@@ -157,11 +137,24 @@ public class VaultRemoveCommand implements Callable<Integer>, PoreloFactory.Cont
 
         final boolean[] removed = {false};
         try {
+            final org.fuin.porelo.agent.api.ProviderDefinition provider =
+                    context.providers().get(name);
+            if (provider != null) {
+                // A provider's credentials are its records, a key and a subscription side by side;
+                // naming the provider forgets them all, with the secrets they bind.
+                removed[0] = new ProviderCredentials(context).forget(provider, opener) > 0;
+            }
+        } catch (java.io.IOException | VaultException ex) {
+            err.println("porelo: " + ex.getMessage());
+            err.flush();
+            return 70;
+        }
+        try {
             context.vault()
                     .update(
                             opener,
                             entries -> {
-                                removed[0] = CredentialChange.removeFrom(entries, name);
+                                removed[0] |= CredentialChange.removeFrom(entries, name);
                                 return entries;
                             });
         } catch (VaultException ex) {
@@ -175,6 +168,122 @@ public class VaultRemoveCommand implements Callable<Integer>, PoreloFactory.Cont
             out.println("nothing named '" + name + "' was in the vault");
             out.flush();
             return 0;
+        }
+        out.println("removed   " + name);
+        out.flush();
+        return 0;
+    }
+
+    /**
+     * Ends a token that never expires: the service revokes it only for the application's owner,
+     * which this machine is not. Forgetting it here leaves it working there, so that is done only
+     * when the person says they know.
+     *
+     * @param out Where what was done is said.
+     * @param err Where a refusal goes.
+     * @return 0 to go on removing, otherwise the exit code.
+     */
+    private int neverEnding(final PrintWriter out, final PrintWriter err) {
+        final String where = revokedWhere(context.credentials().get(name));
+        if (!withoutRevoking
+                && withoutRevokingAfterAll(
+                        name,
+                        where,
+                        Offer.atTerminal()
+                                ? new Offer(Offer.Asker.terminal(), false, false, err)
+                                : Offer.NOBODY)) {
+            withoutRevoking = true;
+        }
+        if (!withoutRevoking) {
+            err.println(
+                    "porelo: '"
+                            + name
+                            + "' holds a token that does not expire, and nothing here can revoke it:"
+                            + " only the application's owner can. Revoke it "
+                            + where
+                            + ", then run 'porelo vault remove "
+                            + name
+                            + " --without-revoking'");
+            err.flush();
+            return 1;
+        }
+        out.println(
+                "not revoked at the service: the token works there until it is revoked " + where);
+        out.flush();
+        return 0;
+    }
+
+    /**
+     * Tells the service a grant is finished with, and keeps the entry when it cannot be told.
+     *
+     * @param refreshToken The grant's refresh token.
+     * @param out Where what was done is said.
+     * @param err Where a refusal goes.
+     * @return 0 to go on removing, otherwise the exit code.
+     */
+    private int revoking(final String refreshToken, final PrintWriter out, final PrintWriter err) {
+        final String refused = revoke(context, context.credentials().get(name), refreshToken);
+        if (refused == null) {
+            out.println("revoked   " + name + " at the service");
+        } else if (withoutRevoking) {
+            out.println("not revoked at the service: " + refused);
+        } else {
+            // Kept rather than deleted: deleting it would leave a grant alive there that nobody
+            // here can revoke.
+            err.println("porelo: " + refused);
+            err.println(
+                    "porelo: '"
+                            + name
+                            + "' is kept; revoke the grant at the service and run"
+                            + " 'porelo vault remove "
+                            + name
+                            + " --without-revoking'");
+            err.flush();
+            return 1;
+        }
+        out.flush();
+        return 0;
+    }
+
+    /**
+     * Removes the secret a credential record bound, once the record is forgotten; while it exists
+     * the secret stays, since the record could not be used without it.
+     */
+    private int removeRecordSecret(final PrintWriter out, final PrintWriter err) {
+        try {
+            // Asked here at the terminal, as every removal asks: the change itself asks nobody.
+            context.requireOpener();
+            new CredentialChange(context, java.util.List::of).remove(name);
+        } catch (CredentialChange.Refused ex) {
+            return switch (ex.reason()) {
+                case RECORDED -> {
+                    err.println(
+                            "porelo: '"
+                                    + name
+                                    + "' is the secret of the credential '"
+                                    + name.substring(VaultNames.CREDENTIAL_PREFIX.length())
+                                    + "'; forget that first with 'porelo credentials forget "
+                                    + name.substring(VaultNames.CREDENTIAL_PREFIX.length())
+                                    + "'");
+                    err.flush();
+                    yield 64;
+                }
+                case NO_SUCH_CREDENTIAL -> {
+                    // Not an error: removing something that is not there leaves the wanted state.
+                    out.println("nothing named '" + name + "' was in the vault");
+                    out.flush();
+                    yield 0;
+                }
+                default -> {
+                    err.println("porelo: " + ex.reason() + " " + name);
+                    err.flush();
+                    yield 70;
+                }
+            };
+        } catch (VaultException | org.fuin.porelo.core.credential.CredentialException ex) {
+            err.println("porelo: " + ex.getMessage());
+            err.flush();
+            return 70;
         }
         out.println("removed   " + name);
         out.flush();

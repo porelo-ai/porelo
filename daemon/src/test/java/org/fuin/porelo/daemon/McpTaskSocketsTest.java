@@ -123,7 +123,6 @@ class McpTaskSocketsTest {
                                 TaskParts.Workspace.OWN,
                                 List.of(),
                                 true,
-                                TaskParts.Account.AUTHOR,
                                 Set.of(
                                         Right.PUSH,
                                         Right.REPLY,

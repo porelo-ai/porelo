@@ -200,7 +200,7 @@ public final class AgentSignInRuns {
                                                     AgentSignInRuns.state(
                                                             context.providers(),
                                                             found.definition(),
-                                                            context.readableCredentials(),
+                                                            ProviderViews.readable(context),
                                                             provider))
                                     .orElse(State.CANNOT_SAY);
                         }
@@ -220,7 +220,7 @@ public final class AgentSignInRuns {
      * @return Its state.
      */
     public static State state(final PoreloContext context, final AgentDefinition definition) {
-        return state(context.providers(), definition, context.readableCredentials());
+        return state(context.providers(), definition, ProviderViews.readable(context));
     }
 
     /**
@@ -261,9 +261,7 @@ public final class AgentSignInRuns {
         if (stored.isEmpty()) {
             return State.VAULT_LOCKED;
         }
-        final String key =
-                SelectedProvider.credentialKey(
-                        stored.get().keySet(), definition.name(), choice.wanted());
+        final String key = SelectedProvider.credentialKey(definition.name(), choice.wanted());
         final SelectedProvider selection = choice.selection();
         final Map<String, String> headers =
                 selection == null ? Map.of() : selection.definition().credentialHeaders();

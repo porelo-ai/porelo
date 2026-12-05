@@ -90,7 +90,7 @@ class ForgePostCallerTest {
 
         WriteOutcome post(
                 final ForgeReview forge, final PullRequestRef ref, final ForgeCredential lent) {
-            return forge.post(ref, new byte[0], lent);
+            return forge.post(ref, new byte[0], true, lent);
         }
     }
 }

@@ -36,8 +36,8 @@ public final class ForgeReviewRefused extends RuntimeException {
         /** What the forge holds or was asked to write is something profile 2 cannot carry. */
         NOT_IN_PROFILE("NotInProfile"),
 
-        /** The forge has no way to mark a thread resolved; the thread stays open. */
-        RESOLVE_UNSUPPORTED("ResolveUnsupported");
+        /** The pull request's head is no longer the commit the call named; nothing was written. */
+        HEAD_MOVED("HeadMoved");
 
         private final String wire;
 
@@ -126,6 +126,16 @@ public final class ForgeReviewRefused extends RuntimeException {
     }
 
     /**
+     * Returns a refusal of an approval or a merge whose pull request has moved on.
+     *
+     * @param head The head the pull request has now.
+     * @return The refusal.
+     */
+    public static ForgeReviewRefused headMoved(final String head) {
+        return new ForgeReviewRefused(Reason.HEAD_MOVED, 0, head);
+    }
+
+    /**
      * Returns why.
      *
      * @return The reason.
@@ -144,9 +154,10 @@ public final class ForgeReviewRefused extends RuntimeException {
     }
 
     /**
-     * Returns what profile 2 cannot carry, for {@link Reason#NOT_IN_PROFILE}.
+     * Returns what profile 2 cannot carry, for {@link Reason#NOT_IN_PROFILE}, or the head the pull
+     * request has now, for {@link Reason#HEAD_MOVED}.
      *
-     * @return The field; "" for any other reason.
+     * @return The field or head; "" for any other reason.
      */
     public String field() {
         return field;

@@ -9,7 +9,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import org.fuin.porelo.wire.adapter.AdapterDescription;
+import org.fuin.porelo.wire.adapter.AdapterProtocol;
+import org.fuin.porelo.wire.adapter.AdapterRefused;
+import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -84,7 +90,7 @@ class InstalledReviewReaderTest {
     }
 
     @Test
-    void resolvesAThreadAndHearsAForgeThatCannotAndAThreadItDoesNotHold() throws IOException {
+    void resolvesAThreadAndHearsAThreadItDoesNotHold() throws IOException {
         try (InstalledReviewReader reader =
                 new InstalledReviewReader(java(FakeReviewReader.class), "fake", socket())) {
 
@@ -94,15 +100,6 @@ class InstalledReviewReaderTest {
             assertThatCode(() -> reader.resolve(ACCESS, OPEN, FakeReviewReader.RESOLVABLE))
                     .as("a second call for the same thread is done too")
                     .doesNotThrowAnyException();
-            assertThatThrownBy(() -> reader.resolve(ACCESS, OPEN, FakeReviewReader.UNRESOLVABLE))
-                    .as("a forge that cannot resolve a thread says so")
-                    .isInstanceOfSatisfying(
-                            ForgeReviewRefused.class,
-                            refused ->
-                                    assertThat(refused.reason())
-                                            .as("reason")
-                                            .isEqualTo(
-                                                    ForgeReviewRefused.Reason.RESOLVE_UNSUPPORTED));
             assertThatThrownBy(() -> reader.resolve(ACCESS, OPEN, "404"))
                     .as("a thread the pull request does not hold")
                     .isInstanceOfSatisfying(
@@ -123,10 +120,10 @@ class InstalledReviewReaderTest {
         try (InstalledReviewReader reader =
                 new InstalledReviewReader(java(FakeReviewReader.class), "fake", socket())) {
 
-            assertThat(reader.post(ACCESS, OPEN, submission.getBytes(StandardCharsets.UTF_8)))
+            assertThat(reader.post(ACCESS, OPEN, submission.getBytes(StandardCharsets.UTF_8), true))
                     .as("the thread the adapter derived from exactly what it received")
                     .isEqualTo(FakeReviewReader.threadOf(submission));
-            assertThatThrownBy(() -> reader.post(ACCESS, OPEN, new byte[] {(byte) 0xc3}))
+            assertThatThrownBy(() -> reader.post(ACCESS, OPEN, new byte[] {(byte) 0xc3}, true))
                     .as("a submission that is not UTF-8 is not sent")
                     .isInstanceOf(IllegalArgumentException.class);
         }
@@ -137,7 +134,7 @@ class InstalledReviewReaderTest {
         try (InstalledReviewReader reader =
                 new InstalledReviewReader(java(FakeReviewReader.class), "fake", socket())) {
 
-            assertThatThrownBy(() -> reader.post(ACCESS, OPEN, bytes("rate")))
+            assertThatThrownBy(() -> reader.post(ACCESS, OPEN, bytes("rate"), true))
                     .as("a rate limit, with when to ask again")
                     .isInstanceOfSatisfying(
                             ForgeReviewRefused.class,
@@ -149,7 +146,7 @@ class InstalledReviewReaderTest {
                                         .as("retry after")
                                         .isEqualTo(30);
                             });
-            assertThatThrownBy(() -> reader.post(ACCESS, OPEN, bytes("general")))
+            assertThatThrownBy(() -> reader.post(ACCESS, OPEN, bytes("general"), true))
                     .as("what profile 2 cannot carry, naming it")
                     .isInstanceOfSatisfying(
                             ForgeReviewRefused.class,
@@ -161,7 +158,7 @@ class InstalledReviewReaderTest {
                                         .as("field")
                                         .isEqualTo("general comment");
                             });
-            assertThatThrownBy(() -> reader.post(ACCESS, OPEN, bytes("orphan")))
+            assertThatThrownBy(() -> reader.post(ACCESS, OPEN, bytes("orphan"), true))
                     .as("a thread the pull request does not hold")
                     .isInstanceOfSatisfying(
                             ForgeReviewRefused.class,
@@ -191,7 +188,7 @@ class InstalledReviewReaderTest {
                                             .as("reason")
                                             .isEqualTo(
                                                     ForgeReviewRefused.Reason.CREDENTIAL_REFUSED));
-            assertThatThrownBy(() -> reader.post(ACCESS, OPEN, bytes("broken")))
+            assertThatThrownBy(() -> reader.post(ACCESS, OPEN, bytes("broken"), true))
                     .as(
                             "the adapter's own failure is a fault of the installation, without the"
                                     + " token")
@@ -208,7 +205,7 @@ class InstalledReviewReaderTest {
         try (InstalledReviewReader reader =
                 new InstalledReviewReader(java(FakeReviewReader.class), "fake", socket())) {
 
-            assertThatThrownBy(() -> reader.post(ACCESS, OPEN, bytes("halt")))
+            assertThatThrownBy(() -> reader.post(ACCESS, OPEN, bytes("halt"), true))
                     .as("sent, and no answer says whether it was written")
                     .isInstanceOfSatisfying(
                             ForgeReviewRefused.class,
@@ -225,14 +222,15 @@ class InstalledReviewReaderTest {
     }
 
     @Test
-    void refusesAnAdapterThatSpeaksAnotherReviewVersion() throws IOException {
+    void refusesAnAdapterThatDescribesAnotherReviewVersionByName() throws IOException {
         final Path executable = java(OtherReviewVersion.class);
         assertThatThrownBy(() -> new InstalledReviewReader(executable, "fake", socket()))
                 .as("another version is refused before anything is asked")
                 .isInstanceOf(BuildReaderException.class)
                 .hasMessageContaining(executable.toString())
-                .hasMessageContaining(ReviewProtocol.INTERFACE + " version 99")
-                .hasMessageContaining("this Porelo speaks version " + ReviewProtocol.VERSION);
+                .hasMessageContaining("The adapter fake")
+                .hasMessageContaining("Review version 1")
+                .hasMessageContaining("does not speak");
         assertThat(socket()).as("a refused adapter leaves no socket").doesNotExist();
     }
 
@@ -243,7 +241,7 @@ class InstalledReviewReaderTest {
                 .as("a build reader alone serves no review")
                 .isInstanceOf(BuildReaderException.class)
                 .hasMessageContaining(executable.toString())
-                .hasMessageContaining("serves no " + ReviewProtocol.INTERFACE);
+                .hasMessageContaining("offers no review service");
     }
 
     @Test
@@ -254,7 +252,7 @@ class InstalledReviewReaderTest {
                                         java(FakeReviewReader.class), "github", socket()))
                 .as("the forge it reads is the one asked for")
                 .isInstanceOf(BuildReaderException.class)
-                .hasMessageContaining("reads 'fake', not 'github'");
+                .hasMessageContaining("is the adapter 'fake', not 'github'");
     }
 
     @Test
@@ -265,7 +263,7 @@ class InstalledReviewReaderTest {
                 .doesNotContain("secret-token");
     }
 
-    /** An adapter that serves the build contract and another version of the review contract. */
+    /** An adapter that describes the build service and version 1 of the review service. */
     public static final class OtherReviewVersion {
 
         /**
@@ -276,16 +274,260 @@ class InstalledReviewReaderTest {
         public static void main(final String[] arguments) {
             try (VarlinkServer server =
                     new VarlinkServer(
-                            Path.of(arguments[arguments.length - 1]), BuildProtocol.INTERFACE)) {
-                server.serving(ReviewProtocol.INTERFACE, "interface " + ReviewProtocol.INTERFACE);
+                            Path.of(arguments[arguments.length - 1]), AdapterProtocol.INTERFACE)) {
                 server.method(
-                        ReviewProtocol.INTERFACE,
                         "Describe",
                         (parameters, replies) ->
-                                replies.last(Map.of("protocolVersion", 99, "forge", "fake")));
+                                replies.last(
+                                        new AdapterDescription(
+                                                        "fake",
+                                                        List.of(
+                                                                new AdapterDescription.Service(
+                                                                        "review",
+                                                                        "Review",
+                                                                        1,
+                                                                        List.of("read"),
+                                                                        List.of("token")),
+                                                                AdapterDescription.Service.of(
+                                                                        ForgeContracts.BUILD,
+                                                                        List.of("token"),
+                                                                        "read-status")),
+                                                        List.of())
+                                                .asMap()));
                 System.out.println("ready " + arguments[arguments.length - 1]);
                 System.out.flush();
                 server.run();
+            }
+        }
+    }
+
+    /** An adapter that serves review but leaves out every optional function but comment. */
+    public static final class ReadOnlyReview {
+
+        /**
+         * Runs it.
+         *
+         * @param arguments As every adapter takes them.
+         */
+        public static void main(final String[] arguments) {
+            BuildMain.run(
+                    new FakeReviewReader(Set.of("open", "thread-resolve", "approve", "merge")),
+                    arguments);
+        }
+    }
+
+    @Test
+    void opensAPullRequestOnceAndThenFindsTheOpenOne() throws IOException {
+        try (InstalledReviewReader reader =
+                new InstalledReviewReader(java(FakeReviewReader.class), "fake", socket())) {
+
+            assertThat(reader.serves("open")).isTrue();
+            assertThat(reader.open(ACCESS, "git@forge.example:owner/name.git", "porelo/t", null))
+                    .as("no title given: the adapter takes its own")
+                    .isEqualTo(
+                            new PullRequest(
+                                    "https://forge.example/owner/name/pulls/1#head subject", true));
+            assertThat(
+                            reader.open(
+                                    ACCESS,
+                                    "git@forge.example:owner/name.git",
+                                    "porelo/t",
+                                    "Fix the login"))
+                    .as("asked again, the open one is answered and nothing is opened")
+                    .isEqualTo(
+                            new PullRequest(
+                                    "https://forge.example/owner/name/pulls/1#Fix the login",
+                                    false));
+        }
+    }
+
+    @Test
+    void anAdapterThatLeavesOutAFunctionIsNeverSentAGuessedCallForIt() throws IOException {
+        // The raw adapter answers a method it does not expect with a frame that is none: a call
+        // sent
+        // to it would not come back as the refusal by name.
+        try (InstalledReviewReader raw =
+                new InstalledReviewReader(java(RawReviewAdapter.class), "fake", socket())) {
+
+            assertThat(raw.serves("open")).isFalse();
+            assertThatThrownBy(
+                            () -> raw.open(ACCESS, "git@forge.example:owner/name.git", "b", null))
+                    .isInstanceOfSatisfying(
+                            FunctionNotSupported.class,
+                            refused -> {
+                                assertThat(refused.function()).isEqualTo("open");
+                                assertThat(refused.getMessage()).contains("fake");
+                            });
+            assertThatThrownBy(() -> raw.approve(ACCESS, OPEN, "a".repeat(40)))
+                    .isInstanceOf(FunctionNotSupported.class);
+            assertThatThrownBy(() -> raw.merge(ACCESS, OPEN, "a".repeat(40)))
+                    .isInstanceOf(FunctionNotSupported.class);
+        }
+    }
+
+    @Test
+    void asksHowTheInstanceGrantsATokenWithoutLendingOneAndHandsOnTheClientItWasGiven()
+            throws IOException {
+        try (InstalledReviewReader reader =
+                new InstalledReviewReader(java(FakeReviewReader.class), "fake", socket())) {
+
+            assertThat(reader.serves("sign-in")).as("described").isTrue();
+            assertThat(reader.signIn("https://forge.example/", "registered-client"))
+                    .as("a device grant, with the client the person's settings name")
+                    .isEqualTo(
+                            new SignInGrant(
+                                    SignInGrant.Kind.DEVICE,
+                                    "https://forge.example/login/device/code",
+                                    "https://forge.example/login/token",
+                                    "registered-client",
+                                    "repo"));
+            assertThat(reader.signIn("https://forge.example/browser/", null))
+                    .as("a browser grant, and no client id where none was given")
+                    .satisfies(
+                            grant -> {
+                                assertThat(grant.kind()).isEqualTo(SignInGrant.Kind.BROWSER);
+                                assertThat(grant.clientId()).isNull();
+                            });
+        }
+    }
+
+    @Test
+    void anAdapterThatLeavesSignInOutIsRefusedByNameAndNothingIsSent() throws IOException {
+        try (InstalledReviewReader raw =
+                new InstalledReviewReader(java(RawReviewAdapter.class), "fake", socket())) {
+
+            assertThat(raw.serves("sign-in")).isFalse();
+            assertThatThrownBy(() -> raw.signIn("https://forge.example/", null))
+                    .isInstanceOfSatisfying(
+                            FunctionNotSupported.class,
+                            refused -> {
+                                assertThat(refused.function()).isEqualTo("sign-in");
+                                assertThat(refused.getMessage()).contains("fake");
+                            });
+        }
+    }
+
+    @Test
+    void approvesAndMergesAtTheHeadAndHearsAMovedHead() throws IOException {
+        try (InstalledReviewReader reader =
+                new InstalledReviewReader(java(FakeReviewReader.class), "fake", socket())) {
+
+            assertThatCode(() -> reader.approve(ACCESS, OPEN, "a".repeat(40)))
+                    .doesNotThrowAnyException();
+            assertThat(reader.merge(ACCESS, OPEN, "a".repeat(40))).isEqualTo("d".repeat(40));
+            assertThatThrownBy(() -> reader.merge(ACCESS, OPEN, "e".repeat(40)))
+                    .isInstanceOfSatisfying(
+                            ForgeReviewRefused.class,
+                            refused -> {
+                                assertThat(refused.reason())
+                                        .isEqualTo(ForgeReviewRefused.Reason.HEAD_MOVED);
+                                assertThat(refused.field()).isEqualTo("a".repeat(40));
+                            });
+        }
+    }
+
+    @Test
+    void aThreadIsNotResolvedByAnAdapterThatLeavesThatFunctionOut() throws IOException {
+        try (InstalledReviewReader reader =
+                new InstalledReviewReader(java(ReadOnlyReview.class), "fake", socket())) {
+
+            assertThatThrownBy(() -> reader.resolve(ACCESS, OPEN, FakeReviewReader.RESOLVABLE))
+                    .as("said by the adapter's name, where there was a forge refusal before")
+                    .isInstanceOfSatisfying(
+                            FunctionNotSupported.class,
+                            refused -> {
+                                assertThat(refused.function()).isEqualTo("thread-resolve");
+                                assertThat(refused.getMessage()).contains("fake");
+                            });
+            assertThat(reader.post(ACCESS, OPEN, bytes("still"), true))
+                    .as("what it serves still answers")
+                    .isEqualTo(FakeReviewReader.threadOf("still"));
+        }
+    }
+
+    @Test
+    void aReplyIsNeverSentToAnAdapterThatServesOnlyThreadOpen() throws IOException {
+        final Path posts = directory.resolve("posts.txt");
+        try (InstalledReviewReader reader =
+                new InstalledReviewReader(
+                        recording(posts, "comment,open,thread-resolve,approve,merge"),
+                        "fake",
+                        socket())) {
+
+            assertThat(reader.serves("thread-open")).isTrue();
+            assertThat(reader.serves("comment")).isFalse();
+            assertThatThrownBy(() -> reader.post(ACCESS, OPEN, bytes("a reply"), false))
+                    .isInstanceOfSatisfying(
+                            FunctionNotSupported.class,
+                            refused -> {
+                                assertThat(refused.function()).isEqualTo("comment");
+                                assertThat(refused.getMessage()).contains("fake");
+                            });
+            assertThat(posts).as("nothing reached the adapter").doesNotExist();
+            assertThat(reader.post(ACCESS, OPEN, bytes("a new thread"), true))
+                    .as("the function it serves answers")
+                    .isEqualTo(FakeReviewReader.threadOf("a new thread"));
+        }
+        assertThat(Files.readAllLines(posts)).containsExactly("a new thread");
+    }
+
+    @Test
+    void refusesAnAdapterWhoseReviewServiceTakesNoTokenBeforeAnythingIsSent() throws IOException {
+        final Path executable = java(ReviewSshKeyOnly.class);
+        assertThatThrownBy(() -> new InstalledReviewReader(executable, "fake", socket()))
+                .isInstanceOf(BuildReaderException.class)
+                .hasMessageContaining("review service of the adapter fake")
+                .hasMessageContaining("takes no credential of kind token")
+                .hasCauseInstanceOf(AdapterRefused.class);
+        assertThat(directory.resolve("called")).as("no call was sent").doesNotExist();
+    }
+
+    /** An adapter whose review service takes an ssh key alone; any call it gets is recorded. */
+    public static final class ReviewSshKeyOnly {
+
+        /**
+         * Serves.
+         *
+         * @param arguments {@code --limits <line> serve <socket>}: the socket comes last.
+         */
+        public static void main(final String[] arguments) {
+            final Path socket = Path.of(arguments[arguments.length - 1]);
+            try (VarlinkServer server = new VarlinkServer(socket, AdapterProtocol.INTERFACE)) {
+                server.method(
+                        "Describe",
+                        (parameters, replies) ->
+                                replies.last(
+                                        AdapterDescription.of(
+                                                        "fake",
+                                                        List.of(),
+                                                        AdapterDescription.Service.of(
+                                                                ForgeContracts.REVIEW,
+                                                                List.of("ssh-key"),
+                                                                "read"),
+                                                        AdapterDescription.Service.of(
+                                                                ForgeContracts.BUILD,
+                                                                List.of("token"),
+                                                                "read-status"))
+                                                .asMap()));
+                server.serving(ReviewProtocol.INTERFACE, "interface " + ReviewProtocol.INTERFACE);
+                server.method(
+                        ReviewProtocol.INTERFACE,
+                        "PullRequestOf",
+                        (parameters, replies) -> {
+                            record(socket, "PullRequestOf");
+                            replies.last(Map.of());
+                        });
+                System.out.println("ready " + socket);
+                System.out.flush();
+                server.run();
+            }
+        }
+
+        private static void record(final Path socket, final String call) {
+            try {
+                Files.writeString(socket.resolveSibling("called"), call);
+            } catch (IOException ex) {
+                throw new java.io.UncheckedIOException(ex);
             }
         }
     }
@@ -301,7 +543,8 @@ class InstalledReviewReaderTest {
                                     reader.post(
                                             ACCESS,
                                             OPEN,
-                                            new byte[ReviewProtocol.MOST_PAGE_BYTES + 1]))
+                                            new byte[ReviewProtocol.MOST_PAGE_BYTES + 1],
+                                            true))
                     .as("a submission past the bound a document has")
                     .isInstanceOf(IllegalArgumentException.class);
         }
@@ -318,7 +561,7 @@ class InstalledReviewReaderTest {
                         socket(),
                         org.fuin.porelo.wire.LimitFactors.parse("services=0.1"))) {
 
-            assertThatThrownBy(() -> reader.post(ACCESS, OPEN, bytes("slow")))
+            assertThatThrownBy(() -> reader.post(ACCESS, OPEN, bytes("slow"), true))
                     .as("sent, and no answer came in time")
                     .isInstanceOfSatisfying(
                             ForgeReviewRefused.class,
@@ -347,7 +590,7 @@ class InstalledReviewReaderTest {
                                 "fake",
                                 directory.resolve("x.sock"))) {
 
-            assertThatThrownBy(() -> reader.post(ACCESS, OPEN, bytes("unreachable")))
+            assertThatThrownBy(() -> reader.post(ACCESS, OPEN, bytes("unreachable"), true))
                     .as("the forge did not answer")
                     .isInstanceOfSatisfying(
                             ForgeReviewRefused.class,
@@ -355,7 +598,7 @@ class InstalledReviewReaderTest {
                                     assertThat(refused.reason())
                                             .as("reason")
                                             .isEqualTo(ForgeReviewRefused.Reason.UNREACHABLE));
-            assertThatThrownBy(() -> raw.post(ACCESS, OPEN, bytes("outcome-unknown")))
+            assertThatThrownBy(() -> raw.post(ACCESS, OPEN, bytes("outcome-unknown"), true))
                     .as("the adapter says it cannot tell")
                     .isInstanceOfSatisfying(
                             ForgeReviewRefused.class,
@@ -376,7 +619,7 @@ class InstalledReviewReaderTest {
                     new String[] {
                         "thread-empty", "thread-letters", "thread-65", "thread-missing"
                     }) {
-                assertThatThrownBy(() -> raw.post(ACCESS, OPEN, bytes(answer)))
+                assertThatThrownBy(() -> raw.post(ACCESS, OPEN, bytes(answer), true))
                         .as("%s is no thread", answer)
                         .isInstanceOf(BuildReaderException.class);
             }
@@ -389,7 +632,7 @@ class InstalledReviewReaderTest {
         try (InstalledReviewReader raw =
                 new InstalledReviewReader(java(RawReviewAdapter.class), "fake", socket())) {
 
-            assertThatThrownBy(() -> raw.post(ACCESS, OPEN, bytes("garbage")))
+            assertThatThrownBy(() -> raw.post(ACCESS, OPEN, bytes("garbage"), true))
                     .as("a post answered with no frame")
                     .isInstanceOfSatisfying(
                             ForgeReviewRefused.class,
@@ -402,7 +645,7 @@ class InstalledReviewReaderTest {
             assertThatThrownBy(() -> raw.comments(ACCESS, OPEN, "garbage"))
                     .as("a page answered with no frame")
                     .isInstanceOf(BuildReaderException.class);
-            assertThatThrownBy(() -> raw.post(ACCESS, OPEN, bytes("thread-letters")))
+            assertThatThrownBy(() -> raw.post(ACCESS, OPEN, bytes("thread-letters"), true))
                     .as("a started-again adapter answers the next question")
                     .isInstanceOf(BuildReaderException.class)
                     .hasMessageContaining("thread");
@@ -427,7 +670,7 @@ class InstalledReviewReaderTest {
             asking.interrupt();
             asking.join(30_000);
 
-            assertThat(reader.post(ACCESS, OPEN, bytes("after")))
+            assertThat(reader.post(ACCESS, OPEN, bytes("after"), true))
                     .as("the post reaches a live adapter and is answered")
                     .isEqualTo(FakeReviewReader.threadOf("after"));
         }
@@ -442,10 +685,10 @@ class InstalledReviewReaderTest {
                         .as("%s is refused", cursor)
                         .isInstanceOf(BuildReaderException.class);
             }
-            assertThatThrownBy(() -> raw.post(ACCESS, OPEN, bytes("field-long")))
+            assertThatThrownBy(() -> raw.post(ACCESS, OPEN, bytes("field-long"), true))
                     .as("a field past 128 characters")
                     .isInstanceOf(BuildReaderException.class);
-            assertThatThrownBy(() -> raw.post(ACCESS, OPEN, bytes("field-null")))
+            assertThatThrownBy(() -> raw.post(ACCESS, OPEN, bytes("field-null"), true))
                     .as("a null field is an absent one, never the word null")
                     .isInstanceOfSatisfying(
                             ForgeReviewRefused.class,
@@ -476,7 +719,7 @@ class InstalledReviewReaderTest {
         try (InstalledReviewReader reader =
                 new InstalledReviewReader(java(FakeReviewReader.class), "fake", socket())) {
 
-            assertThatThrownBy(() -> reader.post(ACCESS, OPEN, bytes("leak")))
+            assertThatThrownBy(() -> reader.post(ACCESS, OPEN, bytes("leak"), true))
                     .as("a failure that names the token")
                     .isInstanceOf(BuildReaderException.class)
                     .hasMessageContaining("[token]")
@@ -486,7 +729,7 @@ class InstalledReviewReaderTest {
                                     assertThat(failed.getMessage().length())
                                             .as("bounded")
                                             .isLessThan(1024));
-            assertThatThrownBy(() -> reader.post(ACCESS, OPEN, bytes("leak-field")))
+            assertThatThrownBy(() -> reader.post(ACCESS, OPEN, bytes("leak-field"), true))
                     .as("a field that names the token")
                     .isInstanceOfSatisfying(
                             ForgeReviewRefused.class,
@@ -503,10 +746,18 @@ class InstalledReviewReaderTest {
     }
 
     private Path recording(final Path posts) throws IOException {
+        return recording(posts, "");
+    }
+
+    private Path recording(final Path posts, final String leftOut) throws IOException {
         final Path file = directory.resolve("recording-" + System.nanoTime());
         Files.writeString(
                 file,
                 "#!/bin/sh\n"
+                        + FakeReviewReader.LEFT_OUT
+                        + "='"
+                        + leftOut
+                        + "' "
                         + FakeReviewReader.POSTS
                         + "='"
                         + posts

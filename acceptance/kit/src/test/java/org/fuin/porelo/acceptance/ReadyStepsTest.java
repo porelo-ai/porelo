@@ -12,8 +12,8 @@ class ReadyStepsTest {
     void readsTheMarkerAndItsBoundFromWhatTheAgentDescribes() {
         assertThat(
                         ReadySteps.ready(
-                                "{\"version\":1,\"definition\":{\"name\":\"a\",\"readyMarker\":\"at work\","
-                                        + "\"readyWithinSeconds\":30}}"))
+                                "{\"name\":\"a\",\"readyMarker\":\"at work\","
+                                        + "\"readyWithinSeconds\":30}"))
                 .contains(new ReadySteps.Ready("at work", Duration.ofSeconds(30)));
     }
 
@@ -22,8 +22,8 @@ class ReadyStepsTest {
         assertThatThrownBy(
                         () ->
                                 ReadySteps.ready(
-                                        "{\"definition\":{\"readyMarker\":\"at work\","
-                                                + "\"readyWithinSeconds\":30.5}}"))
+                                        "{\"readyMarker\":\"at work\","
+                                                + "\"readyWithinSeconds\":30.5}"))
                 .as("a fraction is never the default bound")
                 .isInstanceOf(AssertionError.class)
                 .hasMessageContaining("readyWithinSeconds")
@@ -32,14 +32,22 @@ class ReadyStepsTest {
 
     @Test
     void takesTheDefaultBoundWhenTheAgentStatesNone() {
-        assertThat(ReadySteps.ready("{\"definition\":{\"readyMarker\":\"at work\"}}"))
+        assertThat(ReadySteps.ready("{\"readyMarker\":\"at work\"}"))
+                .contains(new ReadySteps.Ready("at work", ReadySteps.DEFAULT_BOUND));
+    }
+
+    @Test
+    void readsTheMarkerInsideAnOlderAgentsDescribe() {
+        assertThat(
+                        ReadySteps.ready(
+                                "{\"adapter\":\"stub\",\"definition\":{\"readyMarker\":\"at work\"}}"))
                 .contains(new ReadySteps.Ready("at work", ReadySteps.DEFAULT_BOUND));
     }
 
     @Test
     void findsNothingForAnAgentThatDeclaresNoMarker() {
         // Which makes the step say it cannot tell, rather than pass on nothing.
-        assertThat(ReadySteps.ready("{\"definition\":{\"name\":\"a\"}}")).isEmpty();
+        assertThat(ReadySteps.ready("{\"name\":\"a\"}")).isEmpty();
     }
 
     @Test
@@ -135,8 +143,8 @@ class ReadyStepsTest {
         assertThatThrownBy(
                         () ->
                                 ReadySteps.ready(
-                                        "{\"definition\":{\"readyMarker\":\"at work\","
-                                                + "\"readyWithinSeconds\":300}}"))
+                                        "{\"readyMarker\":\"at work\","
+                                                + "\"readyWithinSeconds\":300}"))
                 .isInstanceOf(AssertionError.class)
                 .hasMessageContaining("120");
     }

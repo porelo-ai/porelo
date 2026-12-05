@@ -1,41 +1,39 @@
 package org.fuin.porelo.agent.api;
 
+import org.fuin.porelo.wire.adapter.AdapterProtocol;
+import org.fuin.porelo.wire.adapter.FunctionNotSupported;
+
 /**
  * The contract between Porelo and an agent binary.
  *
  * <p>Porelo and the agents are packaged, versioned and installed separately, so at some point an
  * operator will have a combination nobody tested. The version here is what makes that a clear
  * message instead of a strange failure: an agent states which protocol it speaks, and Porelo
- * refuses one older than it needs rather than guessing at a partially-matching shape.
- *
- * <p><strong>{@code Agent1} only grows.</strong> A method or an optional field may be added, and
- * neither side has to release for it: an agent built against an older contract goes on working, a
- * method it lacks answers {@code org.varlink.service.MethodNotFound}, and Porelo says of that "this
- * agent cannot say", never "nothing found". A renamed, removed or reinterpreted method or field
- * raises {@link #LOWEST}.
+ * refuses any other contract version. Optional behavior is named explicitly in the adapter's
+ * describe.
  */
 public final class AgentProtocol {
 
     /** Varlink interface both sides implement. */
-    public static final String INTERFACE = "org.fuin.porelo.Agent1";
+    public static final String INTERFACE = AgentContracts.AGENT.varlinkInterface();
 
-    /**
-     * Version of this contract: what an agent built against it reports in {@code Describe}.
-     *
-     * <p>Raised with every addition, so that an agent says how much of the contract it knows.
-     */
-    public static final int VERSION = 6;
+    /** The exact Agent service contract version reported in the common describe. */
+    public static final int VERSION = AgentContracts.AGENT.version();
 
-    /**
-     * The lowest version this Porelo needs.
-     *
-     * <p>An agent at or above it is accepted, a newer one included, since Porelo calls only methods
-     * it knows. Raised only when a method or field is renamed, removed or changes its meaning.
-     */
-    public static final int LOWEST = 6;
+    /** Returns the adapter's services and functions through the common describe interface. */
+    public static final String DESCRIBE = AdapterProtocol.DESCRIBE;
 
-    /** Returns the agent's definition and the protocol version it speaks. */
-    public static final String DESCRIBE = INTERFACE + ".Describe";
+    /** Returns the agent's definition. */
+    public static final String DEFINITION = INTERFACE + ".Definition";
+
+    /** Returns the agent's image layer. */
+    public static final String IMAGE_LAYER = INTERFACE + ".ImageLayer";
+
+    /** Returns the agent's non-interactive flags. */
+    public static final String HEADLESS = INTERFACE + ".Headless";
+
+    /** The error of a call needing a function the adapter does not serve. */
+    public static final String NOT_SUPPORTED = INTERFACE + "." + FunctionNotSupported.ERROR;
 
     /** Reads the agent's credential out of a config directory. */
     public static final String EXTRACT_CREDENTIAL = INTERFACE + ".ExtractCredential";
@@ -63,7 +61,7 @@ public final class AgentProtocol {
 
     /**
      * Reads lines of the agent's output for the tool calls they start or end, each event naming the
-     * index of its line in the batch. Answered by an agent built at version 5 or later.
+     * index of its line in the batch. Covered by the optional {@code tool-events} function.
      */
     public static final String TOOL_EVENTS = INTERFACE + ".ToolEvents";
 

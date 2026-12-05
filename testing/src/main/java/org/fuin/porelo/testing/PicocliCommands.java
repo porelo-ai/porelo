@@ -1,13 +1,19 @@
 package org.fuin.porelo.testing;
 
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import org.fuin.porelo.wire.Json;
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.ParseResult;
@@ -106,6 +112,64 @@ public final class PicocliCommands {
             types.add(matcher.group(1));
         }
         return types;
+    }
+
+    /**
+     * Names the fields picocli reads or writes reflectively - its options, parameters, spec,
+     * mixins, groups and parent command - that a metadata file does not register for their class,
+     * so an image would refuse the command before parsing it.
+     *
+     * @param metadata The module's {@code reachability-metadata.json}.
+     * @param commands The command classes, each with its superclasses.
+     * @return {@code Class.field} for each field left out, sorted.
+     * @throws IOException When the file cannot be read.
+     */
+    public static List<String> unregisteredFields(Path metadata, List<Class<?>> commands)
+            throws IOException {
+        final Map<String, Set<String>> registered = new HashMap<>();
+        if (Json.parse(Files.readString(metadata)) instanceof Map<?, ?> root
+                && root.get("reflection") instanceof List<?> entries) {
+            for (final Object entry : entries) {
+                if (entry instanceof Map<?, ?> type && type.get("type") instanceof String name) {
+                    final Set<String> fields =
+                            registered.computeIfAbsent(name, key -> new TreeSet<>());
+                    if (type.get("fields") instanceof List<?> listed) {
+                        for (final Object field : listed) {
+                            if (field instanceof Map<?, ?> named
+                                    && named.get("name") instanceof String fieldName) {
+                                fields.add(fieldName);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        final Set<String> missing = new TreeSet<>();
+        for (final Class<?> command : commands) {
+            for (Class<?> type = command;
+                    type != null && type != Object.class;
+                    type = type.getSuperclass()) {
+                for (final Field field : type.getDeclaredFields()) {
+                    if (readByPicocli(field)
+                            && !registered
+                                    .getOrDefault(type.getName(), Set.of())
+                                    .contains(field.getName())) {
+                        missing.add(type.getName() + "." + field.getName());
+                    }
+                }
+            }
+        }
+        return List.copyOf(missing);
+    }
+
+    private static boolean readByPicocli(final Field field) {
+        return field.isAnnotationPresent(CommandLine.Option.class)
+                || field.isAnnotationPresent(CommandLine.Parameters.class)
+                || field.isAnnotationPresent(CommandLine.Spec.class)
+                || field.isAnnotationPresent(CommandLine.Mixin.class)
+                || field.isAnnotationPresent(CommandLine.ArgGroup.class)
+                || field.isAnnotationPresent(CommandLine.ParentCommand.class)
+                || field.isAnnotationPresent(CommandLine.Unmatched.class);
     }
 
     /**

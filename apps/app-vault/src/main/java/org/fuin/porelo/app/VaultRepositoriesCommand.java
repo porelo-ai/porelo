@@ -8,8 +8,9 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
+import org.fuin.porelo.core.credential.CredentialException;
+import org.fuin.porelo.core.credential.CredentialRefusal;
 import org.fuin.porelo.supervisor.RepositoryProxy;
-import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.vault.VaultException;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
@@ -18,25 +19,21 @@ import picocli.CommandLine.Option;
 import picocli.CommandLine.Spec;
 
 /**
- * Serves one task's repository broker: the package repositories its project declares with a
- * credential, read with GET and HEAD under each one's prefix, the vault's credential added on the
- * host.
+ * Serves one task's repository broker: the package repositories a credential reads, read with GET
+ * and HEAD under each one's prefix, the credential added on the host.
  *
- * <p>The credentials are read once, as the broker starts, and held by this process alone; none is
- * on its command line, in its output or in its log, which names each request by its method, its
- * path and the status.
+ * <p>Each repository is given with the id of the credential that reads it, which the start found by
+ * the repository's address and path. The record is read from the credentials file and must answer
+ * the repository's need, so a credential is never sent beyond the address and path it was recorded
+ * for; its secret is read by that id from where the record says it lies. The credentials are read
+ * once, as the broker starts, and held by this process alone; none is on its command line, in its
+ * output or in its log, which names each request by its method, its path and the status.
  */
 @Command(
         name = "repositories",
         mixinStandardHelpOptions = true,
         description = "Serves the package repository broker for one task on a unix socket.")
 public class VaultRepositoriesCommand implements Callable<Integer>, PoreloFactory.ContextAware {
-
-    /** The kinds of vault entry a repository's credential may be. */
-    public static final List<String> KINDS = List.of("basic", "bearer", "header");
-
-    /** The fewest characters a basic credential's password has, so answers are scanned for it. */
-    public static final int PASSWORD_LENGTH = 12;
 
     @Option(
             names = "--socket",
@@ -47,11 +44,12 @@ public class VaultRepositoriesCommand implements Callable<Integer>, PoreloFactor
 
     @Option(
             names = "--repository",
-            paramLabel = "<name>=<credential>|<prefix>",
+            paramLabel = "<name>=<credential id>|<prefix>",
             required = true,
             description =
-                    "A repository the task reads: its name, the vault entry of its credential, and"
-                            + " the https prefix every request goes under. Repeatable.")
+                    "A repository the task reads: its name, the id of the credential that reads it"
+                            + " - the one recorded at the prefix's address and path - and the https"
+                            + " prefix every request goes under. Repeatable.")
     private Map<String, String> repositories = new java.util.LinkedHashMap<>();
 
     @Option(
@@ -78,88 +76,80 @@ public class VaultRepositoriesCommand implements Callable<Integer>, PoreloFactor
     }
 
     /**
-     * How a vault entry's credential goes on a request, or why it cannot.
+     * How a credential goes on a request, or why it cannot.
      *
      * @param header The header it goes in, or {@code null} when refused.
      * @param value The header's value.
      * @param secrets What an answer must never carry.
      * @param refusal Why it cannot, or {@code null}.
      */
-    record Credential(
+    record Presented(
             @Nullable String header, String value, List<String> secrets, @Nullable String refusal) {
 
-        static Credential refused(String why) {
-            return new Credential(null, "", List.of(), why);
+        static Presented refused(String why) {
+            return new Presented(null, "", List.of(), why);
         }
 
         @Override
         public String toString() {
             // Never the value.
-            return refusal != null ? "Credential[refused]" : "Credential[" + header + "]";
+            return refusal != null ? "Presented[refused]" : "Presented[" + header + "]";
         }
     }
 
     /**
-     * Reads how a vault entry's credential goes on a request to a repository.
+     * Reads how a credential goes on a request to a repository.
      *
-     * <p>{@code basic}: the value is {@code user:password}, sent Base64-encoded behind {@code
-     * Basic}. {@code bearer}: sent behind {@code Bearer}. {@code header}: sent as it is, in the
-     * header its setting {@code header} names, such as {@code X-JFrog-Art-Api}. Each in the forms
-     * an answer must not carry: as stored, Base64-encoded, and a basic's password alone, which is
-     * therefore at least {@link #PASSWORD_LENGTH} characters long.
+     * <p>{@code basic}: the record's login and the secret, the password alone, sent Base64-encoded
+     * behind {@code Basic}. {@code bearer}: sent behind {@code Bearer}. {@code header}: sent as it
+     * is, in the header the record's parameter {@code header} names, such as {@code
+     * X-JFrog-Art-Api}. Each in the forms an answer must not carry: as stored, Base64-encoded, and
+     * a basic's password alone, which is therefore at least {@link PackagesNeed#PASSWORD_LENGTH}
+     * characters long.
      *
-     * @param entry The vault entry.
+     * @param record The credential's record.
+     * @param value Its secret.
      * @return How, or why not.
      */
-    static Credential credential(VaultEntry entry) {
-        final String value = entry.value();
-        final String encoded =
-                Base64.getEncoder().encodeToString(value.getBytes(StandardCharsets.UTF_8));
-        if (value.isEmpty() || value.chars().anyMatch(each -> each < 0x20 || each == 0x7f)) {
-            return Credential.refused("holds no value a header can carry");
+    static Presented presented(
+            final org.fuin.porelo.core.credential.Credential record, final String value) {
+        final String unfit = PackagesNeed.unfit(record);
+        if (unfit != null) {
+            return Presented.refused(unfit);
         }
-        final String type = entry.type() == null ? "" : entry.type();
-        return switch (type) {
+        final String unfitSecret = PackagesNeed.unfitSecret(record, value);
+        if (unfitSecret != null) {
+            return Presented.refused(unfitSecret);
+        }
+        return switch (record.kind()) {
             case "basic" -> {
-                final int colon = value.indexOf(':');
-                if (colon <= 0) {
-                    yield Credential.refused("is of kind basic and holds no 'user:password'");
-                }
-                final String password = value.substring(colon + 1);
-                // Scanned for alone, a short password would cut answers at every word it spells;
-                // not scanned for, an answer could echo it with the user beside it. So refused.
-                if (password.length() < PASSWORD_LENGTH) {
-                    yield Credential.refused(
-                            "is of kind basic with a password shorter than "
-                                    + PASSWORD_LENGTH
-                                    + " characters, which cannot be kept out of answers: store"
-                                    + " a longer one");
-                }
-                yield new Credential(
-                        "Authorization",
-                        "Basic " + encoded,
-                        List.of(value, encoded, password),
-                        null);
+                final String login = record.login();
+                final String pair = login + ":" + value;
+                final String encoded =
+                        Base64.getEncoder().encodeToString(pair.getBytes(StandardCharsets.UTF_8));
+                yield new Presented(
+                        "Authorization", "Basic " + encoded, List.of(pair, encoded, value), null);
             }
             case "bearer" ->
-                    new Credential(
-                            "Authorization", "Bearer " + value, List.of(value, encoded), null);
+                    new Presented(
+                            "Authorization",
+                            "Bearer " + value,
+                            List.of(value, encoded(value)),
+                            null);
             case "header" -> {
-                final String header = entry.settings().get("header");
-                if (header == null || !header.matches("[A-Za-z0-9-]{1,64}")) {
-                    yield Credential.refused(
-                            "is of kind header and names no header: store it with --setting"
-                                    + " header=<name>");
-                }
-                yield new Credential(header, value, List.of(value, encoded), null);
+                final String header = record.parameters().get("header");
+                yield new Presented(
+                        java.util.Objects.requireNonNull(header),
+                        value,
+                        List.of(value, encoded(value)),
+                        null);
             }
-            default ->
-                    Credential.refused(
-                            "is no repository credential: store it with --type "
-                                    + String.join(", ", KINDS.subList(0, 2))
-                                    + " or "
-                                    + KINDS.get(2));
+            default -> Presented.refused("is no repository credential");
         };
+    }
+
+    private static String encoded(final String value) {
+        return Base64.getEncoder().encodeToString(value.getBytes(StandardCharsets.UTF_8));
     }
 
     @Override
@@ -171,7 +161,7 @@ public class VaultRepositoriesCommand implements Callable<Integer>, PoreloFactor
         org.fuin.porelo.core.hardening.ProcessHardening.disableDumping();
         final List<RepositoryProxy.Repository> served = new ArrayList<>();
         try {
-            final Map<String, VaultEntry> entries = context.credentials();
+            final NeedCredentials needs = new NeedCredentials(context);
             for (final Map.Entry<String, String> each : repositories.entrySet()) {
                 final String name = each.getKey();
                 final int bar = each.getValue().indexOf('|');
@@ -180,32 +170,51 @@ public class VaultRepositoriesCommand implements Callable<Integer>, PoreloFactor
                     err.flush();
                     return 2;
                 }
-                final String credential = each.getValue().substring(0, bar);
+                final String id = each.getValue().substring(0, bar);
                 final String prefix = each.getValue().substring(bar + 1);
                 if (!name.matches(org.fuin.porelo.core.project.ToolRepository.NAME_PATTERN)
+                        || !id.matches(
+                                org.fuin.porelo.core.project.ToolRepository.CREDENTIAL_PATTERN)
                         || !org.fuin.porelo.core.project.ToolRepository.isPrefix(prefix)) {
                     err.println(
                             "porelo: --repository "
                                     + name
-                                    + " is no repository name with an https prefix");
+                                    + " is no repository name with a credential id and an https"
+                                    + " prefix");
                     err.flush();
                     return 2;
                 }
-                final VaultEntry entry = entries.get(credential);
-                if (entry == null) {
+                final org.fuin.porelo.core.credential.Credential record;
+                try {
+                    record = PackagesNeed.named(needs, id, prefix);
+                } catch (CredentialRefusal ex) {
                     err.println(
-                            "porelo: the vault holds no credential '"
-                                    + credential
-                                    + "' for the repository "
-                                    + name);
+                            "porelo: the credential '"
+                                    + id
+                                    + "' does not read the repository "
+                                    + name
+                                    + ": "
+                                    + ex.getMessage());
                     err.flush();
                     return 2;
                 }
-                final Credential how = credential(entry);
+                final String secret = needs.value(record, null);
+                if (secret == null) {
+                    err.println(
+                            "porelo: the secret of the credential '"
+                                    + id
+                                    + "' for the repository "
+                                    + name
+                                    + " cannot be read: the vault is shut or holds none that fits"
+                                    + " the record");
+                    err.flush();
+                    return 2;
+                }
+                final Presented how = presented(record, secret);
                 if (how.refusal() != null || how.header() == null) {
                     err.println(
                             "porelo: the credential '"
-                                    + credential
+                                    + id
                                     + "' for the repository "
                                     + name
                                     + " "
@@ -217,7 +226,7 @@ public class VaultRepositoriesCommand implements Callable<Integer>, PoreloFactor
                         new RepositoryProxy.Repository(
                                 name, prefix, how.header(), how.value(), how.secrets()));
             }
-        } catch (VaultException ex) {
+        } catch (CredentialException | VaultException ex) {
             err.println("porelo: " + ex.getMessage());
             err.flush();
             return 70;

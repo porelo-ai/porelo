@@ -9,12 +9,9 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.vault.KernelKeyring;
-import org.fuin.porelo.vault.VaultEntry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -73,7 +70,7 @@ class FollowCredentialHelperTest {
                         URL,
                         "test",
                         "git",
-                        new Credential(id, Credential.Kind.TOKEN, URL, null, "git", source))) {
+                        TestCredentials.of(id, "token", URL, null, "git", source))) {
             arguments = lent.arguments();
         }
 
@@ -135,9 +132,9 @@ class FollowCredentialHelperTest {
                         URL,
                         "test",
                         "git",
-                        new Credential(
+                        TestCredentials.of(
                                 tokenFile.toString(),
-                                Credential.Kind.TOKEN,
+                                "token",
                                 URL,
                                 "$PORELO_TEST_FORGE_USER",
                                 "git",
@@ -169,39 +166,21 @@ class FollowCredentialHelperTest {
     private static final String ON_ITS_PORT = "https://forge.example.org:8443/team/repo.git";
 
     /**
-     * A forge on its own port is answered by what is declared for it or stored under its host:
-     * missed, the fetch goes out without the token and reads as an unreachable repository.
+     * A forge on its own port is answered by what is declared for it: missed, the fetch goes out
+     * without the token and reads as an unreachable repository.
      */
     @ParameterizedTest
-    @ValueSource(strings = {"record-without-port", "record-with-port", "vault-entry"})
+    @ValueSource(strings = {"record-without-port", "record-with-port"})
     void gitGetsTheTokenForAForgeOnItsOwnPort(final String source, @TempDir Path dir)
             throws IOException, InterruptedException {
-        org.junit.jupiter.api.Assumptions.assumeTrue(
-                !source.equals("vault-entry") || KernelKeyring.available(),
-                "no kernel keyring here: libkeyutils is missing or the kernel refuses it");
-        PoreloContext context = contextWithHelperStandIn(dir);
-        final KernelKeyring keyring = new KernelKeyring(context.paths().vault().vaultKeyringKey());
+        final PoreloContext context = contextWithHelperStandIn(dir);
+        declareFile(
+                context,
+                dir,
+                source.equals("record-with-port")
+                        ? "https://forge.example.org:8443"
+                        : "https://forge.example.org");
         try {
-            final String lentFrom;
-            if (source.equals("vault-entry")) {
-                lentFrom = "git.token.forge.example.org";
-                context = context.asking(prompt -> null);
-                Files.createDirectories(context.vault().path().getParent());
-                context.vault()
-                        .write(
-                                Map.of(lentFrom, VaultEntry.of("unused")),
-                                "test-passphrase".toCharArray());
-                keyring.store("test-passphrase".toCharArray());
-            } else {
-                lentFrom =
-                        declareFile(
-                                context,
-                                dir,
-                                source.equals("record-with-port")
-                                        ? "https://forge.example.org:8443"
-                                        : "https://forge.example.org");
-            }
-
             final GitAnswer answer =
                     credentialFill(leasedArguments(context, ON_ITS_PORT), "forge.example.org:8443");
 
@@ -211,9 +190,6 @@ class FollowCredentialHelperTest {
                     .contains("password=lent:PORELO_GIT_CREDENTIAL_TOKEN");
         } finally {
             PoreloContext.forgetAsked();
-            if (source.equals("vault-entry")) {
-                keyring.forget();
-            }
         }
     }
 
@@ -295,10 +271,10 @@ class FollowCredentialHelperTest {
         final PoreloContext context = contextWithHelperStandIn(dir);
         final Path key = Files.writeString(dir.resolve("a-key-file"), "unused\n");
         new CredentialDeclarations(context)
-                .declare(
-                        new Credential(
+                .recordOnly(
+                        TestCredentials.of(
                                 key.toString(),
-                                Credential.Kind.SSH_KEY,
+                                "ssh-key",
                                 "ssh://other.example",
                                 null,
                                 "git",
@@ -342,8 +318,7 @@ class FollowCredentialHelperTest {
     @org.junit.jupiter.api.Test
     void aTokenIsNotLentOverPlainHttp(@TempDir Path dir) throws IOException {
         final PoreloContext context = contextWithHelperStandIn(dir);
-        declareFile(context, dir, "http://forge.example.org:8080");
-
+        // A record cannot be declared for a plain http instance off the loopback at all.
         try (FollowCredential lent =
                 FollowCredential.open(
                         context, "http://forge.example.org:8080/team/repo.git", "test")) {
@@ -376,10 +351,10 @@ class FollowCredentialHelperTest {
             throws IOException {
         final Path token = Files.writeString(dir.resolve("token"), "unused\n");
         new CredentialDeclarations(context)
-                .declare(
-                        new Credential(
+                .recordOnly(
+                        TestCredentials.of(
                                 token.toString(),
-                                Credential.Kind.TOKEN,
+                                "token",
                                 to,
                                 null,
                                 "git",

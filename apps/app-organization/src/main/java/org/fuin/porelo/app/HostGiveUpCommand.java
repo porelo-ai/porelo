@@ -116,8 +116,10 @@ public class HostGiveUpCommand implements Callable<Integer>, PoreloFactory.Conte
             if (token == null) {
                 return refuse(
                         69,
-                        "no token for the central forge: store it with porelo vault put"
-                                + " central-forge, or give it on standard input");
+                        "no token for the central forge: declare one with porelo credentials"
+                                + " declare --id central-forge --instance git@"
+                                + central.forge()
+                                + "/ --holder PERSON --kind token, or give it on standard input");
             }
             return giveUp(machine, vault, opener, entry.value(), keys, new String(token));
         } catch (VaultException ex) {
@@ -350,7 +352,7 @@ public class HostGiveUpCommand implements Callable<Integer>, PoreloFactory.Conte
     /** The vault's token for the central forge, or one line on standard input, kept nowhere. */
     private static char @Nullable [] token(final PoreloContext machine, final ForgeAddress central)
             throws IOException {
-        final String held = OrganizationAccess.forgeToken(machine, central);
+        final String held = OrganizationAccess.adminToken(machine, central);
         if (held != null) {
             return held.toCharArray();
         }

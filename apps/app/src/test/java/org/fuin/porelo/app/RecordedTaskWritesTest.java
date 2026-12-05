@@ -45,7 +45,6 @@ class RecordedTaskWritesTest {
                     TaskParts.Workspace.OWN,
                     List.of(),
                     true,
-                    TaskParts.Account.AUTHOR,
                     Set.of(Right.PUSH, Right.REPLY, Right.OPEN_THREADS),
                     false);
 
@@ -54,7 +53,6 @@ class RecordedTaskWritesTest {
                     TaskParts.Workspace.FOREIGN,
                     List.of(),
                     false,
-                    TaskParts.Account.REVIEW,
                     Set.of(Right.REPLY, Right.OPEN_THREADS),
                     false);
 
@@ -201,7 +199,6 @@ class RecordedTaskWritesTest {
                         TaskParts.Workspace.OWN,
                         List.of(),
                         true,
-                        TaskParts.Account.AUTHOR,
                         Set.of(Right.PUSH, Right.REPLY),
                         false),
                 "shop-2");
@@ -214,13 +211,7 @@ class RecordedTaskWritesTest {
     void ownWorkWhosePlaceIsItsOwnPullRequestAnswersInItsOwnPushByItsReplyRight() {
         // Its place moved to its own pull request; the threads of its own push stay its to answer.
         final TaskParts withoutReply =
-                new TaskParts(
-                        TaskParts.Workspace.OWN,
-                        List.of(),
-                        true,
-                        TaskParts.Account.AUTHOR,
-                        Set.of(Right.PUSH),
-                        false);
+                new TaskParts(TaskParts.Workspace.OWN, List.of(), true, Set.of(Right.PUSH), false);
         recorded(OWN_WORK, "shop-2");
         places.put(
                 CONTAINER,
@@ -293,7 +284,11 @@ class RecordedTaskWritesTest {
         }
 
         @Override
-        public String postingEntry(final String task, final ReviewPlace place) {
+        public org.fuin.porelo.gate.review.ReviewNeed postingNeed(
+                final String task,
+                final ReviewPlace place,
+                final String function,
+                final @org.jspecify.annotations.Nullable String account) {
             throw new UnsupportedOperationException();
         }
 

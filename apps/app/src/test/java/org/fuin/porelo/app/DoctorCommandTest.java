@@ -410,6 +410,106 @@ class DoctorCommandTest {
     }
 
     /**
+     * The transport listing is doctor's: each transport's services from its describe, and one the
+     * reader refuses by name.
+     */
+    @Test
+    void showsEachTransportsServiceAndNamesOneItRefuses(@TempDir Path dir)
+            throws java.io.IOException {
+        final java.nio.file.Path transports = dir.resolve("data/porelo/transports");
+        java.nio.file.Files.createDirectories(transports);
+        for (final String transport : java.util.List.of("local", "old")) {
+            final java.nio.file.Path adapter =
+                    transports.resolve(TransportDirectory.PREFIX + transport);
+            java.nio.file.Files.writeString(adapter, "#!/bin/sh\n");
+            java.nio.file.Files.setPosixFilePermissions(
+                    adapter, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        }
+        final XdgPaths xdg =
+                XdgPaths.of(
+                        name ->
+                                switch (name) {
+                                    case "XDG_DATA_HOME" -> dir.resolve("data").toString();
+                                    default -> null;
+                                },
+                        dir);
+        final DoctorCommand doctor = new DoctorCommand();
+        doctor.setContext(
+                new PoreloContext(
+                        new TransportTestRunner()
+                                .answering(
+                                        "local " + TransportTestRunner.HANDED + " describe",
+                                        "{" + TransportFixture.SERVICES + "\"scheme\":\"local\"}")
+                                .answering(
+                                        "old " + TransportTestRunner.HANDED + " describe",
+                                        "{\"scheme\":\"old\",\"poll\":true}"),
+                        new PoreloPaths(xdg, dir.resolve("bin")),
+                        arguments -> 0));
+
+        assertThat(doctor.probes())
+                .filteredOn(probe -> "transports".equals(probe.name()))
+                .singleElement()
+                .satisfies(
+                        probe -> {
+                            assertThat(probe.state()).isEqualTo(Probe.State.DEGRADED);
+                            assertThat(probe.detail())
+                                    .as("the service, its contract, version and functions")
+                                    .contains("local: transport Transport 1 (send, poll");
+                            assertThat(probe.detail())
+                                    .as("a describe naming no service is refused, by name")
+                                    .contains("old is refused")
+                                    .contains("porelo-message-transport-old");
+                            assertThat(probe.detail())
+                                    .as("the text starts with what it says, not a separator")
+                                    .doesNotStartWith(";");
+                        });
+    }
+
+    @Test
+    void aRefusedTransportsWordsAreMadePlainAndBoundedAndItsSecretsStillShow(@TempDir Path dir)
+            throws java.io.IOException {
+        // Harm: a program's own name steers the terminal or fills the line, and a refused program
+        // that takes its secrets in its environment was not named as doing so.
+        final java.nio.file.Path transports = dir.resolve("data/porelo/transports");
+        java.nio.file.Files.createDirectories(transports);
+        final java.nio.file.Path adapter = transports.resolve(TransportDirectory.PREFIX + "old");
+        java.nio.file.Files.writeString(adapter, "#!/bin/sh\n");
+        java.nio.file.Files.setPosixFilePermissions(
+                adapter, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        final XdgPaths xdg =
+                XdgPaths.of(
+                        name ->
+                                switch (name) {
+                                    case "XDG_DATA_HOME" -> dir.resolve("data").toString();
+                                    default -> null;
+                                },
+                        dir);
+        final DoctorCommand doctor = new DoctorCommand();
+        doctor.setContext(
+                new PoreloContext(
+                        new TransportTestRunner()
+                                .answering(
+                                        "old " + TransportTestRunner.HANDED + " describe",
+                                        "{\"adapter\":\"\u001b]0;x\u0007"
+                                                + "y".repeat(4000)
+                                                + "\",\"scheme\":\"old\"}"),
+                        new PoreloPaths(xdg, dir.resolve("bin")),
+                        arguments -> 0));
+
+        assertThat(doctor.probes())
+                .filteredOn(probe -> "transports".equals(probe.name()))
+                .singleElement()
+                .satisfies(
+                        probe -> {
+                            assertThat(probe.detail())
+                                    .contains("old is refused")
+                                    .doesNotContain("\u001b")
+                                    .doesNotContain("\u0007")
+                                    .hasSizeLessThan(1500);
+                        });
+    }
+
+    /**
      * A transport handed its secrets in its environment is named, until every published transport
      * takes them on its input: another process of the account reads them there.
      */
@@ -439,14 +539,18 @@ class DoctorCommandTest {
                         new TransportTestRunner()
                                 .answering(
                                         "local " + TransportTestRunner.HANDED + " describe",
-                                        "{\"scheme\":\"local\",\"lifecycle\":[\"setup\"]}")
+                                        "{"
+                                                + TransportFixture.SERVICES
+                                                + "\"scheme\":\"local\",\"lifecycle\":[\"setup\"]}")
                                 .answering(
                                         "room " + TransportTestRunner.HANDED + " describe",
-                                        "{\"scheme\":\"room\",\"lifecycle\":[\"setup\"],"
+                                        "{"
+                                                + TransportFixture.SERVICES
+                                                + "\"scheme\":\"room\",\"lifecycle\":[\"setup\"],"
                                                 + "\"secrets\":\"input\"}")
                                 .answering(
                                         "plain " + TransportTestRunner.HANDED + " describe",
-                                        "{\"scheme\":\"plain\"}")
+                                        "{" + TransportFixture.SERVICES + "\"scheme\":\"plain\"}")
                                 .failing(
                                         "broken " + TransportTestRunner.HANDED + " describe",
                                         3,
@@ -498,10 +602,14 @@ class DoctorCommandTest {
                         new TransportTestRunner()
                                 .answering(
                                         "local " + TransportTestRunner.HANDED + " describe",
-                                        "{\"scheme\":\"local\",\"lifecycle\":[\"setup\"]}")
+                                        "{"
+                                                + TransportFixture.SERVICES
+                                                + "\"scheme\":\"local\",\"lifecycle\":[\"setup\"]}")
                                 .answering(
                                         "room " + TransportTestRunner.HANDED + " describe",
-                                        "{\"scheme\":\"room\",\"lifecycle\":[\"setup\"],"
+                                        "{"
+                                                + TransportFixture.SERVICES
+                                                + "\"scheme\":\"room\",\"lifecycle\":[\"setup\"],"
                                                 + "\"secrets\":\"input\"}"),
                         new PoreloPaths(xdg, dir.resolve("bin")),
                         arguments -> 0));

@@ -23,6 +23,7 @@ import org.fuin.porelo.gate.review.PullRequestPinning;
 import org.fuin.porelo.gate.review.PullRequestRef;
 import org.fuin.porelo.gate.review.Push;
 import org.fuin.porelo.gate.review.ReviewComment;
+import org.fuin.porelo.gate.review.ReviewNeed;
 import org.fuin.porelo.gate.review.ReviewPlace;
 import org.fuin.porelo.gate.review.WriteOutcome;
 import org.jspecify.annotations.Nullable;
@@ -122,13 +123,9 @@ public final class PullRequestPlace implements ReviewPlace {
         return ref;
     }
 
-    /**
-     * Returns the vault entry the pull request is read with: its forge's credential.
-     *
-     * @return For example {@code git.token.github.com}.
-     */
-    public String instanceCredential() {
-        return instance.credential();
+    /** States the operation at this project's review instance. */
+    public ReviewNeed need(final String function, final @Nullable String account) {
+        return instance.need(ref.url(), function, account);
     }
 
     /**
@@ -151,12 +148,11 @@ public final class PullRequestPlace implements ReviewPlace {
     public Pinned pin(final String task) throws PlaceUnreadable {
         if (author.test(task)) {
             // The pinning fetches only a reviewer's head; an author's is the one its gate sent.
-            final PullRequestFacts facts =
-                    forge.facts(ref, credentials.lend(instance.credential()));
+            final PullRequestFacts facts = forge.facts(ref, credentials.lend(need("read", null)));
             return new Pinned(authors.pin(task, facts), facts);
         }
-        final Push push = pinning.pin(ref, task);
-        final PullRequestFacts facts = forge.facts(ref, credentials.lend(instance.credential()));
+        final Push push = pinning.pin(ref, task, need("read", null));
+        final PullRequestFacts facts = forge.facts(ref, credentials.lend(need("read", null)));
         if (!facts.head().equals(push.head())) {
             throw new PlaceUnreadable(
                     PlaceUnreadable.Reason.MOVED_SINCE_REVIEW,
@@ -189,14 +185,14 @@ public final class PullRequestPlace implements ReviewPlace {
         }
         final PullRequestFacts now;
         try {
-            now = forge.facts(ref, credential);
+            now = forge.facts(ref, credentials.lend(need("read", null)));
         } catch (PlaceUnreadable ex) {
             return new WriteOutcome.Refused(ex.reason().wireName());
         }
         LineAnchor thread = null;
         if (!(held.item() instanceof ReviewComment)) {
             try {
-                thread = threadPlace(held, credential);
+                thread = threadPlace(held, credentials.lend(need("read", null)));
             } catch (PlaceUnreadable ex) {
                 return new WriteOutcome.Refused(ex.reason().wireName());
             }
@@ -212,7 +208,7 @@ public final class PullRequestPlace implements ReviewPlace {
         final PullRequestFacts now;
         try {
             // The read credential: the write one goes only into the resolve itself.
-            now = forge.facts(ref, credentials.lend(instance.credential()));
+            now = forge.facts(ref, credentials.lend(need("read", null)));
         } catch (PlaceUnreadable ex) {
             return new WriteOutcome.Refused(ex.reason().wireName());
         }
@@ -222,7 +218,7 @@ public final class PullRequestPlace implements ReviewPlace {
         try {
             // Only a thread of this pull request's conversation, found as a reply's thread is:
             // a forge that resolves by a wider id would otherwise resolve another one's.
-            if (!threadShown(resolve.thread(), credentials.lend(instance.credential()))) {
+            if (!threadShown(resolve.thread(), credentials.lend(need("read", null)))) {
                 return new WriteOutcome.Refused(ForgeWrite.NO_SUCH_THREAD);
             }
         } catch (PlaceUnreadable ex) {

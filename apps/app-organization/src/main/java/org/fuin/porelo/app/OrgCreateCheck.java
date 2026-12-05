@@ -112,7 +112,7 @@ final class OrgCreateCheck {
                     asked =
                             new HttpForgeDirectory(
                                     origin.forge(),
-                                    OrganizationAccess.forgeToken(machine, origin),
+                                    OrganizationAccess.adminToken(machine, origin),
                                     OrganizationAccess.http(machine));
                 }
                 return asked;
@@ -280,9 +280,9 @@ final class OrgCreateCheck {
             final @Nullable PersonCard card,
             final List<Map<String, String>> needs) {
         final String declare =
-                "porelo credentials declare "
+                "porelo credentials declare --id ID --instance git@"
                         + origin.forge()
-                        + " --kind token --vault NAME, porelo vault put NAME";
+                        + "/ --holder PERSON --kind token, the token on standard input";
         final HttpForgeDirectory.TokenAccount account = forge.token();
         switch (account.state()) {
             case NONE ->

@@ -70,7 +70,7 @@ public final class VaultPutting {
         private static final long serialVersionUID = 1L;
         private final Problem problem;
 
-        private Invalid(final Problem problem, final String message) {
+        Invalid(final Problem problem, final String message) {
             super(message);
             this.problem = problem;
         }

@@ -1,14 +1,11 @@
 package org.fuin.porelo.app;
 
-import java.nio.file.Files;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import org.fuin.porelo.gate.review.ForgeCredential;
-import org.fuin.porelo.gate.review.ForgeFileUnreadable;
-import org.fuin.porelo.gate.review.ForgeInstance;
 import org.fuin.porelo.gate.review.PlaceUnreadable;
 import org.fuin.porelo.gate.review.PushEnd;
+import org.fuin.porelo.gate.review.ReviewNeed;
 import org.fuin.porelo.runtime.ContainerSummary;
 import org.fuin.porelo.vault.VaultEntry;
 
@@ -27,80 +24,29 @@ public final class MachineTaskRights {
      * stands at its gate.
      *
      * @param context The machine.
-     * @param forges Its forge file.
      * @param forwarded What a task's gate last forwarded, for the pin of a task at its own work.
      * @return The rights.
      */
     public static RecordedTaskRights of(
-            final PoreloContext context,
-            final ForgeInstanceFile forges,
-            final RecordedTaskRights.Forwarded forwarded) {
+            final PoreloContext context, final RecordedTaskRights.Forwarded forwarded) {
         final GateEnds ends = new GateEnds(context);
         return new RecordedTaskRights(
                 container -> context.paths().tasks().containerState(container),
                 container -> context.paths().tasks().taskRecord(container),
-                new RecordedTaskRights.Entries() {
-                    @Override
-                    public boolean onHost() {
-                        return Files.isRegularFile(context.paths().hostProgram());
+                need -> lend(context, need) != null,
+                (ref, place, function) -> {
+                    if (!(place instanceof PullRequestPlace at)) {
+                        throw new PlaceUnreadable(
+                                PlaceUnreadable.Reason.UNKNOWN_FORGE,
+                                "the pull request has no project review instance");
                     }
-
-                    @Override
-                    public String taskAccount(final String task) {
-                        return RecordedTaskRights.taskForgeEntry(task);
-                    }
-
-                    @Override
-                    public Optional<String> projectBuilds(final String task) {
-                        return summary(context, task)
-                                .map(ContainerSummary::project)
-                                .filter(Objects::nonNull)
-                                .flatMap(
-                                        project -> {
-                                            try {
-                                                final var builds =
-                                                        GateSupport.byName(context, project)
-                                                                .builds();
-                                                return builds == null
-                                                        ? Optional.empty()
-                                                        : Optional.of(builds.credential());
-                                            } catch (RuntimeException ex) {
-                                                return Optional.empty();
-                                            }
-                                        });
-                    }
-
-                    @Override
-                    public boolean held(final String entry) {
-                        return context.readableCredentials()
-                                .map(entries -> entries.containsKey(entry))
-                                .orElse(false);
-                    }
+                    return at.need(function, null);
                 },
-                forges,
                 new ForgeAccounts(
-                        (ref, credential) -> {
-                            // The adapter of the pull request's forge entry says whose token it is.
-                            final Optional<ForgeInstance> found;
-                            try {
-                                found = forges.of(ref.url());
-                            } catch (ForgeFileUnreadable ex) {
-                                throw new PlaceUnreadable(
-                                        PlaceUnreadable.Reason.FORGE_FILE_UNREADABLE,
-                                        "this machine's forge file cannot be read");
-                            }
-                            final String adapter =
-                                    found.filter(each -> each.unreadable() == null)
-                                            .map(ForgeInstance::adapter)
-                                            .orElse(null);
-                            if (adapter == null) {
-                                throw new PlaceUnreadable(
-                                        PlaceUnreadable.Reason.UNKNOWN_FORGE,
-                                        "this machine knows no readable forge at " + ref.forge());
-                            }
-                            return AdapterForgeReview.of(context, adapter).facts(ref, credential);
-                        },
-                        entry -> lend(context, entry)),
+                        (ref, need, credential) ->
+                                AdapterForgeReview.of(context, need.need().instance().adapter())
+                                        .facts(ref, credential),
+                        need -> lend(context, need)),
                 task -> {
                     final Optional<String> id =
                             summary(context, task)
@@ -117,23 +63,80 @@ public final class MachineTaskRights {
      * Lends the credential a vault entry holds, for one call, read from the vault each time.
      *
      * @param context The machine.
-     * @param entry The entry's name.
+     * @param need The complete review need and project credential choice.
      * @return The credential.
      * @throws PlaceUnreadable As {@code MissingForgeToken} when the vault is shut or holds no such
      *     entry.
      */
-    public static ForgeCredential lend(final PoreloContext context, final String entry)
+    public static ForgeCredential lend(final PoreloContext context, final ReviewNeed need)
             throws PlaceUnreadable {
-        final Optional<Map<String, VaultEntry>> held = context.readableCredentials();
-        final VaultEntry found = held.map(entries -> entries.get(entry)).orElse(null);
-        if (found == null || found.value().isBlank()) {
+        final NeedCredentials needs = new NeedCredentials(context);
+        final org.fuin.porelo.core.credential.Credential record = answering(needs, need);
+        final VaultEntry secret;
+        try {
+            secret = needs.secretOf(record);
+        } catch (org.fuin.porelo.core.credential.CredentialRefusal ex) {
+            final PlaceUnreadable refusal =
+                    new PlaceUnreadable(
+                            PlaceUnreadable.Reason.MISSING_FORGE_TOKEN,
+                            String.valueOf(ex.getMessage()));
+            refusal.initCause(ex);
+            throw refusal;
+        }
+        if (secret == null || secret.value().isBlank()) {
             throw new PlaceUnreadable(
                     PlaceUnreadable.Reason.MISSING_FORGE_TOKEN,
-                    held.isEmpty()
-                            ? "the vault is shut, so '" + entry + "' cannot be lent"
-                            : "the vault holds no '" + entry + "'");
+                    "no secret can be lent for " + need.need().words());
         }
-        return new ForgeCredential(entry, found.value());
+        return new ForgeCredential(record.id(), secret.value());
+    }
+
+    /**
+     * Finds the credential that answers a need from the credential records alone, reading no
+     * secret, so it is told with the vault shut whether one does.
+     *
+     * @param context The machine.
+     * @param need The complete review need and project credential choice.
+     * @return The record that answers it.
+     * @throws PlaceUnreadable As {@code MissingForgeToken} naming the need when none answers it or
+     *     two answer it equally; for a need bound to an account it also says that a credential with
+     *     no account is declared with {@code --account <login>}.
+     */
+    public static org.fuin.porelo.core.credential.Credential answered(
+            final PoreloContext context, final ReviewNeed need) throws PlaceUnreadable {
+        return answering(new NeedCredentials(context), need);
+    }
+
+    private static org.fuin.porelo.core.credential.Credential answering(
+            final NeedCredentials needs, final ReviewNeed need) throws PlaceUnreadable {
+        try {
+            return need.credential() == null
+                    ? needs.answer(need.need())
+                    : needs.named(need.credential(), need.need());
+        } catch (org.fuin.porelo.core.credential.CredentialRefusal ex) {
+            final String account = need.need().account();
+            final boolean none = ex instanceof org.fuin.porelo.core.credential.NoCredential;
+            final String hint =
+                    account != null && none
+                            ? "; only a credential declared with --account "
+                                    + account
+                                    + " answers a write as that account"
+                            : "";
+            final PlaceUnreadable refusal =
+                    new PlaceUnreadable(
+                            PlaceUnreadable.Reason.MISSING_FORGE_TOKEN,
+                            String.valueOf(ex.getMessage()) + hint);
+            refusal.initCause(ex);
+            throw refusal;
+        }
+    }
+
+    /** Finds the task's project from its durable identity, including a stopped task. */
+    public static String project(final PoreloContext context, final String task) {
+        return switch (new TaskIdentities(context).lookup(task, null)) {
+            case TaskIdentities.Found found -> found.identity().project();
+            case TaskIdentities.Refused refused -> throw new IllegalStateException(refused.said());
+        };
     }
 
     private static Optional<ContainerSummary> summary(

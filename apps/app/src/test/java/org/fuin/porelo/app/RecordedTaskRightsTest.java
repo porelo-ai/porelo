@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.io.IOException;
-import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -19,9 +18,7 @@ import org.fuin.porelo.gate.review.CommentReading;
 import org.fuin.porelo.gate.review.Conversation;
 import org.fuin.porelo.gate.review.ForgeAccount;
 import org.fuin.porelo.gate.review.ForgeCredential;
-import org.fuin.porelo.gate.review.ForgeFileUnreadable;
 import org.fuin.porelo.gate.review.ForgeInstance;
-import org.fuin.porelo.gate.review.ForgeInstances;
 import org.fuin.porelo.gate.review.Held;
 import org.fuin.porelo.gate.review.Pinned;
 import org.fuin.porelo.gate.review.PlaceUnreadable;
@@ -32,7 +29,6 @@ import org.fuin.porelo.gate.review.Right;
 import org.fuin.porelo.gate.review.Task;
 import org.fuin.porelo.gate.review.TaskParts;
 import org.fuin.porelo.gate.review.WriteOutcome;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -61,7 +57,11 @@ class RecordedTaskRightsTest {
 
     private static final String BUILDS_ENTRY = "shop-builds";
 
-    private static final String PERSON_ENTRY = "git.token.github.com";
+    /** What the stand-in vault holds for a read at the instance: a credential per need. */
+    private static final String READ = ReviewStandIns.id("read", "https://" + FORGE + "/");
+
+    /** What it holds for a comment at the instance. */
+    private static final String COMMENT = ReviewStandIns.id("comment", "https://" + FORGE + "/");
 
     private static final String TOKEN_PREFIX = "ghp_secret_";
 
@@ -76,10 +76,6 @@ class RecordedTaskRightsTest {
 
     private final Map<String, PushEnd> ends = new HashMap<>();
 
-    private boolean onHost;
-
-    private @Nullable String projectBuilds;
-
     private boolean endUnreadable;
 
     private static final String UPSTREAM = "https://github.com/shop/app.git";
@@ -93,15 +89,22 @@ class RecordedTaskRightsTest {
 
     private final List<ForgeInstance> forges =
             new ArrayList<>(
-                    List.of(new ForgeInstance(FORGE, "github", CommentReading.EXTENDED, null)));
-
-    private boolean forgeFileUnreadable;
+                    List.of(
+                            new ForgeInstance(
+                                    FORGE,
+                                    "github",
+                                    CommentReading.EXTENDED,
+                                    new org.fuin.porelo.core.project.ServiceInstance(
+                                            "github", "https://" + FORGE + "/", null))));
 
     @BeforeEach
     void fillVault() {
         vault.put(TASK_ENTRY, TOKEN_PREFIX + "task");
         vault.put(BUILDS_ENTRY, TOKEN_PREFIX + "builds");
-        vault.put(PERSON_ENTRY, TOKEN_PREFIX + "person");
+        for (final String function : List.of("read", "comment", "thread-open", "thread-resolve")) {
+            vault.put(
+                    ReviewStandIns.id(function, "https://" + FORGE + "/"), TOKEN_PREFIX + "person");
+        }
     }
 
     /**
@@ -170,7 +173,6 @@ class RecordedTaskRightsTest {
                         TaskParts.Workspace.OWN,
                         List.of(),
                         true,
-                        TaskParts.Account.AUTHOR,
                         Set.of(Right.PUSH, Right.REPLY, Right.OPEN_THREADS),
                         false));
 
@@ -212,7 +214,6 @@ class RecordedTaskRightsTest {
                         TaskParts.Workspace.OWN,
                         List.of(),
                         true,
-                        TaskParts.Account.AUTHOR,
                         Set.of(Right.REPLY, Right.REJECT),
                         false));
         assertThat(role().mayReject(TASK, waiting)).as("own work holding reject").isFalse();
@@ -327,57 +328,60 @@ class RecordedTaskRightsTest {
     }
 
     @Test
-    void anAuthorOnAHostPostsAsItsOwnTaskAccountNeverAsThePerson() throws PlaceUnreadable {
-        onHost = true;
-        assertThat(role().postingEntry(TASK, PULL_REQUEST))
-                .as("author's entry on a host")
-                .isEqualTo(TASK_ENTRY)
-                .isNotEqualTo(PERSON_ENTRY);
-        assertThat(role().postingAccount(TASK, PULL_REQUEST))
-                .as("author's account on a host")
-                .isEqualTo(account(TASK_ENTRY));
-    }
-
-    @Test
-    void anAuthorElsewherePostsAsTheProjectsBuildsCredentialsAccount() throws PlaceUnreadable {
-        projectBuilds = BUILDS_ENTRY;
-        assertThat(role().postingEntry(TASK, PULL_REQUEST))
-                .as("author's entry off a host")
-                .isEqualTo(BUILDS_ENTRY);
-        assertThat(role().postingAccount(TASK, PULL_REQUEST))
-                .as("author's account off a host")
-                .isEqualTo(account(BUILDS_ENTRY));
-        onHost = true;
-        assertThat(role().postingEntry(TASK, PULL_REQUEST))
-                .as("author's entry on a host whose project names its own builds")
-                .isEqualTo(BUILDS_ENTRY);
-    }
-
-    @Test
-    void anAuthorOffAHostWithoutBuildsPostsUnderItsOwnAuthorEntryForTheForge()
+    void aTaskAtAPullRequestPostsAsTheInstancesAccountWhoeverOpenedItAndWhateverTheVaultHolds()
             throws PlaceUnreadable {
-        vault.put("git.author." + FORGE, TOKEN_PREFIX + "author");
-        assertThat(role().postingEntry(TASK, PULL_REQUEST))
-                .as("author's entry off a host, the project naming no builds")
-                .isEqualTo("git.author." + FORGE)
-                .isNotEqualTo(PERSON_ENTRY);
+        assertThat(ReviewStandIns.id(role().postingNeed(TASK, PULL_REQUEST, "comment", null)))
+                .as("its need, with entries of the project's builds and the task held")
+                .isEqualTo(COMMENT)
+                .isNotEqualTo(TASK_ENTRY)
+                .isNotEqualTo(BUILDS_ENTRY);
         assertThat(role().postingAccount(TASK, PULL_REQUEST))
-                .as("author's account off a host")
-                .isEqualTo(account("git.author." + FORGE));
+                .as("its account, asked of the instance with the read need")
+                .isEqualTo(account(READ));
     }
 
     @Test
-    void anAuthorOffAHostWithoutItsAuthorEntryIsRefusedNamingTheEntryToStore() {
+    void thePostingNeedResolvesItsAccountBeforeTheWriteCredentialIsLent() throws PlaceUnreadable {
+        final var need = role().postingNeed(TASK, PULL_REQUEST, "thread-resolve", null);
+        assertThat(need.need().account())
+                .as("the need itself carries the posting account")
+                .isEqualTo(account(READ).name());
+        assertThat(need.need().function())
+                .as("account lookup cannot replace the requested write function")
+                .isEqualTo("thread-resolve");
+    }
+
+    @Test
+    void aTaskOnAHostAtItsOwnPullRequestPostsAsTheInstancesAccountNotAsItsOwnForgeAccount()
+            throws PlaceUnreadable {
+        // A host made the task its own forge token; the task's own pull request does not use it.
+        assertThat(vault).as("the host's token for the task is held").containsKey(TASK_ENTRY);
+
+        assertThat(ReviewStandIns.id(role().postingNeed(TASK, PULL_REQUEST, "comment", null)))
+                .as("a host task's need at its own pull request")
+                .isEqualTo(COMMENT);
+        assertThat(role().postingAccount(TASK, PULL_REQUEST))
+                .as("a host task's account at its own pull request")
+                .isEqualTo(account(READ))
+                .isNotEqualTo(account(TASK_ENTRY));
+    }
+
+    @Test
+    void aTaskAtItsOwnWorkNeverFallsBackToAnotherEntryWhenTheInstancesIsMissing() {
+        vault.remove(READ);
+
         final PlaceUnreadable refused =
                 catchThrowableOfType(
-                        PlaceUnreadable.class, () -> role().postingEntry(TASK, PULL_REQUEST));
-        assertThat(refused).as("author off a host with no entry of its own").isNotNull();
+                        PlaceUnreadable.class,
+                        () -> role().postingNeed(TASK, PULL_REQUEST, "comment", null));
+
+        assertThat(refused).as("the instance's entry is missing").isNotNull();
         assertThat(refused.reason())
                 .as("reason")
                 .isEqualTo(PlaceUnreadable.Reason.MISSING_FORGE_TOKEN);
         assertThat(refused.getMessage())
-                .as("the entry to add, and how")
-                .contains("git.author." + FORGE, "porelo vault put git.author." + FORGE)
+                .as("the need names the instance, function and holder, never a secret")
+                .contains("review: read", "stub-forge@https://github.com/", "person")
                 .doesNotContain(TOKEN_PREFIX);
     }
 
@@ -385,43 +389,17 @@ class RecordedTaskRightsTest {
     void anAuthorAtItsGatePushPostsAsTheTaskWithNoForgeEntry() {
         vault.clear();
         assertThat(role().postingAccount(TASK, GATE_PUSH))
-                .as("author's producer at a gate push off a host, no builds credential")
-                .isEqualTo(new Task(TASK));
-        onHost = true;
-        assertThat(role().postingAccount(TASK, GATE_PUSH))
-                .as("author's producer at a gate push on a host, its entry not held")
+                .as("author's producer at a gate push, no entry held")
                 .isEqualTo(new Task(TASK));
     }
 
     @Test
     void anAccountIsAnsweredOnlyForAnEntryTheVaultHolds() {
-        onHost = true;
-        vault.remove(TASK_ENTRY);
+        vault.remove(READ);
         assertThatThrownBy(() -> role().postingAccount(TASK, PULL_REQUEST))
-                .as("author's account without its entry at a pull request")
+                .as("account without its credential at a pull request")
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining(TASK_ENTRY);
-    }
-
-    @Test
-    void anAuthorNeverPostsUnderAForgesCredentialWhateverTheProjectNames() {
-        projectBuilds = PERSON_ENTRY;
-        final PlaceUnreadable refused =
-                catchThrowableOfType(
-                        PlaceUnreadable.class, () -> role().postingEntry(TASK, PULL_REQUEST));
-        assertThat(refused).as("author's entry naming a forge's credential").isNotNull();
-        assertThat(refused.reason())
-                .as("reason")
-                .isEqualTo(PlaceUnreadable.Reason.MISSING_FORGE_TOKEN);
-        assertThat(refused.getMessage())
-                .as("the refusal's detail")
-                .doesNotContain(PERSON_ENTRY)
-                .doesNotContain(FORGE);
-        assertThatThrownBy(() -> role().postingAccount(TASK, PULL_REQUEST))
-                .as("author's account naming a forge's credential")
-                .isInstanceOf(IllegalStateException.class)
-                .message()
-                .doesNotContain(PERSON_ENTRY);
+                .hasMessageContaining("review: read");
     }
 
     @Test
@@ -434,7 +412,6 @@ class RecordedTaskRightsTest {
                                         org.fuin.porelo.gate.review.Right.REPLY,
                                         org.fuin.porelo.gate.review.Right.OPEN_THREADS)))) {
             recorded(recordedRole);
-            projectBuilds = BUILDS_ENTRY;
             for (final String name :
                     List.of(
                             "https://",
@@ -443,7 +420,8 @@ class RecordedTaskRightsTest {
                 final ReviewPlace place = new NamedPlace(name);
                 final PlaceUnreadable refused =
                         catchThrowableOfType(
-                                PlaceUnreadable.class, () -> role().postingEntry(TASK, place));
+                                PlaceUnreadable.class,
+                                () -> role().postingNeed(TASK, place, "comment", null));
                 assertThat(refused).as("%s's entry at '%s'", recordedRole, name).isNotNull();
                 assertThat(refused.reason())
                         .as("reason at '%s'", name)
@@ -473,7 +451,6 @@ class RecordedTaskRightsTest {
     private void refusesEveryAnswer(final String content) {
         final RecordedTaskRights role = role();
         ends.put(TASK, PushEnd.waiting(TASK, HEAD, Instant.EPOCH));
-        projectBuilds = BUILDS_ENTRY;
         final List<org.assertj.core.api.ThrowableAssert.ThrowingCallable> asked =
                 List.of(
                         () -> role.parts(TASK),
@@ -484,7 +461,7 @@ class RecordedTaskRightsTest {
                         () -> role.mayReject(TASK, GATE_PUSH),
                         () -> role.mayPin(TASK, HEAD),
                         () -> role.mayPinAtPullRequest(TASK, UPSTREAM, BRANCH, HEAD),
-                        () -> role.postingEntry(TASK, PULL_REQUEST),
+                        () -> role.postingNeed(TASK, PULL_REQUEST, "comment", null),
                         () -> role.postingAccount(TASK, PULL_REQUEST));
         for (final var call : asked) {
             assertThatThrownBy(call)
@@ -504,12 +481,12 @@ class RecordedTaskRightsTest {
                         java.util.List.of(
                                 org.fuin.porelo.gate.review.Right.REPLY,
                                 org.fuin.porelo.gate.review.Right.OPEN_THREADS)));
-        assertThat(role().postingEntry(TASK, PULL_REQUEST))
-                .as("reviewer's entry at a pull request")
-                .isEqualTo(PERSON_ENTRY);
+        assertThat(ReviewStandIns.id(role().postingNeed(TASK, PULL_REQUEST, "comment", null)))
+                .as("reviewer's need at a pull request")
+                .isEqualTo(COMMENT);
         assertThat(role().postingAccount(TASK, PULL_REQUEST))
                 .as("reviewer's account at a pull request")
-                .isEqualTo(account(PERSON_ENTRY));
+                .isEqualTo(account(READ));
     }
 
     @Test
@@ -525,7 +502,8 @@ class RecordedTaskRightsTest {
             recorded(parts);
             final PlaceUnreadable refused =
                     catchThrowableOfType(
-                            PlaceUnreadable.class, () -> role().postingEntry(TASK, GATE_PUSH));
+                            PlaceUnreadable.class,
+                            () -> role().postingNeed(TASK, GATE_PUSH, "comment", null));
             assertThat(refused).as("%s's entry at a gate push", parts.workspace()).isNotNull();
             assertThat(refused.reason())
                     .as("reason of the refusal")
@@ -537,50 +515,22 @@ class RecordedTaskRightsTest {
     }
 
     @Test
-    void aMissingTaskEntryRefusesNamingItAndNeverThePersonsEntry() {
-        onHost = true;
-        vault.remove(TASK_ENTRY);
-        final PlaceUnreadable refused =
-                catchThrowableOfType(
-                        PlaceUnreadable.class, () -> role().postingEntry(TASK, PULL_REQUEST));
-        assertThat(refused).as("author's missing entry").isNotNull();
-        assertThat(refused.reason())
-                .as("reason")
-                .isEqualTo(PlaceUnreadable.Reason.MISSING_FORGE_TOKEN);
-        assertThat(refused.getMessage())
-                .as("the refusal's detail")
-                .contains(TASK_ENTRY)
-                .doesNotContain(PERSON_ENTRY);
-    }
-
-    @Test
-    void anAuthorOffAHostWithoutABuildsCredentialIsRefused() {
-        final PlaceUnreadable refused =
-                catchThrowableOfType(
-                        PlaceUnreadable.class, () -> role().postingEntry(TASK, PULL_REQUEST));
-        assertThat(refused).as("author without any entry").isNotNull();
-        assertThat(refused.reason())
-                .as("reason")
-                .isEqualTo(PlaceUnreadable.Reason.MISSING_FORGE_TOKEN);
-        assertThat(refused.getMessage()).as("the refusal's detail").doesNotContain(PERSON_ENTRY);
-    }
-
-    @Test
     void aMissingOwnerEntryRefusesAReviewerNamingIt() throws IOException {
         recorded(
                 org.fuin.porelo.gate.review.TaskParts.anothersWork(
                         java.util.List.of(
                                 org.fuin.porelo.gate.review.Right.REPLY,
                                 org.fuin.porelo.gate.review.Right.OPEN_THREADS)));
-        vault.remove(PERSON_ENTRY);
+        vault.remove(READ);
         final PlaceUnreadable refused =
                 catchThrowableOfType(
-                        PlaceUnreadable.class, () -> role().postingEntry(TASK, PULL_REQUEST));
+                        PlaceUnreadable.class,
+                        () -> role().postingNeed(TASK, PULL_REQUEST, "comment", null));
         assertThat(refused).as("reviewer's missing entry").isNotNull();
         assertThat(refused.reason())
                 .as("reason")
                 .isEqualTo(PlaceUnreadable.Reason.MISSING_FORGE_TOKEN);
-        assertThat(refused.getMessage()).as("the refusal's detail").contains(PERSON_ENTRY);
+        assertThat(refused.getMessage()).as("the refusal's detail").contains("review: read");
     }
 
     @Test
@@ -594,31 +544,6 @@ class RecordedTaskRightsTest {
         refusedAsUnknownForge("unknown forge", FORGE);
     }
 
-    @Test
-    void aReviewerAtAForgeWhoseEntryCannotBeReadIsRefused() throws IOException {
-        recorded(
-                org.fuin.porelo.gate.review.TaskParts.anothersWork(
-                        java.util.List.of(
-                                org.fuin.porelo.gate.review.Right.REPLY,
-                                org.fuin.porelo.gate.review.Right.OPEN_THREADS)));
-        forges.set(0, new ForgeInstance(FORGE, null, CommentReading.EXTENDED, "no adapter named"));
-        refusedAsUnknownForge("unreadable forge entry", "no adapter named");
-    }
-
-    @Test
-    void aReviewerWhileTheForgeFileCannotBeReadIsRefused() throws IOException {
-        recorded(
-                org.fuin.porelo.gate.review.TaskParts.anothersWork(
-                        java.util.List.of(
-                                org.fuin.porelo.gate.review.Right.REPLY,
-                                org.fuin.porelo.gate.review.Right.OPEN_THREADS)));
-        forgeFileUnreadable = true;
-        refusedAs(
-                PlaceUnreadable.Reason.FORGE_FILE_UNREADABLE,
-                "unreadable forge file",
-                "forge file cut off");
-    }
-
     private void refusedAsUnknownForge(final String why, final String detail) {
         refusedAs(PlaceUnreadable.Reason.UNKNOWN_FORGE, why, detail);
     }
@@ -627,7 +552,8 @@ class RecordedTaskRightsTest {
             final PlaceUnreadable.Reason reason, final String why, final String detail) {
         final PlaceUnreadable refused =
                 catchThrowableOfType(
-                        PlaceUnreadable.class, () -> role().postingEntry(TASK, PULL_REQUEST));
+                        PlaceUnreadable.class,
+                        () -> role().postingNeed(TASK, PULL_REQUEST, "comment", null));
         assertThat(refused).as("reviewer's entry, %s", why).isNotNull();
         assertThat(refused.reason()).as("reason, %s", why).isEqualTo(reason);
         assertThat(refused.getMessage()).as("the refusal's detail, %s", why).contains(detail);
@@ -637,19 +563,12 @@ class RecordedTaskRightsTest {
                 .hasMessageContaining(detail);
     }
 
-    @Test
-    void theTasksOwnEntryIsNamedAsTheTasksSecretsKeepIt() {
-        assertThat(RecordedTaskRights.taskForgeEntry("c0ffee"))
-                .as("the task's own forge entry")
-                .isEqualTo(TaskSecrets.PREFIX + "c0ffee" + TaskSecrets.FORGE);
-    }
-
     private RecordedTaskRights role() {
         return new RecordedTaskRights(
                 task -> states.resolve(task),
                 task -> records().resolve(task),
                 new StandInEntries(),
-                new StandInForges(),
+                new StandInForges()::credentialFor,
                 RecordedTaskRightsTest::account,
                 task -> {
                     if (endUnreadable) {
@@ -670,8 +589,9 @@ class RecordedTaskRightsTest {
         new RunPlace(parts, null, TASK).writeTo(state);
     }
 
-    private static ForgeAccount account(final PullRequestRef pullRequest, final String entry) {
-        return account(pullRequest.forge(), entry);
+    private static ForgeAccount account(
+            final PullRequestRef pullRequest, final org.fuin.porelo.gate.review.ReviewNeed need) {
+        return account(pullRequest.forge(), ReviewStandIns.id(need));
     }
 
     private static ForgeAccount account(final String forge, final String entry) {
@@ -686,45 +606,28 @@ class RecordedTaskRightsTest {
     private final class StandInEntries implements RecordedTaskRights.Entries {
 
         @Override
-        public boolean onHost() {
-            return onHost;
-        }
-
-        @Override
-        public String taskAccount(final String task) {
-            return TASK_ENTRY;
-        }
-
-        @Override
-        public Optional<String> projectBuilds(final String task) {
-            return Optional.ofNullable(projectBuilds);
-        }
-
-        @Override
-        public boolean held(final String entry) {
-            return vault.containsKey(entry);
+        public boolean held(final org.fuin.porelo.gate.review.ReviewNeed need) {
+            return vault.containsKey(ReviewStandIns.id(need));
         }
     }
 
-    /** The machine's forge file, or one that cannot be read. */
-    private final class StandInForges implements ForgeInstances {
+    /** The instance a pull request is at, as the machine names it, or one that cannot be read. */
+    private final class StandInForges {
 
-        @Override
-        public Optional<ForgeInstance> of(final URI url) throws ForgeFileUnreadable {
-            return all().stream().filter(each -> each.host().equals(url.getHost())).findFirst();
-        }
-
-        @Override
-        public List<ForgeInstance> all() throws ForgeFileUnreadable {
-            if (forgeFileUnreadable) {
-                throw new ForgeFileUnreadable("forge file cut off");
-            }
-            return List.copyOf(forges);
-        }
-
-        @Override
-        public void set(final String host, final String adapter, final CommentReading reading) {
-            throw new UnsupportedOperationException("not asked");
+        org.fuin.porelo.gate.review.ReviewNeed credentialFor(
+                final PullRequestRef ref, final ReviewPlace place, final String function)
+                throws PlaceUnreadable {
+            final ForgeInstance instance =
+                    forges.stream()
+                            .filter(each -> each.host().equals(ref.url().getHost()))
+                            .findFirst()
+                            .orElseThrow(
+                                    () ->
+                                            new PlaceUnreadable(
+                                                    PlaceUnreadable.Reason.UNKNOWN_FORGE,
+                                                    "the machine knows no forge at "
+                                                            + ref.forge()));
+            return ReviewStandIns.need(null, ref.url().toString(), function);
         }
     }
 

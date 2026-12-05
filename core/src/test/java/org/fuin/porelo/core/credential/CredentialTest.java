@@ -14,11 +14,17 @@ class CredentialTest {
     private static Credential at(String match) {
         return new Credential(
                 "forge",
-                Credential.Kind.TOKEN,
-                match,
+                Credential.Instance.at("git", match),
                 null,
-                Credential.ANY,
-                Credential.Source.VAULT);
+                new Credential.Holder("PERSON", null),
+                null,
+                "token",
+                java.util.Map.of(),
+                java.util.Map.of(),
+                Credential.Source.VAULT,
+                null,
+                null,
+                false);
     }
 
     @Test
@@ -44,10 +50,10 @@ class CredentialTest {
                 new CredentialRegistry(List.of(at("ssh://[2001:db8::1]")));
         assertThat(CredentialRegistry.normalise("git@[2001:db8::1]:acme/demo.git"))
                 .isEqualTo("ssh://[2001:db8::1]/acme/demo.git");
-        assertThat(registry.forUrl("git", "git@[2001:db8::1]:acme/demo.git"))
+        assertThat(answered(registry, "git@[2001:db8::1]:acme/demo.git"))
                 .as("the record for the host git connects to")
                 .isNotNull();
-        assertThat(registry.forUrl("git", "git@[2001:db8::2]:acme/demo.git"))
+        assertThat(answered(registry, "git@[2001:db8::2]:acme/demo.git"))
                 .as("another IPv6 host")
                 .isNull();
     }
@@ -72,9 +78,33 @@ class CredentialTest {
                 .as("an '@' in the path is no user")
                 .isEqualTo("ssh://forge.example/a/@other.example/b");
         assertThat(
-                        new CredentialRegistry(List.of(at("https://github.com")))
-                                .forUrl("git", "https://evil.example#@github.com/x"))
+                        answered(
+                                new CredentialRegistry(List.of(at("https://github.com"))),
+                                "https://evil.example#@github.com/x"))
                 .as("github.com's record does not cover an address git takes to evil.example")
                 .isNull();
+    }
+
+    private static Credential answered(CredentialRegistry registry, String url) {
+        try {
+            return registry.answer(
+                    new CredentialNeed(
+                            Credential.Instance.at("git", url),
+                            "git",
+                            null,
+                            new Credential.Holder("PERSON", null),
+                            null,
+                            null),
+                    java.util.Set.of("token"));
+        } catch (CredentialException none) {
+            return null;
+        }
+    }
+
+    @Test
+    void aScopeIsWrittenInOneOrderSoTheChecksumIsTheSameInEveryProcess() {
+        assertThat(new Credential.Scope("git", List.of()).asMap().keySet())
+                .as("a map of fixed contents iterates in another order in each process")
+                .containsExactly("service", "functions");
     }
 }

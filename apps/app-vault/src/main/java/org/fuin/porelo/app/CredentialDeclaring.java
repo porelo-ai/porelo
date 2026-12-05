@@ -2,144 +2,84 @@ package org.fuin.porelo.app;
 
 import java.io.IOException;
 import org.fuin.porelo.core.credential.Credential;
+import org.fuin.porelo.core.credential.CredentialRefusal;
 import org.jspecify.annotations.Nullable;
 
-/** Declares readable credential metadata or previews its local and forge checks without writing. */
+/**
+ * Declares a credential whose value is already somewhere, or says what would happen without
+ * writing.
+ *
+ * <p>No secret passes through here: a value still to be stored records nothing and answers with the
+ * command that reads it on standard input.
+ */
 public final class CredentialDeclaring {
     /** The declaration, optional local source file and preview choice. */
     public record Request(Credential credential, String fromFile, boolean dryRun) {}
 
-    /** What the forge said about the offered credential. */
-    public record Identity(String said, boolean refused) {}
-
-    /** The declaration's state and the local action for supplying its value. */
+    /**
+     * The declaration's state and the local action for supplying its value.
+     *
+     * @param record The record as it was or would be written, or the one proposed when refused.
+     * @param outcome READY, MISSING_VALUE or the refusal's outcome name.
+     * @param storeCommand The command that stores the value, or the empty string.
+     * @param identity What the instance answered for the account, or the empty string.
+     * @param detail One sentence for a person.
+     * @param replaced Whether this replaced the record of the same id.
+     * @param recorded Whether anything was written.
+     * @param collidesWith The id of the colliding record, or {@code null}.
+     */
     public record Result(
-            @Nullable Credential connection,
+            Credential record,
             String outcome,
             String storeCommand,
             String identity,
             String detail,
             boolean replaced,
-            boolean recorded) {}
+            boolean recorded,
+            @Nullable String collidesWith) {}
 
-    /** Asks a forge about a credential that is locally ready. */
-    @FunctionalInterface
-    public interface IdentityProbe {
-        /** Returns the forge's answer, or null when it cannot be asked. */
-        @Nullable Identity ask(Credential credential);
+    private final CredentialDeclarations declarations;
+
+    /** Uses the machine's declarations and what its adapters answer. */
+    public CredentialDeclaring(PoreloContext context) {
+        this(new CredentialDeclarations(context));
     }
 
-    interface Declarations {
-        CredentialDeclarations.Check wouldDeclare(Credential credential);
-
-        void checkPossible(Credential credential);
-
-        boolean replaces(Credential credential);
-
-        void declare(Credential credential) throws IOException;
-
-        CredentialDeclarations.Check check(Credential credential);
-    }
-
-    private final Declarations declarations;
-    private final IdentityProbe identity;
-
-    /** Uses the machine's declarations and an injected forge identity probe. */
-    public CredentialDeclaring(PoreloContext context, IdentityProbe identity) {
-        this(
-                new Declarations() {
-                    private final CredentialDeclarations values =
-                            new CredentialDeclarations(context);
-
-                    @Override
-                    public CredentialDeclarations.Check wouldDeclare(Credential credential) {
-                        return values.wouldDeclare(credential);
-                    }
-
-                    @Override
-                    public void checkPossible(Credential credential) {
-                        CredentialDeclarations.checkPossible(credential);
-                    }
-
-                    @Override
-                    public boolean replaces(Credential credential) {
-                        return context.credentialRegistry().all().stream()
-                                .anyMatch(
-                                        existing ->
-                                                existing.match().equals(credential.match())
-                                                        && existing.purpose()
-                                                                .equals(credential.purpose()));
-                    }
-
-                    @Override
-                    public void declare(Credential credential) throws IOException {
-                        values.declare(credential);
-                    }
-
-                    @Override
-                    public CredentialDeclarations.Check check(Credential credential) {
-                        return values.check(credential.match(), credential.purpose());
-                    }
-                },
-                identity);
-    }
-
-    CredentialDeclaring(Declarations declarations, IdentityProbe identity) {
+    /** Uses given declarations, whose account question a test may replace. */
+    public CredentialDeclaring(CredentialDeclarations declarations) {
         this.declarations = declarations;
-        this.identity = identity;
     }
 
-    /** Previews without writing, or checks and stores one declaration before reporting it. */
+    /** Previews without writing, or records one declaration whose value is already there. */
     public Result declare(Request request) throws IOException {
-        final Credential declared = CredentialDeclarations.named(request.credential());
-        if (request.dryRun()) {
-            final var would = declarations.wouldDeclare(declared);
-            final var offered = would.credential();
-            final Identity answer =
-                    offered == null || would.outcome() != CredentialDeclarations.Outcome.READY
-                            ? null
-                            : identity.ask(offered);
-            final boolean refused = answer != null && answer.refused();
+        final Credential proposed = request.credential();
+        final String fromFile = request.fromFile().isEmpty() ? null : request.fromFile();
+        try {
+            final CredentialDeclarations.Stored stored =
+                    declarations.store(proposed, null, request.dryRun());
+            final String command =
+                    stored.storeCommand().isEmpty()
+                            ? ""
+                            : CredentialDeclarations.storeCommandFor(proposed, fromFile);
             return new Result(
-                    offered,
-                    refused
-                            ? CredentialDeclarations.Outcome.KEY_REFUSED.name()
-                            : would.outcome().name(),
-                    storeCommand(would, declared, request.fromFile()),
-                    answer == null ? "" : answer.said(),
-                    answer != null && answer.refused()
-                            ? "that host turns this key away: " + answer.said()
-                            : would.detail(),
+                    stored.record(),
+                    stored.outcome(),
+                    command,
+                    stored.identity(),
+                    stored.detail(),
+                    stored.replaced(),
+                    stored.recorded(),
+                    stored.collidesWith());
+        } catch (CredentialRefusal refusal) {
+            return new Result(
+                    proposed,
+                    refusal.outcome(),
+                    "",
+                    refusal.identity() == null ? "" : refusal.identity(),
+                    String.valueOf(refusal.getMessage()),
                     false,
-                    false);
+                    false,
+                    refusal.collidesWith());
         }
-        declarations.checkPossible(declared);
-        final boolean replaced = declarations.replaces(declared);
-        declarations.declare(declared);
-        final var check = declarations.check(declared);
-        return new Result(
-                declared,
-                check.outcome().name(),
-                storeCommand(check, declared, request.fromFile()),
-                "",
-                check.detail(),
-                replaced,
-                true);
-    }
-
-    /** Keeps the check's action unless the local source file makes it more specific. */
-    public static String storeCommand(
-            CredentialDeclarations.Check check, Credential declared, @Nullable String fromFile) {
-        if (check.outcome() == CredentialDeclarations.Outcome.VAULT_LOCKED) {
-            return check.storeCommand();
-        }
-        return check.storeCommand().isEmpty()
-                        || (fromFile != null
-                                && (check.outcome() == CredentialDeclarations.Outcome.MISSING_VALUE
-                                        || check.outcome()
-                                                == CredentialDeclarations.Outcome.EXPIRED))
-                ? CredentialDeclarations.storeCommandFor(
-                        check.credential() == null ? declared : check.credential(), fromFile)
-                : check.storeCommand();
     }
 }

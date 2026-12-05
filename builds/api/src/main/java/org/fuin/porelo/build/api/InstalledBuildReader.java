@@ -6,7 +6,8 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
+import org.fuin.porelo.wire.adapter.AdapterDescription;
+import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkTimeoutException;
 import org.jspecify.annotations.Nullable;
@@ -75,6 +76,8 @@ public final class InstalledBuildReader implements AutoCloseable {
 
     private final AdapterProcess process;
 
+    private volatile @Nullable AdapterDescription description;
+
     /**
      * Returns the reader of a forge, from the first of the directories that holds one.
      *
@@ -137,7 +140,23 @@ public final class InstalledBuildReader implements AutoCloseable {
                         executable,
                         socket,
                         limits,
-                        client -> handshake(client, executable, forge, ready));
+                        client ->
+                                this.description =
+                                        AdapterHandshake.describe(
+                                                client,
+                                                executable,
+                                                forge,
+                                                ForgeContracts.BUILD.name(),
+                                                ready));
+    }
+
+    /**
+     * Returns the adapter's describe, as it answered at its last start.
+     *
+     * @return The checked describe.
+     */
+    public AdapterDescription description() {
+        return java.util.Objects.requireNonNull(description, "described at its start");
     }
 
     /**
@@ -161,7 +180,7 @@ public final class InstalledBuildReader implements AutoCloseable {
     public String head(final Target target, final String branch) {
         final Map<String, Object> parameters = parameters(target);
         parameters.put("branch", branch);
-        final Object commit = call(BuildProtocol.HEAD, parameters).get("commit");
+        final Object commit = call(BuildProtocol.HEAD, parameters, target.token()).get("commit");
         return commit == null ? "" : String.valueOf(commit);
     }
 
@@ -179,52 +198,31 @@ public final class InstalledBuildReader implements AutoCloseable {
     public Build build(final Target target, final String commit, final Build.Logs logs) {
         final Map<String, Object> parameters = parameters(target);
         parameters.put("commit", commit);
-        parameters.put("logs", logs.wire());
+        // A call to an optional function the adapter does not serve is not made: without read-log
+        // the build is asked for with no logs.
+        final Build.Logs asked =
+                description().serves(ForgeContracts.BUILD.name(), "read-log")
+                        ? logs
+                        : Build.Logs.NONE;
+        parameters.put("logs", asked.wire());
         try {
-            return Build.of(call(BuildProtocol.BUILD, parameters));
+            final Build answered = Build.of(call(BuildProtocol.BUILD, parameters, target.token()));
+            if (asked == logs || logs == Build.Logs.NONE) {
+                return answered;
+            }
+            // Asked for logs and answered without: said in the verdict's detail, naming both.
+            final String said =
+                    "the adapter "
+                            + description().adapter()
+                            + " does not serve read-log, so the logs asked for were not read";
+            return new Build(
+                    answered.verdict(),
+                    answered.jobs(),
+                    answered.detail().isEmpty() ? said : answered.detail() + "; " + said,
+                    answered.runs());
         } catch (IllegalArgumentException ex) {
             throw new BuildReaderException(
                     executable + " answered something that is not a build: " + ex.getMessage(), ex);
-        }
-    }
-
-    /**
-     * Asks the reader to open a pull request from a branch, or to answer the open one.
-     *
-     * @param target Where and with what.
-     * @param branch The branch.
-     * @param title Its title, or {@code null} for the reader's own.
-     * @return The pull request; {@code null} when this reader opens none, either because it says so
-     *     or because it was built before the question existed.
-     * @throws BuildRefused When the forge would not answer or not open it.
-     * @throws BuildReaderException When the reader failed, or answered without an address.
-     */
-    public @Nullable PullRequest openPullRequest(
-            final Target target, final String branch, final @Nullable String title) {
-        final Map<String, Object> parameters = parameters(target);
-        parameters.put("branch", branch);
-        if (title != null) {
-            parameters.put("title", title);
-        }
-        final Map<String, Object> answer;
-        try {
-            answer = call(BuildProtocol.OPEN_PULL_REQUEST, parameters);
-        } catch (BuildReaderException ex) {
-            if (ex.getCause() instanceof VarlinkException said
-                    && ("org.varlink.service.MethodNotFound".equals(said.getErrorName())
-                            || "org.varlink.service.MethodNotImplemented"
-                                    .equals(said.getErrorName()))) {
-                return null;
-            }
-            throw ex;
-        }
-        try {
-            return new PullRequest(
-                    String.valueOf(answer.getOrDefault("url", "")),
-                    Boolean.TRUE.equals(answer.get("opened")));
-        } catch (IllegalArgumentException ex) {
-            throw new BuildReaderException(
-                    executable + " answered a pull request " + ex.getMessage(), ex);
         }
     }
 
@@ -261,57 +259,8 @@ public final class InstalledBuildReader implements AutoCloseable {
                 socket.toString());
     }
 
-    /** Refuses a reader that speaks another protocol version or reads another forge. */
-    private static void handshake(
-            final VarlinkClient client,
-            final Path executable,
-            final String forge,
-            final Duration readyLimit) {
-        final Map<String, Object> answer = describe(client, executable, readyLimit);
-        final long version =
-                org.fuin.porelo.wire.varlink.VarlinkNumbers.whole(answer.get("protocolVersion"))
-                        .orElse(-1);
-        if (version != BuildProtocol.VERSION) {
-            throw new BuildReaderException(
-                    executable
-                            + " speaks "
-                            + BuildProtocol.INTERFACE
-                            + " version "
-                            + version
-                            + "; this Porelo speaks version "
-                            + BuildProtocol.VERSION
-                            + ". Install the reader's version that goes with this Porelo.");
-        }
-        final String reads = String.valueOf(answer.get("forge"));
-        if (!forge.equals(reads)) {
-            throw new BuildReaderException(
-                    executable + " reads '" + reads + "', not '" + forge + "'");
-        }
-    }
-
-    private static Map<String, Object> describe(
-            final VarlinkClient client, final Path executable, final Duration readyLimit) {
-        try {
-            return client.call(BuildProtocol.DESCRIBE, Map.of(), readyLimit);
-        } catch (VarlinkTimeoutException ex) {
-            throw new BuildReaderException(
-                    executable + " did not answer within " + AdapterProcess.seconds(readyLimit),
-                    ex);
-        } catch (VarlinkException ex) {
-            if (!"org.varlink.service.MethodNotFound".equals(ex.getErrorName())) {
-                throw ex;
-            }
-            throw new BuildReaderException(
-                    executable
-                            + " speaks "
-                            + AdapterProcess.interfaces(client, "org.fuin.porelo.Build", readyLimit)
-                            + "; this Porelo speaks "
-                            + BuildProtocol.INTERFACE
-                            + ". Install the reader's version that goes with this Porelo.");
-        }
-    }
-
-    private Map<String, Object> call(final String method, final Map<String, Object> parameters) {
+    private Map<String, Object> call(
+            final String method, final Map<String, Object> parameters, final String token) {
         try {
             return process.call(method, parameters);
         } catch (VarlinkTimeoutException ex) {
@@ -324,17 +273,29 @@ public final class InstalledBuildReader implements AutoCloseable {
             final BuildRefused.Reason reason = BuildRefused.Reason.of(ex.getErrorName());
             final Map<String, Object> said =
                     ex.getParameters() == null ? Map.of() : ex.getParameters();
+            if (BuildProtocol.NOT_SUPPORTED.equals(ex.getErrorName())) {
+                // The describe named the function and the adapter still refuses it: said by name.
+                throw new FunctionNotSupported(
+                        forge,
+                        ForgeContracts.BUILD.name(),
+                        AdapterText.shown(said.get("function"), token));
+            }
             if (reason != null) {
                 throw new BuildRefused(
-                        reason, String.valueOf(said.getOrDefault("detail", "")), retryAfter(said));
+                        reason,
+                        AdapterText.shown(said.getOrDefault("detail", ""), token),
+                        retryAfter(said));
             }
+            // Not chained: what was answered may hold the adapter's text, and the token,
+            // unscrubbed.
             throw new BuildReaderException(
                     executable
                             + " failed: "
-                            + (ex.getErrorName() == null
-                                    ? ex.getMessage()
-                                    : ex.getErrorName() + " " + said),
-                    ex);
+                            + AdapterText.shown(
+                                    ex.getErrorName() == null
+                                            ? ex.getMessage()
+                                            : ex.getErrorName() + " " + said,
+                                    token));
         }
     }
 

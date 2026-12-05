@@ -11,6 +11,7 @@ import org.fuin.porelo.agent.api.InstalledAgent;
 import org.fuin.porelo.agent.api.LoginFlow;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.SecurityClass;
+import org.fuin.porelo.supervisor.TokenPurchase;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -221,9 +222,9 @@ public final class AgentLogin {
      * <p>The directory is a copy made for the run, never the host agent's own, so renewing it
      * rotates nothing anybody else holds; {@code vault import} is what reads the host agent's.
      *
-     * @param vault The vault.
-     * @param way What opens it.
-     * @param key The entry.
+     * @param context The machine.
+     * @param way What opens the vault.
+     * @param key The provider's name.
      * @param found What the agent's extractor read there.
      * @param tokenUrl A stand-in's token endpoint replacing the agent's, or {@code null}.
      * @param kept The attributes the provider sends beside the token.
@@ -232,7 +233,7 @@ public final class AgentLogin {
      * @return What happened.
      */
     static Result keepFrom(
-            final org.fuin.porelo.vault.VaultFile vault,
+            final PoreloContext context,
             final org.fuin.porelo.vault.VaultFile.Opener way,
             final String key,
             final java.util.Optional<Credential> found,
@@ -241,7 +242,7 @@ public final class AgentLogin {
             final Path directory,
             final java.net.http.HttpClient http) {
         return keepFrom(
-                vault,
+                context,
                 way,
                 key,
                 found,
@@ -253,14 +254,13 @@ public final class AgentLogin {
     }
 
     /**
-     * Keeps a sign-in as {@link #keepFrom(org.fuin.porelo.vault.VaultFile,
-     * org.fuin.porelo.vault.VaultFile.Opener, String, java.util.Optional, String, java.util.Set,
-     * Path, java.net.http.HttpClient)} does, picking its client within the time limits the
-     * account's factors make.
+     * Keeps a sign-in as {@link #keepFrom(PoreloContext, org.fuin.porelo.vault.VaultFile.Opener,
+     * String, java.util.Optional, String, java.util.Set, Path, java.net.http.HttpClient)} does,
+     * picking its client within the time limits the account's factors make.
      *
-     * @param vault The vault.
-     * @param way How it is opened.
-     * @param key The entry's name.
+     * @param context The machine.
+     * @param way How the vault is opened.
+     * @param key The provider's name.
      * @param found What the agent left.
      * @param tokenUrl A stand-in's token endpoint replacing the agent's, or {@code null}.
      * @param kept The attributes the provider sends beside the token.
@@ -270,7 +270,7 @@ public final class AgentLogin {
      * @return What happened.
      */
     static Result keepFrom(
-            final org.fuin.porelo.vault.VaultFile vault,
+            final PoreloContext context,
             final org.fuin.porelo.vault.VaultFile.Opener way,
             final String key,
             final java.util.Optional<Credential> found,
@@ -306,17 +306,24 @@ public final class AgentLogin {
         } catch (final ClientPick.NoPair ex) {
             return failed(Outcome.FAILED, ex.getMessage() + " - nothing was kept");
         }
-        final boolean[] renewable = {false};
-        final boolean[] endless = {false};
-        vault.update(
-                way,
-                entries -> {
-                    LoginCredentials.put(entries, key, value, true, kept);
-                    final org.fuin.porelo.vault.VaultEntry stored = entries.get(key);
-                    renewable[0] = stored != null && LoginCredentials.renewable(stored);
-                    endless[0] = stored != null && CredentialLifetime.endless(stored, null);
-                    return entries;
-                });
+        final Credential renewed;
+        try {
+            renewed = renewedIfEnded(context, key, value, http, limits);
+        } catch (final TokenPurchase.Ended ex) {
+            return failed(
+                    Outcome.FAILED,
+                    "the sign-in's token has ended and the service no longer honors its refresh"
+                            + " token (revoked or expired) - nothing was kept");
+        } catch (final RuntimeException | TokenPurchase.Refused ex) {
+            return failed(
+                    Outcome.FAILED,
+                    "the sign-in's token has ended and the token endpoint could not renew it -"
+                            + " nothing was kept");
+        }
+        final org.fuin.porelo.vault.VaultEntry stored =
+                LoginCredentials.keep(context, way, key, renewed, true, kept);
+        final boolean[] renewable = {LoginCredentials.renewable(stored)};
+        final boolean[] endless = {CredentialLifetime.endless(stored, null)};
         // Said as kept, not assumed: a sign-in without a refresh token or a client is kept as it
         // is.
         return new Result(
@@ -334,6 +341,57 @@ public final class AgentLogin {
                                         endless[0] ? CredentialLifetime.DETAIL : "")
                                 .filter(each -> !each.isEmpty())
                                 .toList()));
+    }
+
+    /**
+     * Renews a provider's sign-in once when its token has ended and it names what renews it: a
+     * record of a provider is never kept ended, so the token is bought before it is kept. Anything
+     * else is returned as it is; an ended token with nothing to renew it is refused as expired by
+     * keeping it.
+     */
+    private static Credential renewedIfEnded(
+            final PoreloContext context,
+            final String key,
+            final Credential value,
+            final java.net.http.HttpClient http,
+            final org.fuin.porelo.wire.LimitFactors limits)
+            throws TokenPurchase.Refused {
+        final java.time.Clock clock = java.time.Clock.systemUTC();
+        final String ends = value.attributes().get(Credential.EXPIRES_AT);
+        final String refresh = value.attributes().get(Credential.REFRESH_TOKEN);
+        final String url = value.attributes().get(Credential.TOKEN_URL);
+        final String client = value.attributes().get(Credential.CLIENT_ID);
+        if (context.providers().get(key) == null
+                || ends == null
+                || !ends.matches("\\d{1,15}")
+                || java.time.Instant.ofEpochMilli(Long.parseLong(ends)).isAfter(clock.instant())
+                || refresh == null
+                || refresh.isBlank()
+                || url == null
+                || client == null
+                || !org.fuin.porelo.supervisor.Grants.secure(url)) {
+            return value;
+        }
+        final String[] rotated = {refresh};
+        final TokenPurchase purchase =
+                new TokenPurchase(
+                                new TokenPurchase.Refresh(
+                                        url,
+                                        client,
+                                        value.attributes().get(Credential.CLIENT_SECRET),
+                                        refresh,
+                                        next -> rotated[0] = next),
+                                http,
+                                clock)
+                        .limitedBy(limits);
+        final String token = purchase.current();
+        final java.util.Map<String, String> attributes =
+                new java.util.LinkedHashMap<>(value.attributes());
+        attributes.put(Credential.REFRESH_TOKEN, rotated[0]);
+        attributes.put(
+                Credential.EXPIRES_AT,
+                Long.toString(purchase.goodUntil().plus(TokenPurchase.MARGIN).toEpochMilli()));
+        return new Credential(value.type(), token, attributes);
     }
 
     /**
@@ -375,7 +433,7 @@ public final class AgentLogin {
                                 + " it first");
             }
             return keepFrom(
-                    context.vault(),
+                    context,
                     way.get(),
                     key,
                     agent.extractCredential(directory),
@@ -1578,21 +1636,16 @@ public final class AgentLogin {
         final String key = selection == null ? agent.name() : selection.name();
         final boolean[] endless = {false};
         try {
-            context.vault()
-                    .update(
-                            way,
-                            entries -> {
-                                LoginCredentials.put(
-                                        entries,
-                                        key,
-                                        value,
-                                        true,
-                                        LoginCredentials.kept(selection));
-                                final org.fuin.porelo.vault.VaultEntry stored = entries.get(key);
-                                endless[0] =
-                                        stored != null && CredentialLifetime.endless(stored, null);
-                                return entries;
-                            });
+            endless[0] =
+                    CredentialLifetime.endless(
+                            LoginCredentials.keep(
+                                    context,
+                                    way,
+                                    key,
+                                    value,
+                                    true,
+                                    LoginCredentials.kept(selection)),
+                            null);
         } catch (final org.fuin.porelo.vault.VaultException ex) {
             // It opened the vault before the login ran; a kept share asked again after 'vault
             // lock' no longer does. Said as what it is, not as a login that failed.

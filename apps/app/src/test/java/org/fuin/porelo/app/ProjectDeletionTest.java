@@ -166,6 +166,34 @@ class ProjectDeletionTest {
     }
 
     @Test
+    void forgetsWhatThisMachineAllowedForTheProjectsRepositories(@TempDir Path dir)
+            throws IOException {
+
+        // A project made again under the name must ask again for what its repositories' files add,
+        // and another project's yes stays.
+        final PoreloContext context = context(dir);
+        project("uc");
+        runner.answering("for-each-ref", "");
+        final var asked =
+                java.util.List.of(
+                        new org.fuin.porelo.core.project.file.RepositorySettings.Asked(
+                                "image.run[1]", "RUN echo marker", "", false));
+        new RepositoryAllowance(context, "uc").allow("tooled", asked);
+        new RepositoryAllowance(context, "ucother").allow("tooled", asked);
+
+        final ProjectDeletion.Result result =
+                new ProjectDeletion(context).delete("uc", false, false);
+
+        assertThat(result.outcome()).isEqualTo(ProjectDeletion.Outcome.DELETED);
+        assertThat(new RepositoryAllowance(context, "uc").notAllowed("tooled", asked))
+                .as("asked again for all of it")
+                .isEqualTo(asked);
+        assertThat(new RepositoryAllowance(context, "ucother").notAllowed("tooled", asked))
+                .as("another project's yes stays")
+                .isEmpty();
+    }
+
+    @Test
     void neverTouchesTheProjectFile(@TempDir Path dir) throws IOException {
 
         // It is the operator's, in their own directory. A deletion that took it would be claiming

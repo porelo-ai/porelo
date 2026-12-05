@@ -653,9 +653,6 @@
           "name": "work"
         },
         {
-          "name": "writeAs"
-        },
-        {
           "name": "yes"
         }
       ],
@@ -752,6 +749,9 @@
     {
       "type": "org.fuin.porelo.app.TaskWatchBuildsCommand",
       "fields": [
+        {
+          "name": "address"
+        },
         {
           "name": "api"
         },

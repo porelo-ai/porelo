@@ -1,11 +1,11 @@
 package org.fuin.porelo.build.api;
 
-import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Supplier;
+import org.fuin.porelo.wire.adapter.AdapterDescription;
+import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.jspecify.annotations.Nullable;
@@ -22,20 +22,41 @@ final class ReviewMethods {
      *
      * @param server The adapter's one server.
      * @param reader What answers.
-     * @param forge The forge it reads, as its build reader names it.
+     * @param description The adapter's describe; a call to a function it does not name is answered
+     *     {@code NotSupported} without calling the reader.
      */
     static void register(
-            final VarlinkServer server, final ReviewReader reader, final String forge) {
-        server.serving(ReviewProtocol.INTERFACE, idl());
+            final VarlinkServer server,
+            final ReviewReader reader,
+            final AdapterDescription description) {
+        server.serving(ReviewProtocol.INTERFACE, BuildServer.idl(ReviewProtocol.INTERFACE));
 
         server.method(
                 ReviewProtocol.INTERFACE,
-                "Describe",
+                "Account",
                 (parameters, replies) -> {
-                    final Map<String, Object> answer = new LinkedHashMap<>();
-                    answer.put("protocolVersion", Integer.valueOf(ReviewProtocol.VERSION));
-                    answer.put("forge", forge);
-                    replies.last(answer);
+                    serving(description, "account");
+                    final ReviewAccount account =
+                            answering(() -> reader.account(access(parameters)));
+                    replies.last(Map.of("id", account.id(), "login", account.login()));
+                });
+
+        server.method(
+                ReviewProtocol.INTERFACE,
+                "SignIn",
+                (parameters, replies) -> {
+                    serving(description, "sign-in");
+                    final String api = text(parameters.get("api"));
+                    final Object client = parameters.get("clientId");
+                    replies.last(
+                            answering(
+                                            () ->
+                                                    reader.signIn(
+                                                            api,
+                                                            client == null
+                                                                    ? null
+                                                                    : String.valueOf(client)))
+                                    .asMap());
                 });
 
         server.method(
@@ -90,21 +111,55 @@ final class ReviewMethods {
 
         server.method(
                 ReviewProtocol.INTERFACE,
+                "OpenPullRequest",
+                (parameters, replies) -> {
+                    serving(description, "open");
+                    final String upstream = required(parameters, "upstream");
+                    final String branch = required(parameters, "branch");
+                    final Object title = parameters.get("title");
+                    final PullRequest opened =
+                            answering(
+                                    () ->
+                                            reader.open(
+                                                    access(parameters),
+                                                    upstream,
+                                                    branch,
+                                                    title == null ? null : String.valueOf(title)));
+                    final Map<String, Object> answer = new LinkedHashMap<>();
+                    answer.put("url", opened.url());
+                    answer.put("opened", Boolean.valueOf(opened.opened()));
+                    replies.last(answer);
+                });
+
+        server.method(
+                ReviewProtocol.INTERFACE,
                 "Post",
                 (parameters, replies) -> {
+                    if (!(parameters.get("opens") instanceof Boolean opens)) {
+                        throw new VarlinkException(
+                                "org.varlink.service.InvalidParameter",
+                                Map.of("parameter", "opens"));
+                    }
+                    serving(description, opens ? "thread-open" : "comment");
                     final String url = required(parameters, "url");
                     final String document = required(parameters, "document");
                     replies.last(
                             Map.of(
                                     "thread",
                                     answering(
-                                            () -> reader.post(access(parameters), url, document))));
+                                            () ->
+                                                    reader.post(
+                                                            access(parameters),
+                                                            url,
+                                                            document,
+                                                            opens))));
                 });
 
         server.method(
                 ReviewProtocol.INTERFACE,
                 "Resolve",
                 (parameters, replies) -> {
+                    serving(description, "thread-resolve");
                     final String url = required(parameters, "url");
                     final String thread = required(parameters, "thread");
                     answering(
@@ -114,31 +169,48 @@ final class ReviewMethods {
                             });
                     replies.last(Map.of());
                 });
+
+        server.method(
+                ReviewProtocol.INTERFACE,
+                "Approve",
+                (parameters, replies) -> {
+                    serving(description, "approve");
+                    final String url = required(parameters, "url");
+                    final String head = required(parameters, "head");
+                    answering(
+                            () -> {
+                                reader.approve(access(parameters), url, head);
+                                return head;
+                            });
+                    replies.last(Map.of());
+                });
+
+        server.method(
+                ReviewProtocol.INTERFACE,
+                "Merge",
+                (parameters, replies) -> {
+                    serving(description, "merge");
+                    final String url = required(parameters, "url");
+                    final String head = required(parameters, "head");
+                    replies.last(
+                            Map.of(
+                                    "mergeCommit",
+                                    answering(() -> reader.merge(access(parameters), url, head))));
+                });
     }
 
-    /**
-     * Returns the interface description, as the jar carries it.
-     *
-     * @return The IDL.
-     */
-    static String idl() {
-        try (InputStream in =
-                ReviewMethods.class.getResourceAsStream(ReviewProtocol.INTERFACE + ".varlink")) {
-            if (in == null) {
-                throw new IllegalStateException(
-                        "The jar has no " + ReviewProtocol.INTERFACE + ".varlink");
-            }
-            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
-        } catch (IOException ex) {
-            throw new IllegalStateException(
-                    "Cannot read " + ReviewProtocol.INTERFACE + ".varlink", ex);
-        }
+    private static final String SERVICE = ForgeContracts.REVIEW.name();
+
+    private static void serving(final AdapterDescription description, final String function) {
+        BuildServer.serving(description, SERVICE, function);
     }
 
     /** A refusal travels as the contract's error of that name, carrying only what it declares. */
     private static <T> T answering(final Supplier<T> call) {
         try {
             return call.get();
+        } catch (FunctionNotSupported ex) {
+            throw BuildServer.notSupported(SERVICE, ex.function());
         } catch (ForgeReviewRefused ex) {
             final Map<String, Object> said = new LinkedHashMap<>();
             if (ex.reason() == ForgeReviewRefused.Reason.RATE_LIMITED) {
@@ -146,6 +218,9 @@ final class ReviewMethods {
             }
             if (ex.reason() == ForgeReviewRefused.Reason.NOT_IN_PROFILE && !ex.field().isEmpty()) {
                 said.put("field", ex.field());
+            }
+            if (ex.reason() == ForgeReviewRefused.Reason.HEAD_MOVED) {
+                said.put("head", ex.field());
             }
             throw new VarlinkException(ReviewProtocol.error(ex.reason()), said);
         }

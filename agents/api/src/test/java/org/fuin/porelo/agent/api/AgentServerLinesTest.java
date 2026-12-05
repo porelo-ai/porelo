@@ -17,7 +17,7 @@ import org.junit.jupiter.api.io.TempDir;
 class AgentServerLinesTest {
 
     private static final Agent AGENT =
-            new Agent() {
+            new TestAgent() {
                 @Override
                 public AgentDefinition definition() {
                     throw new UnsupportedOperationException();

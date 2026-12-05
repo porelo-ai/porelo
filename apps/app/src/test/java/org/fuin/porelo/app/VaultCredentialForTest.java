@@ -52,6 +52,9 @@ class VaultCredentialForTest {
 
     private final AtomicInteger asked = new AtomicInteger();
 
+    /** What the fixture vault holds, kept to be written again with each secret bound. */
+    private final Map<String, VaultEntry> held = new java.util.LinkedHashMap<>();
+
     @AfterEach
     void forgetThePassphrase() {
         PoreloContext.forgetAsked();
@@ -79,6 +82,7 @@ class VaultCredentialForTest {
                                     asked.incrementAndGet();
                                     return PASSPHRASE.clone();
                                 });
+        held.putAll(entries);
         writing.vault().write(entries, PASSPHRASE);
         assertThat(writing.openerAsking(false, new PrintWriter(Writer.nullWriter())))
                 .as("the fixture opens its own vault")
@@ -90,21 +94,30 @@ class VaultCredentialForTest {
     /** A vault holding these entries that nothing in this process or account opens. */
     private PoreloContext shutVault(final Map<String, VaultEntry> entries) {
         final PoreloContext context = context();
+        held.putAll(entries);
         context.vault().write(entries, PASSPHRASE);
         return context;
     }
 
-    private static void declare(final PoreloContext context, final String entry, final String match)
+    /** Declares a record for what the vault holds under {@code entry}, binding the secret to it. */
+    private void declare(final PoreloContext context, final String entry, final String match)
             throws Exception {
-        new CredentialDeclarations(context)
-                .declare(
-                        new Credential(
-                                entry,
-                                Credential.Kind.TOKEN,
-                                match,
-                                null,
-                                "git",
-                                Credential.Source.VAULT));
+        declare(context, entry, match, null);
+    }
+
+    private void declare(
+            final PoreloContext context,
+            final String entry,
+            final String match,
+            final @Nullable String login)
+            throws Exception {
+        final Credential record =
+                TestCredentials.of(entry, "token", match, login, "git", Credential.Source.VAULT);
+        new CredentialDeclarations(context).recordOnly(record);
+        held.put(
+                record.vaultName(),
+                org.fuin.porelo.app.CredentialSecrets.bind(record, held.get(entry).value()));
+        context.vault().write(held, PASSPHRASE);
     }
 
     private int run(final PoreloContext context, final String request, final String... arguments) {
@@ -124,7 +137,13 @@ class VaultCredentialForTest {
     }
 
     private static String request(final String host, final String path) {
-        return "protocol=https\nhost="
+        return request("https", host, path);
+    }
+
+    private static String request(final String protocol, final String host, final String path) {
+        return "protocol="
+                + protocol
+                + "\nhost="
                 + host
                 + "\n"
                 + (path == null ? "" : "path=" + path + "\n")
@@ -136,17 +155,20 @@ class VaultCredentialForTest {
                 openVault(
                         Map.of(
                                 "forge-work", VaultEntry.of(DECLARED),
-                                "git.token.forge.example.org", VaultEntry.of(IMPLIED),
-                                "git.token", VaultEntry.of(FALLBACK)));
+                                "forge-host", VaultEntry.of(IMPLIED)));
+        declare(context, "forge-host", "https://forge.example.org/");
         declare(context, "forge-work", "https://forge.example.org/acme");
         return context;
     }
 
     private PoreloContext impliedOnly() {
-        return openVault(
-                Map.of(
-                        "git.token.forge.example.org", VaultEntry.of(IMPLIED),
-                        "git.token", VaultEntry.of(FALLBACK)));
+        final PoreloContext context = openVault(Map.of("forge-host", VaultEntry.of(IMPLIED)));
+        try {
+            declare(context, "forge-host", "https://forge.example.org/");
+        } catch (final Exception ex) {
+            throw new IllegalStateException(ex);
+        }
+        return context;
     }
 
     private void assertNoTokenAnywhere() {
@@ -172,27 +194,9 @@ class VaultCredentialForTest {
     }
 
     @Test
-    void withNothingDeclaredTheMostSpecificImpliedNameAnswers() throws Exception {
-        final PoreloContext context = impliedOnly();
-
-        final int exit = run(context, request("forge.example.org", "acme/p.git"), "--for", FOR);
-
-        assertThat(exit).as(err.toString()).isZero();
-        assertThat(out.toString()).isEqualTo("username=x-access-token\npassword=" + IMPLIED + "\n");
-    }
-
-    @Test
     void aDeclaredUserIsTheOneSent() throws Exception {
         final PoreloContext context = openVault(Map.of("forge-work", VaultEntry.of(DECLARED)));
-        new CredentialDeclarations(context)
-                .declare(
-                        new Credential(
-                                "forge-work",
-                                Credential.Kind.TOKEN,
-                                "https://forge.example.org",
-                                "alice",
-                                "git",
-                                Credential.Source.VAULT));
+        declare(context, "forge-work", "https://forge.example.org", "alice");
 
         run(context, request("forge.example.org", "acme/p.git"), "--for", FOR);
 
@@ -272,7 +276,10 @@ class VaultCredentialForTest {
         run(impliedOnly(), request("forge.example.org", "acme/p.git"), "--for", onItsPort);
         assertThat(out.toString()).as("443 is another port").isEmpty();
 
-        run(impliedOnly(), request("forge.example.org:8443", "acme/p.git"), "--for", onItsPort);
+        final PoreloContext both = impliedOnly();
+        held.put("forge-port", VaultEntry.of(IMPLIED));
+        declare(both, "forge-port", "https://forge.example.org:8443/");
+        run(both, request("forge.example.org:8443", "acme/p.git"), "--for", onItsPort);
         assertThat(out.toString()).contains("password=" + IMPLIED);
     }
 
@@ -302,7 +309,7 @@ class VaultCredentialForTest {
                 openVault(
                         Map.of(
                                 "git.ssh.forge.example.org", VaultEntry.of(DECLARED),
-                                "git.token.forge.example.org", VaultEntry.of(IMPLIED)));
+                                "forge-host", VaultEntry.of(IMPLIED)));
 
         final int exit = run(context, request("forge.example.org", "acme/p.git"), "--for", address);
 
@@ -313,8 +320,8 @@ class VaultCredentialForTest {
 
     @Test
     void aShutVaultIsSaidOnOneLineAndFailsWithoutAPrompt() throws Exception {
-        final PoreloContext context =
-                shutVault(Map.of("git.token.forge.example.org", VaultEntry.of(IMPLIED)));
+        final PoreloContext context = shutVault(Map.of("forge-host", VaultEntry.of(IMPLIED)));
+        declare(context, "forge-host", "https://forge.example.org/");
 
         final int exit = run(context, request("forge.example.org", "acme/p.git"), "--for", FOR);
 
@@ -344,8 +351,7 @@ class VaultCredentialForTest {
 
     @Test
     void nothingHeldForTheAddressAnswersNothingAndNamesNoEntry() throws Exception {
-        final PoreloContext context =
-                openVault(Map.of("git.token.other.example.org", VaultEntry.of(IMPLIED)));
+        final PoreloContext context = openVault(Map.of("other-host", VaultEntry.of(IMPLIED)));
 
         final int exit = run(context, request("forge.example.org", "acme/p.git"), "--for", FOR);
 
@@ -451,8 +457,8 @@ class VaultCredentialForTest {
      */
     @Test
     void aKelvinSignIsNotTheLetterK() throws Exception {
-        final PoreloContext context =
-                openVault(Map.of("git.token.git.work.example", VaultEntry.of(IMPLIED)));
+        final PoreloContext context = openVault(Map.of("work-host", VaultEntry.of(IMPLIED)));
+        declare(context, "work-host", "https://git.work.example/");
         final String address = "https://git.work.example/acme/p.git";
 
         run(context, request("git.wor\u212a.example", "acme/p.git"), "--for", address);
@@ -595,10 +601,10 @@ class VaultCredentialForTest {
         java.nio.file.Files.writeString(file, DECLARED + "\n");
         final PoreloContext context = impliedOnly();
         new CredentialDeclarations(context)
-                .declare(
-                        new Credential(
+                .recordOnly(
+                        TestCredentials.of(
                                 file.toString(),
-                                Credential.Kind.TOKEN,
+                                "token",
                                 "https://forge.example.org/acme",
                                 null,
                                 "git",
@@ -610,59 +616,87 @@ class VaultCredentialForTest {
                 .isEqualTo(DECLARED);
     }
 
-    @Test
-    void withNothingDeclaredBothTakeTheHostsStoredToken() throws Exception {
-        final PoreloContext context = impliedOnly();
+    /** The helper answers http on this machine's loopback, found by the need there. */
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "127.0.0.1:3022, http://127.0.0.1:3022/",
+                "localhost:3022, http://localhost:3022/"
+            })
+    void aLoopbackHttpAddressFindsTheCredentialOfItsInstanceByNeed(final String hostAndInstance)
+            throws Exception {
+        final String host = hostAndInstance.split(", ")[0];
+        final String instance = hostAndInstance.split(", ")[1];
+        final PoreloContext context = openVault(Map.of("local-forge", VaultEntry.of(DECLARED)));
+        declare(context, "local-forge", instance);
 
-        assertThat(helperToken(context, Organization.ACME))
-                .as("git.token.<host> is the API's token where nothing is declared")
-                .isEqualTo(apiToken(context, Organization.ACME))
-                .isEqualTo(IMPLIED);
+        final int exit =
+                run(
+                        context,
+                        request("http", host, "owner/repo.git"),
+                        "--for",
+                        instance + "owner/repo.git",
+                        "get");
+
+        assertThat(exit).as(err.toString()).isZero();
+        assertThat(out.toString())
+                .isEqualTo("username=x-access-token\npassword=" + DECLARED + "\n");
     }
 
+    /** Plain http anywhere but the loopback is still refused: the token would cross the wire. */
     @Test
-    void aBareGitTokenIsAnsweredToGitButNeverTakenForTheApi() throws Exception {
-        final PoreloContext context = openVault(Map.of("git.token", VaultEntry.of(FALLBACK)));
+    void aPlainHttpAddressOffTheLoopbackIsStillRefused() throws Exception {
+        final PoreloContext context = openVault(Map.of("remote", VaultEntry.of(DECLARED)));
+        // No record can be declared for such an address, so none answers it.
+        final int exit =
+                run(
+                        context,
+                        request("http", "example.org", "owner/repo.git"),
+                        "--for",
+                        "http://example.org/owner/repo.git",
+                        "get");
 
-        assertThat(apiToken(context, Organization.ACME))
-                .as("the API takes no token stored for git at every host")
-                .isNull();
-        assertThat(helperToken(context, Organization.ACME))
-                .as("the helper falls back to it for git")
-                .isEqualTo(FALLBACK);
+        assertThat(exit).isZero();
+        assertThat(out.toString()).isEmpty();
+        assertThat(err.toString()).contains("loopback");
+        assertNoTokenAnywhere();
     }
 
-    @Test
-    void onItsOwnPortTheHostsStoredTokenIsGitsAlone() throws Exception {
-        final Organization onItsPort = new Organization("forge.example.org:8443", "acme");
-        final PoreloContext context = impliedOnly();
+    /** A forge credential is found by what git needs, never by the name of its vault entry. */
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "credential/forge-work",
+                "forge-work",
+                "git.token",
+                "git.token.forge.example.org",
+                "git.ssh",
+                "git.ssh.forge.example.org",
+                "git.author.forge.example.org",
+                "ssh.default",
+                "forge.example.org.person",
+                "forge.example.org.central"
+            })
+    void anEntryNamingAForgeCredentialIsRefusedAndPointsToFor(final String entry) throws Exception {
+        final PoreloContext context = declaredAndImplied();
 
-        assertThat(apiToken(context, onItsPort))
-                .as("on its own port the API takes only a token declared for that port")
-                .isNull();
-        assertThat(helperToken(context, onItsPort))
-                .as("the helper answers git with the host's stored token on any port")
-                .isEqualTo(IMPLIED);
+        final int exit =
+                run(context, request("forge.example.org", "acme/p.git"), "--entry", entry, "get");
+
+        assertThat(exit).isEqualTo(65);
+        assertThat(out.toString()).isEmpty();
+        assertThat(err.toString()).contains("--for");
+        assertNoTokenAnywhere();
     }
 
+    /** A value that is no forge credential, such as a room token, is still read by its name. */
     @Test
-    void aDeclaredUserAndPasswordIsGitsAlone() throws Exception {
-        final PoreloContext context = impliedOnly();
-        new CredentialDeclarations(context)
-                .declare(
-                        new Credential(
-                                "git.token",
-                                Credential.Kind.BASIC,
-                                "https://forge.example.org/acme",
-                                "someone",
-                                "git",
-                                Credential.Source.VAULT));
+    void anEntryThatIsNoForgeCredentialIsStillAnswered() throws Exception {
+        final PoreloContext context = openVault(Map.of("room-token", VaultEntry.of("room-value")));
 
-        assertThat(helperToken(context, Organization.ACME))
-                .as("the helper answers git with the declared password")
-                .isEqualTo(FALLBACK);
-        assertThat(apiToken(context, Organization.ACME))
-                .as("the API passes over a declaration that is no token")
-                .isEqualTo(IMPLIED);
+        final int exit = run(context, request("room.example.org", null), "--entry", "room-token");
+
+        assertThat(exit).as(err.toString()).isZero();
+        assertThat(out.toString()).contains("password=room-value");
     }
 }

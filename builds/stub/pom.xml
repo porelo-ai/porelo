@@ -33,6 +33,16 @@
             <artifactId>porelo-wire</artifactId>
         </dependency>
 
+        <!-- test: the describe contract an adapter's own test runs against its executable. -->
+
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-build-api</artifactId>
+            <version>${project.version}</version>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
+
     </dependencies>
 
     <profiles>

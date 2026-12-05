@@ -7,9 +7,7 @@ import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import org.fuin.porelo.gate.review.CommentCheck;
-import org.fuin.porelo.gate.review.ForgeFileUnreadable;
 import org.fuin.porelo.gate.review.ForgeInstance;
-import org.fuin.porelo.gate.review.ForgeInstances;
 import org.fuin.porelo.gate.review.ForgeReview;
 import org.fuin.porelo.gate.review.PlaceUnreadable;
 import org.fuin.porelo.gate.review.ProfileReading;
@@ -22,12 +20,19 @@ import org.fuin.porelo.gate.review.ReviewPlaces;
 /**
  * Finds a pull request's place by its address: one {@link PullRequestPlace} for every pull request
  * at a forge instance this machine knows and reads, its adapter installed. Nothing is kept: each
- * question reads the machine's forge file again, so a changed comment setting holds from the next
- * run on.
+ * question reads the project settings again, so a changed comment setting holds from the next run
+ * on.
  */
 public final class PullRequestPlaces implements ReviewPlaces {
 
-    private final ForgeInstances forges;
+    /** Finds an instance using the asking project's reviews settings. */
+    @FunctionalInterface
+    public interface Instances {
+        /** Resolves the address in the named project. */
+        Optional<ForgeInstance> of(URI url, String project) throws PlaceUnreadable;
+    }
+
+    private final Instances forges;
     private final Predicate<String> installed;
     private final Function<String, ForgeReview> adapters;
     private final Function<ForgeReview, PullRequestPinning> pinnings;
@@ -54,7 +59,7 @@ public final class PullRequestPlaces implements ReviewPlaces {
      * @param authors Pins an author at its own pull request.
      */
     public PullRequestPlaces(
-            final ForgeInstances forges,
+            final Instances forges,
             final Predicate<String> installed,
             final Function<String, ForgeReview> adapters,
             final Function<ForgeReview, PullRequestPinning> pinnings,
@@ -77,7 +82,7 @@ public final class PullRequestPlaces implements ReviewPlaces {
     }
 
     @Override
-    public Optional<ReviewPlace> named(final String name) {
+    public Optional<ReviewPlace> named(final String name, final String task, final String project) {
         final PullRequestRef ref;
         try {
             ref = PullRequestRef.of(new URI(name));
@@ -85,7 +90,7 @@ public final class PullRequestPlaces implements ReviewPlaces {
             return Optional.empty();
         }
         try {
-            return Optional.of(place(ref));
+            return Optional.of(place(ref, project));
         } catch (PlaceUnreadable ex) {
             return Optional.empty();
         }
@@ -97,25 +102,25 @@ public final class PullRequestPlaces implements ReviewPlaces {
      * @param ref The pull request.
      * @return Its place.
      * @throws PlaceUnreadable {@code UnknownForge} when the machine knows no forge at its host or
-     *     cannot read its entry, {@code ForgeFileUnreadable} when the forge file cannot be read,
-     *     {@code ForgeAdapterMissing} when the entry's adapter is not installed.
+     *     cannot resolve its instance, {@code ForgeAdapterMissing} when the entry's adapter is not
+     *     installed.
      */
-    public PullRequestPlace place(final PullRequestRef ref) throws PlaceUnreadable {
-        final Optional<ForgeInstance> found;
-        try {
-            found = forges.of(ref.url());
-        } catch (ForgeFileUnreadable ex) {
-            throw new PlaceUnreadable(
-                    PlaceUnreadable.Reason.FORGE_FILE_UNREADABLE,
-                    "this machine's forge file cannot be read: " + ex.getMessage());
-        }
-        if (found.isEmpty() || found.get().unreadable() != null) {
+    public PullRequestPlace place(final PullRequestRef ref, final String project)
+            throws PlaceUnreadable {
+        final Optional<ForgeInstance> found = forges.of(ref.url(), project);
+        if (found.isEmpty()) {
             throw new PlaceUnreadable(
                     PlaceUnreadable.Reason.UNKNOWN_FORGE,
-                    "this machine knows no readable forge at " + ref.forge());
+                    "no installed adapter describes a review service at "
+                            + ref.url().getRawAuthority());
         }
-        final ForgeInstance instance = found.get();
-        final String adapter = Objects.requireNonNull(instance.adapter(), "a read entry's adapter");
+        return place(ref, found.get());
+    }
+
+    /** Builds a place from the instance checked before a task exists. */
+    public PullRequestPlace place(final PullRequestRef ref, final ForgeInstance instance)
+            throws PlaceUnreadable {
+        final String adapter = instance.adapter();
         if (!installed.test(adapter)) {
             throw new PlaceUnreadable(
                     PlaceUnreadable.Reason.FORGE_ADAPTER_MISSING,
@@ -133,5 +138,38 @@ public final class PullRequestPlaces implements ReviewPlaces {
                 credentials,
                 author,
                 authors);
+    }
+
+    /** Resolves a project's review instance without opening the vault. */
+    public static Instances instances(final PoreloContext context) {
+        return (url, project) ->
+                Optional.of(instance(context, url, GateSupport.byName(context, project).reviews()));
+    }
+
+    /**
+     * Resolves a review address from project settings, credential records and installed describes.
+     */
+    public static ForgeInstance instance(
+            final PoreloContext context,
+            final URI url,
+            final org.fuin.porelo.core.project.@org.jspecify.annotations.Nullable ServiceInstance
+                    named)
+            throws PlaceUnreadable {
+        try {
+            final var service = new NeedCredentials(context).reviewInstance(url, named);
+            return new ForgeInstance(
+                    java.util.Objects.requireNonNull(url.getHost()),
+                    service.adapter(),
+                    org.fuin.porelo.gate.review.CommentReading.valueOf(service.comments().name()),
+                    service);
+        } catch (org.fuin.porelo.core.credential.CredentialRefusal ex) {
+            // The contract has no reason of its own for two instances at one address: the detail
+            // names them, the reason is the nearest one.
+            throw new PlaceUnreadable(
+                    "INSTANCE_AMBIGUOUS".equals(ex.outcome())
+                            ? PlaceUnreadable.Reason.UNREACHABLE
+                            : PlaceUnreadable.Reason.UNKNOWN_FORGE,
+                    String.valueOf(ex.getMessage()));
+        }
     }
 }

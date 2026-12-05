@@ -101,12 +101,15 @@ final class FileYaml {
         put(top, "credentials", file.credentials());
         if (file.builds() != null) {
             final Map<String, Object> builds = new LinkedHashMap<>();
-            put(builds, "forge", file.builds().forge());
-            put(builds, "credential", file.builds().credential());
+            put(builds, "adapter", file.builds().adapter());
+            put(builds, "address", file.builds().address());
             put(builds, "api", file.builds().api());
             put(builds, "logs", file.builds().logs());
+            put(builds, "credential", file.builds().credential());
             top.put("builds", builds);
         }
+        serviceAt(top, "git", file.git());
+        serviceAt(top, "reviews", file.reviews());
         final Map<String, Object> parameters = new LinkedHashMap<>();
         file.parameters().forEach((name, parameter) -> parameters.put(name, parameter(parameter)));
         put(top, "parameters", parameters);
@@ -260,6 +263,19 @@ final class FileYaml {
     }
 
     /** Puts a value the model holds; an absent one, or an empty list or map, is not written. */
+    private static void serviceAt(
+            final Map<String, Object> top, final String key, final @Nullable ServiceAt at) {
+        if (at == null) {
+            return;
+        }
+        final Map<String, Object> section = new LinkedHashMap<>();
+        put(section, "adapter", at.adapter());
+        put(section, "address", at.address());
+        put(section, "credential", at.credential());
+        put(section, "comments", at.comments());
+        top.put(key, section);
+    }
+
     private static void put(
             final Map<String, Object> map, final String key, final @Nullable Object value) {
         if (value == null

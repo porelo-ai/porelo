@@ -59,7 +59,8 @@ project:
   central: "git@github.com:you/myproject.git"
 
   # Optional. Whether a merge in the project's own repository on the host's forge needs another
-  # person's approval: required, the default, or optional, where the author merges their own.
+  # person's approval: optional by default, where the person's merge is the approval.
+  # Set required to ask for a second person's approval.
   # It is also the review of every repository below that names none of its own.
   # Porelo only reads it; the host's forge enforces it.
   review: "required"
@@ -88,7 +89,7 @@ repositories:
     # renamed keeps working as before: its 'upstream' is where work goes, and names no central.
     central: "git@github.com:you/backend.git"
     # Optional. As the project's own 'review' above, for this repository, overriding the
-    # project's. Without either, required holds.
+    # project's. Without either, optional holds.
     review: "required"
     description: "The thing that talks to the payment provider"
     # Optional. The issue prefixes this repository owns, each one or more capital letters and named
@@ -243,14 +244,33 @@ credentials:
   search: brave-search
 
 # Optional, and for an ONLINE project only - this example is guarded, which refuses it. The forge
-# that builds what a task pushes, and the vault entry it is read with; each build's verdict, and
-# the log of each failed job, arrive in the task's /porelo/files.
-# HTTP is allowed only on loopback (127.0.0.1, ::1 or localhost), without user information.
+# that builds what a task pushes, as the adapter `porelo forge list` names it and the instance's
+# https://host[:port]/ address; each build's verdict, and the log of each failed job, arrive in the
+# task's /porelo/files. HTTP is allowed only on loopback (127.0.0.1, ::1 or localhost), without user
+# information. credential is a credential's id, set only where a person settled which token reads
+# the builds; unset, the person's credential at the address's instance that answers the need
+# "build: read-status" and "build: read-log" reads them.
 # builds:
-#   forge: github
-#   credential: github-actions
+#   adapter: github
+#   address: https://github.com/
 #   api: https://ghe.example/api/v3   # optional; unset is the forge's own public API
 #   logs: failure                     # optional: failure (default) or all
+#   credential: github-actions        # optional; a vault entry's name
+
+# Optional. The adapter instance the repositories are fetched and pushed at (git), and the one
+# their pull requests are reviewed at (reviews), each as `porelo forge list` names its adapter and
+# by its https://host[:port]/ address (http only on loopback). Unset, each is the instance whose
+# adapter's git addresses cover the repository's upstream; two adapters that cover it equally are
+# refused by name, and the project then names one here. reviews.credential is a credential's id,
+# set only where a person settled which one answers the review service.
+# git:
+#   adapter: forgejo
+#   address: https://forge.example/
+# reviews:
+#   adapter: forgejo
+#   address: https://forge.example/
+#   credential: person-review         # optional
+#   comments: extended                # optional: extended (default) or trusted
 
 # Optional. The values a task of this project may be started with, each checked against its
 # declaration before anything is created and fixed for the task's life. A start hands them in with
@@ -283,7 +303,9 @@ providers:
 # Optional. The repositories a build tool in the task reaches. At each start of a new task, the
 # ecosystem adapter each entry names writes the tool's settings for them into the task user's home,
 # such as Maven's settings.xml with one mirror per repository. Egress names each host; a task reaches
-# the URL as written. An offline project declares none. See "A build tool's repositories" below.
+# the URL as written, unless a credential recorded for its address and path reads it, and then it
+# reaches it through its broker. An offline project declares none. See "A build tool's
+# repositories" below.
 tool_repositories:
   - ecosystem: maven               # the adapter, as 'porelo ecosystems' lists it
     name: corp                     # letters, digits, '_' and '-'; each name once
@@ -291,7 +313,7 @@ tool_repositories:
   - ecosystem: maven
     name: private
     url: "https://nexus.corp.example/repository/maven-releases/" # the prefix the broker reads under
-    credential: repository/corp-nexus   # optional: a vault entry; the task reads through its broker
+    credential: corp-nexus         # optional: a credential's id; settles which one reads it
 
 # Optional. Settings for one adapter alone, by its name, passed to it unread at the start.
 extensions:

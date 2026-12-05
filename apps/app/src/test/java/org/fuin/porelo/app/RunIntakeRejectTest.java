@@ -134,17 +134,19 @@ class RunIntakeRejectTest {
                             throw new UnsupportedOperationException("not pinned here");
                         });
         final ReviewPlaces places =
-                name -> PLACE.equals(name) ? Optional.of(waiting) : Optional.empty();
+                (name, lookupTask, project) ->
+                        PLACE.equals(name) ? Optional.of(waiting) : Optional.empty();
         final ReleasedSender sender =
                 new ReleasedSender(
                         holds,
                         places,
                         rights,
-                        entry -> new ForgeCredential(entry, "secret"),
+                        entry -> new ForgeCredential(ReviewStandIns.id(entry), "secret"),
                         Clock.systemUTC(),
                         project -> {
                             throw new IllegalStateException("a waiting push never asks the class");
-                        });
+                        },
+                        lookupTask -> "uc");
         final ProfileReading reading =
                 (final byte[] document, final ProfileChannel channel) ->
                         new ProfileRead(submitted, Set.of(), Completeness.COMPLETE, reject);
@@ -470,7 +472,11 @@ class RunIntakeRejectTest {
         }
 
         @Override
-        public String postingEntry(final String task, final ReviewPlace place) {
+        public org.fuin.porelo.gate.review.ReviewNeed postingNeed(
+                final String task,
+                final ReviewPlace place,
+                final String function,
+                final @org.jspecify.annotations.Nullable String account) {
             throw new IllegalStateException("a gate push uses no forge account");
         }
 

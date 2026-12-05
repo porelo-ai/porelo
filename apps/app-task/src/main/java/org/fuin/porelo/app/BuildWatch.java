@@ -15,8 +15,10 @@ import java.util.function.BooleanSupplier;
 import org.fuin.porelo.build.api.Build;
 import org.fuin.porelo.build.api.BuildReaderException;
 import org.fuin.porelo.build.api.BuildRefused;
+import org.fuin.porelo.build.api.ForgeReviewRefused;
 import org.fuin.porelo.build.api.PullRequest;
 import org.fuin.porelo.wire.Directories;
+import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -456,13 +458,22 @@ public final class BuildWatch {
             return;
         }
         try {
-            final PullRequest opened = forge.openPullRequest(branch);
+            PullRequest asked;
+            try {
+                asked = forge.openPullRequest(branch);
+            } catch (FunctionNotSupported ex) {
+                // The adapter's describe named open and it still refuses it: the same as one that
+                // never did, settled and said once.
+                asked = null;
+            }
+            final PullRequest opened = asked;
             pullRequestSettled = true;
             if (opened == null) {
                 builds.pullRequest(
                         container,
                         "",
-                        "this forge's build reader opens no pull request; open one from "
+                        "this forge's adapter does not serve the review function open; open one"
+                                + " from "
                                 + branch
                                 + " as another forge account than the person who approves it");
                 return;
@@ -473,7 +484,7 @@ public final class BuildWatch {
                     ("branch: " + branch + "\nurl: " + opened.url() + "\n")
                             .getBytes(StandardCharsets.UTF_8));
             builds.pullRequest(container, opened.url(), "");
-        } catch (BuildRefused | BuildReaderException ex) {
+        } catch (BuildRefused | BuildReaderException | ForgeReviewRefused ex) {
             pullRequestSettled = false;
             pullRequestAgain = now.plus(refusedWait);
             final String why =

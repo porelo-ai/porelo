@@ -23,9 +23,6 @@ final class AdapterText {
     /** The most characters a branch name has. */
     static final int MOST_BRANCH = 255;
 
-    /** The most characters of an adapter's text a message shows. */
-    static final int MOST_SHOWN = 512;
-
     private static final String HOST = "https://[A-Za-z0-9.-]{1,253}(?::[0-9]{1,5})?";
 
     private static final String SEGMENT = "/(?!\\.{1,2}(?:/|$))[A-Za-z0-9._~-]{1,100}";
@@ -108,22 +105,15 @@ final class AdapterText {
 
     /**
      * Returns an adapter's text as a message may show it: the lent token replaced by {@code
-     * [token]}, every control character by a space, and at most {@link #MOST_SHOWN} characters.
+     * [token]}, every control character by a space, and at most {@link
+     * org.fuin.porelo.wire.AdapterWords#MOST} characters.
      *
      * @param text The adapter's text.
      * @param token The token lent for the call; {@code null} or empty when none was.
      * @return The text to show.
      */
     static String shown(final @Nullable Object text, final @Nullable String token) {
-        final String shown = scrubbed(String.valueOf(text), token);
-        final StringBuilder plain = new StringBuilder(Math.min(shown.length(), MOST_SHOWN + 1));
-        for (int i = 0; i < shown.length() && plain.length() <= MOST_SHOWN; i++) {
-            final char c = shown.charAt(i);
-            plain.append(Character.isISOControl(c) ? ' ' : c);
-        }
-        return plain.length() > MOST_SHOWN
-                ? plain.substring(0, MOST_SHOWN - 3) + "..."
-                : plain.toString();
+        return org.fuin.porelo.wire.AdapterWords.shown(scrubbed(String.valueOf(text), token));
     }
 
     /**

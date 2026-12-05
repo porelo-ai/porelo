@@ -7,6 +7,7 @@ import org.fuin.porelo.gate.review.ForgeReview;
 import org.fuin.porelo.gate.review.PlaceUnreadable;
 import org.fuin.porelo.gate.review.PullRequestFacts;
 import org.fuin.porelo.gate.review.PullRequestRef;
+import org.fuin.porelo.gate.review.ReviewNeed;
 
 /**
  * Names the forge account an entry's token stands for, as the forge adapter answers it with a pull
@@ -34,7 +35,8 @@ public final class ForgeAccounts implements RecordedTaskRights.Accounts {
          * @return Its facts now.
          * @throws PlaceUnreadable When its forge cannot be asked or refuses.
          */
-        PullRequestFacts facts(PullRequestRef pullRequest, ForgeCredential credential)
+        PullRequestFacts facts(
+                PullRequestRef pullRequest, ReviewNeed need, ForgeCredential credential)
                 throws PlaceUnreadable;
     }
 
@@ -43,13 +45,13 @@ public final class ForgeAccounts implements RecordedTaskRights.Accounts {
     public interface Credentials {
 
         /**
-         * Lends the token an entry holds.
+         * Lends the token answering the need.
          *
-         * @param entry The vault entry.
+         * @param need The complete review need and project credential choice.
          * @return The credential.
          * @throws PlaceUnreadable When the vault holds no such entry or cannot be read.
          */
-        ForgeCredential lend(String entry) throws PlaceUnreadable;
+        ForgeCredential lend(ReviewNeed need) throws PlaceUnreadable;
     }
 
     /**
@@ -65,20 +67,22 @@ public final class ForgeAccounts implements RecordedTaskRights.Accounts {
     }
 
     @Override
-    public ForgeAccount of(final PullRequestRef pullRequest, final String entry)
+    public ForgeAccount of(final PullRequestRef pullRequest, final ReviewNeed need)
             throws PlaceUnreadable {
-        final PullRequestFacts facts = forge.facts(pullRequest, credentials.lend(entry));
+        final PullRequestFacts facts = forge.facts(pullRequest, need, credentials.lend(need));
         final ForgeAccount viewer = facts.viewer();
         if (viewer == null) {
             throw new PlaceUnreadable(
                     PlaceUnreadable.Reason.UNREACHABLE,
-                    "the forge did not say which account the token of " + entry + " stands for");
+                    "the forge did not say which account the token of "
+                            + need.need().words()
+                            + " stands for");
         }
         if (!viewer.forge().equals(pullRequest.forge())) {
             throw new PlaceUnreadable(
                     PlaceUnreadable.Reason.UNREACHABLE,
                     "the account answered for the token of "
-                            + entry
+                            + need.need().words()
                             + " is not at "
                             + pullRequest.forge());
         }

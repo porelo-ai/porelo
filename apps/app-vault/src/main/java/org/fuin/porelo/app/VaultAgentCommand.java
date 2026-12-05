@@ -42,10 +42,13 @@ public class VaultAgentCommand implements Callable<Integer>, PoreloFactory.Conte
     private Path socket;
 
     @Option(
-            names = "--key",
-            paramLabel = "<name>",
-            description = "Vault entry holding the key seed. Default: ${DEFAULT-VALUE}")
-    private String keyName = "ssh.default";
+            names = "--for",
+            paramLabel = "<url>",
+            description =
+                    "The repository's address the command this agent serves is started for: git's"
+                            + " need there - its instance, git, this person - finds the one ssh key"
+                            + " that is lent, for that whole command.")
+    private @Nullable String address;
 
     @Option(
             names = "--passphrase-command",
@@ -95,6 +98,11 @@ public class VaultAgentCommand implements Callable<Integer>, PoreloFactory.Conte
         org.fuin.porelo.core.hardening.ProcessHardening.disableDumping();
         final org.fuin.porelo.vault.AgentKey key;
         try {
+            if (!ephemeral && address == null) {
+                err.println("porelo: say which repository the key is for: --for <url>");
+                err.flush();
+                return 64;
+            }
             key = ephemeral ? SigningKey.generate("porelo-ephemeral") : fromVault();
         } catch (VaultException ex) {
             err.println("porelo: " + ex.getMessage());
@@ -131,13 +139,27 @@ public class VaultAgentCommand implements Callable<Integer>, PoreloFactory.Conte
     }
 
     private org.fuin.porelo.vault.AgentKey fromVault() {
-        final VaultFile vault = context.vault();
-        final var entry = vault.read(opener()).get(keyName);
+        final String url = java.util.Objects.requireNonNull(address);
+        final NeedCredentials needs = new NeedCredentials(context);
+        final org.fuin.porelo.core.credential.Credential found;
+        try {
+            found = needs.git(url, "push");
+        } catch (org.fuin.porelo.core.credential.CredentialRefusal ex) {
+            throw new VaultException(String.valueOf(ex.getMessage()));
+        }
+        if (found == null
+                || !"ssh-key".equals(found.kind())
+                || found.source() != org.fuin.porelo.core.credential.Credential.Source.VAULT) {
+            throw new VaultException("No ssh key in the vault is declared for that repository");
+        }
+        // The vault is opened for this command, then the key is taken only as bound to its record.
+        final var entry = needs.secretOf(found, opener());
         if (entry == null) {
-            throw new VaultException("The vault has no entry named '" + keyName + "'");
+            throw new VaultException(
+                    "The vault holds no secret for the credential declared for that repository");
         }
         // Any shape the vault holds: a seed from before, or a key file of whatever kind.
-        return org.fuin.porelo.vault.StoredKey.of(entry.value(), keyName);
+        return org.fuin.porelo.vault.StoredKey.of(entry.value(), found.id());
     }
 
     private VaultFile.Opener opener() {

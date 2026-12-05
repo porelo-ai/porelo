@@ -2388,7 +2388,7 @@ public final class TaskInventory {
             return named == null
                     ? view
                     : new TaskBuilds.View(
-                            named.forge(),
+                            named.adapter(),
                             "the helper that follows its builds has"
                                     + " not started: the task's launch has not reached it, or stopped before it; start the task again",
                             view.builds(),

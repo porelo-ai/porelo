@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import org.fuin.porelo.agent.api.ContainerFile;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.TaskVariables;
@@ -51,33 +52,47 @@ final class ToolSettings {
     }
 
     /**
-     * Asks each adapter the project names for its tool's settings.
+     * Asks each adapter the project names for its tool's settings, every adapter's time limits at
+     * their defaults.
      *
      * @param project The project, read.
      * @param directories Where adapters are installed, the account's own first.
      * @param adapters Who asks an installed adapter.
-     * @return The files, or why the task must not start.
-     */
-    static Answer ask(
-            final Project project, final List<Path> directories, final EcosystemDetector adapters) {
-        return ask(project, directories, adapters, org.fuin.porelo.wire.LimitFactors.DEFAULT);
-    }
-
-    /**
-     * Asks as {@link #ask(Project, List, EcosystemDetector)} does, every adapter's time limits
-     * under the account's factors.
-     *
-     * @param project The project, read.
-     * @param directories Where adapters are installed, the account's own first.
-     * @param adapters Who asks an installed adapter.
-     * @param limits The factors each adapter is started under.
+     * @param brokered The names of the repositories a credential reads, which the task reaches
+     *     through its repository broker.
      * @return The files, or why the task must not start.
      */
     static Answer ask(
             final Project project,
             final List<Path> directories,
             final EcosystemDetector adapters,
-            final org.fuin.porelo.wire.LimitFactors limits) {
+            final Set<String> brokered) {
+        return ask(
+                project,
+                directories,
+                adapters,
+                org.fuin.porelo.wire.LimitFactors.DEFAULT,
+                brokered);
+    }
+
+    /**
+     * Asks as {@link #ask(Project, List, EcosystemDetector, Set)} does, every adapter's time limits
+     * under the account's factors.
+     *
+     * @param project The project, read.
+     * @param directories Where adapters are installed, the account's own first.
+     * @param adapters Who asks an installed adapter.
+     * @param limits The factors each adapter is started under.
+     * @param brokered The names of the repositories a credential reads, which the task reaches
+     *     through its repository broker.
+     * @return The files, or why the task must not start.
+     */
+    static Answer ask(
+            final Project project,
+            final List<Path> directories,
+            final EcosystemDetector adapters,
+            final org.fuin.porelo.wire.LimitFactors limits,
+            final Set<String> brokered) {
         if (project.toolRepositories().isEmpty()) {
             return new Answer.Files(List.of());
         }
@@ -85,14 +100,14 @@ final class ToolSettings {
         for (final ToolRepository each : project.toolRepositories()) {
             byAdapter
                     .computeIfAbsent(each.ecosystem(), unused -> new ArrayList<>())
-                    // One with a credential is read through the task's repository broker: the
+                    // One a credential reads is read through the task's repository broker: the
                     // adapter is given the broker's address, and the task never learns where it is.
                     .add(
                             new Repository(
                                     each.name(),
-                                    each.credential() == null
-                                            ? each.url()
-                                            : TaskWiring.repositoryUrl(each.name())));
+                                    brokered.contains(each.name())
+                                            ? TaskWiring.repositoryUrl(each.name())
+                                            : each.url()));
         }
         final List<InstalledEcosystems.Description> installed;
         try {

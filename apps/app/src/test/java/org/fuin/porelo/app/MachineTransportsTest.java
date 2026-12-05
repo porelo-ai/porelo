@@ -154,7 +154,9 @@ class MachineTransportsTest {
         adapter.toFile().setExecutable(true);
         runner.answering(
                 " describe",
-                "{\"scheme\":\"room\",\"lifecycle\":[\"setup\",\"settings\",\"admit\",\"dismiss\","
+                "{"
+                        + TransportFixture.SERVICES
+                        + "\"scheme\":\"room\",\"lifecycle\":[\"setup\",\"settings\",\"admit\",\"dismiss\","
                         + "\"clear\"],\"takes\":[\"login\"]}");
         runner.answering(" settings", "{\"refused\":[],\"warnings\":[]}");
     }
@@ -325,7 +327,9 @@ class MachineTransportsTest {
         final Mailbox review = conversation(context);
         runner.answering(
                 " describe",
-                "{\"scheme\":\"room\",\"confirms\":\"read\",\"persons\":true,"
+                "{"
+                        + TransportFixture.SERVICES
+                        + "\"scheme\":\"room\",\"confirms\":\"read\",\"persons\":true,"
                         + "\"lifecycle\":[\"members\"]}");
         runner.answering(" receipt ", "{\"state\":\"pending\"}");
         withoutBob(context);
@@ -396,7 +400,9 @@ class MachineTransportsTest {
         adapter.toFile().setExecutable(true);
         runner.answering(
                 " describe",
-                "{\"scheme\":\"room\",\"lifecycle\":[\"setup\",\"settings\",\"members\"],"
+                "{"
+                        + TransportFixture.SERVICES
+                        + "\"scheme\":\"room\",\"lifecycle\":[\"setup\",\"settings\",\"members\"],"
                         + "\"takes\":[\"login\"]}");
         runner.answering(" settings", "{\"refused\":[],\"warnings\":[]}");
         runner.answering(
@@ -413,7 +419,9 @@ class MachineTransportsTest {
         // and the persons kept with members, which is always given them.
         runner.answering(
                 " describe",
-                "{\"scheme\":\"room\",\"poll\":true,\"persons\":true,"
+                "{"
+                        + TransportFixture.SERVICES
+                        + "\"scheme\":\"room\",\"poll\":true,\"persons\":true,"
                         + "\"lifecycle\":[\"setup\",\"settings\",\"members\"],"
                         + "\"takes\":[\"login\"]}");
         runner.answering(" members", members);
@@ -509,7 +517,9 @@ class MachineTransportsTest {
         final Mailbox review = conversation(context);
         runner.answering(
                 " describe",
-                "{\"scheme\":\"room\",\"poll\":true,\"persons\":true,"
+                "{"
+                        + TransportFixture.SERVICES
+                        + "\"scheme\":\"room\",\"poll\":true,\"persons\":true,"
                         + "\"lifecycle\":[\"setup\",\"settings\"],"
                         + "\"takes\":[\"login\"]}");
         said(context, "t1--room-person-one.json", "@bob:hs", "bob");
@@ -635,7 +645,9 @@ class MachineTransportsTest {
         final Mailbox review = conversation(context);
         runner.answering(
                 " describe",
-                "{\"scheme\":\"room\",\"poll\":true,"
+                "{"
+                        + TransportFixture.SERVICES
+                        + "\"scheme\":\"room\",\"poll\":true,"
                         + "\"lifecycle\":[\"setup\",\"settings\",\"members\",\"enroll\"],"
                         + "\"takes\":[\"login\",\"persons\",\"direct\"]}");
         runner.answering(
@@ -774,7 +786,9 @@ class MachineTransportsTest {
         adapter.toFile().setExecutable(true);
         runner.answering(
                 " describe",
-                "{\"scheme\":\""
+                "{"
+                        + TransportFixture.SERVICES
+                        + "\"scheme\":\""
                         + scheme
                         + "\",\"poll\":true,\"persons\":true,"
                         + "\"lifecycle\":[\"setup\",\"settings\"],\"takes\":[\"login\"]}");

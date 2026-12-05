@@ -53,7 +53,7 @@ public interface ReviewPlace {
      * @param held The released item; it is written against its own pinned commit, never the place's
      *     head now.
      * @param credential The write credential of the account it is written as, as {@link
-     *     TaskRights#postingEntry} named it, lent for this call.
+     *     TaskRights#postingNeed} named it, lent for this call.
      * @return What became of it.
      */
     WriteOutcome write(Held held, ForgeCredential credential);

@@ -59,7 +59,8 @@ public final class ProjectReader {
             throw new ProjectException(
                     "No project file at "
                             + file
-                            + ". Run 'porelo task run' in a terminal and it will offer to write one.");
+                            + ". Run 'porelo task run' in a terminal and it will offer to write"
+                            + " one.");
         }
         try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
             // Absolute, because the message is read somewhere else than it was typed: "project.yml
@@ -287,7 +288,24 @@ public final class ProjectReader {
                 extensions(file),
                 info.secrets() == null
                         ? Project.SECRETS_WARN
-                        : Objects.requireNonNull(info.secrets()));
+                        : Objects.requireNonNull(info.secrets()),
+                instance(file.git()),
+                instance(file.reviews()));
+    }
+
+    private static @Nullable ServiceInstance instance(
+            org.fuin.porelo.core.project.file.@Nullable ServiceAt at) {
+        // The file's check refused one without both; a checked file gives both.
+        if (at == null || at.adapter() == null || at.address() == null) {
+            return null;
+        }
+        return new ServiceInstance(
+                Objects.requireNonNull(at.adapter()),
+                Objects.requireNonNull(at.address()),
+                at.credential(),
+                "trusted".equals(at.comments())
+                        ? ServiceInstance.Comments.TRUSTED
+                        : ServiceInstance.Comments.EXTENDED);
     }
 
     private static List<ToolRepository> toolRepositories(final ProjectFile file) {
@@ -473,10 +491,11 @@ public final class ProjectReader {
             return null;
         }
         return new Builds(
-                text(builds.forge()),
-                text(builds.credential()),
+                text(builds.adapter()),
+                text(builds.address()),
                 text(builds.api()),
-                builds.logs() == null ? Builds.FAILURE : text(builds.logs()));
+                builds.logs() == null ? Builds.FAILURE : text(builds.logs()),
+                builds.credential());
     }
 
     private static Parameters parameters(
@@ -514,7 +533,7 @@ public final class ProjectReader {
     }
 
     private static String review(@Nullable String review) {
-        return review == null ? Repository.REVIEW_REQUIRED : review;
+        return review == null ? Repository.REVIEW_OPTIONAL : review;
     }
 
     /**

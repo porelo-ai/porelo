@@ -40,8 +40,9 @@ final class CredentialCarrying {
 
     /** Why a name Porelo keeps for itself is neither sealed nor stored. */
     private static final String RESERVED =
-            "the name is one Porelo keeps for itself - a task's, a grant's, a transport's or a"
-                    + " host's identity - which no credential is carried under";
+            "the name is one Porelo keeps for itself - a task's, a grant's, a transport's, a"
+                    + " credential record's secret or a host's identity - which no credential is"
+                    + " carried under";
 
     private CredentialCarrying() {}
 
@@ -94,7 +95,14 @@ final class CredentialCarrying {
         }
         final VaultEntry entry;
         try {
-            entry = context.vault().read(opener.get()).get(name);
+            final org.fuin.porelo.agent.api.ProviderDefinition provider =
+                    context.providers().get(name);
+            entry =
+                    provider == null
+                            ? context.vault().read(opener.get()).get(name)
+                            : carried(context, provider);
+        } catch (org.fuin.porelo.core.credential.CredentialRefusal ex) {
+            return sealed("FAILED", "", name, "", String.valueOf(ex.getMessage()));
         } catch (VaultException ex) {
             return sealed("VAULT_LOCKED", "", name, "", "the vault does not open here");
         }
@@ -102,6 +110,28 @@ final class CredentialCarrying {
             return sealed("NO_SUCH_ENTRY", "", name, "", "the vault holds no entry of that name");
         }
         return sealing(key, name, entry);
+    }
+
+    /**
+     * Reads what a provider's record carries to a host: the token and its kind, and the end and the
+     * carried values as settings. The renewal client and what renews it stay here: a copy is never
+     * renewed, as an import's is not.
+     */
+    private static @Nullable VaultEntry carried(
+            final PoreloContext context,
+            final org.fuin.porelo.agent.api.ProviderDefinition provider) {
+        final VaultEntry view =
+                new org.fuin.porelo.app.ProviderCredentials(context)
+                        .held(provider, null, List.of())
+                        .map(org.fuin.porelo.app.ProviderCredentials.Held::view)
+                        .orElse(null);
+        if (view == null) {
+            return null;
+        }
+        final Map<String, String> settings = new LinkedHashMap<>(view.settings());
+        settings.remove("token_url");
+        settings.remove("client_id");
+        return new VaultEntry(view.value(), view.type(), settings);
     }
 
     /**
@@ -281,6 +311,11 @@ final class CredentialCarrying {
                 entry = opened;
             }
             final boolean[] existed = {false};
+            final org.fuin.porelo.agent.api.ProviderDefinition provider =
+                    context.providers().get(name);
+            if (provider != null) {
+                return receivedRecord(context, provider, name, entry, replace, opener.get());
+            }
             try {
                 context.vault()
                         .update(
@@ -301,6 +336,33 @@ final class CredentialCarrying {
             return existed[0]
                     ? received("EXISTS", "the vault already holds an entry of that name")
                     : received("STORED", "");
+        }
+
+        /** Keeps a provider's credential, as the host's record of its kind. */
+        private static Map<String, Object> receivedRecord(
+                final PoreloContext context,
+                final org.fuin.porelo.agent.api.ProviderDefinition provider,
+                final String name,
+                final VaultEntry entry,
+                final boolean replace,
+                final VaultFile.Opener opener) {
+            final org.fuin.porelo.app.ProviderCredentials credentials =
+                    new org.fuin.porelo.app.ProviderCredentials(context);
+            try {
+                final String kind =
+                        entry.type() == null
+                                ? org.fuin.porelo.app.ProviderCredentials.API_KEY
+                                : entry.type();
+                if (!replace && credentials.kept(provider, kind)) {
+                    return received("EXISTS", "the vault already holds an entry of that name");
+                }
+                credentials.keep(provider, Map.of(name, entry), name, opener);
+            } catch (org.fuin.porelo.core.credential.CredentialRefusal ex) {
+                return received("REFUSED", String.valueOf(ex.getMessage()));
+            } catch (java.io.IOException | VaultException ex) {
+                return received("VAULT_LOCKED", "the vault could not be written here");
+            }
+            return received("STORED", "");
         }
 
         private void prune(final Instant now) {

@@ -34,10 +34,10 @@ For commands and examples, see [Credentials](credentials.md).
 
 - A key for git is never in a container either, nor a socket that answers with it, in any security class.
 - The host lends it to the gate, which fetches from the upstream and, for an `online` task, passes the task's
-  own branch on; a `guarded` task's work goes on only when a person approves it. `porelo vault agent` runs an
-  ssh-agent that signs with a key from the vault, for a command on the host.
+  own branch on; a `guarded` task's work goes on only when a person approves it. `porelo vault agent --for URL`
+  runs an ssh-agent that signs with the one key git needs for that repository, for the command it serves.
 - There is no `vault keygen`: `vault agent --ephemeral` makes a throwaway key for one run, and a durable key
-  is made elsewhere and stored with `porelo vault put ssh.default`.
+  is made elsewhere and declared with `porelo credentials declare --kind ssh-key`.
 
 ### What the proxy withholds
 
@@ -146,8 +146,32 @@ pairs, with each agent's default, and `porelo task start --provider <name>` choo
   `native` agent whose definition lists none is paired with every provider.
 
 **The vault is keyed by provider**, not by agent: one entry under `anthropic` serves every agent that
-reaches Anthropic. An entry still stored under the agent's own name is used when there is none under
-the provider's, and the task says how to move it (`porelo vault put <provider>`).
+reaches Anthropic. An entry stored under the agent's own name answers no provider's need and is never looked
+for there; `porelo vault put <provider>` stores it where it belongs.
+
+**A provider's credential is a record found by what a call needs.** A provider is an instance, the provider at
+its upstream, and its file plays the adapter for the service `model` and its function `call`. A key
+(`api-key`), a subscription's sign-in that is renewed (`oauth`) and a subscription's token that is not
+(`access-token`) of one provider are records of three kinds, kept side by side, and a call is answered by the
+kind its start settled. A start that names a kind (`--credential-type`) takes it; one record of the provider
+answers a start that names none, and two kinds with no `--credential-type` are refused naming both. A record's renewal client (the
+token address and the client id) lies in its `parameters`, the refresh token and the client secret are named
+parts of its secret, and a call's fields, such as an account id sent as a header, are `carried` values. A
+renewal rewrites the secret's parts and `expires` in one vault update under the records' lock; the binding
+leaves `expires` out, so it holds, while a changed renewal client withholds the secret.
+
+**Every writer stores through that record, and every reader finds it by need.** `vault put`, `vault login`,
+`vault import` and `vault authorize` of a provider's name keep a record of the kind they were given (`authorize`
+keeps a grant that never ends as an `access-token` and a renewable one as an `oauth` sign-in whose renewal client
+is the one it was granted to); a second kind of the same provider is a second record, never a replacement.
+`vault remove <provider>` forgets all of its records and the secrets they bind. A task's start, the broker
+(`vault serve --credential`), `agents` and `providers` read the record the start's kind settles, a `--credential-type`
+on the start naming it; a provider with two kinds and no kind named is refused at the start, naming both and the
+`vault put <provider> --type <kind>` that keeps one. Every broker renews a record under the records' lock in one vault
+update, so whichever broker comes first buys the new token and the rotated refresh token and the others take what it
+wrote. A credential carried to another host by name travels as the record's secret and settings; the kind is not yet
+a parameter of the carry, so a provider that holds two kinds is not carried. The listings (`providers`, `agents`)
+show one kind of a provider, the first in the order `oauth`, `access-token`, `api-key`.
 
 ### The providers Porelo ships
 
@@ -340,10 +364,10 @@ missing. Porelo asks the kernel once per command, for a key nobody made, so it k
 ### Entry usage reports
 
 **Every command that stores an entry says what reads it**: `vault put`, `vault import`, `vault login`,
-`vault authorize`, `host stop-secrets` and `talk join --into-vault` answer `used for` and the declarations and
-projects that ask for the entry by that name, a project's `builds.credential` or `credentials:` among them. A name
+`vault authorize` and `host stop-secrets` answer `used for` and the declarations and
+projects that ask for the entry, the credential that reads a project's builds or its `credentials:` among them. A name
 nothing asks for yet is `unused`, with what may ask for it; an agent's name stored where a provider's belongs is a
-warning.
+warning, since no task finds it there.
 
 ### Importing sign-ins
 
@@ -536,7 +560,8 @@ prints `porelo: renewed the sign-in for '<name>' on the host; it now ends <insta
 error. `porelo vault list` shows the new end. A running task keeps its token until its own end.
 
 - **`vault import` is never renewed.** Renewing that copy would spend the refresh token the
-  developer's own session uses. Import again when it has ended.
+  developer's own session uses. Import again when it has ended. Where the agent signs in here, the import says
+  so and names `porelo vault login <agent>`, which keeps a sign-in that is renewed.
 - **`vault login <agent> --credentials-from <dir>` keeps a sign-in without running one**, for a test
   against a stand-in: the agent's own extractor reads the directory, a copy made for the run, and the
   sign-in is kept as after a real one, renewable. `--token-url` beside it renews against a stand-in,
@@ -645,31 +670,123 @@ See the example in [A credential that buys its token](credentials.md#a-credentia
 
 The host itself connects out too: following a project, measuring how far a mirror is behind,
 forwarding an approved change. Whoever started it, the connection is made by this host, so its
-credential is chosen here. A credential is a record plus a secret, kept apart:
+credential is chosen here. A credential is a record plus a secret, bound to each other:
 
 ```
-$XDG_CONFIG_HOME/porelo/credentials.yml     kind, destination, username, where the value lives
-$XDG_DATA_HOME/porelo/vault.bin      the value, when this machine keeps it
+$XDG_CONFIG_HOME/porelo/credentials.yml     every field of a record but its secret
+$XDG_DATA_HOME/porelo/vault.bin             the secret, under credential/<id>, when this machine keeps it
 ```
 
 The record holds nothing secret and is readable with the vault shut, so Porelo can tell "unlock the
 vault" from "nothing is configured, store one".
 
+### The record
+
+A record says where a secret goes, whose it is and what it is:
+
+| Field | Meaning |
+|---|---|
+| `id` | The name the person gives, `[a-z][a-z0-9-]{0,62}`; never made from the other fields. |
+| `instance` | `adapter`, `address` and an optional `path`. The address is `https` (`http` only on this machine's loopback; Porelo's own git also `ssh`), host and port ending in `/`, and an adapter whose describe names the addresses of its instances serves only those; the path lies below it without a leading `/`. Porelo's own git is the adapter `git`. |
+| `exception` | Absent for every service of the instance; otherwise `service` and the `functions` of it (none for the whole service). `git` is a service of every instance whose adapter's describe names a git address, so `github@https://github.com/` with `git` and `push` is accepted. |
+| `holder` | `kind` PERSON, TASK, PROJECT, HOST or ORGANIZATION, and the `identity` (a task's id, a project's name) for TASK and PROJECT. |
+| `account` | The login on the instance, and its id once the instance has said it. A write at a pull request is bound to the account that produced its held item and takes only a credential whose record names that account, so a credential declared without `--account <login>` answers `review: read` but never a `comment`, `thread-open` or `thread-resolve`. |
+| `kind` | As the adapter spells it in `credentialKinds`: `token`, `ssh-key`, `basic` (the login in `account`, the password alone as the secret), `header` (its header name, the parameter `header`), and kinds later services add. |
+| `parameters`, `carried` | The kind's values that are not secret, and the names of the values a call sends beside the secret (the file holds the names only). The keys are the kind's own: a `basic` credential's `user`, a `header` credential's `header`; a kind with none has an empty map, and any other key is refused. |
+| `source`, `location` | `VAULT`, `FILE`, `ENVIRONMENT` or `AGENT`; the path, the variable or the SHA256 fingerprint (absent for `VAULT`). |
+| `expires`, `confirmed` | When the secret ends; whether the instance said whose the credential is when it was stored. |
+
+A record that names an adapter this machine does not have, or a service or function its describe does
+not name, is refused by name.
+
+### The binding
+
+The secret lies in the vault under the reserved name `credential/<id>`, with the SHA-256 of the fields that decide
+where it goes and how it is presented: `id`, `instance`, `exception`, `holder`, `account` (its id and login), `kind`,
+`parameters`, the names in `carried` and, for a `VAULT` record, `source`. `expires`, `confirmed` and, outside the
+vault, `location` are not bound, so a renewal that rewrites the secret and its end keeps it. The reserved name is
+read only through the record: a plain vault entry that happens to be named like a record's id is never lent as its
+secret, and a record's secret never replaces such an entry. A secret whose record was forgotten is removed with
+`porelo vault remove credential/<id>`; while the record exists, that is refused.
+When `credentials.yml` is changed so that these fields differ, the next use is refused by name
+(`CredentialFieldsChanged`) and the secret does not leave the vault: store it again with `credentials declare`.
+
+### Whose it is, asked once
+
+Before anything is written, the instance is asked whose the credential is: a token through the review service's
+optional function `account` (an adapter that does not serve it is not asked), an ssh key by `ssh -T`. A login that
+differs from the one named is refused (`CredentialAccountDiffers`) and nothing is stored. An instance that refuses the
+token or key is refused (`KEY_REFUSED`) and nothing is stored. Where the adapter does not serve the question, the
+instance cannot be reached, or the record names no account, it is stored with `confirmed: false` and the command
+says so. A credential's secret is not carried to another vault: its name is reserved, and a vault that wants it
+has the credential declared and stored there.
+
+### A credential made by signing in
+
+`porelo credentials sign-in --instance ADAPTER@ADDRESS` stores a token a person decided in a browser, with the
+grants a model provider's sign-in runs (`vault authorize`) and the renewal a provider's sign-in has.
+
+- **How the instance grants is the adapter's to say.** The review service's optional function `sign-in` answers,
+  for an instance, the grant's `kind` (`device`, a code typed in any browser, or `browser`, a redirect back to this
+  machine's loopback), its `authorizationUrl` and `tokenUrl`, the `scopes` the services need and the client's
+  `clientId`. An adapter that does not name `sign-in` is refused by name and the paste is named: the way left is a
+  token made in the forge's page and stored with `credentials declare`.
+- **The client is public and never a secret.** At github.com the sign-in runs as the GitHub App of the organization
+  `porelo-ai` that Porelo ships, and its adapter answers that client id. At a Forgejo or GitHub Enterprise instance an
+  administrator registers an app once, and the client id is entered under `sign_in.clients` in the account's
+  `config.yml`, keyed by the instance's address; the adapter is given it and answers it. A sign-in at an instance
+  with no client id is refused, naming that setting.
+- **The token is stored as a `token` credential of the person (holder `PERSON`),** at the instance given, with no
+  exception. Where the instance issues a refresh token, the record carries `client_id` and `token_url` as its
+  parameters and the secret is the named parts `token`, `refresh_token` and `expires_at`; where it issues none, the
+  secret is the token alone, and the record's `expires` is the end the instance named, if it named one.
+- **Whose it is is asked of the instance, and must be answered.** The adapter's optional function `account` is
+  asked with the new token. An instance that cannot say, or says another login than `--account`, leaves nothing
+  stored and says so; the token stays valid at the instance until it is revoked among its authorized apps.
+- **The grant stays at the instance.** The adapter's addresses must lie at the instance's own host (over its scheme,
+  and its port where the instance names one); an instance on this machine's loopback may point only at the loopback.
+  Anything else is refused by name before the person is asked to do anything.
+- **`--id` names a credential that exists:** only one at the same instance, of the person and of kind `token` is
+  replaced, and only by a sign-in as the account it holds unless `--account` names another. A token granted and then
+  refused stays valid at the instance, and the refusal says to revoke it among its authorized apps.
+- **Nothing is stored unless all of it is:** a denied or expired grant, a refusal at any check, another credential
+  answering the same need (`CredentialsCollide`, refused before the grant where `--account` names the login, after
+  it otherwise) and a vault that cannot be written all end with the records and the vault as they were.
+- **Renewal is where a credential is used.** A use lends the token alone. When its end is within a minute, the
+  refresh token buys a new one inside one update of the vault, under its lock, and the rotated refresh token and the
+  new end are written back; whichever process comes second finds a good token. The record is not rewritten, so the
+  credential given out stays as it was. A renewal the forge refuses (revoked or expired) is refused as `CREDENTIAL_ENDED`, naming the
+  credential and the `sign-in --id ... --account ...` command that replaces it; a renewal that could not be made now
+  (the forge is out of reach) lends the held token while it has not ended and otherwise is refused as
+  `CREDENTIAL_UNAVAILABLE`, naming the cause. A use that cannot be lent a token says so in its own words.
+- **No token is ever in an answer, a line or a log:** the code shown is the one the person types, and the
+  token, refresh token and device code are never printed.
+
+### One need, one credential
+
+Storing a credential that would answer a need as narrowly as one already stored is refused
+(`CredentialsCollide`), naming both ids. Narrowness is compared over the instance and its path, the holder
+with its identity, the account, the kind, and the service and functions: a person may keep an API key beside a
+subscription of one provider, and a task's credential beside its person's at one address. The same id again
+replaces its record.
+
 ```
-porelo credentials declare "ssh://github.com" --kind ssh-key --vault github-work
-porelo vault put github-work < <your-key-file>      # the value, separately
+printf %s "$TOKEN" | porelo credentials declare --id github-robin --instance github@https://github.com/ \
+    --holder PERSON --account robin --kind token            # the secret on standard input
 porelo credentials keys                            # files and public identities in the SSH agent
-porelo credentials declare "ssh://github.com" --kind ssh-key --agent --key SHA256:PUBLIC_FINGERPRINT
+porelo credentials declare --id github-agent --instance git@ssh://github.com/ --holder PERSON \
+    --kind ssh-key --source agent --location SHA256:PUBLIC_FINGERPRINT
 porelo credentials check git@github.com:acme/x.git    # what would be used, and whether it reads
 ```
 
-- **The kind is said, not guessed:** `ssh-key`, `token`, `basic` or `oauth`.
-- **The longest `match` wins**, after normalizing `git@host:path` to `ssh://host/path`; an IPv6 host stays whole in
-  its brackets, so `git@[2001:db8::1]:x` and `ssh://[2001:db8::1]/x` are one destination.
-- **Four sources.** `vault` is encrypted and shut when idle. `file` (such as a key in the SSH folder)
-  and `env` are not protected by Porelo, and `credentials list` says so. `agent` uses the account's
-  own ssh-agent. `--key` selects one SHA256 fingerprint or public key line; only its public half is
-  placed in a temporary file for SSH. A missing key? Open KeePassXC, unlock it, and refresh the list.
+- **The kind is said, not guessed:** one the instance's service names in its `credentialKinds`.
+- **The longest instance address and path wins**, after normalizing `git@host:path` to `ssh://host/path`; an IPv6
+  host stays whole in its brackets, so `git@[2001:db8::1]:x` and `ssh://[2001:db8::1]/x` are one destination.
+- **Four sources.** `vault` is encrypted and shut when idle, and its secret is read on standard input, never from
+  the command line. `file` (such as a key in the SSH folder) and `environment` are not protected by Porelo, and
+  `credentials list` says so. `agent` uses the account's own ssh-agent. `--location` selects one SHA256
+  fingerprint or public key line; only its public half is placed in a temporary file for SSH. A missing key?
+  Open KeePassXC, unlock it, and refresh the list.
 - **An SSH push requires a declared identity.** With none declared, or an agent declaration that names
   no single key, forwarding stops before contacting the forge. Fetches keep their existing fallback.
   A key can be tried before it is kept:
@@ -682,33 +799,179 @@ porelo credentials check git@github.com:acme/x.git    # what would be used, and 
   `--file /path/to/private-key` selects a file instead.
 - After a successful trial, `credentials declare` keeps the choice for the address, and the existing approval
   command forwards the reviewed work.
+- **`--json`** answers a stored credential with `{"id","stored":true,"replaced","confirmed","account":{"id","login"}}`;
+  a refusal exits non-zero with one object `{"outcome","detail","collidesWith"?,"identity"?}` on standard output.
+  Neither stream ever carries the secret.
+- **`credentials forget <id>`** forgets the record and leaves the secret in the vault, saying so.
 
-### Fallback entries and transport scope
+### A credential is found by what a use needs
 
-- **With no `credentials.yml`** a git URL falls back to vault entries
-  named after its host, an IPv6 host with its brackets (`git.token.[2001:db8::1]`): for ssh `git.ssh.<host>`,
-  `git.ssh`, then `ssh.default`; for https `git.token.<host>`, then `git.token`.
+- **Every use of a credential for git or a review states a need:** the instance, the service, the function and
+  the holder, and the account where an act depends on one. A fetch is `git: fetch` and a push `git: push` with
+  the person as holder; a write at a pull request is `review: comment`, `thread-open` or `thread-resolve`, opening
+  the task's pull request `review: open`, reading one `review: read`. git's credential helper cannot say whether
+  it fetches or pushes, so its need names no function and takes only a credential for the whole service.
+- **Porelo answers a need from `credentials.yml` alone, with the vault shut:** the candidates are the credentials of
+  that instance, below no path the need is not at, of the holder and account asked and of a kind the service takes
+  (an ssh key never answers `review`). An exception naming the function wins over a credential for the whole
+  service, that over one for the whole instance, then the longer path wins. A credential naming no port stands for
+  its host on any port, and one naming the port wins at it.
+- **None is refused as `NoCredential`, naming the need; two equally narrow as `CredentialsCollide`, naming both
+  ids; a need naming no kind with candidates of two kinds, naming both kinds.** All are refused before any secret
+  is read, and the instance a repository belongs to is the one whose adapter's git addresses cover it, two that
+  cover it equally being refused by name.
+- **A project file's `credential` names an id only where a person settled the choice ahead;** it is refused when
+  it does not fit the need. A review uses its project's matching `reviews` instance, then an instance named by credential metadata,
+  then an installed adapter describing review at the address. No separate forge registry is read.
+- **A write bound to an account takes only a credential that names that account.** A credential with no account is
+  no candidate for it; the refusal names the need and says to declare the credential with `--account <login>`.
+- **A review token goes only to its instance.** A pull request's opening, reading and writes send it to the API the
+  instance's own address implies, never to an adapter's default public host, and an adapter's answer for the task's
+  own branch is accepted only at the project's repository: a pull request of a sibling repository at the same
+  instance is refused, and no credential is asked for it.
+- **A pull request's head is fetched with the git `fetch` credential of the repository's instance,** never with the
+  review token, which stays with the review calls. When no git credential answers, the pin is refused as
+  `MissingForgeToken` in the words of the need.
+- **A vault entry named after a host is not a credential.** `vault credential --entry NAME` reads a plain vault
+  entry that is no forge credential, such as a room token; it refuses a credential record (`credential/<id>`) and
+  the old forge names `git.token`, `git.token.*`, `git.ssh`, `git.ssh.*`, `git.author.*`, `ssh.default`,
+  `*.person` and `*.central`, naming `--for URL`. An entry an older Porelo kept under such a name is moved when the vault is
+  first opened, as the next section says.
+
+### A conversation's tokens are records at its homeserver
+
+- **A homeserver's registration token is a credential:** the instance is the transport at the homeserver's
+  address (`matrix@https://chat.example/`), the service `chat`, the function `register`, the person as holder, the
+  kind `token`, and no account, so it stays unconfirmed. Two for one homeserver are refused when the second is
+  stored, as any two credentials equally narrow are. Storing one is `porelo credentials declare` with that
+  instance, `--service chat:register`, `--kind token` and the token on standard input; `porelo project
+  show` names the instance in `matrix_registration_instance`.
+- **An invitation's token is a credential too:** `porelo talk join --into-vault ID` stores the person's access token
+  as the credential `ID` at the project's conversation homeserver, service `chat`, functions `read` and `send`, the
+  person as holder and the invited account as its account, confirmed by the homeserver's answer to the join.
+  `porelo credentials list` shows it with that account. The account is confirmed only when the join's answer
+  names one (`login.user`); with none, the person's own login stands, unconfirmed. An id that already names a record of
+  another instance or scope, or a store that would be refused, is refused before the join, so no account is made or
+  reset for it. At a host's gate that has a name under `.localhost`, the instance is that name; a gate on a socket has
+  no address, and `--into-vault` is refused there.
+- **A task is given the invitation's token by the record's id:** a project's `credentials: <id>: <destination>` finds
+  a record of the `chat` service by its id, its secret read as the record's binding allows, and a plain vault entry of
+  the same name wins. No other record is named this way. The registration token is lent only to `setup` and `enroll`
+  of the transport, whatever else its describe lists, from a vault record, a file or a variable, and only from a record
+  of the homeserver's exact origin: an http chat instance must name its port, so `matrix@http://127.0.0.1/` is
+  refused when stored. The bundles a transport makes for itself stay reserved
+  entries, handed whole and removed with their task or project.
+
+### An organization's administration needs an owner's admin token
+
+- **What only an organization owner may do at the forge goes with a token declared for it:** making a project's
+  repository (`porelo project create-repository`), a host's read keys (`porelo host give-up`, `porelo org host
+  refresh`) and the founding check of `porelo org create` ask git's need at the organization's instance with the
+  function `admin`, holder the person, kind `token`. Only a credential whose scope names `git: admin` answers it: a
+  sign-in token, or one declared for fetching and pushing or for the whole instance, never does, so a token a person
+  signed in for is not used to administer the organization.
+- **Declaring it** is `porelo credentials declare --id ID --instance git@https://forge.example.org/ --holder PERSON
+  --service git:admin --kind token`, the token on standard input. With none declared, each of those commands refuses
+  naming that line; `porelo org add-read-key` and `remove-read-key` take the token on standard input, as before.
+
+### A package repository's credential is a record at its address and path
+
+- **A package repository states a need like any other use:** the address of its manager with the path below
+  it, the service `packages`, the function `read` (GET and HEAD) and the person as holder. The service belongs
+  to the built-in adapter `packages`, which `porelo adapters` lists beside `git` and which takes the kinds
+  `basic`, `bearer` and `header`.
+- **One credential without a path answers every repository below its address, a longer path wins.** A
+  credential for `https://nexus.corp.example/` reads `https://nexus.corp.example/repository/maven-public/` and
+  `https://nexus.corp.example/repository/maven-releases/`; one for `https://nexus.corp.example/repository/maven-releases`
+  reads the second alone, and wins there.
+- **A second credential for the same address and path is refused when it is stored** (`CredentialsCollide`),
+  whatever its login or kind, since a repository is read with one.
+- **`basic` keeps the login in the record's account and the password alone as the secret;** a secret holding
+  `login:password` is refused, and a password of fewer than 12 characters is refused when the broker starts,
+  since answers are scanned for it. **`header` names its header as the parameter `header`;** a record without
+  it is refused.
+
+```
+printf %s "$PASSWORD" | porelo credentials declare --id corp-nexus \
+    --instance packages@https://nexus.corp.example/ --holder PERSON --kind basic --account builder
+printf %s "$KEY" | porelo credentials declare --id corp-artifactory \
+    --instance packages@https://jfrog.corp.example/artifactory/ --kind header --parameter header=X-JFrog-Art-Api
+```
+
+- **A project file's `tool_repositories[].credential` names an id only where a person settled the choice;** it
+  must fit the need and is refused when it does not.
+- **The broker is given each repository with the credential's id and prefix,** never an entry name and never a
+  secret. It reads the record, refuses it unless the repository's address and path lie under the record's, and
+  reads the secret by the id; a credential is therefore never sent beyond the address and path it was recorded
+  for.
+- **A credential found in a build tool's settings is offered when a project file is drafted.** An ecosystem
+  adapter that serves `offered-credentials` names, for each repository and mirror, the address with its path,
+  the kind, the login or header name, where the settings hold it and whose they are, and a suggested id (the
+  tool's own id, lower-cased, each character outside `[a-z0-9-]` made `-`, cut to 63 and numbered when it
+  repeats; for a further offer of the same id, made with the address's host). The holder is the person. The
+  person confirms each with one answer; the secret of the tool's id is then asked of the adapter once, over its
+  own socket, and written to the vault at once for each record. A secret the tool keeps encrypted with a
+  password only the person knows, or takes from the environment, is `typed`: the person types it. A credential
+  the adapter cannot offer is listed with its reason.
+
+### Old forge entries move at the first opening
+
+A vault that still holds the forge entries an older Porelo kept - `git.token.<host>`, `git.token`, `git.ssh.<host>`,
+`git.ssh`, `ssh.default`, `git.author.<host>` and, on a host, `<forge>.person` and `<forge>.central` - has them moved
+to credentials the first time a command or the daemon opens it, before the credential that opening was for is
+answered. The move runs at that opening, not at `porelo vault unlock`; `porelo credentials list` and `check` open the
+vault too and so may move, while a dry run (`--dry-run`) opens it without moving anything. There is no command for it
+and no daemon method, and a second process waits on the vault's lock.
+
+- **Each entry that names a host becomes a credential of its holder, a person.** `git.token.<host>` and
+  `git.author.<host>` are a token, `git.ssh.<host>` an ssh key limited to git, at the instance whose adapter hosts git
+  at that host, or at Porelo's own git where none does. `<forge>.person` is a token at the host's own forge and
+  `<forge>.central` a token at the central forge the person's push files name.
+- **The id is made once**, from the login and the instance's host (`<login>-<host>`), with a number where it would
+  repeat; where no login is known yet, from the host.
+- **Its account is asked of its system as storing asks it.** One that cannot be asked - the system is unreachable
+  or gives no answer without the vault - is written not confirmed, and is asked again at the credential's first use
+  through a git fetch or push, which refuses it by its id when the account then differs from the one the record names.
+- **Deleted: an entry that names no host** (`git.token`, `git.ssh`, `ssh.default`), **both of two entries that hold
+  different tokens for one need**, such as `git.token.<host>` and `git.author.<host>`, since neither can be chosen,
+  **and an entry for a need that a credential already covers**, whatever it holds: the credential there stays as it is.
+  The same token under two names becomes one credential.
+- **Kept: an entry that cannot be placed** - a `<forge>.central` that names no single central forge, a `<forge>.person`
+  on a host whose forge settings name no valid port, a host two adapters claim, an address with a user part, a name
+  that holds no host, an entry with no secret. It stays in the vault. Its name and the digest of its value, never the
+  value, are kept in a small file beside the vault, and it is looked at again only when it, the forge settings, the
+  central forges or the installed adapters change.
+- **The vault is written first and the records second**, under the credentials' lock, so that a record never appears
+  without its secret; a failure leaves the vault as it was.
+- **Standard error carries one line for each credential written, each deletion and each entry kept**, naming the
+  entries and the reason, never a secret or a part of one. A move that failed is said, and tried again by the same
+  process at a later opening, at most once a minute.
+- **No reader looks under the old names**: the builds, the host's pull-request reader and the host's push find their
+  credential by what they need, so an entry that stays is used by nothing until it is moved.
+
+### Names a host implies, and transport scope
+
 - The host is the one git connects to: for https up to the first `/`, `?` or `#`, for ssh up to the first
-  `/`, each after the last `@`. An https address with a user part or any `@` takes neither `git.token.<host>`
-  nor `git.token`; drop the user part, or declare a credential, which still applies by its normalized
-  address.
+  `/`, each after the last `@`. An https address with a user part or any `@` takes no implied token; drop the
+  user part, or declare a credential, which still applies by its normalized address.
 - An address that names no host, or one git reads as another host, takes no entry at all.
 - **A key never leaves the vault.** Porelo serves an ssh-agent for the length of the command.
 - A token reaches git through git's credential helper over a pipe, for that address only; nothing is written
   to a config and no value is on a command line.
 - **A token is lent to the scheme, host and port of the
-  address git fetches, over `https://` only**, so a forge on its own port gets it and another port of that
-  host does not; the entry's name names the host alone (`git.token.<host>`).
+  address git fetches, over `https://` only, or `http://` on this machine's loopback** (`127.0.0.1`, `localhost`,
+  `[::1]`, any port), so a forge on its own port gets it and another port of that host does not unless the
+  credential names no port.
 - **The forge's API is asked
   with the token declared for the organization's `https://` address**, however its repositories are cloned,
-  from the vault, a file or a variable; with none declared, `git.token.<host>`, and for an address on its own
-  port only a token declared for that port.
+  from the vault, a file or a variable; for an address on its own port only a token declared for that port.
 - Telling who owns a GitHub organization takes a token that sees its memberships: an organization admin's, or
   a GitHub App's installation token for that organization, whose App has Members: read. Such a token lives an
   hour, so it is declared with `--env` rather than put in the vault:
 
   ```
-  porelo credentials declare https://github.com/acme/ --kind=token --env GITHUB_APP_TOKEN
+  porelo credentials declare --id github-acme --instance github@https://github.com/acme/ --holder ORGANIZATION \
+      --kind token --source environment --location GITHUB_APP_TOKEN
   ```
 - **An `oauth` record is not renewed.** An expired one is refused by name, with what to run.
 
@@ -719,16 +982,14 @@ the token or where it is kept:
 
 See the example in [A program reading a private repository](credentials.md#a-program-reading-a-private-repository).
 
-- **The token is the one Porelo's own git calls take:** the credential declared for the address, else the first
-  of `git.token.<host>` and `git.token` the vault holds. The program gets no entry name and no map from addresses
+- **The token is the one Porelo's own git calls take:** the credential declared for the address. The program gets no entry name and no map from addresses
   to entries.
 - **For an organization's address it is also the forge's API token:** asked for `https://<forge>/<organization>/`,
   the helper answers with the token Porelo's own calls to that forge's API take where there is one: a token declared
-  for the organization's address, from the vault, a file or a variable, or, with none declared and the forge on its
-  default port, `git.token.<host>`. The program may call the forge's API with it.
+  for the organization's address, from the vault, a file or a variable. The program may call the forge's API with it.
 - **Git-only credentials.** What else the helper answers is
-  git's alone, and Porelo asks no forge's API with it: a bare `git.token`, a user and password declared for the
-  address, and `git.token.<host>` for a forge on its own port, where the API takes only a token declared for that
+  git's alone, and Porelo asks no forge's API with it: a user and password declared for the
+  address, and a token for a forge on its own port, where the API takes only a token declared for that
   host and port. A token declared for one repository of the organization rather than for the organization is not
   what the helper answers for the organization's address. Which rights the token carries, such as reading and
   writing issues, is the person's choice when making it; Porelo checks none.
@@ -747,7 +1008,8 @@ See the example in [A program reading a private repository](credentials.md#a-pro
   is at no terminal; `porelo vault unlock` opens it. `store` and `erase` are ignored.
 - **The token goes to git's pipe alone:** never to standard error, a log or a file, and a terminal as standard
   output gets nothing.
-- **`--for` stands alone:** it takes no `--entry`, `--env` or `--file`.
+- **`--for` states git's need:** the instance and the path git sends, `git` with no function, the person; it takes
+  no `--entry`, `--env` or `--file`. Plain `http://` is answered on the loopback only, and refused elsewhere.
 
 ## An authority of your own
 

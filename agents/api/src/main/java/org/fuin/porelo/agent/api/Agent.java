@@ -1,19 +1,30 @@
 package org.fuin.porelo.agent.api;
 
 import java.util.List;
+import org.fuin.porelo.wire.adapter.AdapterDescription;
+import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 
 /**
  * What an agent module provides.
  *
  * <p>Discovered with {@link java.util.ServiceLoader}, so nothing in Porelo names an implementation.
- * Every method but {@link #definition()} has a default drawn from that definition, which is what
- * makes a well-behaved agent a YAML file and six lines of Java.
+ * An implementation explicitly describes its functions. The definition and command builder are
+ * mandatory; optional functions throw {@link FunctionNotSupported} unless implemented.
  *
  * <p><strong>An agent that needs behavior the definition cannot express overrides a method
  * here.</strong> It does not add a branch elsewhere: a branch outside this package would be
  * invisible to the next agent, which would fall into its {@code else} and be quietly wrong.
  */
 public interface Agent {
+
+    /**
+     * Returns the agent's name and service, with every function it serves and the credential kinds
+     * it takes. The server answers a call needing an unlisted function with {@code NotSupported}
+     * without calling the implementation.
+     *
+     * @return The description; the same at every call.
+     */
+    AdapterDescription describe();
 
     /**
      * Returns everything about this agent that is data.
@@ -34,38 +45,41 @@ public interface Agent {
     /**
      * Returns how this agent's credential is read out of its config directory.
      *
-     * @return Extractor. The default finds nothing, because an agent that stores its credential in
-     *     a shape the agent API does not know about must say so rather than appear unauthenticated.
+     * @return Extractor; {@link CredentialExtractor#none()} explicitly finds nothing.
+     * @throws FunctionNotSupported When {@code extract-credential} is not implemented.
      */
     default CredentialExtractor credentialExtractor() {
-        return CredentialExtractor.none();
+        throw new FunctionNotSupported("extract-credential");
     }
 
     /**
      * Returns how this agent says what it finds of itself on this machine.
      *
-     * @return Finder. The default cannot tell, which is never read as not signed in.
+     * @return Finder; {@link Finder#cannotSay()} explicitly reports no knowledge.
+     * @throws FunctionNotSupported When {@code find} is not implemented.
      */
     default Finder finder() {
-        return Finder.cannotSay();
+        throw new FunctionNotSupported("find");
     }
 
     /**
      * Returns what this agent needs placed in a container before it will run.
      *
-     * @return Setup. The default places nothing, which is right for an agent that starts clean.
+     * @return Setup; {@link ContainerSetup#none()} explicitly places nothing.
+     * @throws FunctionNotSupported When {@code container-setup} is not implemented.
      */
     default ContainerSetup containerSetup() {
-        return ContainerSetup.none();
+        throw new FunctionNotSupported("container-setup");
     }
 
     /**
      * Returns how this agent's output is presented.
      *
-     * @return Formatter, plain by default.
+     * @return Formatter; {@link LogFormatter#plain()} explicitly keeps plain output.
+     * @throws FunctionNotSupported When {@code format-log} is not implemented.
      */
     default LogFormatter logFormatter() {
-        return LogFormatter.plain();
+        throw new FunctionNotSupported("format-log");
     }
 
     /**
@@ -76,9 +90,10 @@ public interface Agent {
      *
      * @param line One line of the agent's raw output.
      * @return How the run ended, or {@code null} for a line that is not its end.
+     * @throws FunctionNotSupported When {@code ended} is not implemented.
      */
     default @org.jspecify.annotations.Nullable AgentEnd ended(String line) {
-        return null;
+        throw new FunctionNotSupported("ended");
     }
 
     /**
@@ -90,19 +105,21 @@ public interface Agent {
      * stream gives it, since Porelo masks it before anything is stored.
      *
      * @param line One line of the agent's raw output.
-     * @return The line's tool events in their order; the default reads none.
+     * @return The line's tool events in their order.
+     * @throws FunctionNotSupported When {@code tool-events} is not implemented.
      */
     default List<ToolEvent> toolEvents(String line) {
-        return List.of();
+        throw new FunctionNotSupported("tool-events");
     }
 
     /**
      * Returns the container-build fragments this agent contributes, in order.
      *
-     * @return Image layer.
+     * @return Image layer; {@link AgentDefinition#imageLayer()} builds it from the definition.
+     * @throws FunctionNotSupported When {@code image-layer} is not implemented.
      */
     default ImageLayer imageLayer() {
-        return definition().imageLayer();
+        throw new FunctionNotSupported("image-layer");
     }
 
     /**
@@ -111,8 +128,16 @@ public interface Agent {
      * @param request What to run.
      * @return Command and arguments.
      */
-    default List<String> headlessCommand(RunRequest request) {
-        return HeadlessCommandBuilder.build(definition(), request);
+    List<String> headlessCommand(RunRequest request);
+
+    /**
+     * Returns the flags this agent uses for a non-interactive run.
+     *
+     * @return Flags; {@link AgentDefinition#headless()} reads them from the definition.
+     * @throws FunctionNotSupported When {@code headless} is not implemented.
+     */
+    default HeadlessFlags headless() {
+        throw new FunctionNotSupported("headless");
     }
 
     /**

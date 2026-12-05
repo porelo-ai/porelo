@@ -34,10 +34,10 @@ final class LoginCredentials {
     static final String EXPIRES_AT = CredentialLifetime.EXPIRES_AT;
 
     /** The setting naming the service's token endpoint. */
-    static final String TOKEN_URL = "token_url";
+    static final String TOKEN_URL = ProviderViews.SETTING_TOKEN_URL;
 
     /** The setting naming the client the sign-in was granted to. */
-    static final String CLIENT_ID = "client_id";
+    static final String CLIENT_ID = ProviderViews.SETTING_CLIENT_ID;
 
     /** The type of the hidden companion holding the refresh token. */
     static final String REFRESH = "refresh-token";
@@ -128,6 +128,50 @@ final class LoginCredentials {
             entries.remove(TaskSecrets.GRANT_PREFIX + key);
             entries.remove(TaskSecrets.CLIENT_SECRET_PREFIX + key);
         }
+    }
+
+    /**
+     * Keeps what an agent's sign-in left: as the provider's record when the name is a declared
+     * provider's, else as vault entries under the name.
+     *
+     * @param context The machine.
+     * @param way What opens the vault.
+     * @param key The name the sign-in is for: a provider's, or an agent's that brokers none.
+     * @param value What the agent's sign-in left.
+     * @param own Whether the sign-in is Porelo's alone, so that the broker may renew it.
+     * @param kept The attributes kept beside the token.
+     * @param guard Asked inside the vault's update for a name that is no provider's, with its
+     *     entries before the sign-in is put; returns whether to put it, or {@code null} for always.
+     * @return The entry the sign-in is kept as, which holds its token.
+     * @throws org.fuin.porelo.vault.VaultException When the vault or the records cannot be written.
+     */
+    static VaultEntry keep(
+            final PoreloContext context,
+            final org.fuin.porelo.vault.VaultFile.Opener way,
+            final String key,
+            final Credential value,
+            final boolean own,
+            final java.util.Set<String> kept) {
+        final Map<String, VaultEntry> scratch = new LinkedHashMap<>();
+        put(scratch, key, value, own, kept);
+        final org.fuin.porelo.agent.api.ProviderDefinition provider = context.providers().get(key);
+        try {
+            if (provider != null) {
+                new ProviderCredentials(context).keep(provider, scratch, key, way);
+            } else {
+                context.vault()
+                        .update(
+                                way,
+                                entries -> {
+                                    put(entries, key, value, own, kept);
+                                    return entries;
+                                });
+            }
+        } catch (java.io.IOException ex) {
+            throw new org.fuin.porelo.vault.VaultException(
+                    "cannot keep the sign-in: " + ex.getMessage());
+        }
+        return java.util.Objects.requireNonNull(scratch.get(key), "put stores the key");
     }
 
     /**

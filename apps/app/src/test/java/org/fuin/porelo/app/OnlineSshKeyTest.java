@@ -43,18 +43,18 @@ class OnlineSshKeyTest {
         // for by that fixed name: nothing could be lent, and nothing could be pushed.
         final PoreloContext context = context();
         new CredentialDeclarations(context)
-                .declare(
-                        new Credential(
+                .recordOnly(
+                        TestCredentials.of(
                                 "deploy:porelo-test-project:porelo-test-2",
-                                Credential.Kind.SSH_KEY,
+                                "ssh-key",
                                 org.fuin.porelo.core.credential.CredentialRegistry.normalise(
                                         UPSTREAM),
                                 null,
-                                Credential.ANY,
+                                "any",
                                 Credential.Source.VAULT));
 
         assertThat(FollowCredential.sshKeyFor(context, UPSTREAM))
-                .isEqualTo("deploy:porelo-test-project:porelo-test-2");
+                .isEqualTo("deploy-porelo-test-project-porelo-test-2");
         assertThat(
                         FollowCredential.sshKeyFor(
                                 context, "https://github.com/porelo-ai/porelo-test-2.git"))

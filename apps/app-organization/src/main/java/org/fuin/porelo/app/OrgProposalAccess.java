@@ -19,12 +19,12 @@ final class OrgProposalAccess {
             }
             final ForgeAddress destination = ForgeAddress.of(target);
             final Credential declared =
-                    machine.credentialRegistry().forUrl("git", organization.url());
+                    new NeedCredentials(machine).git(organization.url(), "fetch");
             if (!destination.forge().equals(organization.forge())
                     || !destination.repository().equals(organization.repository())
-                    || machine.credentialRegistry().forUrl("git", target) != null
+                    || new NeedCredentials(machine).git(target, "fetch") != null
                     || declared == null
-                    || declared.kind() != Credential.Kind.TOKEN) {
+                    || !"token".equals(declared.kind())) {
                 return usual.lend(target);
             }
             final FollowCredential credential =

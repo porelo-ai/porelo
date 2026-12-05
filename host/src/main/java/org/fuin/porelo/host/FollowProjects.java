@@ -140,18 +140,20 @@ final class FollowProjects {
                                 + repository(central)
                                 + ".git";
                 try {
+                    // The builds are read with the person's credential at the host's forge, which
+                    // a name that forms none leaves without.
                     final String domain = c.setting("/etc/porelo-host/forge.conf", "name");
                     if (!domain.matches("[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?")) {
                         throw new HostRefusal(69, "forge.conf names no valid name");
                     }
                     builds =
                             fields(
-                                    "forge",
+                                    "adapter",
                                     "forgejo",
+                                    "address",
+                                    "http://127.0.0.1:" + port + "/",
                                     "api",
                                     "http://127.0.0.1:" + port + "/api/v1",
-                                    "credential",
-                                    domain + ".person",
                                     "logs",
                                     "failure");
                 } catch (HostRefusal ex) {
@@ -751,7 +753,7 @@ final class FollowProjects {
         if (!name.equals(answer.get("project"))) {
             throw new HostRefusal(65, "porelo project verify answered another project");
         }
-        final Object review = answer.getOrDefault("project_review", "required");
+        final Object review = answer.getOrDefault("project_review", "optional");
         final Object repositories = answer.getOrDefault("repositories", fields());
         if (!java.util.Arrays.asList("required", "optional").contains(review)
                 || !(repositories instanceof Map<?, ?> rows)) {
@@ -1548,6 +1550,12 @@ final class FollowProjects {
         final String name = string(project.get("project")),
                 own = repository(string(project.get("address"))).toLowerCase(Locale.ROOT);
         final var file = optionalObject(item.get("file"));
+        // An unreadable file requires review everywhere; a readable one gives every repository that
+        // names none the project's review, and the project's is optional unless it says required.
+        final String defaultReview =
+                file.isEmpty()
+                        ? "required"
+                        : file.get("review") == null ? "optional" : string(file.get("review"));
         final Map<String, @Nullable Object> reviews = new TreeMap<>();
         reviews.put(own, file.get("review"));
         optionalObject(file.get("repositories"))
@@ -1569,7 +1577,7 @@ final class FollowProjects {
                         review =
                                 string(
                                         reviews.get(repo.toLowerCase(Locale.ROOT)) == null
-                                                ? "required"
+                                                ? defaultReview
                                                 : reviews.get(repo.toLowerCase(Locale.ROOT)));
                 final var wanted = protection();
                 wanted.put("required_approvals", review.equals("required") ? 1 : 0);

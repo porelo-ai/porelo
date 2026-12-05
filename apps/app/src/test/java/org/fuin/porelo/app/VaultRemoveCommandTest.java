@@ -186,6 +186,127 @@ class VaultRemoveCommandTest {
     }
 
     @Test
+    void aProvidersGrantThatNeverEndsIsKeptUntilThePersonSaysTheyKnowItLivesOn(@TempDir Path dir) {
+        final PoreloContext context = GrantedProvider.open(dir, "http://127.0.0.1:9", true);
+        try {
+            VaultAuthorizing.of(context)
+                    .keepGranted(
+                            GrantedProvider.NAME,
+                            new org.fuin.porelo.supervisor.DeviceGrant.Outcome(
+                                    "granted", null, "at-marker", null));
+
+            assertThat(execute(context, "vault", "remove", GrantedProvider.NAME)).isEqualTo(1);
+            assertThat(err.toString())
+                    .contains("does not expire", "only the application's owner can")
+                    .doesNotContain("at-marker");
+            assertThat(GrantedProvider.records(context)).as("kept").hasSize(1);
+
+            assertThat(
+                            execute(
+                                    context,
+                                    "vault",
+                                    "remove",
+                                    GrantedProvider.NAME,
+                                    "--without-revoking"))
+                    .as(err.toString())
+                    .isZero();
+            assertThat(out.toString()).contains("works there until it is revoked");
+            assertThat(GrantedProvider.records(context)).isEmpty();
+            assertThat(context.vault().read(GrantedProvider.PASSPHRASE)).isEmpty();
+        } finally {
+            PoreloContext.forgetAsked();
+        }
+    }
+
+    @Test
+    void aProvidersRenewableGrantIsRevokedAtTheServiceBeforeItsRecordIsForgotten(@TempDir Path dir)
+            throws Exception {
+        final java.util.List<String> revoked = new java.util.concurrent.CopyOnWriteArrayList<>();
+        final com.sun.net.httpserver.HttpServer service =
+                com.sun.net.httpserver.HttpServer.create(
+                        new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        service.createContext(
+                "/revoke",
+                exchange -> {
+                    revoked.add(
+                            new String(
+                                    exchange.getRequestBody().readAllBytes(),
+                                    java.nio.charset.StandardCharsets.UTF_8));
+                    exchange.sendResponseHeaders(200, -1);
+                    exchange.close();
+                });
+        service.start();
+        final PoreloContext context =
+                GrantedProvider.open(
+                        dir, "http://127.0.0.1:" + service.getAddress().getPort(), true);
+        try {
+            VaultAuthorizing.of(context)
+                    .keepGranted(
+                            GrantedProvider.NAME,
+                            new org.fuin.porelo.supervisor.DeviceGrant.Outcome(
+                                    "granted",
+                                    "rt-marker",
+                                    "at-marker",
+                                    java.time.Duration.ofHours(1)));
+
+            assertThat(execute(context, "vault", "remove", GrantedProvider.NAME))
+                    .as(err.toString())
+                    .isZero();
+
+            assertThat(revoked)
+                    .as("the service told, with the refresh token and the client")
+                    .singleElement()
+                    .satisfies(
+                            asked ->
+                                    assertThat(asked)
+                                            .contains(
+                                                    "token=rt-marker", "client_id=porelo-client"));
+            assertThat(out.toString()).contains("revoked").doesNotContain("rt-marker");
+            assertThat(GrantedProvider.records(context)).isEmpty();
+            assertThat(context.vault().read(GrantedProvider.PASSPHRASE)).isEmpty();
+        } finally {
+            PoreloContext.forgetAsked();
+            service.stop(0);
+        }
+    }
+
+    @Test
+    void aProvidersRenewableGrantTheServiceRefusesToRevokeIsKept(@TempDir Path dir)
+            throws Exception {
+        final com.sun.net.httpserver.HttpServer service =
+                com.sun.net.httpserver.HttpServer.create(
+                        new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        service.createContext(
+                "/revoke",
+                exchange -> {
+                    exchange.sendResponseHeaders(500, -1);
+                    exchange.close();
+                });
+        service.start();
+        final PoreloContext context =
+                GrantedProvider.open(
+                        dir, "http://127.0.0.1:" + service.getAddress().getPort(), true);
+        try {
+            VaultAuthorizing.of(context)
+                    .keepGranted(
+                            GrantedProvider.NAME,
+                            new org.fuin.porelo.supervisor.DeviceGrant.Outcome(
+                                    "granted",
+                                    "rt-marker",
+                                    "at-marker",
+                                    java.time.Duration.ofHours(1)));
+
+            assertThat(execute(context, "vault", "remove", GrantedProvider.NAME)).isEqualTo(1);
+
+            assertThat(err.toString()).contains("is kept").doesNotContain("rt-marker");
+            assertThat(GrantedProvider.records(context)).hasSize(1);
+        } finally {
+            PoreloContext.forgetAsked();
+            service.stop(0);
+        }
+    }
+
+    @Test
     void namesTheListGitHubShowsTheAppIn() {
 
         // Measured on 2026-10-19: Pi's app, Iv1.b507a08c87ecfe98, is a GitHub App, shown under

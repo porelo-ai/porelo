@@ -53,7 +53,7 @@
             <version>${porelo.buildtools.version}</version>
         </dependency>
 
-        <!-- The lowest agent protocol the packages must provide is read from the contract itself. -->
+        <!-- The agent protocol version the packages must provide is read from the contract itself. -->
         <dependency>
             <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-agent-api</artifactId>

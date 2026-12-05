@@ -29,12 +29,13 @@ class EcosystemServerTest {
                         .map(match -> EcosystemProtocol.INTERFACE + "." + match.group(1))
                         .collect(Collectors.toSet());
         assertThat(declared)
-                .as("the published contract declares its four operations")
+                .as("the published contract declares its operations")
                 .containsExactlyInAnyOrder(
-                        EcosystemProtocol.DESCRIBE,
                         EcosystemProtocol.DETECT,
                         EcosystemProtocol.RESOLVE,
-                        EcosystemProtocol.CONFIGURE);
+                        EcosystemProtocol.CONFIGURE,
+                        EcosystemProtocol.OFFERED_CREDENTIALS,
+                        EcosystemProtocol.OFFERED_SECRET);
         try (EcosystemServer server =
                 new EcosystemServer(new FakeEcosystem(), directory.resolve("p.sock"))) {
             assertThat(
@@ -57,12 +58,9 @@ class EcosystemServerTest {
 
                 final Map<String, Object> described =
                         client.call(EcosystemProtocol.DESCRIBE, Map.of());
-                assertThat(((Number) described.get("protocolVersion")).intValue())
-                        .isEqualTo(EcosystemProtocol.VERSION);
-                assertThat(described).containsEntry("ecosystem", "fake");
-                assertThat(described)
-                        .as("Describe over the socket says the plugin's own version too")
-                        .containsEntry("version", FakeEcosystem.VERSION);
+                assertThat(org.fuin.porelo.wire.adapter.AdapterDescription.parse(described, "fake"))
+                        .isEqualTo(new FakeEcosystem().describe());
+                assertThat(described).containsEntry("adapter", "fake");
 
                 final Map<String, Object> detected =
                         client.call(
@@ -276,6 +274,18 @@ class EcosystemServerTest {
         @Override
         public String ecosystem() {
             return "earlier";
+        }
+
+        @Override
+        public org.fuin.porelo.wire.adapter.AdapterDescription describe() {
+            return org.fuin.porelo.wire.adapter.AdapterDescription.of(
+                    ecosystem(),
+                    java.util.List.of(),
+                    org.fuin.porelo.wire.adapter.AdapterDescription.Service.of(
+                            EcosystemContracts.BUILD_TOOL,
+                            java.util.List.of("basic", "header"),
+                            "detect",
+                            "configure"));
         }
 
         @Override

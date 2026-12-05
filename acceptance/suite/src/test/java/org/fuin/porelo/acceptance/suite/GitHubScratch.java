@@ -55,6 +55,10 @@ final class GitHubScratch {
 
     private static final int TRIES = 15;
 
+    // A release decided on the command line goes out at the daemon's next timed pass, every 60
+    // seconds: the thread is waited for past one whole pass.
+    private static final int THREAD_TRIES = 45;
+
     private static final Duration PAUSE = Duration.ofSeconds(2);
 
     private final Identity identity;
@@ -210,12 +214,13 @@ final class GitHubScratch {
     }
 
     /**
-     * Returns the pull request's address.
+     * Returns the pull request's address, as a person's browser shows it: under the repository's
+     * own path, never the API's {@code repos/}.
      *
      * @return It.
      */
     String url() {
-        return "https://" + HOST + "/" + repo() + "/pull/" + number;
+        return "https://" + HOST + "/" + repo().substring("repos/".length()) + "/pull/" + number;
     }
 
     /**
@@ -263,7 +268,7 @@ final class GitHubScratch {
      */
     List<Comment> thread(int count) throws IOException {
         List<Comment> thread = List.of();
-        for (int i = 0; i < TRIES; i++) {
+        for (int i = 0; i < THREAD_TRIES; i++) {
             final List<Comment> all = comments();
             if (!all.isEmpty()) {
                 thread = thread(all, root(all));
@@ -480,6 +485,9 @@ final class GitHubScratch {
                         "-c",
                         "commit.gpgsign=false",
                         "commit",
+                        // A run may be told again what an earlier run was told: the head still
+                        // moves.
+                        "--allow-empty",
                         "-qm",
                         message));
     }

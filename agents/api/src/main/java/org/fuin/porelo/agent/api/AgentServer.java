@@ -1,11 +1,18 @@
 package org.fuin.porelo.agent.api;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.fuin.porelo.wire.adapter.AdapterDescription;
+import org.fuin.porelo.wire.adapter.AdapterProtocol;
+import org.fuin.porelo.wire.adapter.FunctionNotSupported;
+import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.jspecify.annotations.Nullable;
 
@@ -20,6 +27,8 @@ public class AgentServer implements AutoCloseable {
 
     private final Agent agent;
 
+    private final AdapterDescription description;
+
     private final VarlinkServer server;
 
     /**
@@ -31,18 +40,26 @@ public class AgentServer implements AutoCloseable {
     public AgentServer(Agent agent, Path socket) {
 
         this.agent = agent;
-        this.server = new VarlinkServer(socket, AgentProtocol.INTERFACE);
+        this.description = agent.describe().checked(AgentContracts.KNOWN);
+        this.server =
+                new VarlinkServer(socket, AdapterProtocol.INTERFACE)
+                        .describedBy(idl(AdapterProtocol.class, AdapterProtocol.INTERFACE));
 
-        server.method(
-                "Describe",
-                (parameters, replies) -> {
-                    final Map<String, Object> answer = new LinkedHashMap<>();
-                    answer.put("protocolVersion", Integer.valueOf(AgentProtocol.VERSION));
-                    answer.put("definition", AgentDefinitionJson.write(agent.definition()));
-                    replies.last(answer);
-                });
+        server.method("Describe", (parameters, replies) -> replies.last(description.asMap()));
 
-        server.method(
+        server.serving(AgentProtocol.INTERFACE, idl(AgentServer.class, AgentProtocol.INTERFACE));
+
+        method(
+                "definition",
+                "Definition",
+                (parameters, replies) ->
+                        replies.last(
+                                Map.of(
+                                        "definition",
+                                        AgentDefinitionJson.write(agent.definition()))));
+
+        method(
+                "extract-credential",
                 "ExtractCredential",
                 (parameters, replies) -> {
                     final Object directory = parameters.get("configDirectory");
@@ -66,7 +83,8 @@ public class AgentServer implements AutoCloseable {
                     replies.last(answer);
                 });
 
-        server.method(
+        method(
+                "find",
                 "Find",
                 (parameters, replies) -> {
                     if (!(parameters.get("configDirectory") instanceof String path)) {
@@ -87,7 +105,8 @@ public class AgentServer implements AutoCloseable {
                     replies.last(Map.of("findings", findings));
                 });
 
-        server.method(
+        method(
+                "container-setup",
                 "ContainerSetup",
                 (parameters, replies) -> {
                     final List<Map<String, Object>> files = new java.util.ArrayList<>();
@@ -109,7 +128,8 @@ public class AgentServer implements AutoCloseable {
                     replies.last(Map.of("files", files));
                 });
 
-        server.method(
+        method(
+                "build-command",
                 "BuildCommand",
                 (parameters, replies) -> {
                     final Object prompt = parameters.get("prompt");
@@ -128,7 +148,8 @@ public class AgentServer implements AutoCloseable {
                     replies.last(Map.of("command", agent.headlessCommand(request)));
                 });
 
-        server.method(
+        method(
+                "format-log",
                 "Format",
                 (parameters, replies) -> {
                     // Line by line, in place: the whole file was read for every update of a console
@@ -146,7 +167,8 @@ public class AgentServer implements AutoCloseable {
                     replies.last(Map.of("lines", formatted));
                 });
 
-        server.method(
+        method(
+                "ended",
                 "Ended",
                 (parameters, replies) -> {
                     final AgentEnd ended =
@@ -156,7 +178,8 @@ public class AgentServer implements AutoCloseable {
                     replies.last(ended == null ? Map.of() : Map.of("ended", ended.asMap()));
                 });
 
-        server.method(
+        method(
+                "tool-events",
                 "ToolEvents",
                 (parameters, replies) -> {
                     // A batch, line by line: each event names the index of its line, which the
@@ -174,7 +197,8 @@ public class AgentServer implements AutoCloseable {
                     replies.last(Map.of("events", events));
                 });
 
-        server.method(
+        method(
+                "format-log",
                 "FormatLog",
                 (parameters, replies) -> {
                     final Object source = parameters.get("source");
@@ -201,6 +225,61 @@ public class AgentServer implements AutoCloseable {
                                     ? Map.of()
                                     : Map.of("line", formatted.get(formatted.size() - 1)));
                 });
+
+        method(
+                "image-layer",
+                "ImageLayer",
+                (parameters, replies) -> {
+                    final ImageLayer layer = agent.imageLayer();
+                    replies.last(Map.of("asRoot", layer.asRoot(), "asAgent", layer.asAgent()));
+                });
+
+        method(
+                "headless",
+                "Headless",
+                (parameters, replies) -> {
+                    final HeadlessFlags flags = agent.headless();
+                    final Map<String, Object> answer = new LinkedHashMap<>();
+                    answer.put("promptFlag", flags.promptFlag());
+                    if (flags.modelFlag() != null) {
+                        answer.put("modelFlag", flags.modelFlag());
+                    }
+                    if (flags.maxTurnsFlag() != null) {
+                        answer.put("maxTurnsFlag", flags.maxTurnsFlag());
+                    }
+                    if (flags.verboseFlag() != null) {
+                        answer.put("verboseFlag", flags.verboseFlag());
+                    }
+                    answer.put("outputFormatFlags", flags.outputFormatFlags());
+                    replies.last(answer);
+                });
+    }
+
+    private void method(
+            final String function, final String name, final VarlinkServer.Method method) {
+        server.method(
+                AgentProtocol.INTERFACE,
+                name,
+                (parameters, replies) -> {
+                    try {
+                        description.requireServes(AgentContracts.AGENT.name(), function);
+                        method.call(parameters, replies);
+                    } catch (FunctionNotSupported ex) {
+                        throw new VarlinkException(
+                                AgentProtocol.NOT_SUPPORTED, Map.of("function", ex.function()));
+                    }
+                });
+    }
+
+    private static String idl(final Class<?> owner, final String iface) {
+        try (InputStream in = owner.getResourceAsStream(iface + ".varlink")) {
+            if (in == null) {
+                throw new IllegalStateException("The jar has no " + iface + ".varlink");
+            }
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException ex) {
+            throw new IllegalStateException("Cannot read " + iface + ".varlink", ex);
+        }
     }
 
     /**

@@ -5,17 +5,24 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
-import java.util.Optional;
 import org.fuin.porelo.ecosystem.api.Detection;
 import org.fuin.porelo.ecosystem.api.Ecosystem;
+import org.fuin.porelo.ecosystem.api.EcosystemContracts;
 import org.fuin.porelo.ecosystem.api.EcosystemMain;
 import org.fuin.porelo.ecosystem.api.EcosystemRefused;
 import org.fuin.porelo.ecosystem.api.File;
 import org.fuin.porelo.ecosystem.api.Finding;
+import org.fuin.porelo.ecosystem.api.NotOffered;
+import org.fuin.porelo.ecosystem.api.Offer;
+import org.fuin.porelo.ecosystem.api.OfferGone;
+import org.fuin.porelo.ecosystem.api.Offers;
 import org.fuin.porelo.ecosystem.api.Repository;
 import org.fuin.porelo.wire.Json;
 import org.fuin.porelo.wire.JsonException;
+import org.fuin.porelo.wire.adapter.AdapterDescription;
+import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -32,11 +39,19 @@ import org.jspecify.annotations.Nullable;
  *  "resolve": {"findings": [{"part": "TOOLS", "key": "run.java", "value": "RUN …", "file": "pom.xml", "line": 14,
  *                            "origin": "CHECKOUT", "unknown": false, "note": ""}]},
  *  "configure": {"files": [{"path": ".stub/settings", "content": "…", "ownerOnly": false}]},
+ *  "offered": {"offers": [{"id": "corp", "address": "https://127.0.0.1:8443/maven/", "addressFrom": "YOURS",
+ *                          "kind": "basic", "login": "builder", "header": "", "file": ".m2/settings.xml", "line": 7,
+ *                          "origin": "YOURS", "typed": false}],
+ *              "notOffered": [{"id": "old", "reason": "no login", "file": ".m2/settings.xml", "line": 12,
+ *                              "origin": "YOURS"}],
+ *              "secrets": {"corp": "a plain secret"}},
  *  "refuse": {"reason": "UNREADABLE", "detail": "…"}}
  * </pre>
  *
- * Without {@code detect} it recognizes nothing, without {@code resolve} it cannot say, and without
- * {@code configure} it writes no file. It opens no connection, {@code resolve} included. A {@code
+ * Without {@code detect} it recognizes nothing, without {@code resolve} it cannot say, without
+ * {@code configure} it writes no file, and without {@code offered} it offers no credential. An
+ * offer's id is answered a secret from {@code secrets}, and is gone when it has none or only typed
+ * offers, as an id no offer has is. It opens no connection, {@code resolve} included. A {@code
  * refuse} refuses every call. A file it cannot read or understand is {@code Unreadable}.
  */
 public final class StubEcosystem implements Ecosystem {
@@ -91,8 +106,18 @@ public final class StubEcosystem implements Ecosystem {
     }
 
     @Override
-    public String ecosystem() {
-        return NAME;
+    public AdapterDescription describe() {
+        return AdapterDescription.of(
+                NAME,
+                List.of(),
+                AdapterDescription.Service.of(
+                        EcosystemContracts.BUILD_TOOL,
+                        List.of("basic", "header"),
+                        "detect",
+                        "configure",
+                        "resolve",
+                        "offered-credentials",
+                        "offered-secret"));
     }
 
     @Override
@@ -108,18 +133,17 @@ public final class StubEcosystem implements Ecosystem {
     }
 
     @Override
-    public Optional<List<Finding>> resolve(
+    public List<Finding> resolve(
             final Path directory, final Path home, final List<Finding> findings) {
         if (!(read().get("resolve") instanceof Map<?, ?> resolve)) {
-            return Optional.empty();
+            throw new FunctionNotSupported("resolve");
         }
         final Object listed = resolve.get("findings");
         if (listed == null) {
             throw unreadable("resolve holds no findings");
         }
         try {
-            return Optional.of(
-                    Detection.of(Map.of("findings", listed, "unplaced", List.of())).findings());
+            return Detection.of(Map.of("findings", listed, "unplaced", List.of())).findings();
         } catch (IllegalArgumentException ex) {
             throw unreadable(ex.getMessage());
         }
@@ -135,6 +159,95 @@ public final class StubEcosystem implements Ecosystem {
         } catch (IllegalArgumentException ex) {
             throw unreadable(ex.getMessage());
         }
+    }
+
+    @Override
+    public Offers offeredCredentials(final Path directory, final Path home) {
+        if (!(read().get("offered") instanceof Map<?, ?> offered)) {
+            return Offers.none();
+        }
+        final List<Offer> offers = new java.util.ArrayList<>();
+        for (final Map<?, ?> one : objects(offered, "offers")) {
+            try {
+                offers.add(
+                        new Offer(
+                                text(one, "id"),
+                                text(one, "address"),
+                                Offer.Named.valueOf(
+                                        one.get("addressFrom") == null
+                                                ? "YOURS"
+                                                : text(one, "addressFrom")),
+                                Offer.Kind.valueOf(text(one, "kind").toUpperCase(Locale.ROOT)),
+                                text(one, "login"),
+                                text(one, "header"),
+                                text(one, "file"),
+                                number(one, "line"),
+                                origin(one),
+                                Boolean.TRUE.equals(one.get("typed"))));
+            } catch (IllegalArgumentException ex) {
+                throw unreadable(ex.getMessage());
+            }
+        }
+        final List<NotOffered> left = new java.util.ArrayList<>();
+        for (final Map<?, ?> one : objects(offered, "notOffered")) {
+            try {
+                left.add(
+                        new NotOffered(
+                                text(one, "id"),
+                                text(one, "reason"),
+                                text(one, "file"),
+                                number(one, "line"),
+                                origin(one)));
+            } catch (IllegalArgumentException ex) {
+                throw unreadable(ex.getMessage());
+            }
+        }
+        return new Offers(offers, left);
+    }
+
+    @Override
+    public String offeredSecret(final Path directory, final Path home, final String id) {
+        if (read().get("offered") instanceof Map<?, ?> offered
+                && offered.get("secrets") instanceof Map<?, ?> secrets
+                && secrets.get(id) instanceof String secret
+                && !secret.isBlank()
+                && objects(offered, "offers").stream()
+                        .anyMatch(
+                                one ->
+                                        id.equals(text(one, "id"))
+                                                && !Boolean.TRUE.equals(one.get("typed")))) {
+            return secret;
+        }
+        throw new OfferGone(id);
+    }
+
+    private List<Map<?, ?>> objects(final Map<?, ?> from, final String name) {
+        if (from.get(name) == null) {
+            return List.of();
+        }
+        if (!(from.get(name) instanceof List<?> listed)) {
+            throw unreadable("offered holds no " + name + " list");
+        }
+        final List<Map<?, ?>> objects = new java.util.ArrayList<>();
+        for (final Object each : listed) {
+            if (!(each instanceof Map<?, ?> one)) {
+                throw unreadable("an entry of " + name + " is no object");
+            }
+            objects.add(one);
+        }
+        return objects;
+    }
+
+    private static int number(final Map<?, ?> one, final String name) {
+        return one.get(name) instanceof Number value ? value.intValue() : 0;
+    }
+
+    private static Offer.Origin origin(final Map<?, ?> one) {
+        return Offer.Origin.valueOf(text(one, "origin"));
+    }
+
+    private static String text(final Map<?, ?> one, final String name) {
+        return one.get(name) instanceof String value ? value : "";
     }
 
     private Map<?, ?> read() {

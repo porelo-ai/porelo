@@ -1569,9 +1569,7 @@ public final class TaskControl {
         if (missing == null
                 || !"builds".equals(missing.purpose())
                 || command.isEmpty()
-                || context.readableCredentials()
-                        .filter(entries -> entries.containsKey(missing.credential()))
-                        .isEmpty()) {
+                || !BuildsNeed.answered(context, missing, command.contains("--credential"))) {
             return recorded;
         }
         final List<TaskHelpers.Helper> helpers = new ArrayList<>(recorded.helpers());

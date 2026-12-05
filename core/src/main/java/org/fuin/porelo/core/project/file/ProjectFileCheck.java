@@ -213,6 +213,12 @@ public final class ProjectFileCheck {
         if (file.builds() != null) {
             builds(file.builds(), securityClass);
         }
+        if (file.git() != null) {
+            serviceAt(file.git(), "git");
+        }
+        if (file.reviews() != null) {
+            serviceAt(file.reviews(), "reviews");
+        }
         parameters(file.parameters());
         if (file.branch() != null) {
             branch(file.branch(), "branch");
@@ -278,7 +284,8 @@ public final class ProjectFileCheck {
                         path + ".name",
                         "'"
                                 + path
-                                + ".name' is letters, digits, '_' and '-', at most 64 of them, not '"
+                                + ".name' is letters, digits, '_' and '-', at most 64 of them, not"
+                                + " '"
                                 + shown(name)
                                 + "': a dot would split the key that names it in an adapter's"
                                 + " block");
@@ -302,8 +309,9 @@ public final class ProjectFileCheck {
                             path + ".credential",
                             "'"
                                     + path
-                                    + ".credential' names no vault entry: lower-case letters,"
-                                    + " digits, '_' and '-', or two such names joined by '/', not '"
+                                    + ".credential' names no credential id: a lower-case letter,"
+                                    + " then lower-case letters, digits and '-', at most 63 of"
+                                    + " them, not '"
                                     + shown(credential)
                                     + "'");
                 }
@@ -635,9 +643,9 @@ public final class ProjectFileCheck {
                                                 + where
                                                 + "' is set by Porelo"
                                                 + (fixed == null
-                                                        ? " for each task; remove the line, and give"
-                                                                + " a value the repository needs a"
-                                                                + " name of its own"
+                                                        ? " for each task; remove the line, and"
+                                                                + " give a value the repository needs"
+                                                                + " a name of its own"
                                                         : " to "
                                                                 + fixed
                                                                 + " in every task; whoever commits"
@@ -1008,6 +1016,48 @@ public final class ProjectFileCheck {
         }
     }
 
+    private void serviceAt(final ServiceAt at, final String section) {
+        if (at.comments() != null
+                && (!"reviews".equals(section)
+                        || !java.util.Set.of("trusted", "extended").contains(at.comments()))) {
+            fault(section + ".comments", "reviews.comments must be trusted or extended");
+        }
+        final String adapter = at.adapter();
+        if (adapter == null || !adapter.matches("[a-z][a-z0-9-]{0,62}")) {
+            fault(
+                    section + ".adapter",
+                    "'"
+                            + section
+                            + ".adapter' must name an adapter, as 'porelo forge list' shows it, not"
+                            + " '"
+                            + shown(Objects.requireNonNullElse(adapter, ""))
+                            + "'");
+        }
+        final String address = at.address();
+        if (address == null
+                || !org.fuin.porelo.core.project.ServiceInstance.isInstanceAddress(address)) {
+            fault(
+                    section + ".address",
+                    "'"
+                            + section
+                            + ".address' must be the instance's https://host[:port]/ address, or"
+                            + " http:// on this machine's loopback, ending in '/', not '"
+                            + shown(Objects.requireNonNullElse(address, ""))
+                            + "'");
+        }
+        final String credential = at.credential();
+        if (credential != null && !credential.matches("[a-z][a-z0-9-]{0,62}")) {
+            fault(
+                    section + ".credential",
+                    "'"
+                            + section
+                            + ".credential' names a credential by its id, as 'porelo credentials list' shows it, in"
+                            + " the form [a-z][a-z0-9-]{0,62}, not '"
+                            + shown(credential)
+                            + "'");
+        }
+    }
+
     private void builds(final Builds builds, final @Nullable SecurityClass securityClass) {
         if (securityClass != null && securityClass != SecurityClass.ONLINE) {
             fault(
@@ -1016,20 +1066,7 @@ public final class ProjectFileCheck {
                             + " until a person approves the work at the gate, and offline has no"
                             + " build");
         }
-        final String forge = builds.forge();
-        if (forge == null || !forge.matches("[a-z][a-z0-9-]{0,62}")) {
-            fault(
-                    "builds.forge",
-                    "'builds.forge' must name a build reader, such as the one its package"
-                            + " installs, not '"
-                            + shown(Objects.requireNonNullElse(forge, ""))
-                            + "'");
-        }
-        if (builds.credential() == null || builds.credential().isBlank()) {
-            fault(
-                    "builds.credential",
-                    "'builds.credential' must name the vault entry that reads the builds");
-        }
+        serviceAt(new ServiceAt(builds.adapter(), builds.address(), builds.credential()), "builds");
         word(builds.logs(), List.of("failure", "all"), "builds.logs");
         final String api = builds.api();
         if (api != null && !api.isEmpty() && !permittedApi(api)) {
@@ -1039,6 +1076,12 @@ public final class ProjectFileCheck {
                             + " loopback (127.0.0.1, ::1, localhost), not '"
                             + shown(api)
                             + "'");
+        } else if (api != null && builds.address() != null) {
+            final String elsewhere =
+                    org.fuin.porelo.core.project.Builds.apiElsewhere(builds.address(), api);
+            if (elsewhere != null) {
+                fault("builds.api", elsewhere);
+            }
         }
     }
 

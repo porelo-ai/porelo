@@ -34,7 +34,7 @@ class HeadlessCommandTest {
     private static Agent agent(String yaml) {
         final AgentDefinition definition =
                 AgentDefinitionReader.read(new StringReader(yaml), "t.yaml");
-        return () -> definition;
+        return TestAgent.of(definition);
     }
 
     @Test

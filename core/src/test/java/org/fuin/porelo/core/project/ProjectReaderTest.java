@@ -114,13 +114,13 @@ class ProjectReaderTest {
                                 read(
                                         MINIMAL
                                                 + """
-                git:
+                mirror:
                   upstream_url: "https://example.com/x.git"
                 """))
                 .as("an unknown section is refused at its line")
                 .isInstanceOf(ProjectException.class)
                 .hasMessageContaining(":" + (MINIMAL.lines().count() + 1) + ":")
-                .hasMessageContaining("'git' is not a setting this Porelo knows");
+                .hasMessageContaining("'mirror' is not a setting this Porelo knows");
     }
 
     @Test
@@ -723,14 +723,36 @@ class ProjectReaderTest {
     }
 
     @Test
-    void aFileThatSaysNothingRequiresAReviewAndNamesNoCentralSource() {
+    void aFileThatSaysNothingMakesReviewOptionalAndNamesNoCentralSource() {
         final Project read = reviewed("", "");
 
-        assertThat(read.review()).isEqualTo("required");
-        assertThat(read.repositories().getFirst().review()).isEqualTo("required");
+        assertThat(read.review())
+                .as("a person may merge without a second account")
+                .isEqualTo("optional");
+        assertThat(read.repositories().getFirst().review())
+                .as("repositories inherit the optional default")
+                .isEqualTo("optional");
         assertThat(read.repositories().getFirst().central())
                 .as("its old name 'upstream' names no central, so a host places it as before")
                 .isNull();
+    }
+
+    // Harm: a programmatically built project must not require a second account either.
+    @Test
+    void aProjectConstructedWithoutReviewAlsoMakesItOptional() {
+        final Project project =
+                new Project("demo", "", SecurityClass.GUARDED, "ubuntu:24.04", null);
+        assertThat(project.review())
+                .as("the model and file have the same default")
+                .isEqualTo("optional");
+    }
+
+    @Test
+    void aRepositoryConstructedWithoutReviewAlsoMakesItOptional() {
+        final Repository repository = new Repository("first", null);
+        assertThat(repository.review())
+                .as("an omitted review needs no second account")
+                .isEqualTo("optional");
     }
 
     @Test
@@ -877,7 +899,7 @@ class ProjectReaderTest {
               - ecosystem: maven
                 name: corp
                 url: "https://nexus.corp.example/repository/maven-releases/"
-                credential: repository/corp-nexus
+                credential: corp-nexus
             """;
 
     @Test
@@ -886,13 +908,13 @@ class ProjectReaderTest {
         final Project project = read(WITH_PRIVATE_REPOSITORY);
 
         assertThat(project.toolRepositories())
-                .as("its prefix and the vault entry the broker adds; the task never reaches it")
+                .as("its prefix and the credential that settles which one reads it")
                 .containsExactly(
                         new ToolRepository(
                                 "maven",
                                 "corp",
                                 "https://nexus.corp.example/repository/maven-releases/",
-                                "repository/corp-nexus"));
+                                "corp-nexus"));
         assertThat(read(WITH_TOOL_REPOSITORY).toolRepositories().getFirst().credential())
                 .as("an entry without one is as before")
                 .isNull();
@@ -929,10 +951,15 @@ class ProjectReaderTest {
                                 "maven-releases/\"", "maven-releases/#top\""),
                         "with no query and no fragment"),
                 org.junit.jupiter.params.provider.Arguments.of(
-                        "a credential that is no vault entry's name",
+                        "a credential that is no credential id",
                         WITH_PRIVATE_REPOSITORY.replace(
-                                "credential: repository/corp-nexus", "credential: \"Corp Nexus\""),
-                        "'tool_repositories[1].credential' names no vault entry"),
+                                "credential: corp-nexus", "credential: \"Corp Nexus\""),
+                        "'tool_repositories[1].credential' names no credential id"),
+                org.junit.jupiter.params.provider.Arguments.of(
+                        "a vault entry's name, which a credential id is not",
+                        WITH_PRIVATE_REPOSITORY.replace(
+                                "credential: corp-nexus", "credential: repository/corp-nexus"),
+                        "'tool_repositories[1].credential' names no credential id"),
                 org.junit.jupiter.params.provider.Arguments.of(
                         "a path that walks out of itself",
                         WITH_PRIVATE_REPOSITORY.replace(

@@ -199,7 +199,7 @@ public final class RunIntake implements ReviewerComments {
         }
         final Run run = found.get();
         // A hold is bound to its place by name; one no longer found could never be released there.
-        final Optional<ReviewPlace> place = places.named(run.place());
+        final Optional<ReviewPlace> place = places.named(run.place(), task, run.push().project());
         if (place.isEmpty()) {
             throw new ProfileRefused(PLACE_UNREACHABLE);
         }

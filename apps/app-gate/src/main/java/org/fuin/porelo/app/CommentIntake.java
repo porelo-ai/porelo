@@ -306,10 +306,7 @@ public final class CommentIntake {
                     journals,
                     RecordedTaskWrites.of(
                             context,
-                            MachineTaskRights.of(
-                                    context,
-                                    ForgeInstanceFile.of(context),
-                                    RecordedTaskRights.Forwarded.NONE)));
+                            MachineTaskRights.of(context, RecordedTaskRights.Forwarded.NONE)));
         }
     }
 

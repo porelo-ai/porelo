@@ -187,6 +187,29 @@ class ForgeStubTest {
     }
 
     @Test
+    void aSignInIsSaidByTheInstanceAndKeepsWhatTheAnswersHold() {
+        final String withAccount =
+                ForgeStub.answersWithAccount("", "test-token-value", "porelo-author");
+
+        final String answers =
+                ForgeStub.answersWithSignIn(
+                        withAccount,
+                        "https://forge.example/",
+                        "http://127.0.0.1:1/device",
+                        "http://127.0.0.1:1/token");
+
+        final Map<?, ?> read = (Map<?, ?>) Json.parse(answers);
+        final Map<?, ?> grant =
+                (Map<?, ?>) ((Map<?, ?>) read.get("signIn")).get("https://forge.example/");
+        assertThat(grant.get("kind")).as("a device grant").isEqualTo("device");
+        assertThat(grant.get("tokenUrl")).isEqualTo("http://127.0.0.1:1/token");
+        assertThat(grant.containsKey("clientId"))
+                .as("the client is the one the person's settings name")
+                .isFalse();
+        assertThat(read.get("accounts")).as("what the answers held stays").isNotNull();
+    }
+
+    @Test
     void aPageAddedToAPullRequestJoinsItsLastPage() {
         final String once = ForgeStub.answersWithPage("", URL, page("1"));
         final String twice = ForgeStub.answersWithPage(once, URL, page("2"));

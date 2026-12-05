@@ -74,6 +74,8 @@ final class Sections {
                         "mail",
                         "credentials",
                         "builds",
+                        "git",
+                        "reviews",
                         "parameters",
                         "branch",
                         "base_branch",
@@ -123,7 +125,9 @@ final class Sections {
         keys.put("mail", List.of("peers", "rules", "outgoing_filter", "transports"));
         keys.put("mail.peers.<name>", List.of("address", "trust", "per_day", "mode"));
         keys.put("mail.rules", List.of("project", "room", "others"));
-        keys.put("builds", List.of("forge", "credential", "api", "logs"));
+        keys.put("builds", List.of("adapter", "address", "api", "logs", "credential"));
+        keys.put("git", List.of("adapter", "address"));
+        keys.put("reviews", List.of("adapter", "address", "credential", "comments"));
         keys.put(
                 "parameters.<name>",
                 List.of("description", "values", "pattern", "default", "required", "env"));
@@ -163,6 +167,9 @@ final class Sections {
     String refusal(final String section, final String key, final String where) {
         if ("image".equals(section) && RENAMED.containsKey(key)) {
             return "'" + where + "' is not a setting; write '" + RENAMED.get(key) + "' instead";
+        }
+        if ("builds".equals(section) && "forge".equals(key)) {
+            return "'builds.forge' is now 'builds.adapter' and 'builds.address'";
         }
         if (repositoryFile) {
             return TOP.equals(section)

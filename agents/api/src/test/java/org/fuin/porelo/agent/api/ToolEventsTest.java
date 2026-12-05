@@ -20,7 +20,7 @@ class ToolEventsTest {
 
     /** A stand-in adapter: {@code run <id> <command>}, {@code bg <id> <job> <command>}, ... */
     private static final Agent STUB =
-            new Agent() {
+            new TestAgent() {
                 @Override
                 public AgentDefinition definition() {
                     throw new UnsupportedOperationException();
@@ -156,7 +156,7 @@ class ToolEventsTest {
             throws Exception {
 
         final Agent plain =
-                new Agent() {
+                new TestAgent() {
                     @Override
                     public AgentDefinition definition() {
                         throw new UnsupportedOperationException();
@@ -289,7 +289,7 @@ class ToolEventsTest {
         assertThat(ToolEvent.of(underIt.asMap())).isEqualTo(underIt);
 
         final Agent nesting =
-                new Agent() {
+                new TestAgent() {
                     @Override
                     public AgentDefinition definition() {
                         throw new UnsupportedOperationException();

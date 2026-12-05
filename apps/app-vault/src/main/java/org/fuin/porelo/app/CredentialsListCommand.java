@@ -2,7 +2,6 @@ package org.fuin.porelo.app;
 
 import java.io.PrintWriter;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.Callable;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
@@ -37,32 +36,37 @@ public class CredentialsListCommand implements Callable<Integer>, PoreloFactory.
      * @return Exit code.
      */
     Integer render(final PoreloContext context, final PrintWriter out) {
-        final List<Map<String, Object>> rows = new CredentialDeclarations(context).asMaps();
-        if (rows.isEmpty()) {
+        final List<org.fuin.porelo.core.credential.Credential> records =
+                context.credentialRegistry().all();
+        if (records.isEmpty()) {
             out.println(
-                    "Nothing is declared. A git URL still finds a vault entry named after its"
-                            + " host - 'porelo credentials check <url>' says what one would use.");
+                    "Nothing is declared. A use finds its credential only through a record;"
+                            + " 'porelo credentials declare' stores one.");
             out.flush();
             return 0;
         }
-        final int width =
-                rows.stream()
-                        .mapToInt(row -> String.valueOf(row.get("match")).length())
-                        .max()
-                        .orElse(0);
-        for (final Map<String, Object> row : rows) {
-            out.printf(
-                    "%-" + width + "s  %-8s  %-11s  %s%n",
-                    row.get("match"),
-                    row.get("kind"),
-                    row.get("source"),
-                    (Boolean.TRUE.equals(row.get("present"))
-                            ? row.get("id")
-                            : row.get("id") + "  (its value is not there)"));
-            if (!Boolean.TRUE.equals(row.get("protected"))) {
+        final CredentialDeclarations declarations = new CredentialDeclarations(context);
+        for (final org.fuin.porelo.core.credential.Credential record : records) {
+            out.println(
+                    record.id()
+                            + "  "
+                            + CredentialLine.of(record)
+                            + "  "
+                            + CredentialLine.confirmation(record)
+                            + "  "
+                            + record.holder().kind().toLowerCase(java.util.Locale.ROOT)
+                            + (record.holder().identity() == null
+                                    ? ""
+                                    : ":" + record.holder().identity())
+                            + "  "
+                            + record.source().name().toLowerCase(java.util.Locale.ROOT)
+                            + (declarations.holdsValue(record)
+                                    ? ""
+                                    : "  (its value is not there)"));
+            if (!record.protectedHere()) {
                 // Said every time, because it is the difference between a secret this machine can
                 // shut away and one it merely knows where to find.
-                out.printf("%-" + width + "s  this machine does not protect it%n", "");
+                out.println("    this machine does not protect it");
             }
         }
         out.flush();

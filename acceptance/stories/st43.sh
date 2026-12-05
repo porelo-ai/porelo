@@ -5,8 +5,10 @@
 # What it does, against the porelo installed in this account:
 #   1. stands up a Maven repository on this machine that demands Basic auth over TLS and serves one jar,
 #      with a test authority of its own added to the account's ca-certificates.pem (no root needed);
-#   2. stores the repository's credential with 'porelo vault put --type basic', in a vault of the run's own;
-#   3. declares the repository in a project's tool_repositories with that credential;
+#   2. declares the repository's credential with 'porelo credentials declare' at the packages instance of
+#      the repository's manager (basic, the user as its account, the password alone on standard input), in a
+#      vault of the run's own;
+#   3. declares the repository in a project's tool_repositories, naming that credential's id;
 #   4. starts a task; reads the settings the Maven adapter wrote and the broker's address;
 #   5. fetches the jar with curl and builds a Maven project against it, both inside the task;
 #   6. searches the task's environment, processes, files and mounts, and its helpers on the host,
@@ -127,7 +129,7 @@ umask 077
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/st43.XXXXXX") || exit 70
 RUN_ID=$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')
 PROJECT="st43-$RUN_ID"
-ENTRY="repository/st43-$RUN_ID"
+CRED_ID="st43-$RUN_ID"
 PROJECTS_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/porelo/projects"
 AUTHORITIES="${XDG_CONFIG_HOME:-$HOME/.config}/porelo/ca-certificates.pem"
 AUTHORITIES_KEPT=""
@@ -207,7 +209,8 @@ cleanup() {
         fi
     fi
     if [ "$VAULT_MADE" = yes ]; then
-        porelo vault remove "$ENTRY" --without-revoking >/dev/null 2>&1
+        porelo credentials forget "$CRED_ID" >/dev/null 2>&1
+        porelo vault remove "credential/$CRED_ID" --without-revoking >/dev/null 2>&1
         porelo vault lock >/dev/null 2>&1
         read_ "the run's vault emptied, locked and removed"
     fi
@@ -396,7 +399,7 @@ point 0 "" "the stand-in's authority is added without root"
 
 # ---------------------------------------------------------------- the credential and the project
 
-step "Make a vault of this run's own and store the repository's credential with 'porelo vault put'"
+step "Make a vault of this run's own and declare the repository's credential with 'porelo credentials declare'"
 export PORELO_VAULT="$WORK/vault/vault.bin"
 mkdir "$WORK/vault"
 passphrase=$(od -An -N18 -tx1 /dev/urandom | tr -d ' \n')
@@ -407,15 +410,19 @@ VAULT_MADE=yes
     printf '%s' 'sk-porelo-story-not-a-real-key' | porelo vault put anthropic --type api-key
 } >"$WORK/vault.out" 2>&1
 unset passphrase
-porelo vault put "$ENTRY" --type basic <"$WORK/credential" >>"$WORK/vault.out" 2>&1
+# The record is at the manager's address with no path, so it answers every repository below it; the user is
+# its account and the password alone is the secret, read from standard input.
+printf '%s' "$CRED_PASS" | porelo credentials declare --id "$CRED_ID" \
+    --instance "packages@https://127.0.0.1:${PORT:-0}/" --holder PERSON --kind basic --account "$CRED_USER" \
+    >>"$WORK/vault.out" 2>&1
 code=$?
-porelo vault list >>"$WORK/vault.out" 2>&1
+porelo credentials list >>"$WORK/vault.out" 2>&1
 redact <"$WORK/vault.out"
-read_ "vault put exit $code; $(count <"$WORK/vault.out") line(s) of what the vault said carry the credential"
-point "$([ "$code" = 0 ] && porelo vault list 2>/dev/null | grep -q -F -- "$ENTRY" && echo 0 || echo 1)" "" \
-    "the credential is stored in the vault as $ENTRY, of type basic"
+read_ "credentials declare exit $code; $(count <"$WORK/vault.out") line(s) of what Porelo said carry the credential"
+point "$([ "$code" = 0 ] && porelo credentials list 2>/dev/null | grep -q -F -- "$CRED_ID" && echo 0 || echo 1)" "" \
+    "the credential is recorded as $CRED_ID at the manager's address, of kind basic"
 point "$([ "$(count <"$WORK/vault.out")" = 0 ] && echo 0 || echo 1)" "" \
-    "storing and listing the credential never prints it"
+    "declaring and listing the credential never prints it"
 
 if [ -n "$MAVEN_DEB" ]; then
     step "Install the Maven adapter from $MAVEN_DEB unless the machine has one"
@@ -464,11 +471,11 @@ tool_repositories:
   - ecosystem: $ECOSYSTEM
     name: corp
     url: \"$PREFIX\"
-    credential: $ENTRY"; then
+    credential: $CRED_ID"; then
     redact <"$HOME/$PROJECT/project.yml"
-    point 0 "" "the project declares the repository by name, URL and vault entry, and holds no credential"
+    point 0 "" "the project declares the repository by name, URL and credential id, and holds no credential"
 else
-    point 1 "" "the project declares the repository by name, URL and vault entry, and holds no credential"
+    point 1 "" "the project declares the repository by name, URL and credential id, and holds no credential"
     finish
 fi
 
@@ -622,8 +629,8 @@ read_ "$hits file(s) in the task's state directory on the host, its helpers' log
 point "$([ "$hits" = 0 ] && echo 0 || echo 1)" "" "no credential in the task's state directory or its logs"
 
 step "Read that the credential stayed in the vault"
-porelo vault list >"$WORK/list.out" 2>&1
+porelo credentials list >"$WORK/list.out" 2>&1
 redact <"$WORK/list.out"
-point "$(grep -q -F -- "$ENTRY" "$WORK/list.out" && echo 0 || echo 1)" "" "the credential stays in the vault"
+point "$(grep -q -F -- "$CRED_ID" "$WORK/list.out" && echo 0 || echo 1)" "" "the credential stays recorded, its secret in the vault"
 
 finish

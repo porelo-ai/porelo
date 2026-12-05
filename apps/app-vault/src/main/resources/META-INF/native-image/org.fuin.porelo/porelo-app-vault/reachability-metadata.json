@@ -143,34 +143,43 @@
       "type": "org.fuin.porelo.app.CredentialsDeclareCommand",
       "fields": [
         {
-          "name": "agent"
+          "name": "account"
         },
         {
-          "name": "agentKey"
+          "name": "expires"
         },
         {
-          "name": "file"
+          "name": "fromFile"
+        },
+        {
+          "name": "holder"
+        },
+        {
+          "name": "id"
+        },
+        {
+          "name": "instance"
+        },
+        {
+          "name": "json"
         },
         {
           "name": "kind"
         },
         {
-          "name": "match"
+          "name": "location"
         },
         {
-          "name": "purpose"
+          "name": "parameters"
+        },
+        {
+          "name": "service"
+        },
+        {
+          "name": "source"
         },
         {
           "name": "spec"
-        },
-        {
-          "name": "user"
-        },
-        {
-          "name": "variable"
-        },
-        {
-          "name": "vaultEntry"
         }
       ],
       "methods": [
@@ -184,7 +193,7 @@
       "type": "org.fuin.porelo.app.CredentialsForgetCommand",
       "fields": [
         {
-          "name": "match"
+          "name": "id"
         },
         {
           "name": "spec"
@@ -214,6 +223,29 @@
     {
       "type": "org.fuin.porelo.app.CredentialsListCommand",
       "fields": [
+        {
+          "name": "spec"
+        }
+      ],
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.CredentialsSignInCommand",
+      "fields": [
+        {
+          "name": "account"
+        },
+        {
+          "name": "id"
+        },
+        {
+          "name": "instance"
+        },
         {
           "name": "spec"
         }
@@ -660,10 +692,10 @@
       "type": "org.fuin.porelo.app.VaultAgentCommand",
       "fields": [
         {
-          "name": "ephemeral"
+          "name": "address"
         },
         {
-          "name": "keyName"
+          "name": "ephemeral"
         },
         {
           "name": "passphraseCommand"

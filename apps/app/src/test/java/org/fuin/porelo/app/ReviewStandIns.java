@@ -27,6 +27,57 @@ import org.jspecify.annotations.Nullable;
 /** Small stand-ins of the review's interfaces, for the intake and the commands. */
 final class ReviewStandIns {
 
+    static final String FETCH_TOKEN = "PORELO_TEST_FETCH_TOKEN";
+
+    static org.fuin.porelo.gate.GitCredentials git(final String token) {
+        return url ->
+                new org.fuin.porelo.gate.GitCredentials.Lease() {
+                    @Override
+                    public java.util.List<String> arguments() {
+                        return java.util.List.of(
+                                "-c",
+                                "credential."
+                                        + url.substring(0, url.indexOf('/', url.indexOf("://") + 3))
+                                        + ".helper=!'"
+                                        + PoreloBinary.path().replace("'", "'\\''")
+                                        + "' vault credential --env "
+                                        + FETCH_TOKEN);
+                    }
+
+                    @Override
+                    public java.util.Map<String, String> environment() {
+                        return java.util.Map.of(FETCH_TOKEN, token);
+                    }
+
+                    @Override
+                    public void close() {}
+                };
+    }
+
+    static org.fuin.porelo.gate.review.ReviewNeed need(
+            final String id, final String url, final String function) {
+        final java.net.URI address = java.net.URI.create(url);
+        return org.fuin.porelo.gate.review.ReviewNeed.at(
+                new org.fuin.porelo.core.project.ServiceInstance(
+                        "stub-forge", NeedCredentials.origin(address), id),
+                address,
+                function,
+                null);
+    }
+
+    /**
+     * What a stand-in lends for a need: its function and its instance, so a test sees which
+     * function of which instance was lent, never one name for every need.
+     */
+    static String id(final org.fuin.porelo.gate.review.ReviewNeed need) {
+        return id(need.need().function(), need.need().instance().address());
+    }
+
+    /** What a stand-in lends for a function at an instance's address. */
+    static String id(final String function, final String address) {
+        return function + "@" + address;
+    }
+
     private ReviewStandIns() {}
 
     static final Push SHOP =

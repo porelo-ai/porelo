@@ -68,47 +68,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.ForgeAddCommand",
-      "fields": [
-        {
-          "name": "adapter"
-        },
-        {
-          "name": "host"
-        },
-        {
-          "name": "spec"
-        }
-      ],
-      "methods": [
-        {
-          "name": "<init>",
-          "parameterTypes": []
-        }
-      ]
-    },
-    {
       "type": "org.fuin.porelo.app.ForgeCommand",
-      "methods": [
-        {
-          "name": "<init>",
-          "parameterTypes": []
-        }
-      ]
-    },
-    {
-      "type": "org.fuin.porelo.app.ForgeCommentsCommand",
-      "fields": [
-        {
-          "name": "host"
-        },
-        {
-          "name": "reading"
-        },
-        {
-          "name": "spec"
-        }
-      ],
       "methods": [
         {
           "name": "<init>",

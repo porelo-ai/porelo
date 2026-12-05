@@ -8,8 +8,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
-import java.util.Locale;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import org.fuin.porelo.build.api.BuildReaderException;
@@ -21,7 +19,7 @@ import org.fuin.porelo.gate.review.ForgeCredential;
 import org.fuin.porelo.gate.review.ForgeInstance;
 import org.fuin.porelo.gate.review.PlaceUnreadable;
 import org.fuin.porelo.gate.review.PullRequestRef;
-import org.fuin.porelo.vault.VaultEntry;
+import org.fuin.porelo.gate.review.ReviewNeed;
 import org.fuin.porelo.wire.Directories;
 
 /**
@@ -38,7 +36,7 @@ public final class OwnPullRequests {
      * Constructor.
      *
      * @param adapter Asks a forge's adapter for the pull request open from a branch.
-     * @param credentials Lends a vault entry's token for one call.
+     * @param credentials Lends the token answering a review need for one call.
      */
     public OwnPullRequests(final Adapter adapter, final Credentials credentials) {
         this.adapter = Objects.requireNonNull(adapter, "adapter");
@@ -67,6 +65,8 @@ public final class OwnPullRequests {
          * Asks for the open pull request from a branch; none is opened.
          *
          * @param name The adapter's name, as the forge's entry names it.
+         * @param api The address of the instance the credential was answered for, which the adapter
+         *     derives its API from; never empty, so the token reaches no other host.
          * @param credential The forge's read credential, lent for this call.
          * @param upstream The repository, as the project file names it.
          * @param branch The branch.
@@ -74,7 +74,7 @@ public final class OwnPullRequests {
          * @throws PlaceUnreadable When the adapter or the forge does not answer.
          */
         Optional<String> pullRequestOf(
-                String name, ForgeCredential credential, String upstream, String branch)
+                String name, String api, ForgeCredential credential, String upstream, String branch)
                 throws PlaceUnreadable;
 
         /**
@@ -84,7 +84,7 @@ public final class OwnPullRequests {
          * @return Them.
          */
         static Adapter of(final PoreloContext context) {
-            return (name, credential, upstream, branch) -> {
+            return (name, api, credential, upstream, branch) -> {
                 final Path executable;
                 try {
                     executable =
@@ -107,7 +107,7 @@ public final class OwnPullRequests {
                                 context.limits())) {
                     return Optional.ofNullable(
                             reader.pullRequestOf(
-                                    new ForgeAccess("", credential.token()), upstream, branch));
+                                    new ForgeAccess(api, credential.token()), upstream, branch));
                 } catch (ForgeReviewRefused ex) {
                     throw ex.reason() == ForgeReviewRefused.Reason.CREDENTIAL_REFUSED
                             ? new PlaceUnreadable(
@@ -164,7 +164,7 @@ public final class OwnPullRequests {
     }
 
     /**
-     * Lends a vault entry's token for one call.
+     * Lends the token answering a review need for one call.
      *
      * <p>A stand-in answers a fixed credential.
      */
@@ -172,13 +172,13 @@ public final class OwnPullRequests {
     public interface Credentials {
 
         /**
-         * Lends the token an entry holds.
+         * Lends the token answering the need.
          *
-         * @param entry The entry's name.
+         * @param need The complete review need and project credential choice.
          * @return The credential, to be used for one call and dropped.
          * @throws PlaceUnreadable When the vault is shut or does not hold it.
          */
-        ForgeCredential lend(String entry) throws PlaceUnreadable;
+        ForgeCredential lend(ReviewNeed need) throws PlaceUnreadable;
 
         /**
          * Returns this machine's vault.
@@ -187,19 +187,13 @@ public final class OwnPullRequests {
          * @return It.
          */
         static Credentials of(final PoreloContext context) {
-            return entry -> {
-                final Optional<Map<String, VaultEntry>> held = context.readableCredentials();
-                final VaultEntry found = held.map(all -> all.get(entry)).orElse(null);
-                if (found == null || found.value().isBlank()) {
-                    throw new PlaceUnreadable(
-                            PlaceUnreadable.Reason.MISSING_FORGE_TOKEN,
-                            held.isEmpty()
-                                    ? "the vault is shut, so '" + entry + "' cannot be read"
-                                    : "the vault holds no '" + entry + "'");
-                }
-                return new ForgeCredential(entry, found.value());
-            };
+            return need -> MachineTaskRights.lend(context, need);
         }
+    }
+
+    /** The repository's path at the exact web origin of its reviews instance. */
+    private static URI repositoryAddress(final ForgeInstance forge, final String upstream) {
+        return NeedCredentials.reviewAddress(upstream, forge.service());
     }
 
     /** No pull request is open from the branch. */
@@ -243,13 +237,18 @@ public final class OwnPullRequests {
     public PullRequestRef of(final ForgeInstance forge, final String upstream, final String branch)
             throws PlaceUnreadable, NoneOpen {
         final String name = forge.adapter();
-        if (name == null) {
-            throw new PlaceUnreadable(
-                    PlaceUnreadable.Reason.FORGE_ADAPTER_MISSING,
-                    "this machine's entry of " + forge.host() + " names no adapter it reads");
-        }
-        final ForgeCredential credential = credentials.lend(forge.credential());
-        final Optional<String> url = adapter.pullRequestOf(name, credential, upstream, branch);
+        final URI repository = repositoryAddress(forge, upstream);
+        final ForgeCredential credential = credentials.lend(forge.need(repository, "read", null));
+        final URI git =
+                URI.create(
+                        upstream.contains("://")
+                                ? upstream
+                                : "ssh://" + upstream.replaceFirst(":", "/"));
+        final String path = git.getRawPath();
+        final String target =
+                forge.service().address() + (path == null ? "" : path.replaceFirst("^/", ""));
+        final Optional<String> url =
+                adapter.pullRequestOf(name, forge.service().address(), credential, target, branch);
         if (url.isEmpty()) {
             throw new NoneOpen(branch);
         }
@@ -261,10 +260,19 @@ public final class OwnPullRequests {
                     PlaceUnreadable.Reason.UNREACHABLE,
                     "the forge adapter " + name + " answered no pull request's address");
         }
-        if (!ref.forge().toLowerCase(Locale.ROOT).equals(forge.host())) {
+        if (!NeedCredentials.origin(ref.url()).equalsIgnoreCase(forge.service().address())) {
             throw new PlaceUnreadable(
                     PlaceUnreadable.Reason.UNREACHABLE,
                     "the forge adapter " + name + " answered a pull request at another forge");
+        }
+        if (!RunPlaceCheck.within(repository.toString(), ref)) {
+            // Another repository at the same instance is another's: its pull request is no
+            // answer, whatever the adapter says, and no need for it is stated.
+            throw new PlaceUnreadable(
+                    PlaceUnreadable.Reason.UNREACHABLE,
+                    "the forge adapter "
+                            + name
+                            + " answered a pull request at another repository than the project's");
         }
         return ref;
     }

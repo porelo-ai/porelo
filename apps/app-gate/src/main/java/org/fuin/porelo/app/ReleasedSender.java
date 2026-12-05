@@ -10,6 +10,7 @@ import org.fuin.porelo.gate.review.HeldState;
 import org.fuin.porelo.gate.review.PlaceUnreadable;
 import org.fuin.porelo.gate.review.Releaser;
 import org.fuin.porelo.gate.review.ReviewHolds;
+import org.fuin.porelo.gate.review.ReviewNeed;
 import org.fuin.porelo.gate.review.ReviewPlace;
 import org.fuin.porelo.gate.review.ReviewPlaces;
 import org.fuin.porelo.gate.review.TaskRights;
@@ -59,13 +60,14 @@ public final class ReleasedSender {
     public interface Credentials {
 
         /**
-         * Lends the credential of an entry.
+         * Lends the credential answering a need.
          *
-         * @param entry The entry's name, as {@link TaskRights#postingEntry} gives it.
+         * @param need The service, operation, instance, holder and account, with the project
+         *     choice.
          * @return The credential, to be used for one write and dropped.
          * @throws PlaceUnreadable As {@code MissingForgeToken} when the vault holds no such entry.
          */
-        ForgeCredential lend(String entry) throws PlaceUnreadable;
+        ForgeCredential lend(ReviewNeed need) throws PlaceUnreadable;
     }
 
     private final ReviewHolds holds;
@@ -79,6 +81,8 @@ public final class ReleasedSender {
     private final Clock clock;
 
     private final HoldingRule rule;
+
+    private final java.util.function.Function<String, String> projects;
 
     /**
      * Constructor with what a pass reads and writes.
@@ -96,7 +100,9 @@ public final class ReleasedSender {
             final TaskRights role,
             final Credentials credentials,
             final Clock clock,
-            final HoldingRule.Classes classes) {
+            final HoldingRule.Classes classes,
+            final java.util.function.Function<String, String> projects) {
+        this.projects = Objects.requireNonNull(projects, "projects");
         this.holds = Objects.requireNonNull(holds, "holds");
         this.places = Objects.requireNonNull(places, "places");
         this.role = Objects.requireNonNull(role, "role");
@@ -152,7 +158,8 @@ public final class ReleasedSender {
     private boolean send(final Held held) {
         final ReviewPlace place;
         try {
-            final Optional<ReviewPlace> found = places.named(held.place());
+            final Optional<ReviewPlace> found =
+                    places.named(held.place(), held.task(), projects.apply(held.task()));
             if (found.isEmpty()) {
                 holds.mark(
                         held.task(),
@@ -271,13 +278,25 @@ public final class ReleasedSender {
             return WaitingPushPlace.NO_ACCOUNT;
         }
         try {
-            return credentials.lend(role.postingEntry(held.task(), place));
+            final String function =
+                    switch (held.item()) {
+                        case org.fuin.porelo.gate.review.ReviewComment comment -> "thread-open";
+                        case org.fuin.porelo.gate.review.ThreadResolve resolve -> "thread-resolve";
+                        case org.fuin.porelo.gate.review.ForgeReply reply -> "comment";
+                        case org.fuin.porelo.gate.review.ReviewReply reply -> "comment";
+                    };
+            return credentials.lend(role.postingNeed(held.task(), place, function, null));
         } catch (PlaceUnreadable ex) {
             throw new IllegalStateException(
                     "was not sent and stays due: "
                             + ex.getClass().getSimpleName()
                             + " "
-                            + ex.reason().wireName());
+                            + ex.reason().wireName()
+                            + (ex.getCause()
+                                            instanceof
+                                            org.fuin.porelo.core.credential.CredentialRefusal
+                                    ? ": " + ex.getMessage()
+                                    : ""));
         } catch (RuntimeException ex) {
             throw new IllegalStateException(
                     "was not sent and stays due: " + ex.getClass().getSimpleName());

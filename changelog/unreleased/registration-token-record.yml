@@ -1,0 +1,2 @@
+title: A homeserver's registration token and an invitation's token from talk join --into-vault are credential records at the homeserver, found by what the use needs, and two registration tokens for one homeserver are refused when stored
+type: changed

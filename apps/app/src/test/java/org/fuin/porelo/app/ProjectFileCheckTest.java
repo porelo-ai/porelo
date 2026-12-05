@@ -59,10 +59,10 @@ class ProjectFileCheckTest {
                 .contains("belongs under 'project:'");
         // A key a later Porelo may know is refused too, at its line: ignored, it would be no
         // setting at all while the file looked applied.
-        assertThat(ProjectFileCheck.check(context(), HEAD + "gate:\n  on: true\n").refused())
+        assertThat(ProjectFileCheck.check(context(), HEAD + "telemetry:\n  on: true\n").refused())
                 .singleElement()
                 .asString()
-                .contains("project.yml:6:", "'gate' is not a setting this Porelo knows");
+                .contains("project.yml:6:", "'telemetry' is not a setting this Porelo knows");
     }
 
     @Test
@@ -100,7 +100,9 @@ class ProjectFileCheckTest {
         adapter(context(runner), "room");
         runner.answering(
                         "room " + TransportTestRunner.HANDED + " describe",
-                        "{\"scheme\":\"room\",\"lifecycle\":[\"setup\",\"settings\"]}")
+                        "{"
+                                + TransportFixture.SERVICES
+                                + "\"scheme\":\"room\",\"lifecycle\":[\"setup\",\"settings\"]}")
                 .answering(
                         "room " + TransportTestRunner.HANDED + " settings",
                         "{\"refused\":[\"'tls_verify' is on or off, not 'maybe'\"],"
@@ -132,7 +134,7 @@ class ProjectFileCheckTest {
         adapter(context(runner), "room");
         runner.answering(
                 "room " + TransportTestRunner.HANDED + " describe",
-                "{\"scheme\":\"room\",\"lifecycle\":[\"setup\"]}");
+                "{" + TransportFixture.SERVICES + "\"scheme\":\"room\",\"lifecycle\":[\"setup\"]}");
 
         final ProjectFileCheck.Result result =
                 ProjectFileCheck.check(

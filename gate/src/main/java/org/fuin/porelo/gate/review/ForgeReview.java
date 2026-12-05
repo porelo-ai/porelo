@@ -34,10 +34,13 @@ public interface ForgeReview {
      *
      * @param ref The pull request.
      * @param document The submission.
+     * @param opens Whether it opens a new thread or answers one: the adapter is asked for the one
+     *     function that names, and one that does not serve it is never sent the post.
      * @param credential The write credential of the account it is written as, lent for this call.
      * @return What became of it.
      */
-    WriteOutcome post(PullRequestRef ref, byte[] document, ForgeCredential credential);
+    WriteOutcome post(
+            PullRequestRef ref, byte[] document, boolean opens, ForgeCredential credential);
 
     /**
      * Marks one thread of the pull request resolved, once, as the account the credential stands

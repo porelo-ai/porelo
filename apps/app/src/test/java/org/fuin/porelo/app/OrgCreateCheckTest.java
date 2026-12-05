@@ -414,7 +414,10 @@ class OrgCreateCheckTest {
     void noTokenNamesHowToDeclareOne() {
         token = new TokenAccount(TokenState.NONE, null);
 
-        says("token", "missing", "porelo credentials declare https://github.com");
+        says(
+                "token",
+                "missing",
+                "porelo credentials declare --id ID --instance git@https://github.com/");
     }
 
     @Test

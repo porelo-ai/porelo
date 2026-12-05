@@ -43,6 +43,9 @@ public final class VaultNames {
      */
     public static final String HOST_IDENTITY_PREFIX = "host-identity/";
 
+    /** Where a credential record keeps its bound secret. */
+    public static final String CREDENTIAL_PREFIX = "credential/";
+
     private VaultNames() {}
 
     /**
@@ -53,7 +56,8 @@ public final class VaultNames {
      *     host's identity.
      */
     public static boolean reserved(String name) {
-        return name.startsWith(TASK_PREFIX)
+        return name.startsWith(CREDENTIAL_PREFIX)
+                || name.startsWith(TASK_PREFIX)
                 || name.startsWith(GRANT_PREFIX)
                 || name.startsWith(CLIENT_SECRET_PREFIX)
                 || name.startsWith(REGISTRATION_PREFIX)

@@ -5,7 +5,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.core.credential.Credential;
-import org.fuin.porelo.core.credential.CredentialRegistry;
 import org.fuin.porelo.core.process.Command;
 
 /** One identity's push trial and the explanation shared by terminal and daemon. */
@@ -14,7 +13,7 @@ public final class PushCredentialHelp {
 
     /** Describes a remote refusal using known classifications, never raw server output. */
     public static String failure(PoreloContext context, String url, String diagnostic) {
-        return failure(context, url, diagnostic, context.credentialRegistry().forUrl("git", url));
+        return failure(context, url, diagnostic, new NeedCredentials(context).git(url, "push"));
     }
 
     /** Explains the credential actually offered, including an unsaved trial identity. */
@@ -30,7 +29,7 @@ public final class PushCredentialHelp {
                                 + " "
                                 + (declared.source() == Credential.Source.AGENT
                                         ? fingerprint(context, declared)
-                                        : declared.id()
+                                        : declared.valueAt()
                                                 + " ("
                                                 + fingerprint(context, declared)
                                                 + ")");
@@ -77,8 +76,8 @@ public final class PushCredentialHelp {
                                 args.getLast()));
                 command.addAll(
                         credential.source() == Credential.Source.AGENT
-                                ? List.of("--agent", "--key", credential.id())
-                                : List.of("--file", credential.id()));
+                                ? List.of("--agent", "--key", credential.valueAt())
+                                : List.of("--file", credential.valueAt()));
             }
         }
         final String diagnostic = failed == null ? "" : failed.standardError();
@@ -105,7 +104,7 @@ public final class PushCredentialHelp {
                         "source",
                         credential == null ? "" : credential.source().name(),
                         "id",
-                        credential == null ? "" : credential.id(),
+                        credential == null ? "" : credential.valueAt(),
                         "fingerprint",
                         credential == null ? "" : fingerprint(context, credential),
                         "forge",
@@ -158,7 +157,7 @@ public final class PushCredentialHelp {
                         "source",
                         declared == null ? "" : declared.source().name(),
                         "id",
-                        declared == null ? "" : declared.id(),
+                        declared == null ? "" : declared.valueAt(),
                         "fingerprint",
                         "",
                         "forge",
@@ -176,13 +175,13 @@ public final class PushCredentialHelp {
 
     private static String fingerprint(PoreloContext context, Credential credential) {
         if (credential.source() == Credential.Source.AGENT) {
-            return credential.id().startsWith("SHA256:")
-                    ? credential.id()
-                    : AgentPublicKeys.fingerprint(credential.id());
+            return credential.valueAt().startsWith("SHA256:")
+                    ? credential.valueAt()
+                    : AgentPublicKeys.fingerprint(credential.valueAt());
         }
         if (credential.source() == Credential.Source.FILE) {
             try {
-                final Path publicHalf = Path.of(credential.id() + ".pub");
+                final Path publicHalf = Path.of(credential.valueAt() + ".pub");
                 if (java.nio.file.Files.isReadable(publicHalf)) {
                     return AgentPublicKeys.fingerprint(java.nio.file.Files.readString(publicHalf));
                 }
@@ -191,7 +190,7 @@ public final class PushCredentialHelp {
             }
         }
         if (credential.source() == Credential.Source.VAULT) {
-            final var held = context.readableCredentials().orElseGet(Map::of).get(credential.id());
+            final var held = new NeedCredentials(context).secretOf(credential);
             if (held != null) {
                 try {
                     return AgentPublicKeys.fingerprint(
@@ -224,12 +223,18 @@ public final class PushCredentialHelp {
         final String selected = agent ? AgentPublicKeys.select(context, key) : key;
         final Credential offered =
                 new Credential(
-                        selected,
-                        Credential.Kind.SSH_KEY,
-                        CredentialRegistry.normalise(url),
+                        "push-trial",
+                        Credential.Instance.at("git", url),
                         null,
-                        "git",
-                        agent ? Credential.Source.AGENT : Credential.Source.FILE);
+                        new Credential.Holder("PERSON", null),
+                        null,
+                        "ssh-key",
+                        Map.of(),
+                        Map.of(),
+                        agent ? Credential.Source.AGENT : Credential.Source.FILE,
+                        selected,
+                        null,
+                        false);
         CredentialDeclarations.checkPossible(offered);
         try (FollowCredential lease =
                 FollowCredential.open(context, url, "push-trial", "git", offered)) {

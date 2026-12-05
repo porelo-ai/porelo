@@ -135,6 +135,17 @@ public class VaultImportCommand implements Callable<Integer>, PoreloFactory.Cont
                         + result.source());
         VaultEntryUse.report(context, result.name(), result.type(), out, err);
         out.flush();
+        // An import is a copy: nothing renews it, which only the agent's own sign-in does.
+        final String notRenewed =
+                ProviderCredentials.notRenewed(
+                        result.type(),
+                        agentName != null && AgentLogin.signsInHere(context, agentName)
+                                ? agentName
+                                : null);
+        if (!notRenewed.isEmpty()) {
+            err.println("porelo: " + notRenewed);
+            err.flush();
+        }
         if (!result.detail().isEmpty()) {
             err.println("porelo: " + result.detail());
             err.flush();

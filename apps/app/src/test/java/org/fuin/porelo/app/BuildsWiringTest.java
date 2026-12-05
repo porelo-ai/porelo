@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.project.Builds;
 import org.fuin.porelo.core.project.ProjectReader;
 import org.fuin.porelo.testing.FakeCommandRunner;
@@ -22,7 +23,7 @@ class BuildsWiringTest {
     @TempDir Path dir;
 
     @ParameterizedTest
-    @ValueSource(strings = {"host-builds", "forge.person"})
+    @ValueSource(strings = {"host-builds", "forge-person"})
     void aTaskKeepsTheMissingCredentialAndItsRestartRemedy(String credential) throws Exception {
         // A running task needs a typed restart remedy even after the vault entry has been stored.
         final PoreloContext context = context();
@@ -49,36 +50,85 @@ class BuildsWiringTest {
                         project.repository("demo"),
                         "porelo-demo-fix",
                         "porelo/fix",
-                        new Builds("host-forge", credential, "", Builds.FAILURE),
+                        new Builds(
+                                "host-forge",
+                                "https://forge.example/",
+                                "",
+                                Builds.FAILURE,
+                                credential),
                         new PrintWriter(new StringWriter()),
                         new PrintWriter(error));
 
         final Map<String, Object> task =
                 new TaskInventory(context, null).tasks().getFirst().asMap();
-        assertThat(task.get("buildsCredential"))
-                .isEqualTo(
+        @SuppressWarnings("unchecked")
+        final Map<String, Object> missing = (Map<String, Object>) task.get("buildsCredential");
+        assertThat(missing)
+                .containsEntry("for", "builds")
+                .containsEntry("credential", credential)
+                .containsEntry("forge", "host-forge")
+                .containsEntry("afterStore", "restart")
+                .containsEntry(
+                        "need",
                         Map.of(
-                                "for",
-                                "builds",
-                                "credential",
-                                credential,
-                                "forge",
-                                "host-forge",
-                                "storeCommand",
-                                List.of("porelo", "host", "forge-token"),
-                                "afterStore",
-                                "restart"));
+                                "instance",
+                                Map.of(
+                                        "adapter",
+                                        "host-forge",
+                                        "address",
+                                        "https://forge.example/"),
+                                "service",
+                                "build",
+                                "function",
+                                "read-status",
+                                "holder",
+                                Map.of("kind", "PERSON")));
+        assertThat(strings(missing.get("storeCommand")))
+                .as("what to run names the credential and its instance, and is no 'vault put'")
+                .startsWith("porelo", "credentials", "declare", "--id", credential)
+                .contains("--instance", "host-forge@https://forge.example/")
+                .doesNotContain("put");
         assertThat(task.get("buildProblem"))
                 .isEqualTo(error.toString().strip().substring("porelo: ".length()));
+        assertThat(task.get("buildProblem").toString())
+                .contains("build: read-status", "host-forge@https://forge.example/", "person");
+        store(context, credential, "fixture-forge-token");
+        assertThat(new TaskInventory(context, null).tasks().getFirst().asMap())
+                .as("storing the credential does not start a reader for an already running task")
+                .containsEntry("buildsCredential", task.get("buildsCredential"));
+    }
+
+    private static List<String> strings(final Object list) {
+        return ((List<?>) list).stream().map(String::valueOf).toList();
+    }
+
+    private static final Credential.Holder PERSON = NeedCredentials.PERSON;
+
+    /** Declares the person's token at the fixture's instance, and stores its value. */
+    private static void store(final PoreloContext context, final String id, final String value) {
+        final Credential record =
+                new Credential(
+                        id,
+                        new Credential.Instance("host-forge", "https://forge.example/", null),
+                        null,
+                        PERSON,
+                        null,
+                        "token",
+                        Map.of(),
+                        Map.of(),
+                        Credential.Source.VAULT,
+                        null,
+                        null,
+                        false);
+        try {
+            new CredentialDeclarations(context).recordOnly(record);
+        } catch (java.io.IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
         context.vault()
                 .write(
-                        Map.of(
-                                credential,
-                                org.fuin.porelo.vault.VaultEntry.of("fixture-forge-token")),
+                        Map.of(record.vaultName(), CredentialSecrets.bind(record, value)),
                         "test passphrase".toCharArray());
-        assertThat(new TaskInventory(context, null).tasks().getFirst().asMap())
-                .as("storing the entry does not start a reader for an already running task")
-                .containsEntry("buildsCredential", task.get("buildsCredential"));
     }
 
     @Test
@@ -125,7 +175,12 @@ class BuildsWiringTest {
                             project.repository("demo"),
                             "porelo-demo-fix",
                             "porelo/fix",
-                            new Builds("host-forge", "host-builds", "", Builds.ALL),
+                            new Builds(
+                                    "host-forge",
+                                    "https://forge.example/",
+                                    "",
+                                    Builds.ALL,
+                                    "host-builds"),
                             new PrintWriter(new StringWriter()),
                             new PrintWriter(new StringWriter()));
             assertThat(called).as("the missing token starts no reader").doesNotExist();
@@ -144,12 +199,7 @@ class BuildsWiringTest {
             assertThat(called)
                     .as("a restart before storing the token still starts no reader")
                     .doesNotExist();
-            context.vault()
-                    .write(
-                            Map.of(
-                                    "host-builds",
-                                    org.fuin.porelo.vault.VaultEntry.of("fixture-forge-token")),
-                            "test passphrase".toCharArray());
+            store(context, "host-builds", "fixture-forge-token");
             assertThat(context.openerAsking(false, new PrintWriter(System.err))).isPresent();
 
             new TaskControl(context).resume("porelo-demo-fix");
@@ -196,12 +246,7 @@ class BuildsWiringTest {
                 """);
         final var project = ProjectReader.read(projectFile);
         if (onHost) {
-            context.vault()
-                    .write(
-                            Map.of(
-                                    "host-builds",
-                                    org.fuin.porelo.vault.VaultEntry.of("fixture-forge-token")),
-                            "test passphrase".toCharArray());
+            store(context, "host-builds", "fixture-forge-token");
             assertThat(context.openerAsking(false, new PrintWriter(System.err))).isPresent();
         }
         try {
@@ -217,7 +262,12 @@ class BuildsWiringTest {
                             "porelo-demo-fix",
                             "porelo/fix",
                             onHost
-                                    ? new Builds("host-forge", "host-builds", "", Builds.FAILURE)
+                                    ? new Builds(
+                                            "host-forge",
+                                            "https://forge.example/",
+                                            "",
+                                            Builds.FAILURE,
+                                            "host-builds")
                                     : null,
                             new PrintWriter(new StringWriter()),
                             new PrintWriter(new StringWriter()));
@@ -246,7 +296,8 @@ class BuildsWiringTest {
                                 image:
                                   from: ubuntu:24.04
                                 builds:
-                                  forge: no-such-forge
+                                  adapter: no-such-forge
+                                  address: https://forge.example/
                                   credential: forge-read
                                 """));
         final StringWriter error = new StringWriter();

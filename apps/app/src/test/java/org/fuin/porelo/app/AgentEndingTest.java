@@ -294,7 +294,7 @@ class AgentEndingTest {
                                 line -> {
                                     if (line.equals("garbled")) {
                                         throw new org.fuin.porelo.wire.varlink.VarlinkException(
-                                                "org.fuin.porelo.Agent1.Failed",
+                                                "org.fuin.porelo.Agent7.Failed",
                                                 java.util.Map.of());
                                     }
                                     return end;

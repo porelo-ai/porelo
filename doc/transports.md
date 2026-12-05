@@ -20,13 +20,64 @@ four time factors of the account that starts it, or of the host when `porelo-hos
 [time limits](limits.md) defines the line. A transport refuses a line it cannot read with exit code 64 before anything
 is done.
 
+### Describe
+
+`describe` reads nothing and prints one JSON object. Its common members are the answer of
+`org.fuin.porelo.Adapter1.Describe`: `adapter`, `services`, and optional `git`. A transport names one service,
+`transport`, using contract `Transport` at version `1`. It runs as an executable with the verbs below; there is no
+transport kit or varlink service to implement.
+
+```json
+{
+  "adapter": "example",
+  "services": [
+    {
+      "name": "transport",
+      "contract": "Transport",
+      "version": 1,
+      "functions": ["send", "poll", "receipt", "read", "setup", "enroll", "retire", "join", "part", "members", "clear", "settings", "admit", "dismiss"],
+      "credentialKinds": ["token"]
+    }
+  ],
+  "scheme": "example",
+  "poll": true,
+  "confirms": "read",
+  "max_bytes": 1048576,
+  "credentials": [],
+  "hosts": [],
+  "attests": [],
+  "lifecycle": ["setup", "enroll", "retire", "join", "part", "members", "clear", "settings", "admit", "dismiss"],
+  "takes": ["login"],
+  "secrets": "input"
+}
+```
+
+- **`adapter`** is the program's name, the suffix of `porelo-message-transport-<name>`.
+- **`send` is mandatory.** Optional functions are `poll`, `receipt`, `read`, `setup`, `enroll`, `retire`, `join`,
+  `part`, `members`, `clear`, `settings`, `admit` and `dismiss`, each naming the verb it supports. `describe` is the
+  common handshake, not a function of `Transport`.
+- **`credentialKinds` names the kinds of credential the transport takes, and at least one.** A description with none
+  is refused; a credential of a kind it does not name is never lent to it.
+- **`functions` is explicit.** It lists every supported function, mandatory and optional. A function left out is
+  never called; the feature that needs it names the missing function and the program.
+- **`credentialKinds`** lists the kinds of credentials the service takes. Credential names and how each reaches a
+  verb are still given by `credentials` and `secrets` below; listing a kind grants no credential.
+- **The service version is exact.** An unknown contract or version is refused as `AdapterVersionUnknown`, a missing
+  mandatory function as `AdapterLacksFunction`, and an unknown function as `AdapterFunctionUnknown`. Each refusal
+  names the program. A description naming no service is refused and grants nothing: no polling, attestations or
+  credential lending.
+- **Transport-specific members stay beside the common members.** `poll`, `confirms` and `lifecycle` agree with the
+  functions listed: `poll: true` requires `poll`; `confirms: "receipt"` requires `receipt`; `confirms: "read"`
+  requires `receipt` and `read`; and every lifecycle verb is a function. Delivery options such as `shown` and
+  `mention` remain the fields described below.
+
 ### Delivery verbs
 
-- **`describe`** reads nothing and prints one JSON object: `scheme`; `poll`; `confirms` (`handover`, `receipt`
+- **`describe`** prints the common description above and `scheme`; `poll`; `confirms` (`handover`, `receipt`
   or `read`); `max_bytes`; `credentials` (for example `[{"name":"PORELO_MATRIX_ACCESS_TOKEN","as":"env"}]`);
   `hosts`; `attests`; and, if it keeps a conversation, `lifecycle` (the verbs below it offers) and `takes`
   (`["login"]` to be told the person's login); and `"secrets": "input"` when it takes its secrets on its
-  standard input (below). A transport whose description cannot be read is not polled and attests nothing.
+  standard input (below). A transport whose description cannot be read is not polled and attests nothing. `porelo doctor` lists each installed transport in its `transports` check with its services as the describe names them (service, contract, version and functions), and names one whose description the reader refuses, with the refusal.
 
 - **`send <file> <sig> --to <rest>`** hands one message over. `<rest>` is the peer's address after its first
   colon, never a path Porelo invented. It prints its receipt as one JSON object, `{"reference": "..."}`.
@@ -110,17 +161,20 @@ Porelo keeps no list of them:
 
     "credentials": [{"name": "PORELO_MATRIX_REGISTRATION_TOKEN", "as": "env", "lent": ["setup", "enroll"]}]
 
-On such a verb Porelo looks in the person's vault under the name lower-cased, less `PORELO_`, with `_` as `-`:
-`matrix-registration-token`, with `.<server>` after it, the host of `mail.transports.<scheme>.homeserver`, or `http:`,
-the host and the port when it is plain `http` on this machine's loopback, as
-`matrix-registration-token.http:127.0.0.1:8008`. Only that
-entry is lent, never a plain one: a project's file names the homeserver, so a plain entry would go to whatever server
-it chose.
+On `setup` or `enroll` - no other verb is lent a registration token, whatever `lent` lists - the transport states a need and Porelo lends what answers it: the person's registration token, a
+credential at the instance of the server, `mail.transports.<scheme>.homeserver`, whose address is `https://<host>/`
+or, for plain `http` on this machine's loopback, `http://<host>:<port>/`, of the transport as adapter, service `chat`,
+function `register`, the person as holder and kind `token`. Only a credential that answers that need is lent, never
+another entry or another function: a project's file names the homeserver, so any other credential would go to
+whatever server it chose. The person stores it with `porelo credentials declare` and the token on standard input,
+and `porelo project show` names the instance in `matrix_registration_instance`; a second registration token for the
+same server is refused when it is stored. Porelo reads the record without the vault, and the vault only for its
+secret.
 
 What it finds goes into that verb's `secrets` under `name`, and is not kept: a value the verb prints back
-under `secrets` or `account` is dropped, and it stays where the person put it with `porelo vault put`.
+under `secrets` or `account` is dropped, and it stays where the person put it.
 
-- **Only a plain `https` homeserver or plain `http` on loopback names a server:** an address with a user part, a
+- **Only a plain `https` homeserver or plain `http` on loopback names an instance:** an address with a user part, a
   query, a fragment or a backslash, or one over `http` anywhere else, lends nothing, since a client could read it as
   another host, and plain `http` crosses the wire in the clear.
 
@@ -128,19 +182,19 @@ under `secrets` or `account` is dropped, and it stays where the person put it wi
   is where the transport registers without a token, and it drops one it is lent. `localhost` itself is no gate.
 
 - **Loopback is `127.0.0.0/8` in dotted decimal, `localhost` or `[::1]`**, each spelled the one way: `http://127.1`,
-  `[0:0:0:0:0:0:0:1]` or an octet with a leading zero lends nothing. Its name keeps the port, `80` when the address
-  names none, since another port on loopback is another listener, and begins with `http:`, so it is never the name of an
-  `https` server on the same host: a token stored for `https://127.0.0.1` does not reach `http://127.0.0.1:8008`, nor
+  `[0:0:0:0:0:0:0:1]` or an octet with a leading zero lends nothing. Its instance keeps the port, `80` when the address
+  names none, since another port on loopback is another listener, and is `http://`, so it is never the instance of an
+  `https` server on the same host: a token stored for `https://127.0.0.1/` does not reach `http://127.0.0.1:8008/`, nor
   the other way round. Loopback proves nothing about who listens: store one only for a port your own homeserver holds.
 
-- **An `https` name leaves out the port:** two homeservers on one host share an entry, so they are lent the same token.
+- **An `https` instance leaves out the port:** two homeservers on one host share a record, so they are lent the same token.
 
 - **Nothing found:** `secrets` goes without it, and the transport refuses as it would have (78).
 
-- **A shut or unreadable vault:** 77, and the transport is not run.
+- **A shut or unreadable vault, or two credentials answering the need equally:** 77, and the transport is not run.
 
 - **An entry with no `lent`, or one that is not a list of strings, lends nothing**; nor does a name other than a
-  variable's (`[A-Z][A-Z0-9_]*`), or one whose entry does not begin with the transport's scheme and `-`, so a transport
+  variable's (`[A-Z][A-Z0-9_]*`), or one that, after `PORELO_`, does not begin with the transport's scheme and `_` (in any case), so a transport
   cannot borrow the person's other credentials by naming them.
 
 - **Only a transport that says `"secrets": "input"` is lent anything**: in its environment, another process of the
@@ -153,7 +207,7 @@ under `secrets` or `account` is dropped, and it stays where the person put it wi
 | `setup --project P` | before the first task of the project starts, and whenever its secrets are missing | the account's secrets | `secrets` (the project's), `account` (the account's), `conversation`, `reaches`, and on a shared server `login`, `address`, `room`, `admitted` |
 | `enroll --project P --task T` | when a task starts, before its container exists; `T` is `porelo-<P>-<task>`, the task's own name, whatever its container is called, and `retire` gets the same | account and project secrets | `secrets` (the task's), `address` |
 | `retire --project P --task T` | when the task is removed; and when it is stopped with `task stop` or the daemon's `Stop`, on a transport whose kept task secrets name a non-empty `PORELO_MATRIX_LOGIN` (a central homeserver, where the next start's `enroll` brings the account back), never in a bulk stop; on such a transport also by `porelod` for a task whose container ended without a stop (it exited, crashed, or the machine was off), at the daemon's start, once a minute and when the vault opens, while no start of it is unfinished | account, project and task secrets | `{}` |
-| `join --project P --person N [--reset] [--token] [--display NAME]` | on `porelo talk join` | account and project secrets | `login` (for an interface, answered once), `shown` (for the command line); with `--token`, `secrets` holding the person's access token as its one entry and no password anywhere, which `talk join --into-vault` keeps, and `login.room`, the room's id, which it prints; `--display` is the name the room shows, checked by the transport |
+| `join --project P --person N [--reset] [--token] [--display NAME]` | on `porelo talk join` | account and project secrets | `login` (for an interface, answered once), `shown` (for the command line); with `--token`, `secrets` holding the person's access token as its one entry and no password anywhere, which `talk join --into-vault` keeps as a credential at the project's homeserver, and `login.room`, the room's id, which it prints; `--display` is the name the room shows, checked by the transport |
 | `part --project P --person N` | on `porelo talk remove`; `N`, as `join`'s, is always a login, `[a-z][a-z0-9-]{0,31}` | account and project secrets | `{"removed":"<account>"}`, `{"kept":"<account>","why":"<words>"}`, or `{}` when nothing remains |
 | `members --project P` | on the daemon's `RoomMembers` | account and project secrets on stdin; requires `"secrets": "input"` | `{"room":"<room>","members":[{"id":"<account>","shown":"<name>","state":"join\|invite","kind":"task\|person\|helper\|other","task":"<container>"}]}`; `task` only for a task; `members: []` with no room before setup |
 | `clear [--project P]` | when a project is cleared from the machine, with `--project`; when the account's vault is cleared, without | the account's secrets, and the project's with `--project` | `removed` |

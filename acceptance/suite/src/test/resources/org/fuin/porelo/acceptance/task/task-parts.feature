@@ -1,7 +1,7 @@
 @slow
 Feature: What a task holds is what its start names, through its own endpoint, at its gate and in its messages
 
-    A start names the parts of a task: its workspace, the project's services, the account it writes as and its
+    A start names the parts of a task: its workspace, the project's services and its
     rights. The rights decide what the task's own MCP endpoint carries beyond reading, which waiting push it reads,
     and whether it pushes; a task started through an endpoint holds at most what its parent holds; a task that reads
     another task's work sends nothing but to its review. Each task here runs the stub agent; what it does through its
@@ -28,6 +28,12 @@ Feature: What a task holds is what its start names, through its own endpoint, at
             """
         And a daemon of this scenario's own
         And the scenario's vault is open to its daemon
+        # A task name's reports outlive its task, numbered on: an earlier run's file would start this one's at 2.
+        When a script runs:
+            """
+            rm -f -- "${XDG_STATE_HOME:-$HOME/.local/state}/porelo/work/porelo-parted_reporter.reports"
+            """
+        Then it exits zero
         When a task called "reporter" is started in "parted" through the daemon for the stub agent with the rights "report" and left running
         Then the daemon lists the task "reporter" of "parted" with these parts:
             | workspace | own    |
@@ -82,7 +88,6 @@ Feature: What a task holds is what its start names, through its own endpoint, at
             | workspace       | own    |
             | rights          | reply  |
             | projectServices | true   |
-            | writeAs         | author |
         When the task "starter" calls "Start" on its own endpoint with:
             """
             {"project": "parted", "repository": "parted", "task": "wider", "agent": "stub",
@@ -141,8 +146,8 @@ Feature: What a task holds is what its start names, through its own endpoint, at
         And its output does not contain "acceptance: the change of bystander"
 
     # The task row in List and Watch always carries the same four members, each written out (a start naming none as
-    # the default set). A start naming no part gets own work, the project's services, push, reply and the account
-    # author. readOnly, allRepositories and noGate stay as the choice of the workspace.
+    # the default set). A start naming no part gets own work, the project's services, push and reply.
+    # readOnly, allRepositories and noGate stay as the choice of the workspace.
     Scenario: a start naming no part shows the default set, and one without a gate shows no workspace and no right
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
@@ -154,7 +159,6 @@ Feature: What a task holds is what its start names, through its own endpoint, at
             | workspace       | own         |
             | rights          | push, reply |
             | projectServices | true        |
-            | writeAs         | author      |
             | readLanded      | []          |
         When a task called "ungated" is started in "partless" for the stub agent with the options "--no-gate" and left running
         Then the daemon lists the task "ungated" of "partless" with these parts:

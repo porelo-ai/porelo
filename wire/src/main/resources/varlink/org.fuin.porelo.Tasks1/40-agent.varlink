@@ -13,6 +13,8 @@ type Agent (
   version: string,
   # Where the binary was found.
   from: string,
+  # The services its describe names, each with its contract, version and functions.
+  services: []AdapterServiceDescribed,
   # What the agent finds of itself on this machine, asked each time Agents is called, and presence
   # only: SIGNED_IN, NOT_SIGNED_IN or CANNOT_SAY, which an agent built before it can be asked
   # answers and is never not signed in.
@@ -269,16 +271,32 @@ method Ecosystems(
   placing: ?[]EcosystemPlacing
 )
 
+# One service of an installed program, as its describe names it.
+type AdapterServiceDescribed (
+  # The service's name: agent, build-tool or transport.
+  name: string,
+  # The contract it follows.
+  contract: string,
+  # The contract's version.
+  version: int,
+  # The functions it serves, in the contract's spelling.
+  functions: []string,
+  # The kinds of credential it takes.
+  credentialKinds: []string
+)
+
 # An installed ecosystem adapter, as its executable describes itself.
 type Ecosystem (
   # Its executable's file name, which is the ecosystem it serves.
   name: string,
   # Where it is installed.
   executable: string,
-  # Its own release, as it says it. Absent when it is refused or says none.
-  version: ?string,
-  # The version of org.fuin.porelo.Ecosystem1 it speaks. Absent when it is refused.
-  protocolVersion: ?int,
+  # What it calls itself in its describe, which names the ecosystem it serves. Absent when it is refused.
+  adapter: ?string,
+  # The services its describe names, each with its contract, version and functions. Absent when it is refused.
+  services: ?[]AdapterServiceDescribed,
+  # Where it hosts git, when it does. Absent otherwise.
+  git: ?object,
   # Why it cannot be used, in words. Absent when it can.
   refusal: ?string
 )
@@ -300,7 +318,7 @@ type EcosystemPlacing (
   note: string
 )
 
-# One value an adapter recognized, as org.fuin.porelo.Ecosystem1's Finding has it.
+# One value an adapter recognized, as org.fuin.porelo.Ecosystem4's Finding has it.
 type EcosystemFinding (
   # TOOLS or RULES.
   part: string,

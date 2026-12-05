@@ -2,8 +2,6 @@ package org.fuin.porelo.build.api;
 
 import java.io.PrintStream;
 import java.nio.file.Path;
-import java.util.LinkedHashMap;
-import java.util.Map;
 
 /**
  * The whole main method of a build reader: {@code describe} prints what it is, {@code serve
@@ -56,23 +54,24 @@ public final class BuildMain {
                             given.withLimits(leading.factors()),
                             "withLimits returns what to serve");
         } catch (RuntimeException ex) {
-            err.println(given.forge() + ": " + ex.getMessage());
+            err.println(given.describe().adapter() + ": " + ex.getMessage());
             return 70;
         }
         final String mode = arguments.length > first ? arguments[first] : "describe";
         try {
             switch (mode) {
                 case "describe" -> {
-                    final Map<String, Object> answer = new LinkedHashMap<>();
-                    answer.put("protocolVersion", Integer.valueOf(BuildProtocol.VERSION));
-                    answer.put("forge", reader.forge());
-                    out.println(org.fuin.porelo.wire.Json.write(answer));
+                    out.println(
+                            org.fuin.porelo.wire.Json.write(
+                                    reader.describe().checked(ForgeContracts.KNOWN).asMap()));
                     return 0;
                 }
                 case "serve" -> {
                     if (arguments.length < first + 2) {
                         err.println(
-                                "usage: " + reader.forge() + " [--limits <line>] serve <socket>");
+                                "usage: "
+                                        + reader.describe().adapter()
+                                        + " [--limits <line>] serve <socket>");
                         return 2;
                     }
                     try (BuildServer server =
@@ -91,7 +90,7 @@ public final class BuildMain {
                 }
             }
         } catch (RuntimeException ex) {
-            err.println(reader.forge() + ": " + ex.getMessage());
+            err.println(reader.describe().adapter() + ": " + ex.getMessage());
             return 70;
         }
     }

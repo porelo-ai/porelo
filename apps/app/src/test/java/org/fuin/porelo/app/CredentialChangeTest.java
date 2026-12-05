@@ -115,9 +115,8 @@ class CredentialChangeTest {
     }
 
     @Test
-    void anEntryUnderTheAgentsNameIsBorrowedWhenItsProviderIsNamedToo() {
-        // The provider's credential falls back to the agent's name when only that is stored.
-        openVault(Map.of("example", VaultEntry.of(VALUE)));
+    void anEntryUnderTheProvidersNameIsBorrowedByATaskServedByIt() {
+        openVault(Map.of("anthropic", VaultEntry.of(VALUE)));
         final CredentialChange change =
                 new CredentialChange(
                         context,
@@ -133,14 +132,172 @@ class CredentialChangeTest {
 
         final CredentialChange.Refused refused =
                 catchThrowableOfType(
-                        CredentialChange.Refused.class, () -> change.remove("example"));
+                        CredentialChange.Refused.class, () -> change.remove("anthropic"));
 
         assertThat(refused)
                 .as("a remove of what a running task borrows is refused")
                 .isNotNull()
                 .extracting(CredentialChange.Refused::reason)
                 .isEqualTo(CredentialChange.Reason.BORROWED);
-        assertThat(context.vault().read(PASSPHRASE)).as("the entry stays").containsKey("example");
+        assertThat(context.vault().read(PASSPHRASE)).as("the entry stays").containsKey("anthropic");
+    }
+
+    private void grant(final String refresh, final String access, final java.time.Duration ends) {
+        PoreloContext.forgetAsked();
+        context = GrantedProvider.open(dir, "http://127.0.0.1:9", true);
+        assertThat(
+                        VaultAuthorizing.of(context)
+                                .keepGranted(
+                                        GrantedProvider.NAME,
+                                        new org.fuin.porelo.supervisor.DeviceGrant.Outcome(
+                                                "granted", refresh, access, ends))
+                                .kept())
+                .isTrue();
+    }
+
+    @Test
+    void aProvidersRemoveForgetsItsRecordsAlthoughAPlainEntryIsUnderItsName() {
+        // Harm: with a plain entry under the name, only that entry went and the records stayed
+        // lent.
+        context = GrantedProvider.open(dir, "http://127.0.0.1:9", false);
+        context.vault()
+                .update(
+                        context.opener().orElseThrow(),
+                        entries -> {
+                            entries.put(GrantedProvider.NAME, VaultEntry.of(VALUE));
+                            return entries;
+                        });
+        try {
+            new ProviderCredentials(context)
+                    .store(
+                            GrantedProvider.provider(context),
+                            ProviderCredentials.Signed.of(
+                                    ProviderCredentials.API_KEY,
+                                    "key-marker",
+                                    null,
+                                    null,
+                                    Map.of(),
+                                    null),
+                            context.opener().orElseThrow());
+        } catch (java.io.IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
+        assertThat(GrantedProvider.records(context)).hasSize(1);
+
+        new CredentialChange(context, List::of).remove(GrantedProvider.NAME);
+
+        assertThat(GrantedProvider.records(context)).as("the records are forgotten").isEmpty();
+        assertThat(context.vault().read(PASSPHRASE))
+                .as("the plain entry and the secrets they bound are gone")
+                .isEmpty();
+    }
+
+    @Test
+    void aProvidersRemoveOfWhatIsNotThereIsRefused() {
+        context = GrantedProvider.open(dir, "http://127.0.0.1:9", false);
+
+        assertThat(
+                        catchThrowableOfType(
+                                        CredentialChange.Refused.class,
+                                        () ->
+                                                new CredentialChange(context, List::of)
+                                                        .remove(GrantedProvider.NAME))
+                                .reason())
+                .isEqualTo(CredentialChange.Reason.NO_SUCH_CREDENTIAL);
+    }
+
+    @Test
+    void aProvidersRenewableGrantIsRefusedSinceItsServiceIsToldFirst() {
+        grant("rt-marker", "at-marker", java.time.Duration.ofHours(1));
+
+        final CredentialChange.Refused refused =
+                catchThrowableOfType(
+                        CredentialChange.Refused.class,
+                        () -> new CredentialChange(context, List::of).remove(GrantedProvider.NAME));
+
+        assertThat(refused.reason()).isEqualTo(CredentialChange.Reason.GRANTED);
+        assertThat(refused.getMessage()).doesNotContain("rt-marker", "at-marker");
+        assertThat(GrantedProvider.records(context)).as("the record stays").hasSize(1);
+        assertThat(context.vault().read(PASSPHRASE))
+                .as("the client and the secret stay")
+                .hasSize(2);
+    }
+
+    @Test
+    void aProvidersGrantThatNeverEndsIsRefusedSinceNothingHereCanRevokeIt() {
+        grant(null, "at-marker", null);
+
+        final CredentialChange.Refused refused =
+                catchThrowableOfType(
+                        CredentialChange.Refused.class,
+                        () -> new CredentialChange(context, List::of).remove(GrantedProvider.NAME));
+
+        assertThat(refused.reason()).isEqualTo(CredentialChange.Reason.GRANTED);
+        assertThat(GrantedProvider.records(context)).hasSize(1);
+    }
+
+    @Test
+    void aProvidersOwnSignInWithoutAGrantClientIsForgottenWithoutTheService() {
+        context = GrantedProvider.open(dir, "http://127.0.0.1:9", false);
+        try {
+            new ProviderCredentials(context)
+                    .store(
+                            GrantedProvider.provider(context),
+                            ProviderCredentials.Signed.of(
+                                    ProviderCredentials.OAUTH,
+                                    "at-marker",
+                                    "rt-marker",
+                                    null,
+                                    Map.of(ProviderCredentials.TOKEN_URL, "https://idp.example/t"),
+                                    java.time.Instant.now().plusSeconds(3600)),
+                            context.opener().orElseThrow());
+        } catch (java.io.IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
+
+        new CredentialChange(context, List::of).remove(GrantedProvider.NAME);
+
+        assertThat(GrantedProvider.records(context)).isEmpty();
+    }
+
+    @Test
+    void aBorrowedProviderIsRefusedBeforeItsRecordsAreForgotten() {
+        context = GrantedProvider.open(dir, "http://127.0.0.1:9", false);
+        try {
+            new ProviderCredentials(context)
+                    .store(
+                            GrantedProvider.provider(context),
+                            ProviderCredentials.Signed.of(
+                                    ProviderCredentials.API_KEY,
+                                    "key-marker",
+                                    null,
+                                    null,
+                                    Map.of(),
+                                    null),
+                            context.opener().orElseThrow());
+        } catch (java.io.IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
+        final CredentialChange change =
+                new CredentialChange(
+                        context,
+                        () ->
+                                List.of(
+                                        withProvider(
+                                                task(
+                                                        "porelo-uc-shell-1",
+                                                        true,
+                                                        "example",
+                                                        Map.of()),
+                                                GrantedProvider.NAME)));
+
+        assertThat(
+                        catchThrowableOfType(
+                                        CredentialChange.Refused.class,
+                                        () -> change.remove(GrantedProvider.NAME))
+                                .reason())
+                .isEqualTo(CredentialChange.Reason.BORROWED);
+        assertThat(GrantedProvider.records(context)).hasSize(1);
     }
 
     @Test
@@ -234,7 +391,7 @@ class CredentialChangeTest {
     }
 
     @Test
-    void aStoppedTaskBorrowsNothingAndAnAgentNameIsStillBorrowed() {
+    void aStoppedTaskBorrowsNothingAndAnAgentNameBorrowsNothing() {
         final List<TaskInventory.Task> tasks =
                 List.of(
                         task("porelo-uc-shell-1", false, "example", Map.of("forge", "x")),
@@ -244,8 +401,8 @@ class CredentialChangeTest {
                 .as("a stopped task holds no credential")
                 .isEmpty();
         assertThat(CredentialChange.borrowing("example", tasks))
-                .as("a task without a provider still falls back to its agent's name")
-                .containsExactly("porelo-uc-shell-2");
+                .as("the agent's name answers nothing for a provider, so nothing is borrowed by it")
+                .isEmpty();
     }
 
     @Test

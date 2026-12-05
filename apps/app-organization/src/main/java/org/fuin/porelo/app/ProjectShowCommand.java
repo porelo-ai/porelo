@@ -33,8 +33,6 @@ public class ProjectShowCommand extends OrgReading {
                     "Waits for fresh organization and project checks and answers their replacement value.")
     private boolean refresh;
 
-    private static final String REGISTRATION_TOKEN = "matrix-registration-token";
-
     /** Reads a project's own file; replaced by a test, which has no forge to read it from. */
     @FunctionalInterface
     interface Files {
@@ -190,7 +188,7 @@ public class ProjectShowCommand extends OrgReading {
                         .toList());
         if (!held.filed()) {
             answer.put("repositories", repositories("not-opened", List.of()));
-            answer.put("matrix_registration_entry", null);
+            answer.put("matrix_registration_instance", null);
             return answer;
         }
         // Keys read earlier may be of someone removed since: they judge nothing fresh.
@@ -206,7 +204,7 @@ public class ProjectShowCommand extends OrgReading {
                             + project
                             + " --refresh' reads the repositories");
             answer.put("repositories", unread);
-            answer.put("matrix_registration_entry", null);
+            answer.put("matrix_registration_instance", null);
             return answer;
         }
         final List<OrganizationQuestions.SigningKey> keys = state.signingKeys(project);
@@ -230,7 +228,8 @@ public class ProjectShowCommand extends OrgReading {
             repositories.put("why", read.why());
         }
         answer.put("repositories", repositories);
-        answer.put("matrix_registration_entry", file == null ? null : registrationEntry(file));
+        answer.put(
+                "matrix_registration_instance", file == null ? null : registrationInstance(file));
         return answer;
     }
 
@@ -271,14 +270,16 @@ public class ProjectShowCommand extends OrgReading {
         final Map<String, @Nullable Object> repositories = repositories("read", names(read));
         repositories.put("review", read.review());
         answer.put("repositories", repositories);
-        answer.put("matrix_registration_entry", registrationEntry(read));
+        answer.put("matrix_registration_instance", registrationInstance(read));
         return answer;
     }
 
-    static @Nullable String registrationEntry(final Project read) {
-        return read.mail().transports().get("matrix") instanceof Map<?, ?> matrix
-                ? LentEntry.name(REGISTRATION_TOKEN, matrix.get("homeserver"))
-                : null;
+    static @Nullable String registrationInstance(final Project read) {
+        if (!(read.mail().transports().get("matrix") instanceof Map<?, ?> matrix)) {
+            return null;
+        }
+        final String address = LentEntry.instance(matrix.get("homeserver"));
+        return address == null ? null : "matrix@" + address;
     }
 
     /** A project of one repository names it as its own upstream, with no list of them. */

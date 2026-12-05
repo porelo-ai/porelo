@@ -1839,6 +1839,19 @@ public final class TaskLaunch {
             err.println("porelo: " + ex.getMessage());
             err.flush();
             return false;
+        } catch (org.fuin.porelo.core.credential.CredentialException ex) {
+            // The records the model's credential is found in: cannot say, nothing was made.
+            err.println(
+                    effective.toolRepositories().isEmpty()
+                            ? "porelo: the records of this machine's credentials cannot be read, so"
+                                    + " the model's credential cannot be found: "
+                                    + ex.getMessage()
+                            : "porelo: the credentials this machine records cannot be read, so the"
+                                    + " project's tool repositories cannot be matched to one: "
+                                    + ex.getMessage());
+            err.println("porelo: nothing was created");
+            err.flush();
+            return false;
         }
     }
 
@@ -3390,8 +3403,7 @@ public final class TaskLaunch {
                 || GitCredentialNames.kindOf(url) != GitCredentialNames.Kind.KEY) {
             return finding;
         }
-        final CredentialDeclarations.Check check =
-                new CredentialDeclarations(context).check(url, "git");
+        final CredentialDeclarations.Check check = new NeedCredentials(context).checkGit(url);
         if (check.outcome() == CredentialDeclarations.Outcome.READY
                 || check.outcome() == CredentialDeclarations.Outcome.VAULT_LOCKED
                 || (check.credential() != null
@@ -3399,30 +3411,29 @@ public final class TaskLaunch {
                                 != org.fuin.porelo.core.credential.Credential.Source.VAULT)) {
             return finding;
         }
-        final java.util.List<String> names = GitCredentialNames.candidatesFor(url);
-        final String entry =
-                check.credential() != null
-                        ? check.credential().id()
-                        : names.isEmpty() ? null : names.get(0);
-        if (entry == null) {
+        final org.fuin.porelo.core.credential.Credential record = check.credential();
+        if (record == null) {
+            // Nothing is declared yet, so there is no id, instance or holder to run a declaration
+            // with; the finding already tells what to type.
             return finding;
         }
+        final String entry = record.id();
         final String path =
                 offer.text(
                         finding.answer().detail(),
                         "Path of a private key to store as '"
                                 + entry
                                 + "' for it ('porelo credentials keys' lists this account's):",
-                        "porelo vault put " + entry + " --from-file <the private key file>");
+                        CredentialDeclarations.storeCommandFor(record, "<the private key file>"));
         if (path == null) {
             return finding;
         }
         // The command's own code, on this terminal: it asks for the vault's passphrase where it has
         // to.
-        context.exec()
-                .applyAsInt(
-                        java.util.List.of(
-                                PoreloBinary.path(), "vault", "put", entry, "--from-file", path));
+        final java.util.List<String> declare =
+                new java.util.ArrayList<>(CredentialDeclarations.storeArgumentsFor(record, path));
+        declare.set(0, PoreloBinary.path());
+        context.exec().applyAsInt(declare);
         return upstreamFinding(project);
     }
 
@@ -4037,12 +4048,30 @@ public final class TaskLaunch {
 
         // Asked before anything of the task is made: a build that cannot reach the repositories
         // the project declares would ask the tool's default hosts, which the egress refuses.
+        // Which repositories a credential reads is settled once, by their addresses and paths:
+        // the settings are written for it, and the broker serves it.
+        final java.util.List<PackagesNeed.Resolved> readBy;
+        try {
+            readBy = PackagesNeed.resolve(new NeedCredentials(context), project.toolRepositories());
+        } catch (org.fuin.porelo.core.credential.CredentialException ex) {
+            err.println(
+                    "porelo: the credentials this machine records cannot be read, so the project's"
+                            + " tool repositories cannot be matched to one: "
+                            + ex.getMessage());
+            err.println("porelo: nothing was created");
+            err.flush();
+            return 69;
+        }
         final ToolSettings.Answer toolSettings =
                 ToolSettings.ask(
                         project,
                         context.paths().ecosystemDirectories(),
                         adapters,
-                        context.limits());
+                        context.limits(),
+                        readBy.stream()
+                                .filter(PackagesNeed.Resolved::brokered)
+                                .map(each -> each.repository().name())
+                                .collect(java.util.stream.Collectors.toSet()));
         if (toolSettings instanceof ToolSettings.Answer.Refused refused) {
             err.println("porelo: " + refused.reason());
             err.println("porelo: nothing was created");
@@ -4093,7 +4122,6 @@ public final class TaskLaunch {
             }
 
             credentials().reportStaleCredential(select(agents), out);
-            credentials().reportLegacyCredential(select(agents), out);
 
             if (refusesCredential(select(agents), err)) {
                 return 69;
@@ -4233,7 +4261,7 @@ public final class TaskLaunch {
             }
             for (final java.util.Map.Entry<String, String> named : declaredOrAdded.entrySet()) {
                 final org.fuin.porelo.vault.VaultEntry entry =
-                        context.readableCredentials()
+                        context.namedCredentials()
                                 .map(stored -> stored.get(named.getKey()))
                                 .orElse(null);
                 final Destination destination =
@@ -4258,7 +4286,7 @@ public final class TaskLaunch {
                 }
                 if (request.mode() == org.fuin.porelo.wire.TaskMode.UNATTENDED
                         && CredentialWiring.credentialUnavailable(
-                                        context.readableCredentials(), named.getKey())
+                                        context.namedCredentials(), named.getKey())
                                 != StartCredentials.State.PRESENT) {
                     err.println(
                             "porelo: the project names credential '"
@@ -4266,7 +4294,7 @@ public final class TaskLaunch {
                                     + "', and "
                                     + CredentialWiring.reason(
                                             CredentialWiring.credentialUnavailable(
-                                                    context.readableCredentials(), named.getKey()),
+                                                    context.namedCredentials(), named.getKey()),
                                             named.getKey()));
                     err.println(
                             "porelo: nothing was created; an unattended run cannot ask anybody, so it is refused"
@@ -4287,7 +4315,10 @@ public final class TaskLaunch {
             final java.util.Set<String> held = new java.util.LinkedHashSet<>(this.extras.keySet());
             final org.fuin.porelo.agent.api.InstalledAgent agentHere = select(agents);
             if (agentHere != null) {
-                held.add(credentials().credentialName(agentHere));
+                final String recorded = credentials().credentialName(agentHere);
+                if (recorded != null) {
+                    held.add(recorded);
+                }
             }
             for (final String name : held) {
                 final String refused = purchaseRefused(name);
@@ -4743,8 +4774,7 @@ public final class TaskLaunch {
             // own, which hands the task no token, only an address.
             final CredentialWiring.RepositoryPlumbing repositories =
                     wiring().startRepositories(
-                                    ReviewerStart.repositories(
-                                            startParts.parts(), project.toolRepositories()),
+                                    ReviewerStart.repositories(startParts.parts(), readBy),
                                     container,
                                     out,
                                     err);
@@ -6369,16 +6399,24 @@ public final class TaskLaunch {
                         agent.name(), name -> AgentChoice.found(context, agent));
     }
 
-    private java.util.List<String> importInstead(final @Nullable InstalledAgent agent) {
+    /**
+     * The sign-in and the import that would give this agent its credential, the sign-in said first.
+     * A provider that is a grant is signed in by none of them.
+     */
+    private AgentChoice.SignInWays signInWays(final @Nullable InstalledAgent agent) {
         if (agent == null) {
-            return java.util.List.of();
+            return AgentChoice.SignInWays.of("", false, java.util.List.of());
         }
         final SelectedProvider selection = credentials().provider(agent);
         final var declared = agent.definition().provider();
-        return AgentChoice.importCommand(
-                foundBy(agent),
-                selection == null ? null : selection.name(),
-                declared == null ? null : declared.defaultProvider());
+        final boolean grant = selection != null && !selection.definition().grant().isEmpty();
+        return AgentChoice.SignInWays.of(
+                agent.name(),
+                !grant && AgentLogin.signsInHere(context, agent.definition()),
+                AgentChoice.importCommand(
+                        foundBy(agent),
+                        selection == null ? null : selection.name(),
+                        declared == null ? null : declared.defaultProvider()));
     }
 
     /**
@@ -6506,19 +6544,19 @@ public final class TaskLaunch {
             return java.util.Map.of();
         }
 
-        final var credentials = context.credentials();
-        if (!credentials.containsKey(credentials().credentialName(agent))) {
+        final java.util.Map<String, String> secrets = new java.util.LinkedHashMap<>();
+        final var held = credentials().held(agent);
+        if (held == null) {
             // Reported once already, where the proxy would have been started.
             return java.util.Map.of();
         }
-
-        final java.util.Map<String, String> secrets = new java.util.LinkedHashMap<>();
-        credentials.forEach((key, entry) -> secrets.put(key, entry.value()));
+        context.credentials().forEach((key, entry) -> secrets.put(key, entry.value()));
+        secrets.put(held.record().vaultName(), held.view().value());
         final org.fuin.porelo.vault.TokenBroker broker =
                 new org.fuin.porelo.vault.TokenBroker(() -> secrets);
         final org.fuin.porelo.vault.PhantomToken token =
                 broker.mint(
-                        credentials().credentialName(agent),
+                        held.record().vaultName(),
                         request.task(),
                         java.time.Duration.ofHours(request.tokenHours()));
 
@@ -6577,8 +6615,7 @@ public final class TaskLaunch {
                     agent.containerSetup(
                             new org.fuin.porelo.agent.api.SetupContext(
                                     token,
-                                    credentials()
-                                            .credentialType(credentials().credentialName(agent)),
+                                    credentials().credentialType(agent),
                                     TaskWorkspace.MOUNT,
                                     wiring().endpointFor(agent, environment),
                                     selection == null ? "" : selection.name(),
@@ -6850,9 +6887,12 @@ public final class TaskLaunch {
      * @return The sentence, ending in a space, or "".
      */
     private java.util.List<String> signInCommand(@Nullable InstalledAgent agent) {
-        final java.util.List<String> imports = importInstead(agent);
-        if (!imports.isEmpty()) {
-            return imports;
+        final AgentChoice.SignInWays ways = signInWays(agent);
+        if (!ways.login().isEmpty()) {
+            return ways.login();
+        }
+        if (!ways.importing().isEmpty()) {
+            return ways.importing();
         }
         final SelectedProvider selection = agent == null ? null : credentials().provider(agent);
         final org.fuin.porelo.agent.api.ProviderDefinition provider =
@@ -6861,13 +6901,14 @@ public final class TaskLaunch {
                 agent == null ? null : agent.name(),
                 agent != null && AgentLogin.signsInHere(context, agent.definition()),
                 provider,
-                agent == null ? "" : credentials().credentialName(agent));
+                agent == null ? "" : credentials().credentialLabel(agent));
     }
 
     private String signIn(@Nullable InstalledAgent agent) {
-        final java.util.List<String> imports = importInstead(agent);
-        if (!imports.isEmpty()) {
-            return "Copy what it already holds with 'porelo " + String.join(" ", imports) + "'; ";
+        final AgentChoice.SignInWays ways = signInWays(agent);
+        if (!ways.none()) {
+            final String said = ways.say();
+            return Character.toUpperCase(said.charAt(0)) + said.substring(1) + "; ";
         }
         final SelectedProvider selection = agent == null ? null : credentials().provider(agent);
         final org.fuin.porelo.agent.api.ProviderDefinition provider =
@@ -6876,7 +6917,7 @@ public final class TaskLaunch {
                 agent == null ? null : agent.name(),
                 agent != null && AgentLogin.signsInHere(context, agent.definition()),
                 provider,
-                agent == null ? "" : credentials().credentialName(agent));
+                agent == null ? "" : credentials().credentialLabel(agent));
     }
 
     /**
@@ -7074,7 +7115,7 @@ public final class TaskLaunch {
         names.addAll(request.credentials().keySet());
         for (final String name : names) {
             final StartCredentials.State state =
-                    CredentialWiring.credentialUnavailable(context.readableCredentials(), name);
+                    CredentialWiring.credentialUnavailable(context.namedCredentials(), name);
             if (state == StartCredentials.State.PRESENT && authorizationMissing(name)) {
                 // Asked of a person too, not only said here, in the launch's words: somebody else
                 // may be the one who can grant it.
@@ -7123,7 +7164,7 @@ public final class TaskLaunch {
                 .allMatch(
                         name ->
                                 CredentialWiring.credentialUnavailable(
-                                                        context.readableCredentials(), name)
+                                                        context.namedCredentials(), name)
                                                 == StartCredentials.State.PRESENT
                                         && !authorizationMissing(name));
     }
@@ -7155,7 +7196,7 @@ public final class TaskLaunch {
         if (agent == null || provider == null) {
             return false;
         }
-        // The broker's original key wins over a provider alias or a later legacy-key migration.
+        // The broker's original key wins over a provider alias.
         final Path runtime = context.paths().tasks().containerState(container);
         final TaskHelpers helpers =
                 TaskHelpers.readFrom(
@@ -7163,18 +7204,32 @@ public final class TaskLaunch {
                                 ? runtime
                                 : context.paths().tasks().taskRecord(container));
         final String recordedKey = brokerCredential(helpers);
+        final String[] unsaid = {null};
         final java.util.function.Supplier<StartCredentials.State> available =
                 () -> {
+                    unsaid[0] = null;
+                    if (recordedKey != null) {
+                        return CredentialWiring.credentialUnavailable(context, recordedKey);
+                    }
                     final var stored = context.readableCredentials();
-                    final String key =
-                            recordedKey != null
-                                    ? recordedKey
-                                    : SelectedProvider.credentialKey(
-                                            stored.map(java.util.Map::keySet)
-                                                    .orElse(java.util.Set.of()),
-                                            agent,
-                                            provider);
-                    return CredentialWiring.credentialUnavailable(stored, key);
+                    if (stored.isEmpty()) {
+                        return StartCredentials.State.VAULT_LOCKED;
+                    }
+                    final var definition = context.providers().get(provider);
+                    try {
+                        return definition != null
+                                        && new ProviderCredentials(context)
+                                                .held(
+                                                        definition,
+                                                        request.credentialType(),
+                                                        java.util.List.of())
+                                                .isPresent()
+                                ? StartCredentials.State.PRESENT
+                                : StartCredentials.State.MISSING;
+                    } catch (org.fuin.porelo.core.credential.CredentialRefusal ex) {
+                        unsaid[0] = ex.getMessage();
+                        return StartCredentials.State.MISSING;
+                    }
                 };
         final StartCredentials.Refusal refusal =
                 StartCredentials.check(
@@ -7194,7 +7249,9 @@ public final class TaskLaunch {
             err.println(
                     "porelo: "
                             + CredentialWiring.reason(
-                                    refusal.state(), recordedKey == null ? provider : recordedKey));
+                                    refusal.state(),
+                                    recordedKey == null ? provider : recordedKey,
+                                    unsaid[0]));
             err.println(
                     "porelo: nothing was created; "
                             + nextStep(
@@ -7261,7 +7318,9 @@ public final class TaskLaunch {
         final String unavailable =
                 java.util.Objects.requireNonNull(
                         CredentialWiring.reason(
-                                refusal.state(), credentials().credentialName(agent)),
+                                refusal.state(),
+                                credentials().credentialLabel(agent),
+                                credentials().refusal()),
                         "a refused credential has a reason");
         final java.util.List<String> command =
                 offer == Offer.NOBODY ? java.util.List.of() : signInCommand(agent);
@@ -7343,13 +7402,13 @@ public final class TaskLaunch {
 
     private boolean ungrantedAuthorization(String name) {
         final org.fuin.porelo.vault.VaultEntry entry =
-                context.readableCredentials().map(stored -> stored.get(name)).orElse(null);
+                context.namedCredentials().map(stored -> stored.get(name)).orElse(null);
         return entry != null && org.fuin.porelo.supervisor.Grants.isGrant(entry.type());
     }
 
     private @Nullable String purchaseRefused(String name) {
         final org.fuin.porelo.vault.VaultEntry entry =
-                context.readableCredentials().map(stored -> stored.get(name)).orElse(null);
+                context.namedCredentials().map(stored -> stored.get(name)).orElse(null);
         if (entry != null && org.fuin.porelo.supervisor.Grants.isGrant(entry.type())) {
             // Only whether a person has granted it: spending it here could rotate it under the
             // broker.

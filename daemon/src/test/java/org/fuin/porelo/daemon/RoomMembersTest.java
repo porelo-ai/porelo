@@ -308,7 +308,9 @@ class RoomMembersTest {
                 .isTrue();
         runner.answering(
                 "describe",
-                "{\"scheme\":\"room\",\"secrets\":\"input\",\"lifecycle\":[\"members\"]}");
+                "{"
+                        + TransportFixture.SERVICES
+                        + "\"scheme\":\"room\",\"secrets\":\"input\",\"lifecycle\":[\"members\"]}");
         runner.answering(
                 " members ",
                 "{\"room\":\"!p\",\"members\":[{\"id\":\"@alice\",\"shown\":\"Alice\",\"state\":\"invite\",\"kind\":\"person\"}]}");

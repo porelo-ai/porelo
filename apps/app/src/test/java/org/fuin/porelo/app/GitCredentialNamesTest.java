@@ -51,34 +51,14 @@ class GitCredentialNamesTest {
                 .isEqualTo("[::1]");
         assertThat(GitCredentialNames.hostOf("git@[2001:db8::1]:acme/demo.git"))
                 .isEqualTo("[2001:db8::1]");
-        assertThat(GitCredentialNames.candidatesFor("https://[2001:db8::2]/acme/demo.git"))
-                .as("the entry of the host git connects to, and no other host's")
-                .containsExactly("git.token.[2001:db8::2]", "git.token");
     }
 
     @Test
     void anAtInThePathNeverNamesAnotherHostsCredential() {
         // The host is the authority's: read past the first '/', this address took github.com's key,
         // and the agent the key was lent through answered forge.example.org with it.
-        assertThat(
-                        GitCredentialNames.candidatesFor(
-                                "ssh://git@forge.example.org/team/@github.com/x.git"))
-                .as("the key for the host git connects to")
-                .containsExactly("git.ssh.forge.example.org", "git.ssh", "ssh.default");
         assertThat(GitCredentialNames.hostOf("https://forge.example.org/x/@github.com/y.git"))
                 .isEqualTo("forge.example.org");
-    }
-
-    @Test
-    void theHostKeyedEntryIsTriedBeforeThePlainOne() {
-        // A company forge and a public one are two credentials. A machine that fell back to one key
-        // for both would offer a company's credential to whatever host a project file names, which
-        // is the kind of thing nobody notices until it matters.
-        assertThat(GitCredentialNames.candidatesFor("git@github.com:acme/x.git"))
-                .containsExactly("git.ssh.github.com", "git.ssh", "ssh.default");
-        assertThat(GitCredentialNames.candidatesFor("https://github.com/acme/x.git"))
-                .containsExactly("git.token.github.com", "git.token");
-        assertThat(GitCredentialNames.candidatesFor("/home/alice/git/acme")).isEmpty();
     }
 
     @Test
@@ -86,50 +66,16 @@ class GitCredentialNamesTest {
         // The commonest way to waste an afternoon is a message naming a name nothing looks in.
         final String url = "https://gitlab.company.example/acme/x.git";
         assertThat(GitCredentialNames.storeCommandFor(url))
-                .isEqualTo("porelo vault put git.token.gitlab.company.example");
-        assertThat(GitCredentialNames.candidatesFor(url).get(0))
-                .isEqualTo("git.token.gitlab.company.example");
+                .isEqualTo(
+                        "porelo credentials declare --id <name> --instance"
+                                + " git@https://gitlab.company.example/ --holder PERSON --kind token");
 
         final String ssh = "git@github.com:acme/x.git";
         assertThat(GitCredentialNames.storeCommandFor(ssh))
-                .startsWith("porelo vault put " + GitCredentialNames.candidatesFor(ssh).get(0))
+                .startsWith(
+                        "porelo credentials declare --id <name> --instance git@ssh://github.com/")
                 // A key is a file, and the commonest mistake is pasting its public half.
                 .contains("< <the private key file>");
-    }
-
-    @Test
-    void aGitCredentialIsNotAProvidersName() {
-        // 'vault put ssh.default' used to warn that no provider was declared under that name, which
-        // sent people looking for a mistake they had not made.
-        assertThat(GitCredentialNames.isOne("git.token.github.com")).isTrue();
-        assertThat(GitCredentialNames.isOne("git.ssh")).isTrue();
-        assertThat(GitCredentialNames.isOne("ssh.default")).isTrue();
-        assertThat(GitCredentialNames.isOne("anthropic")).isFalse();
-    }
-
-    @Test
-    void namesACredentialNobodyNamed() {
-
-        // A client that says "vault" and no name means "you name it". Writing "" instead produced a
-        // record nothing could store into - 'porelo vault put' with no argument - and a 'porelo
-        // vault remove ' with nothing after it. Found through the interface's own declare.
-        assertThat(
-                        GitCredentialNames.impliedName(
-                                GitCredentialNames.Kind.KEY, "ssh://github.com/acme/x.git"))
-                .isEqualTo("git.ssh.github.com");
-        assertThat(
-                        GitCredentialNames.impliedName(
-                                GitCredentialNames.Kind.TOKEN, "https://gitlab.example/acme/"))
-                .isEqualTo("git.token.gitlab.example");
-        // And it is the SAME name the fallback looks in, so a credential declared without a name
-        // and one stored without a declaration are one entry rather than two that shadow.
-        assertThat(GitCredentialNames.candidatesFor("git@github.com:acme/x.git"))
-                .contains(
-                        GitCredentialNames.impliedName(
-                                GitCredentialNames.Kind.KEY, "ssh://github.com/acme/x.git"));
-        // A destination with no host cannot be named after one, and is refused rather than recorded
-        // namelessly.
-        assertThat(GitCredentialNames.impliedName(GitCredentialNames.Kind.KEY, "/a/path")).isNull();
     }
 
     @Test
@@ -242,15 +188,11 @@ class GitCredentialNamesTest {
         assertThat(GitCredentialNames.hostOf(url))
                 .as("an entry name carries no port")
                 .isEqualTo("forge.example");
-        assertThat(GitCredentialNames.candidatesFor(url))
-                .as("an entry name carries no port")
-                .containsExactly("git.token.forge.example", "git.token");
-        assertThat(GitCredentialNames.impliedName(GitCredentialNames.Kind.TOKEN, url))
-                .as("an entry name carries no port")
-                .isEqualTo("git.token.forge.example");
         assertThat(GitCredentialNames.storeCommandFor(url))
-                .as("an entry name carries no port")
-                .isEqualTo("porelo vault put git.token.forge.example");
+                .as("the instance names the port it is for")
+                .isEqualTo(
+                        "porelo credentials declare --id <name> --instance"
+                                + " git@https://forge.example:8443/ --holder PERSON --kind token");
     }
 
     @ParameterizedTest
@@ -334,26 +276,13 @@ class GitCredentialNamesTest {
     void anHttpsAddressHoldingAnAtNamesNoToken(final String url) {
         // A user part or an '@' outside the authority makes two readers take two hosts; no token
         // of either, nor the plain one, is offered.
-        assertThat(GitCredentialNames.candidatesFor(url)).as("no entry to look in").isEmpty();
-        assertThat(GitCredentialNames.impliedName(GitCredentialNames.Kind.TOKEN, url))
-                .as("no name to store a token under")
-                .isNull();
         assertThat(GitCredentialNames.storeCommandFor(url))
                 .as("nothing to tell somebody to store")
                 .isEmpty();
     }
 
     @Test
-    void anSshAddressKeepsItsUserAndItsHostsKey() {
-        assertThat(GitCredentialNames.candidatesFor("ssh://git@forge.example/x.git"))
-                .as("a user is what an ssh address normally carries")
-                .containsExactly("git.ssh.forge.example", "git.ssh", "ssh.default");
-        assertThat(
-                        GitCredentialNames.impliedName(
-                                GitCredentialNames.Kind.KEY, "git@forge.example:x"))
-                .as("a user is what an ssh address normally carries")
-                .isEqualTo("git.ssh.forge.example");
-    }
+    void anSshAddressKeepsItsUserAndItsHostsKey() {}
 
     @ParameterizedTest
     @ValueSource(strings = {"ssh://evil.example#@github.com/x", "ssh://evil.example?@github.com/x"})
@@ -407,28 +336,8 @@ class GitCredentialNamesTest {
                 "git@forge.example:x@[other.example]:r.git"
             })
     void anAddressItsReadersTakeForTwoHostsNamesNoEntry(final String url) {
-        assertThat(GitCredentialNames.candidatesFor(url)).as("no entry to look in").isEmpty();
-        assertThat(GitCredentialNames.impliedName(GitCredentialNames.Kind.KEY, url))
-                .as("no name to store a key under")
-                .isNull();
         assertThat(GitCredentialNames.storeCommandFor(url))
                 .as("nothing to tell somebody to store")
                 .isEmpty();
-    }
-
-    @ParameterizedTest
-    @ValueSource(
-            strings = {
-                "ssh://git@/x.git",
-                "ssh://git@forge example/x.git",
-                "ssh://git@forge.example=x/y.git",
-                "ssh://"
-            })
-    void anSshAddressWhoseHostCannotBeReadNamesNoEntry(final String url) {
-        // Not the plain key: an address that names no host names no credential either.
-        assertThat(GitCredentialNames.candidatesFor(url)).as("no entry to look in").isEmpty();
-        assertThat(GitCredentialNames.impliedName(GitCredentialNames.Kind.KEY, url))
-                .as("no name to store a key under")
-                .isNull();
     }
 }

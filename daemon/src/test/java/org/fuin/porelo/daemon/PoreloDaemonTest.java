@@ -3986,34 +3986,28 @@ class PoreloDaemonTest {
     }
 
     @Test
-    void aCredentialStoredUnderAnAgentsOwnNameIsStillFound() {
+    void aCredentialStoredUnderAnAgentsOwnNameAnswersNoProvider() {
 
-        // A vault written before credentials were keyed by provider. The key stays the agent's, so
-        // upgrading does not stop anybody authenticating - and an interface that recomputed this
-        // from the provider list alone would report a missing credential for exactly the vault that
-        // has one.
+        // The agent's name answers nothing for a provider: an interface that reported this
+        // provider as signed in because of an entry under 'claude' would send a start into a
+        // refusal.
         final Map<String, Object> row =
-                PoreloDaemon.provider(anthropic(), Map.of("claude", entry("oauth")), "claude");
+                PoreloDaemon.provider(anthropic(), Map.of("claude", entry("oauth")));
 
         assertThat(row)
-                .containsEntry("credentialName", "claude")
-                .containsEntry("authenticated", true)
-                .containsEntry("credentialType", "oauth")
-                // Where it belongs, not where it was found: offering the agent's name here is how
-                // an interface taught somebody to store a new key under 'claude' again.
+                .containsEntry("credentialName", "anthropic")
+                .containsEntry("authenticated", false)
+                .containsEntry("credentialType", "")
                 .containsEntry("storeCommand", "porelo vault put anthropic");
     }
 
     @Test
-    void theProvidersOwnNameWinsWhenBothAreStored() {
+    void theProvidersOwnEntryIsTheOneReportedWhateverElseIsStored() {
 
-        // Two agents reaching one provider must find one entry. Where both names exist the
-        // provider's is the live one, and the agent's is a leftover.
         final Map<String, Object> row =
                 PoreloDaemon.provider(
                         anthropic(),
-                        Map.of("claude", entry("oauth"), "anthropic", entry("api-key")),
-                        "claude");
+                        Map.of("claude", entry("oauth"), "anthropic", entry("api-key")));
 
         assertThat(row)
                 .containsEntry("credentialName", "anthropic")
@@ -4023,7 +4017,7 @@ class PoreloDaemonTest {
     @Test
     void anEmptyVaultPointsAtWhereANewCredentialBelongs() {
 
-        final Map<String, Object> row = PoreloDaemon.provider(anthropic(), Map.of(), null);
+        final Map<String, Object> row = PoreloDaemon.provider(anthropic(), Map.of());
 
         assertThat(row)
                 .containsEntry("credentialName", "anthropic")
@@ -4037,7 +4031,7 @@ class PoreloDaemonTest {
 
         // "" and not the four characters "null", which an interface would render as a kind.
         final Map<String, Object> row =
-                PoreloDaemon.provider(anthropic(), Map.of("anthropic", entry(null)), null);
+                PoreloDaemon.provider(anthropic(), Map.of("anthropic", entry(null)));
 
         assertThat(row).containsEntry("credentialType", "").containsEntry("authenticated", true);
     }
@@ -4869,28 +4863,35 @@ class PoreloDaemonTest {
             throws Exception {
         // A client must offer the host's remedy without blocking work or parsing a diagnostic, and
         // name the forge whose builds the entry reads.
-        final Map<String, Object> reply = hostBuildsCheck(dir, true, false, "host-builds");
+        final Map<String, Object> reply = hostBuildsCheck(dir, true, false, null);
         assertThat(reply).containsEntry("ready", true).containsEntry("outcome", "READY");
-        assertThat(reply.get("missing"))
-                .isEqualTo(
-                        List.of(
-                                Map.of(
-                                        "for",
-                                        "builds",
-                                        "credential",
-                                        "host-builds",
-                                        "forge",
-                                        "host-forge",
-                                        "storeCommand",
-                                        List.of("porelo", "host", "forge-token"),
-                                        "afterStore",
-                                        "ask-again")));
+        @SuppressWarnings("unchecked")
+        final Map<String, Object> missing =
+                (Map<String, Object>) ((List<?>) reply.get("missing")).get(0);
+        assertThat(missing)
+                .containsEntry("for", "builds")
+                .containsEntry("forge", "forgejo")
+                .containsEntry("afterStore", "ask-again")
+                .containsEntry("storeCommand", List.of("porelo", "host", "forge-token"))
+                .as("no credential answers the need, so none is named")
+                .doesNotContainKey("credential")
+                .containsEntry(
+                        "need",
+                        Map.of(
+                                "instance",
+                                Map.of("adapter", "forgejo", "address", "http://127.0.0.1:3001/"),
+                                "service",
+                                "build",
+                                "function",
+                                "read-status",
+                                "holder",
+                                Map.of("kind", "PERSON")));
     }
 
     @Test
-    void canStartStopsAskingOnceTheHostBuildsEntryIsPresent(@TempDir Path dir) throws Exception {
+    void canStartStopsAskingOnceTheHostBuildsCredentialIsHeld(@TempDir Path dir) throws Exception {
         // A stale missing answer would rotate a token the task could already use.
-        assertThat(hostBuildsCheck(dir, true, true, "host-builds"))
+        assertThat(hostBuildsCheck(dir, true, true, null))
                 .containsEntry("ready", true)
                 .containsEntry("missing", List.of());
     }
@@ -4905,21 +4906,20 @@ class PoreloDaemonTest {
 
     @Test
     void canStartPreservesTheConfiguredBuildsCredentialName(@TempDir Path dir) throws Exception {
-        // Inventing the default vault key would ask for a token under the wrong name.
-        assertThat(hostBuildsCheck(dir, true, false, "forge.person").get("missing"))
-                .isEqualTo(
-                        List.of(
-                                Map.of(
-                                        "for",
-                                        "builds",
-                                        "credential",
-                                        "forge.person",
-                                        "forge",
-                                        "host-forge",
-                                        "storeCommand",
-                                        List.of("porelo", "host", "forge-token"),
-                                        "afterStore",
-                                        "ask-again")));
+        // Inventing the default vault key would ask for a token under the wrong name, and the
+        // host's command declares the person's forge token only: a named credential is declared
+        // by its id.
+        @SuppressWarnings("unchecked")
+        final Map<String, Object> missing =
+                (Map<String, Object>)
+                        ((List<?>) hostBuildsCheck(dir, true, false, "forge-person").get("missing"))
+                                .get(0);
+        assertThat(missing)
+                .containsEntry("credential", "forge-person")
+                .containsEntry("forge", "forgejo")
+                .containsKey("need");
+        assertThat(((List<?>) missing.get("storeCommand")).stream().map(String::valueOf).toList())
+                .startsWith("porelo", "credentials", "declare", "--id", "forge-person");
     }
 
     @Test
@@ -4943,7 +4943,13 @@ class PoreloDaemonTest {
                                 "host",
                                 "build",
                                 "builds",
-                                Map.of("forge", "host-forge", "credential", "host-builds"))));
+                                Map.of(
+                                        "adapter",
+                                        "forgejo",
+                                        "address",
+                                        "http://127.0.0.1:3001/",
+                                        "credential",
+                                        "host-builds"))));
         final Map<String, Object> reply =
                 org.fuin.porelo.app.StartCheck.withBuilds(
                                 context,
@@ -4989,15 +4995,50 @@ class PoreloDaemonTest {
     }
 
     private Map<String, Object> hostBuildsCheck(
-            Path dir, boolean onHost, boolean stored, String credential) throws Exception {
+            Path dir,
+            boolean onHost,
+            boolean stored,
+            @org.jspecify.annotations.Nullable String named)
+            throws Exception {
         final PoreloContext context = context(dir).asking(shown -> VAULT_PASSPHRASE.clone());
+        // With no credential named, the host's own forge is the builds' instance, and its person
+        // entry reads them.
+        final String credential = named == null ? "host-forge-person" : named;
+        if (named == null) {
+            Files.createDirectories(context.paths().hostProgram().getParent());
+            Files.writeString(context.paths().hostProgram(), "");
+            Files.createDirectories(context.paths().hostDirectory());
+            Files.writeString(
+                    context.paths().hostDirectory().resolve("forge.conf"),
+                    "name=host-forge\naccount=forge\ngit_port=3001\n");
+        }
         if (stored) {
+            final var record =
+                    new org.fuin.porelo.core.credential.Credential(
+                            credential,
+                            org.fuin.porelo.core.credential.Credential.Instance.at(
+                                    "forgejo", "http://127.0.0.1:3001/"),
+                            null,
+                            org.fuin.porelo.app.NeedCredentials.PERSON,
+                            null,
+                            "token",
+                            Map.of(),
+                            Map.of(),
+                            org.fuin.porelo.core.credential.Credential.Source.VAULT,
+                            null,
+                            null,
+                            false);
+            Files.createDirectories(context.paths().vault().credentialRegistry().getParent());
+            Files.writeString(
+                    context.paths().vault().credentialRegistry(),
+                    org.fuin.porelo.wire.Json.write(
+                            Map.of("credentials", List.of(record.asMap()))));
             context.vault()
                     .write(
                             Map.of(
-                                    credential,
-                                    new org.fuin.porelo.vault.VaultEntry(
-                                            "fixture-build-token", "api-key")),
+                                    record.vaultName(),
+                                    org.fuin.porelo.app.CredentialSecrets.bind(
+                                            record, "fixture-build-token")),
                             VAULT_PASSPHRASE);
             assertThat(context.openerAsking(false, new java.io.PrintWriter(System.err)))
                     .isPresent();
@@ -5020,7 +5061,19 @@ class PoreloDaemonTest {
                                     "host",
                                     "build",
                                     "builds",
-                                    Map.of("forge", "host-forge", "credential", credential))));
+                                    named == null
+                                            ? Map.of(
+                                                    "adapter",
+                                                    "forgejo",
+                                                    "address",
+                                                    "http://127.0.0.1:3001/")
+                                            : Map.of(
+                                                    "adapter",
+                                                    "forgejo",
+                                                    "address",
+                                                    "http://127.0.0.1:3001/",
+                                                    "credential",
+                                                    credential))));
             return org.fuin.porelo.app.StartCheck.withBuilds(
                             context,
                             new org.fuin.porelo.app.StartCheck.Result(
@@ -5029,7 +5082,14 @@ class PoreloDaemonTest {
                             true,
                             onHost,
                             new org.fuin.porelo.app.OrganizationProjects(
-                                    context.paths().projects().organizationProjects(), hosted))
+                                    context.paths().projects().organizationProjects(), hosted),
+                            // The forge settings are root's on a host; a test's are its own.
+                            path ->
+                                    Map.of(
+                                            "uid",
+                                            0,
+                                            "mode",
+                                            Files.isDirectory(path) ? 0040755 : 0100644))
                     .asMap();
         } finally {
             context.forgetTyped();

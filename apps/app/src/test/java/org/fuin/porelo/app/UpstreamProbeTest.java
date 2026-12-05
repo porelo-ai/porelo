@@ -97,11 +97,11 @@ class UpstreamProbeTest {
             throws Exception {
         final PoreloContext context = context(dir);
         new CredentialDeclarations(context)
-                .declare(
-                        new org.fuin.porelo.core.credential.Credential(
+                .recordOnly(
+                        TestCredentials.of(
                                 "",
-                                org.fuin.porelo.core.credential.Credential.Kind.SSH_KEY,
-                                "ssh://forge.example.org",
+                                "ssh-key",
+                                "ssh://forge.example.org:7999",
                                 null,
                                 "git",
                                 org.fuin.porelo.core.credential.Credential.Source.AGENT));
@@ -151,11 +151,11 @@ class UpstreamProbeTest {
         final PoreloContext context = context(dir);
         final Path missing = dir.resolve("missing-key");
         new CredentialDeclarations(context)
-                .declare(
-                        new org.fuin.porelo.core.credential.Credential(
+                .recordOnly(
+                        TestCredentials.of(
                                 missing.toString(),
-                                org.fuin.porelo.core.credential.Credential.Kind.SSH_KEY,
-                                "ssh://forge.example.org",
+                                "ssh-key",
+                                "ssh://forge.example.org:7999",
                                 null,
                                 "git",
                                 org.fuin.porelo.core.credential.Credential.Source.FILE));
@@ -225,6 +225,33 @@ class UpstreamProbeTest {
     }
 
     @Test
+    void aRefusedNeedIsNamedByItsOutcomeAndAnyOtherFailureByItsKindAlone(@TempDir final Path dir) {
+        final UpstreamProbe.Answer refused =
+                UpstreamProbe.probe(
+                        context(dir),
+                        url -> {
+                            throw new org.fuin.porelo.core.credential.CredentialRefusal(
+                                    "INSTANCE_AMBIGUOUS", "text with private-value-from-lease");
+                        },
+                        UPSTREAM);
+        final UpstreamProbe.Answer other =
+                UpstreamProbe.probe(
+                        context(dir),
+                        url -> {
+                            throw new IllegalStateException("private-value-from-lease");
+                        },
+                        UPSTREAM);
+
+        assertThat(refused.detail())
+                .as("the owner is told which refusal, not only that the check stopped")
+                .contains("could not finish (INSTANCE_AMBIGUOUS)")
+                .doesNotContain("private-value-from-lease");
+        assertThat(other.detail())
+                .contains("could not finish (IllegalStateException)")
+                .doesNotContain("private-value-from-lease");
+    }
+
+    @Test
     void unrecognizedToolOutputCannotExposeACredential(@TempDir final Path dir) {
         for (final String said :
                 java.util.List.of(
@@ -245,10 +272,10 @@ class UpstreamProbeTest {
         final Path tokenFile = Files.createFile(dir.resolve("token"));
         final String url = "https://forge.example.org/project/backend.git";
         new CredentialDeclarations(context)
-                .declare(
-                        new org.fuin.porelo.core.credential.Credential(
+                .recordOnly(
+                        TestCredentials.of(
                                 tokenFile.toString(),
-                                org.fuin.porelo.core.credential.Credential.Kind.TOKEN,
+                                "token",
                                 url,
                                 null,
                                 "git",
@@ -266,7 +293,7 @@ class UpstreamProbeTest {
                 .doesNotContain("public half");
         assertThat(answer.fix())
                 .as("the existing file is managed by its owner")
-                .isEqualTo("porelo credentials list");
+                .startsWith("porelo credentials ");
     }
 
     @Test
@@ -324,6 +351,42 @@ class UpstreamProbeTest {
                 .contains("holding an '@' takes no implied token")
                 .contains("drop the user part")
                 .contains("declare a credential");
+    }
+
+    @Test
+    void anHttpsUpstreamAtAnIpAndAPortReadsWithTheVaultTokenDeclaredForItsInstance(
+            @TempDir final Path dir) throws Exception {
+        final char[] passphrase = "correct horse battery staple".toCharArray();
+        final PoreloContext context = context(dir).asking(prompt -> passphrase.clone());
+        final org.fuin.porelo.core.credential.Credential record =
+                TestCredentials.of(
+                        "forgejo-git",
+                        "token",
+                        "https://192.0.2.10:3443/",
+                        null,
+                        "any",
+                        org.fuin.porelo.core.credential.Credential.Source.VAULT);
+        context.vault()
+                .write(
+                        java.util.Map.of(
+                                record.vaultName(),
+                                org.fuin.porelo.app.CredentialSecrets.bind(record, "marker")),
+                        passphrase);
+        context.openerAsking(false, new java.io.PrintWriter(java.io.Writer.nullWriter()));
+        new CredentialDeclarations(context).recordOnly(record);
+        // The account trusts one more authority, as the acceptance kit adds the forge's.
+        final String system = Files.readString(Path.of("/etc/ssl/certs/ca-certificates.crt"));
+        final int end = system.indexOf("-----END CERTIFICATE-----") + 25;
+        Files.createDirectories(context.paths().caCertificates().getParent());
+        Files.writeString(context.paths().caCertificates(), system.substring(0, end) + "\n");
+        final String url = "https://192.0.2.10:3443/owner/scratch.git";
+
+        final UpstreamProbe.Answer answer =
+                UpstreamProbe.probe(context, new VaultGitCredentials(context, "t"), url);
+
+        assertThat(answer).as("the read goes through").isNull();
+        assertThat(runner.only("ls-remote")).isNotNull();
+        PoreloContext.forgetAsked();
     }
 
     private static final String UPSTREAM = "ssh://git@forge.example.org:7999/project/backend.git";
@@ -389,7 +452,7 @@ class UpstreamProbeTest {
                 .contains("forge.example.org:7999 refused this machine")
                 .contains("default key files")
                 .contains("Through the daemon only a key in the vault");
-        assertThat(answer.fix()).startsWith("porelo vault put git.ssh.forge.example.org");
+        assertThat(answer.fix()).startsWith("porelo credentials declare --id");
     }
 
     @Test

@@ -27,7 +27,7 @@ import org.jspecify.annotations.Nullable;
 final class RunPlaces {
 
     /** Members the contract no longer has, refused by name rather than ignored. */
-    private static final List<String> GONE = List.of("role", "reads");
+    private static final List<String> GONE = List.of("role", "reads", "writeAs");
 
     private RunPlaces() {}
 
@@ -173,17 +173,13 @@ final class RunPlaces {
      * @param parameters The call's parameters.
      * @return What it names.
      * @throws VarlinkException {@code InvalidParameter} naming a member of the wrong shape, or
-     *     {@code role} or {@code reads}.
+     *     {@code role}, {@code reads} or {@code writeAs}.
      */
     static TaskParts.Asked asked(final Map<String, Object> parameters) {
         for (final String gone : GONE) {
             if (parameters.containsKey(gone)) {
                 throw invalid(gone);
             }
-        }
-        final Object writeAs = parameters.get("writeAs");
-        if (writeAs != null && !"author".equals(writeAs) && !"review".equals(writeAs)) {
-            throw invalid("writeAs");
         }
         final Object services = parameters.get("projectServices");
         if (services != null && !(services instanceof Boolean)) {
@@ -196,7 +192,6 @@ final class RunPlaces {
                 // beside it before this.
                 noAgent && rights == null ? EnumSet.noneOf(Right.class) : rights,
                 readLanded(parameters.get("readLanded")),
-                writeAs instanceof String word ? word : null,
                 services instanceof Boolean named ? named : null,
                 Boolean.TRUE.equals(parameters.get("noGate")),
                 Boolean.TRUE.equals(parameters.get("readOnly")),

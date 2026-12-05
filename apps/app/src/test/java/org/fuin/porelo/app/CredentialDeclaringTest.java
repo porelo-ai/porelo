@@ -1,103 +1,245 @@
 package org.fuin.porelo.app;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
+import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.credential.Credential;
+import org.fuin.porelo.core.credential.CredentialAccountDiffers;
+import org.fuin.porelo.core.credential.CredentialRefusal;
+import org.fuin.porelo.core.credential.CredentialRegistry;
+import org.fuin.porelo.core.credential.CredentialsCollide;
+import org.fuin.porelo.testing.FakeCommandRunner;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
-/** Dry runs cannot write a declaration or hide a forge's refusal. */
+/** Declaring asks the instance whose the credential is before anything is written. */
 class CredentialDeclaringTest {
-    private final Credential credential =
-            new Credential(
-                    "example",
-                    Credential.Kind.TOKEN,
-                    "https://example.test",
-                    null,
-                    Credential.ANY,
-                    Credential.Source.VAULT);
-    private final List<String> effects = new ArrayList<>();
 
-    private final class Declarations implements CredentialDeclaring.Declarations {
-        private CredentialDeclarations.Outcome outcome = CredentialDeclarations.Outcome.READY;
+    private Path file;
 
-        @Override
-        public CredentialDeclarations.Check wouldDeclare(Credential value) {
-            effects.add("preview");
-            return check(value);
-        }
+    private PoreloContext context(final Path dir) throws IOException {
+        final XdgPaths xdg =
+                XdgPaths.of(
+                        name ->
+                                switch (name) {
+                                    case "XDG_CONFIG_HOME" -> dir.resolve("config").toString();
+                                    case "XDG_DATA_HOME" -> dir.resolve("data").toString();
+                                    case "XDG_STATE_HOME" -> dir.resolve("state").toString();
+                                    case "XDG_RUNTIME_DIR" -> dir.resolve("run").toString();
+                                    default -> null;
+                                },
+                        dir);
+        file = dir.resolve("token");
+        Files.writeString(file, "marker");
+        return new PoreloContext(
+                new FakeCommandRunner(), new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0);
+    }
 
-        @Override
-        public void checkPossible(Credential value) {
-            effects.add("possible");
-        }
+    private Credential token(
+            final String id, final String login, final String holder, final String identity) {
+        return new Credential(
+                id,
+                Credential.Instance.at("git", "https://forge.example/"),
+                null,
+                new Credential.Holder(holder, identity),
+                login == null ? null : new Credential.Account(null, login),
+                "token",
+                Map.of(),
+                Map.of(),
+                Credential.Source.FILE,
+                file.toString(),
+                null,
+                false);
+    }
 
-        @Override
-        public boolean replaces(Credential value) {
-            effects.add("existing");
-            return true;
-        }
+    private CredentialDeclaring declaring(
+            final PoreloContext context, final Credential.Account answer) {
+        return new CredentialDeclaring(
+                new CredentialDeclarations(context, (credential, value) -> answer));
+    }
 
-        @Override
-        public void declare(Credential value) {
-            effects.add("write");
-        }
-
-        @Override
-        public CredentialDeclarations.Check check(Credential value) {
-            return new CredentialDeclarations.Check(outcome, value, "porelo vault init", "detail");
-        }
+    private CredentialDeclaring.Result declare(
+            final CredentialDeclaring declaring, final Credential credential, final boolean dry)
+            throws IOException {
+        return declaring.declare(new CredentialDeclaring.Request(credential, "", dry));
     }
 
     @Test
-    void aDryRunReportsARefusedKeyWithoutWritingOrCheckingRealDeclarationRules() throws Exception {
-        final var result =
-                new CredentialDeclaring(
-                                new Declarations(),
-                                value -> new CredentialDeclaring.Identity("refused", true))
-                        .declare(new CredentialDeclaring.Request(credential, "", true));
-        assertThat(result.outcome())
-                .as("forge refusal overrides local readiness")
-                .isEqualTo("KEY_REFUSED");
-        assertThat(result.recorded()).as("preview writes nothing").isFalse();
-        assertThat(result.replaced()).as("preview does not claim an update").isFalse();
-        assertThat(effects).as("preview uses dry-run rules only").containsExactly("preview");
-    }
-
-    @Test
-    void aMissingValueIsNotOfferedToAForge() throws Exception {
-        final var declarations = new Declarations();
-        declarations.outcome = CredentialDeclarations.Outcome.MISSING_VALUE;
-        final var result =
-                new CredentialDeclaring(
-                                declarations,
-                                value -> {
-                                    throw new AssertionError("offer");
-                                })
-                        .declare(new CredentialDeclaring.Request(credential, "", true));
-        assertThat(result.outcome())
-                .as("missing value remains a reported preview outcome")
-                .isEqualTo("MISSING_VALUE");
-    }
-
-    @Test
-    void realDeclarationsCheckRulesThenReportWhetherTheyReplacedTheSameDestination()
+    void aTokenTheInstanceConfirmsIsStoredAsConfirmedWithItsAccount(@TempDir final Path dir)
             throws Exception {
+        final PoreloContext context = context(dir);
         final var result =
-                new CredentialDeclaring(
-                                new Declarations(),
-                                value -> {
-                                    throw new AssertionError("offer");
-                                })
-                        .declare(new CredentialDeclaring.Request(credential, "", false));
-        assertThat(result.replaced()).as("same destination and purpose was replaced").isTrue();
-        assertThat(result.recorded()).as("declaration is stored").isTrue();
+                declare(
+                        declaring(context, new Credential.Account("78", "author")),
+                        token("author-token", "author", "PERSON", null),
+                        false);
+        assertThat(result.outcome()).as("nothing refused it").isEqualTo("READY");
+        assertThat(result.recorded()).as("the record was written").isTrue();
+        final Credential read = context.credentialRegistry().all().get(0);
+        assertThat(read.confirmed()).as("the instance answered whose it is").isTrue();
+        assertThat(read.account().id()).as("the instance's own account id is kept").isEqualTo("78");
+    }
+
+    @Test
+    void anAccountThatDiffersIsRefusedAndNothingIsStored(@TempDir final Path dir) throws Exception {
+        final PoreloContext context = context(dir);
+        final var declarations =
+                new CredentialDeclarations(
+                        context, (credential, value) -> new Credential.Account("9", "someone"));
+        assertThatThrownBy(
+                        () ->
+                                declarations.store(
+                                        token("author-token", "author", "PERSON", null),
+                                        null,
+                                        false))
+                .as("the token is someone else's")
+                .isInstanceOf(CredentialAccountDiffers.class)
+                .hasMessageContaining("author")
+                .hasMessageContaining("someone");
+        assertThat(Files.exists(dir.resolve("config/porelo/credentials.yml")))
+                .as("a refused account leaves no record behind")
+                .isFalse();
+        final var viaDeclaring =
+                declare(
+                        declaring(context, new Credential.Account("9", "someone")),
+                        token("author-token", "author", "PERSON", null),
+                        false);
+        assertThat(viaDeclaring.outcome()).as("said by name").isEqualTo("ACCOUNT_DIFFERS");
+        assertThat(viaDeclaring.identity()).as("the account found").isEqualTo("someone");
+        assertThat(viaDeclaring.recorded()).as("nothing recorded").isFalse();
+    }
+
+    @Test
+    void anInstanceThatCannotSayIsStoredAsNotConfirmed(@TempDir final Path dir) throws Exception {
+        final PoreloContext context = context(dir);
+        final var result =
+                declare(
+                        declaring(context, null),
+                        token("author-token", "author", "PERSON", null),
+                        false);
+        assertThat(result.recorded()).as("stored all the same").isTrue();
+        assertThat(result.record().confirmed()).as("but not confirmed").isFalse();
+        assertThat(result.record().account().login())
+                .as("the named login stays")
+                .isEqualTo("author");
+    }
+
+    @Test
+    void aSecondCredentialForOneNeedIsRefusedNamingBothAndAnotherHolderIdentityIsStored(
+            @TempDir final Path dir) throws Exception {
+        final PoreloContext context = context(dir);
+        final var declaring = declaring(context, null);
+        declare(declaring, token("first", null, "PERSON", null), false);
+        final var second = declare(declaring, token("second", null, "PERSON", null), false);
+        assertThat(second.outcome()).as("collides").isEqualTo("COLLIDES");
+        assertThat(second.collidesWith()).as("names the first").isEqualTo("first");
+        assertThat(second.detail()).as("names both ids").contains("first").contains("second");
+        assertThat(context.credentialRegistry().all()).as("nothing added").hasSize(1);
+        assertThat(declare(declaring, token("task-one", null, "TASK", "task-1"), false).recorded())
+                .as("a task's credential beside its person's")
+                .isTrue();
+        assertThat(declare(declaring, token("task-two", null, "TASK", "task-2"), false).recorded())
+                .as("another holder identity")
+                .isTrue();
+        final var again = declare(declaring, token("first", null, "PERSON", null), false);
+        assertThat(again.replaced()).as("the same id again replaces its record").isTrue();
+        assertThatThrownBy(
+                        () ->
+                                new CredentialDeclarations(context)
+                                        .store(token("third", null, "PERSON", null), null, false))
+                .as("by name for a caller that takes exceptions")
+                .isInstanceOf(CredentialsCollide.class);
+    }
+
+    @Test
+    void aDryRunWritesNothing(@TempDir final Path dir) throws Exception {
+        final PoreloContext context = context(dir);
+        final var result =
+                declare(
+                        declaring(context, new Credential.Account("78", "author")),
+                        token("author-token", null, "PERSON", null),
+                        true);
+        assertThat(result.recorded()).as("a preview records nothing").isFalse();
+        assertThat(result.identity()).as("but says whose it is").isEqualTo("author");
+        assertThat(CredentialRegistry.read(context.paths().vault().credentialRegistry()).all())
+                .as("no record")
+                .isEmpty();
+    }
+
+    @Test
+    void aRecordNamingAnUnknownAdapterOrServiceIsRefusedByName(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        final Credential unknownAdapter =
+                new Credential(
+                        "nowhere",
+                        Credential.Instance.at("nonesuch", "https://forge.example/"),
+                        null,
+                        new Credential.Holder("PERSON", null),
+                        null,
+                        "token",
+                        Map.of(),
+                        Map.of(),
+                        Credential.Source.FILE,
+                        file.toString(),
+                        null,
+                        false);
+        assertThat(declare(declaring(context, null), unknownAdapter, false).outcome())
+                .as("no such adapter on this machine")
+                .isEqualTo("ADAPTER_UNKNOWN");
+        final Credential unknownService =
+                new Credential(
+                        "nowhere",
+                        Credential.Instance.at("git", "https://forge.example/"),
+                        new Credential.Scope("review", java.util.List.of()),
+                        new Credential.Holder("PERSON", null),
+                        null,
+                        "token",
+                        Map.of(),
+                        Map.of(),
+                        Credential.Source.FILE,
+                        file.toString(),
+                        null,
+                        false);
+        assertThat(declare(declaring(context, null), unknownService, false).outcome())
+                .as("the git adapter has no review service")
+                .isEqualTo("SERVICE_UNKNOWN");
+    }
+
+    @Test
+    void aMissingVaultSecretRecordsNothingAndSaysTheCommand(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        final Credential vault =
+                new Credential(
+                        "in-vault",
+                        Credential.Instance.at("git", "https://forge.example/"),
+                        null,
+                        new Credential.Holder("PERSON", null),
+                        null,
+                        "token",
+                        Map.of(),
+                        Map.of(),
+                        Credential.Source.VAULT,
+                        null,
+                        null,
+                        false);
+        final var result = declare(declaring(context, null), vault, false);
+        assertThat(result.recorded()).as("a value still to be stored records nothing").isFalse();
+        assertThat(result.outcome()).as("no vault yet").isIn("NO_VAULT", "MISSING_VALUE");
         assertThat(result.storeCommand())
-                .as("the check's action survives")
-                .isEqualTo("porelo vault init");
-        assertThat(effects)
-                .as("impossible declarations are refused before any write")
-                .containsExactly("possible", "existing", "write");
+                .as("the command that stores it, with no secret in it")
+                .startsWith("porelo credentials declare --id in-vault");
+    }
+
+    @Test
+    void refusalsCarryNoSecret() {
+        final CredentialRefusal refusal = new CredentialsCollide("b", "a");
+        assertThat(refusal.getMessage()).as("only ids").doesNotContain("marker");
     }
 }

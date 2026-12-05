@@ -2,21 +2,13 @@ package org.fuin.porelo.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.io.PrintWriter;
-import java.io.StringWriter;
 import java.nio.file.Path;
-import java.util.Map;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.credential.Credential;
-import org.fuin.porelo.core.credential.CredentialRegistry;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.vault.SigningKey;
-import org.fuin.porelo.vault.VaultEntry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 
 /** Tests for {@link FollowCredential}: what git is given to reach a destination. */
 class FollowCredentialTest {
@@ -56,9 +48,9 @@ class FollowCredentialTest {
                         "git@forge.example:team/repo.git",
                         "test",
                         "git",
-                        new Credential(
+                        TestCredentials.of(
                                 publicKey,
-                                Credential.Kind.SSH_KEY,
+                                "ssh-key",
                                 "ssh://forge.example/team/repo.git",
                                 null,
                                 "git",
@@ -111,177 +103,6 @@ class FollowCredentialTest {
     @AfterEach
     void forgetThePassphrase() {
         PoreloContext.forgetAsked();
-    }
-
-    @ParameterizedTest
-    @ValueSource(
-            strings = {
-                "git.ssh.forge.example",
-                "git.ssh",
-                "ssh.default",
-                "git.token.forge.example"
-            })
-    void forgettingADeployDeclarationRestoresThePersonsCredential(String entry, @TempDir Path dir)
-            throws Exception {
-        // Forgetting a deploy declaration must not strand a repository the person can reach.
-        final boolean token = entry.startsWith("git.token");
-        final String upstream =
-                token
-                        ? "https://forge.example/team/repo.git"
-                        : "ssh://git@forge.example/team/repo.git";
-        final char[] passphrase = "test passphrase".toCharArray();
-        final XdgPaths paths =
-                XdgPaths.of(
-                        name ->
-                                switch (name) {
-                                    case "XDG_CONFIG_HOME" -> dir.resolve("config").toString();
-                                    case "XDG_DATA_HOME" -> dir.resolve("data").toString();
-                                    case "XDG_STATE_HOME" -> dir.resolve("state").toString();
-                                    case "XDG_RUNTIME_DIR" -> dir.resolve("run").toString();
-                                    default -> null;
-                                },
-                        dir);
-        final PoreloContext context =
-                new PoreloContext(
-                                new FakeCommandRunner(),
-                                new PoreloPaths(paths, dir.resolve("bin")),
-                                args -> 0)
-                        .asking(prompt -> passphrase.clone());
-        context.vault()
-                .write(
-                        Map.of(
-                                entry,
-                                token
-                                        ? VaultEntry.of("test token")
-                                        : new VaultEntry(
-                                                SigningKey.generate("person").seedBase64(),
-                                                "ssh-key",
-                                                Map.of())),
-                        passphrase);
-        context.openerAsking(false, new PrintWriter(new StringWriter()));
-        // git's helper is a process of its own: a token is read from a vault the keyring opens,
-        // as after 'porelo vault unlock'; an ssh key is served from this process.
-        final org.fuin.porelo.vault.KernelKeyring keyring =
-                new org.fuin.porelo.vault.KernelKeyring(context.paths().vault().vaultKeyringKey());
-        if (token) {
-            org.junit.jupiter.api.Assumptions.assumeTrue(
-                    org.fuin.porelo.vault.KernelKeyring.available(),
-                    "no kernel keyring here: libkeyutils is missing or the kernel refuses it");
-            keyring.store(passphrase.clone());
-        }
-        try {
-            lendsAfterForgetting(context, upstream, entry, token);
-        } finally {
-            if (token) {
-                keyring.forget();
-            }
-        }
-    }
-
-    private static void lendsAfterForgetting(
-            final PoreloContext context,
-            final String upstream,
-            final String entry,
-            final boolean token)
-            throws Exception {
-        final CredentialDeclarations declarations = new CredentialDeclarations(context);
-        final String oldUpstream = "ssh://git@forge.example/team/repo.git";
-        declarations.declare(
-                new Credential(
-                        "deploy:planning:planning",
-                        Credential.Kind.SSH_KEY,
-                        CredentialRegistry.normalise(oldUpstream),
-                        null,
-                        Credential.ANY,
-                        Credential.Source.VAULT));
-        declarations.forget(CredentialRegistry.normalise(oldUpstream));
-
-        try (FollowCredential lent = FollowCredential.open(context, upstream, "test")) {
-            assertThat(lent.lent())
-                    .as(
-                            "the person's stored credential reaches git after the declaration is forgotten")
-                    .isTrue();
-            if (token) {
-                assertThat(lent.arguments())
-                        .as("git's helper is handed the token the lease read from the vault")
-                        .anySatisfy(
-                                argument ->
-                                        assertThat(argument)
-                                                .as("the helper reads the vault no second time")
-                                                .contains("--env 'PORELO_GIT_CREDENTIAL_TOKEN'")
-                                                .doesNotContain("--entry"));
-                assertThat(lent.environment())
-                        .as("the person's token, read once")
-                        .containsEntry("PORELO_GIT_CREDENTIAL_TOKEN", "test token");
-                assertThat(lent.secretsLent()).contains("test token");
-            } else {
-                assertThat(FollowCredential.sshKeyFor(context, upstream))
-                        .as("the address selects the person's own ssh key")
-                        .isEqualTo(entry);
-                assertThat(lent.environment().get("GIT_SSH_COMMAND"))
-                        .as(
-                                "a vault key must not be supplemented by private files or configured identities")
-                        .contains("-F /dev/null", "IdentityFile=none");
-                assertThat(Path.of(lent.environment().get("SSH_AUTH_SOCK")))
-                        .as("git can request signatures from the lent key")
-                        .exists();
-            }
-        }
-    }
-
-    @Test
-    void aFailedFetchWithAKeyNobodyDeclaredNamesTheEntryAndTheAgentDeclaration(@TempDir Path dir)
-            throws Exception {
-        // A deploy key kept as git.ssh.<host> answered a person's repository as another's.
-        final String upstream = "git@forge.example:team/repo.git";
-        final char[] passphrase = "test passphrase".toCharArray();
-        final PoreloContext context =
-                new PoreloContext(
-                                new FakeCommandRunner(),
-                                new PoreloPaths(
-                                        XdgPaths.of(
-                                                name ->
-                                                        switch (name) {
-                                                            case "XDG_CONFIG_HOME" ->
-                                                                    dir.resolve("config")
-                                                                            .toString();
-                                                            case "XDG_DATA_HOME" ->
-                                                                    dir.resolve("data").toString();
-                                                            case "XDG_STATE_HOME" ->
-                                                                    dir.resolve("state").toString();
-                                                            default -> null;
-                                                        },
-                                                dir),
-                                        dir.resolve("bin")),
-                                args -> 0)
-                        .asking(prompt -> passphrase.clone());
-        context.vault()
-                .write(
-                        Map.of(
-                                "git.ssh.forge.example",
-                                new VaultEntry(
-                                        SigningKey.generate("deploy").seedBase64(),
-                                        "ssh-key",
-                                        Map.of())),
-                        passphrase);
-        context.openerAsking(false, new PrintWriter(new StringWriter()));
-
-        assertThat(FollowCredential.impliedKeyNote(context, upstream))
-                .contains("vault entry 'git.ssh.forge.example'")
-                .contains("every repository on forge.example")
-                .contains("'porelo credentials declare " + upstream + " --kind=ssh-key --agent'");
-
-        // Once a declaration chooses the credential, even a vault key, somebody chose it.
-        new CredentialDeclarations(context)
-                .declare(
-                        new Credential(
-                                "git.ssh.forge.example",
-                                Credential.Kind.SSH_KEY,
-                                CredentialRegistry.normalise("git@forge.example:team/"),
-                                null,
-                                Credential.ANY,
-                                Credential.Source.VAULT));
-        assertThat(FollowCredential.impliedKeyNote(context, upstream)).isEmpty();
     }
 
     private PoreloContext context(final Path dir) {

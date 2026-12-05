@@ -3,7 +3,6 @@ package org.fuin.porelo.ecosystem.api;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 
 /**
  * A plugin the tests start as an executable: fixed answers, so a test sees what crossed the socket.
@@ -33,8 +32,16 @@ public final class FakeEcosystem implements Ecosystem {
     }
 
     @Override
-    public String version() {
-        return VERSION;
+    public org.fuin.porelo.wire.adapter.AdapterDescription describe() {
+        return org.fuin.porelo.wire.adapter.AdapterDescription.of(
+                ecosystem(),
+                java.util.List.of(),
+                org.fuin.porelo.wire.adapter.AdapterDescription.Service.of(
+                        EcosystemContracts.BUILD_TOOL,
+                        java.util.List.of("basic", "header"),
+                        "detect",
+                        "configure",
+                        "resolve"));
     }
 
     /** The version the fake says it is. */
@@ -78,7 +85,7 @@ public final class FakeEcosystem implements Ecosystem {
     }
 
     @Override
-    public Optional<List<Finding>> resolve(
+    public List<Finding> resolve(
             final Path directory, final Path home, final List<Finding> findings) {
         if ("slow".equals(String.valueOf(directory.getFileName()))) {
             try {
@@ -110,7 +117,7 @@ public final class FakeEcosystem implements Ecosystem {
                         Finding.Origin.MACHINE,
                         false,
                         ""));
-        return Optional.of(resolved);
+        return resolved;
     }
 
     @Override

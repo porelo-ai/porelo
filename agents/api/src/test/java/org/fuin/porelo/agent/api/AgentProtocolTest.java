@@ -44,7 +44,7 @@ class AgentProtocolTest {
     private static Agent agent() {
         final AgentDefinition definition =
                 AgentDefinitionReader.read(new StringReader(DEFINITION), "test.yaml");
-        return new Agent() {
+        return new TestAgent() {
             @Override
             public AgentDefinition definition() {
                 return definition;
@@ -64,7 +64,7 @@ class AgentProtocolTest {
 
     private static Agent holding(final CredentialExtractor extractor) {
         final Agent plain = agent();
-        return new Agent() {
+        return new TestAgent() {
             @Override
             public AgentDefinition definition() {
                 return plain.definition();
@@ -171,7 +171,7 @@ class AgentProtocolTest {
                         new Finding(Finding.What.CONFIGURATION, "/home/x", null, null, null, null));
         final Agent plain = agent();
         final Agent finding =
-                new Agent() {
+                new TestAgent() {
                     @Override
                     public AgentDefinition definition() {
                         return plain.definition();
@@ -204,7 +204,7 @@ class AgentProtocolTest {
         // flags could still decide.
         final Agent plain = agent();
         final Agent failing =
-                new Agent() {
+                new TestAgent() {
                     @Override
                     public AgentDefinition definition() {
                         return plain.definition();
@@ -232,7 +232,7 @@ class AgentProtocolTest {
 
                 assertThat(client.call(AgentProtocol.DESCRIBE, Map.of()))
                         .as("the same connection still answers")
-                        .containsKey("protocolVersion");
+                        .containsKey("services");
             }
         }
     }
@@ -430,8 +430,8 @@ class AgentProtocolTest {
             try (var client = new org.fuin.porelo.wire.varlink.VarlinkClient(server.socketPath())) {
                 final Map<String, Object> answer = client.call(AgentProtocol.DESCRIBE, Map.of());
 
-                assertThat(((Number) answer.get("protocolVersion")).intValue())
-                        .isEqualTo(AgentProtocol.VERSION);
+                assertThat(org.fuin.porelo.wire.adapter.AdapterDescription.parse(answer, "example"))
+                        .isEqualTo(agent().describe());
             }
         }
     }
@@ -460,7 +460,7 @@ class AgentProtocolTest {
     private static Agent echoingSubagents() {
         final AgentDefinition definition =
                 AgentDefinitionReader.read(new StringReader(DEFINITION), "test.yaml");
-        return new Agent() {
+        return new TestAgent() {
             @Override
             public AgentDefinition definition() {
                 return definition;
@@ -653,7 +653,7 @@ class AgentProtocolTest {
         // read it, and the client never sent it - so a task got registerProvider("") and failed to
         // authenticate. Nothing below the wire could see that, because both sides compiled.
         final Agent echoing =
-                new Agent() {
+                new TestAgent() {
                     @Override
                     public AgentDefinition definition() {
                         return AgentDefinitionReader.read(

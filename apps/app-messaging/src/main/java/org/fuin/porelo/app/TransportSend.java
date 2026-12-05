@@ -236,7 +236,26 @@ public final class TransportSend {
             }
             return new Result(sent, deferred, refused);
         }
-        final TransportDescription described = TransportDescription.of(verbs, adapter);
+        final TransportDescription described;
+        try {
+            described = TransportDescription.named(verbs, adapter);
+            if (described != TransportDescription.UNKNOWN) {
+                described.requireServes("send");
+            }
+        } catch (final org.fuin.porelo.wire.adapter.AdapterRefused
+                | org.fuin.porelo.wire.adapter.FunctionNotSupported ex) {
+            // Nothing is sent to a program Porelo does not understand, and nothing is lost: the
+            // queue waits, and says why.
+            for (final Path message : queued(active)) {
+                deferred.add(message.getFileName().toString());
+                moveWithCompanions(mailbox, message, waiting);
+            }
+            return new Result(
+                    sent,
+                    deferred,
+                    refused,
+                    "the transport was refused: " + TransportDescription.shown(ex, adapter));
+        }
         final boolean shows = described.takes(SHOWN);
         final boolean mentions = described.takes(MENTION);
         @org.jspecify.annotations.Nullable String unfenced = null;

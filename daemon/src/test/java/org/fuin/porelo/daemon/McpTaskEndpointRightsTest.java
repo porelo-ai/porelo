@@ -118,13 +118,7 @@ class McpTaskEndpointRightsTest {
 
     /** Its own work with the rights named, and the project's services, as its own pushes. */
     private static TaskParts ownWorkWith(final Right... rights) {
-        return new TaskParts(
-                TaskParts.Workspace.OWN,
-                List.of(),
-                true,
-                TaskParts.Account.AUTHOR,
-                Set.of(rights),
-                false);
+        return new TaskParts(TaskParts.Workspace.OWN, List.of(), true, Set.of(rights), false);
     }
 
     private static Map<String, Object> start() {
@@ -348,7 +342,6 @@ class McpTaskEndpointRightsTest {
                 TaskParts.Workspace.OWN,
                 List.of(),
                 false,
-                TaskParts.Account.AUTHOR,
                 Set.of(Right.START, Right.PUSH, Right.REPLY),
                 false);
     }
@@ -366,8 +359,8 @@ class McpTaskEndpointRightsTest {
     }
 
     @Test
-    void aChildNamingAnAccountIsRefusedAsItNamesNoPullRequest() throws IOException {
-        // An account to write as is chosen at a pull request, and a child started here names none.
+    void aChildNamingAnAccountIsRefusedAsAParameterStartDoesNotHave() throws IOException {
+        // No start names an account to write as; a child that does is refused by the name.
         final PoreloContext context = context(HEAD + section("Start"));
         at(context, new RunPlace(lead(), null, "lead"));
         final Map<String, Object> asked = start();
@@ -378,7 +371,7 @@ class McpTaskEndpointRightsTest {
                         VarlinkException.class,
                         ex -> {
                             assertThat(ex.getErrorName())
-                                    .isEqualTo("org.varlink.service.InvalidParameter");
+                                    .isEqualTo(PoreloDaemon.INTERFACE + ".ParameterNotAllowed");
                             assertThat(ex.getParameters()).containsEntry("parameter", "writeAs");
                         });
     }

@@ -1,0 +1,384 @@
+package org.fuin.porelo.wire.adapter;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * What an adapter answers {@code org.fuin.porelo.Adapter1.Describe}: its name, the services it
+ * offers with the functions it serves and the credential kinds each takes, and the address forms
+ * under which its instances host git.
+ *
+ * @param adapter The adapter's name.
+ * @param services Its services, in the order it names them.
+ * @param gitAddresses The address forms under which its instances host git; empty when none do.
+ */
+public record AdapterDescription(
+        String adapter, List<Service> services, List<String> gitAddresses) {
+
+    /**
+     * Copies the lists.
+     *
+     * @param adapter The name.
+     * @param services The services.
+     * @param gitAddresses The git address forms.
+     */
+    public AdapterDescription {
+        Objects.requireNonNull(adapter, "adapter");
+        services = List.copyOf(services);
+        gitAddresses = List.copyOf(gitAddresses);
+    }
+
+    /**
+     * Describes an adapter serving the given services, whose instances host git at the given
+     * address forms.
+     *
+     * @param adapter The adapter's name.
+     * @param gitAddresses The git address forms, each ending in "/"; none for no git.
+     * @param services The services.
+     * @return The description.
+     */
+    public static AdapterDescription of(
+            final String adapter, final List<String> gitAddresses, final Service... services) {
+        return new AdapterDescription(adapter, List.of(services), gitAddresses);
+    }
+
+    /**
+     * Returns the service of that name.
+     *
+     * @param name The service's name.
+     * @return It, or empty when the adapter does not offer it.
+     */
+    public Optional<Service> service(final String name) {
+        return services.stream().filter(service -> service.name().equals(name)).findFirst();
+    }
+
+    /**
+     * Tells whether the adapter serves a function of a service.
+     *
+     * @param service The service's name.
+     * @param function The function's name.
+     * @return Whether its describe names it.
+     */
+    public boolean serves(final String service, final String function) {
+        return service(service).map(s -> s.functions().contains(function)).orElse(false);
+    }
+
+    /**
+     * Refuses a function the adapter leaves out, before any call.
+     *
+     * @param service The service's name.
+     * @param function The function's name.
+     * @throws FunctionNotSupported When the describe does not name it.
+     */
+    public void requireServes(final String service, final String function) {
+        if (!serves(service, function)) {
+            throw new FunctionNotSupported(adapter, service, function);
+        }
+    }
+
+    /**
+     * Refuses to lend a service a credential of a kind it does not take, before its secret is read.
+     *
+     * @param service The service's name.
+     * @param kind The credential's kind.
+     * @throws AdapterRefused {@link AdapterRefused.Reason#CREDENTIAL_KIND_REFUSED}.
+     */
+    public void requireTakes(final String service, final String kind) {
+        if (!service(service).map(s -> s.credentialKinds().contains(kind)).orElse(false)) {
+            throw new AdapterRefused(
+                    AdapterRefused.Reason.CREDENTIAL_KIND_REFUSED,
+                    "The "
+                            + service
+                            + " service of the adapter "
+                            + adapter
+                            + " takes no credential of kind "
+                            + kind);
+        }
+    }
+
+    /**
+     * Checks the describe against the contracts Porelo speaks: every service known at its version,
+     * every function known, every mandatory function served.
+     *
+     * @param known The contracts of this kind of adapter.
+     * @return This description.
+     * @throws AdapterRefused Naming the adapter, the service and the point.
+     */
+    public AdapterDescription checked(final List<ServiceContract> known) {
+        if (services.isEmpty()) {
+            throw malformed("names no service");
+        }
+        final Set<String> seen = new LinkedHashSet<>();
+        for (final Service service : services) {
+            if (!seen.add(service.name())) {
+                throw malformed("names the service " + service.name() + " twice");
+            }
+            final ServiceContract contract =
+                    ServiceContract.named(known, service.name())
+                            .filter(named -> named.contract().equals(service.contract()))
+                            .filter(named -> named.version() == service.version())
+                            .orElseThrow(
+                                    () ->
+                                            new AdapterRefused(
+                                                    AdapterRefused.Reason.VERSION_UNKNOWN,
+                                                    "The adapter "
+                                                            + adapter
+                                                            + " describes its "
+                                                            + service.name()
+                                                            + " service as "
+                                                            + service.contract()
+                                                            + " version "
+                                                            + service.version()
+                                                            + ", which Porelo does not speak"));
+            for (final String function : service.functions()) {
+                if (!contract.knows(function)) {
+                    throw new AdapterRefused(
+                            AdapterRefused.Reason.FUNCTION_UNKNOWN,
+                            "The adapter "
+                                    + adapter
+                                    + " names the function "
+                                    + function
+                                    + ", which the "
+                                    + service.name()
+                                    + " contract does not know");
+                }
+            }
+            for (final String function : contract.mandatory()) {
+                if (!service.functions().contains(function)) {
+                    throw new AdapterRefused(
+                            AdapterRefused.Reason.LACKS_FUNCTION,
+                            "The adapter "
+                                    + adapter
+                                    + " lacks the function "
+                                    + function
+                                    + ", which every "
+                                    + service.name()
+                                    + " service serves");
+                }
+            }
+            if (service.credentialKinds().isEmpty()) {
+                throw malformed("names no credential kind for its " + service.name() + " service");
+            }
+        }
+        for (final String address : gitAddresses) {
+            if (!address.endsWith("/") || !address.contains("://")) {
+                throw malformed("names the git address " + address + ", which is not one");
+            }
+        }
+        return this;
+    }
+
+    /**
+     * Returns the describe as the contract carries it.
+     *
+     * @return The answer's members.
+     */
+    public Map<String, Object> asMap() {
+        final Map<String, Object> answer = new LinkedHashMap<>();
+        answer.put("adapter", adapter);
+        final List<Object> list = new ArrayList<>();
+        for (final Service service : services) {
+            list.add(service.asMap());
+        }
+        answer.put("services", list);
+        if (!gitAddresses.isEmpty()) {
+            answer.put("git", Map.of("addresses", gitAddresses));
+        }
+        return answer;
+    }
+
+    /**
+     * Reads a describe answer; unknown members are ignored, a missing or misshapen one refused.
+     *
+     * @param answer The answer's members.
+     * @param executable What answered, for the message when it names no adapter.
+     * @return The description, not yet {@link #checked(List)}.
+     * @throws AdapterRefused {@link AdapterRefused.Reason#DESCRIBE_MALFORMED}.
+     */
+    public static AdapterDescription parse(final Map<?, ?> answer, final String executable) {
+        final String adapter = text(answer.get("adapter"));
+        if (adapter.isBlank()) {
+            throw new AdapterRefused(
+                    AdapterRefused.Reason.DESCRIBE_MALFORMED,
+                    "The adapter " + executable + " describes itself without a name");
+        }
+        if (!NAME.matcher(adapter).matches()) {
+            throw new AdapterRefused(
+                    AdapterRefused.Reason.DESCRIBE_MALFORMED,
+                    "The adapter " + executable + " describes itself with a name that is no name");
+        }
+        final List<Service> services = new ArrayList<>();
+        for (final Object each : list(answer.get("services"), adapter, "services")) {
+            if (!(each instanceof Map<?, ?> service)) {
+                throw malformed(adapter, "names a service that is not one");
+            }
+            final String name = text(service.get("name"));
+            if (name.isEmpty()) {
+                throw malformed(adapter, "names a service without a name");
+            }
+            final String contract = text(service.get("contract"));
+            if (contract.isEmpty()) {
+                throw malformed(
+                        adapter, "names the service " + shown(name) + " without a contract");
+            }
+            if (!NAME.matcher(name).matches() || !NAME.matcher(contract).matches()) {
+                throw malformed(adapter, "names a service or contract that is no name");
+            }
+            final java.util.OptionalInt version =
+                    org.fuin.porelo.wire.varlink.VarlinkNumbers.wholeInt(service.get("version"));
+            if (version.isEmpty()) {
+                throw malformed(
+                        adapter,
+                        "names the service " + name + " without a version that is a whole number");
+            }
+            services.add(
+                    new Service(
+                            name,
+                            contract,
+                            version.getAsInt(),
+                            names(service.get("functions"), adapter, "functions"),
+                            names(service.get("credentialKinds"), adapter, "credentialKinds")));
+        }
+        final List<String> git = new ArrayList<>();
+        if (answer.get("git") instanceof Map<?, ?> gitPart) {
+            for (final String address :
+                    strings(gitPart.get("addresses"), adapter, "git addresses")) {
+                if (address.length() > MOST_ADDRESS || !ADDRESS.matcher(address).matches()) {
+                    throw malformed(adapter, "names a git address that is not one");
+                }
+                git.add(address);
+            }
+        }
+        return new AdapterDescription(adapter, services, git);
+    }
+
+    /** A name an adapter gives: 1 to 64 of letters, digits, dot, underscore and hyphen. */
+    private static final java.util.regex.Pattern NAME =
+            java.util.regex.Pattern.compile("[A-Za-z0-9._-]{1,64}");
+
+    /** The most characters of a git address an adapter names. */
+    private static final int MOST_ADDRESS = 256;
+
+    /** A git address holds no whitespace and no control character. */
+    private static final java.util.regex.Pattern ADDRESS =
+            java.util.regex.Pattern.compile("[^\\s\\p{Cntrl}]+");
+
+    /** Text already checked as a name, so a message may carry it. */
+    private static String shown(final String checked) {
+        return NAME.matcher(checked).matches() ? checked : "(unnamed)";
+    }
+
+    private static List<String> names(
+            final @Nullable Object value, final String adapter, final String what) {
+        final List<String> out = strings(value, adapter, what);
+        for (final String each : out) {
+            if (!NAME.matcher(each).matches()) {
+                throw malformed(adapter, "gives a list of " + what + " holding a non-name");
+            }
+        }
+        return out;
+    }
+
+    private AdapterRefused malformed(final String what) {
+        return malformed(adapter, what);
+    }
+
+    private static AdapterRefused malformed(final String adapter, final String what) {
+        return new AdapterRefused(
+                AdapterRefused.Reason.DESCRIBE_MALFORMED, "The adapter " + adapter + " " + what);
+    }
+
+    private static List<?> list(
+            final @Nullable Object value, final String adapter, final String what) {
+        if (!(value instanceof List<?> list)) {
+            throw malformed(adapter, "gives no list of " + what);
+        }
+        return list;
+    }
+
+    private static List<String> strings(
+            final @Nullable Object value, final String adapter, final String what) {
+        final List<String> out = new ArrayList<>();
+        for (final Object each : list(value, adapter, what)) {
+            if (!(each instanceof String text) || text.isBlank()) {
+                throw malformed(adapter, "gives a list of " + what + " holding a non-text");
+            }
+            out.add(text);
+        }
+        return out;
+    }
+
+    private static String text(final @Nullable Object value) {
+        return value instanceof String text ? text : "";
+    }
+
+    /**
+     * One service an adapter offers.
+     *
+     * @param name How Porelo and a credential name it.
+     * @param contract The contract's name.
+     * @param version The contract's version.
+     * @param functions Every function the adapter serves of it.
+     * @param credentialKinds Every kind of credential it takes.
+     */
+    public record Service(
+            String name,
+            String contract,
+            int version,
+            List<String> functions,
+            List<String> credentialKinds) {
+
+        /**
+         * Copies the lists.
+         *
+         * @param name The name.
+         * @param contract The contract.
+         * @param version The version.
+         * @param functions The functions.
+         * @param credentialKinds The kinds.
+         */
+        public Service {
+            Objects.requireNonNull(name, "name");
+            Objects.requireNonNull(contract, "contract");
+            functions = List.copyOf(functions);
+            credentialKinds = List.copyOf(credentialKinds);
+        }
+
+        /**
+         * Describes a service of a contract Porelo speaks, at that contract's version.
+         *
+         * @param contract The contract.
+         * @param credentialKinds The kinds it takes.
+         * @param functions The functions served, the mandatory ones among them.
+         * @return The service.
+         */
+        public static Service of(
+                final ServiceContract contract,
+                final List<String> credentialKinds,
+                final String... functions) {
+            return new Service(
+                    contract.name(),
+                    contract.contract(),
+                    contract.version(),
+                    List.of(functions),
+                    credentialKinds);
+        }
+
+        Map<String, Object> asMap() {
+            final Map<String, Object> answer = new LinkedHashMap<>();
+            answer.put("name", name);
+            answer.put("contract", contract);
+            answer.put("version", Integer.valueOf(version));
+            answer.put("functions", functions);
+            answer.put("credentialKinds", credentialKinds);
+            return answer;
+        }
+    }
+}

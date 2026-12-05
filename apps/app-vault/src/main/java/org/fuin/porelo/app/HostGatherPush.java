@@ -10,11 +10,15 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
+import org.fuin.porelo.core.credential.Credential;
+import org.fuin.porelo.core.credential.CredentialNeed;
+import org.fuin.porelo.core.credential.CredentialRefusal;
+import org.fuin.porelo.core.credential.NoCredential;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
-import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.vault.VaultException;
 import org.fuin.porelo.vault.VaultFile;
+import org.jspecify.annotations.Nullable;
 import picocli.CommandLine;
 
 /** The person's noninteractive gathered release, shared with the host command. */
@@ -44,6 +48,8 @@ public final class HostGatherPush {
     java.util.function.LongSupplier uid = org.fuin.porelo.core.process.SocketPeer::ownUid;
     HostGatherFiles files = new HostGatherFiles();
     java.util.function.Supplier<java.util.Optional<VaultFile.Opener>> opener;
+    java.util.function.Function<PoreloContext, CredentialDeclarations> declarations =
+            HostForgeTokenCommand::declaring;
 
     public HostGatherPush(PoreloContext context) {
         this.context = context;
@@ -85,7 +91,8 @@ public final class HostGatherPush {
             throws IOException {
         char[] central = new char[0];
         boolean prompted = false;
-        String credential = "";
+        CredentialNeed centralNeed = null;
+        String credential = null;
         try {
             if (!project.matches("[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?"))
                 throw HostGatherRefusal.host(
@@ -114,10 +121,7 @@ public final class HostGatherPush {
                         69,
                         "the host token issuer is not a program root alone can change");
             }
-            final String key = settings.centralEntry();
-            credential = key;
-            final VaultState state = vaultBeforePrograms(key, asking);
-            if (state.opener().isPresent()) central = central(state.entries(), key);
+            final VaultState state = vaultBeforePrograms(asking);
             final Path home = home(caller);
             final Path source = home.resolve(".config/porelo-host/push/" + project + ".conf");
             HostGatherConfig config =
@@ -126,7 +130,7 @@ public final class HostGatherPush {
                             files.read(home, caller, project, context.limits()),
                             project,
                             "http://127.0.0.1:" + settings.port());
-            config.select(repositories);
+            final List<HostGatherConfig.Repository> chosen = config.select(repositories);
             try {
                 final Path ca =
                         org.fuin.porelo.wire.RootOwnedAuthority.resolve(
@@ -140,14 +144,24 @@ public final class HostGatherPush {
                         66,
                         "the central forge's CA is not a file only root can change");
             }
-            if (state.opener().isEmpty()) {
+            final NeedCredentials needs = new NeedCredentials(context);
+            final CentralCredential selectedCentral = centralCredential(needs, chosen);
+            centralNeed = selectedCentral.need();
+            credential = selectedCentral.found() == null ? null : selectedCentral.found().id();
+            if (selectedCentral.found() == null)
+                throw missingCentral(selectedCentral.need(), null, null);
+            final VaultFile.Opener opened;
+            if (state.opener().isPresent()) {
+                opened = state.opener().get();
+            } else {
                 prompted = true;
-                final var opened = context.openerAsking(false, err);
-                if (opened.isEmpty())
+                final var asked = context.openerAsking(false, err);
+                if (asked.isEmpty())
                     throw new HostGatherRefusal(
                             69, "the vault is shut; run 'porelo vault unlock' first");
-                central = central(context.vault().read(opened.get()), key);
+                opened = asked.get();
             }
+            central = centralValue(needs, selectedCentral.need(), selectedCentral.found(), opened);
             config.refuseCredentials(central, new char[0]);
             final StringWriter issuerErrors = new StringWriter();
             final HostForgeTokenCommand issuer = new HostForgeTokenCommand();
@@ -156,6 +170,7 @@ public final class HostGatherPush {
             issuer.attributes = attributes;
             issuer.taken = taken;
             issuer.found = found;
+            issuer.declarations = declarations;
             issuer.terminal = () -> asking && terminal.getAsBoolean();
             final HostGatherConfig selected = config;
             final char[] centralToken = central;
@@ -196,9 +211,10 @@ public final class HostGatherPush {
                                     }
                                     if (issued == 65)
                                         err.println(
-                                                "porelo: your vault took no new forge token; "
-                                                        + settings.personEntry()
-                                                        + " works again after your next push or pull with your vault open");
+                                                "porelo: your vault took no new forge token; the"
+                                                        + " person's credential at the host's forge"
+                                                        + " works again after your next push or pull"
+                                                        + " with your vault open");
                                     selected.refuseCredentials(centralToken, token);
                                     return new HostGatherFlow(
                                                     context.runner()
@@ -241,8 +257,17 @@ public final class HostGatherPush {
                                             Map.of("reason", "busy")));
         } catch (HostGatherRefusal ex) {
             final HostGatherRefusal safe = ex.redacted(central, new char[0]);
-            if (safe.kind() == HostGatherRefusal.Kind.CENTRAL_TOKEN_REFUSED)
-                throw safe.withDetails(Map.of("credential", credential, "storeCommand", List.of()));
+            if (safe.kind() == HostGatherRefusal.Kind.CENTRAL_TOKEN_REFUSED) {
+                if (centralNeed == null) {
+                    throw new IllegalStateException(
+                            "a refused central token was found without the need that found it");
+                }
+                final Map<String, Object> named = new java.util.LinkedHashMap<>();
+                named.put("need", NeedMaps.asMap(centralNeed));
+                if (credential != null) named.put("credential", credential);
+                named.put("storeCommand", List.of());
+                throw safe.withDetails(named);
+            }
             throw safe;
         } catch (VaultException ex) {
             throw vaultShut(65, "the vault refused the central forge token; unlock it and retry");
@@ -257,11 +282,9 @@ public final class HostGatherPush {
         }
     }
 
-    private record VaultState(
-            java.util.Optional<VaultFile.Opener> opener,
-            java.util.Map<String, VaultEntry> entries) {}
+    private record VaultState(java.util.Optional<VaultFile.Opener> opener) {}
 
-    private VaultState vaultBeforePrograms(String key, boolean asking) {
+    private VaultState vaultBeforePrograms(boolean asking) {
         if (!context.vault().exists())
             throw new HostGatherRefusal(
                     HostGatherRefusal.Kind.VAULT_SHUT,
@@ -271,9 +294,8 @@ public final class HostGatherPush {
         final var opened = opener.get();
         if (opened.isPresent()) {
             try {
-                final VaultEntry entry = context.vault().read(opened.get()).get(key);
-                return new VaultState(
-                        opened, entry == null ? java.util.Map.of() : java.util.Map.of(key, entry));
+                context.vault().read(opened.get());
+                return new VaultState(opened);
             } catch (VaultException ex) {
                 if ((!asking || !terminal.getAsBoolean()) || !context.vault().hasPassphrase())
                     throw ex;
@@ -302,28 +324,94 @@ public final class HostGatherPush {
                     Map.of("unlockCommand", List.of()));
         if ((!asking || !terminal.getAsBoolean()))
             throw vaultShut("the vault is shut; run 'porelo vault unlock' first");
-        return new VaultState(java.util.Optional.empty(), java.util.Map.of());
+        return new VaultState(java.util.Optional.empty());
     }
 
-    private static char[] central(java.util.Map<String, VaultEntry> entries, String key) {
-        final VaultEntry entry = entries.get(key);
-        if (entry == null
-                || entry.value().isEmpty()
-                || entry.value().chars().anyMatch(value -> value < 32 || value == 127))
-            throw new HostGatherRefusal(
-                    HostGatherRefusal.Kind.MISSING_CENTRAL_TOKEN,
-                    69,
-                    "the vault holds no valid central token at '"
-                            + key
-                            + "'; store it with 'porelo vault put "
-                            + key
-                            + "'",
-                    Map.of(
-                            "credential",
-                            key,
-                            "storeCommand",
-                            List.of("porelo", "vault", "put", key)));
-        return entry.value().toCharArray();
+    /** What the central forge needs of the person, and the credential that answers it. */
+    private record CentralCredential(CredentialNeed need, @Nullable Credential found) {}
+
+    /**
+     * Finds the credential the push to the central forge needs: the person's token for pushing at
+     * the instance every selected repository's central address belongs to. Two credentials for the
+     * selection are refused, as one token reaches the central.
+     */
+    private static CentralCredential centralCredential(
+            final NeedCredentials needs, final List<HostGatherConfig.Repository> chosen) {
+        CredentialNeed first = null;
+        Credential found = null;
+        for (final HostGatherConfig.Repository repository : chosen) {
+            final CredentialNeed need;
+            try {
+                need = needs.gitNeed(repository.central(), "push");
+            } catch (CredentialRefusal ex) {
+                throw HostGatherRefusal.host("configuration", 66, String.valueOf(ex.getMessage()));
+            }
+            if (need == null)
+                throw HostGatherRefusal.host(
+                        "configuration",
+                        66,
+                        "the central address of '" + repository.name() + "' names no instance");
+            final Credential answered;
+            try {
+                answered = needs.answerKinds(need, java.util.Set.of("token"));
+            } catch (NoCredential none) {
+                return new CentralCredential(need, null);
+            } catch (CredentialRefusal ex) {
+                throw HostGatherRefusal.host("configuration", 66, String.valueOf(ex.getMessage()));
+            }
+            if (found != null && !found.id().equals(answered.id()))
+                throw HostGatherRefusal.host(
+                        "configuration",
+                        66,
+                        "the selected repositories need more than one central credential: '"
+                                + found.id()
+                                + "' and '"
+                                + answered.id()
+                                + "'");
+            if (first == null) first = need;
+            found = answered;
+        }
+        return new CentralCredential(
+                java.util.Objects.requireNonNull(first, "a selection names a repository"), found);
+    }
+
+    /** Reads the central token's value, or refuses by name what is missing. */
+    private char[] centralValue(
+            final NeedCredentials needs,
+            final CredentialNeed need,
+            final @Nullable Credential found,
+            final VaultFile.Opener opened) {
+        final Credential credential =
+                java.util.Objects.requireNonNull(found, "a credential answers the need");
+        String value;
+        try {
+            value = needs.value(credential, opened);
+        } catch (org.fuin.porelo.core.credential.CredentialRefusal ex) {
+            value = null;
+        }
+        if (value == null || value.chars().anyMatch(each -> each < 32 || each == 127))
+            throw missingCentral(need, credential, credential.id());
+        return value.toCharArray();
+    }
+
+    private static HostGatherRefusal missingCentral(
+            final CredentialNeed need,
+            final @Nullable Credential found,
+            final @Nullable String id) {
+        final List<String> command = MissingCredential.declaration(need, found, id);
+        final Map<String, Object> details = new java.util.LinkedHashMap<>();
+        details.put("need", NeedMaps.asMap(need));
+        if (id != null) details.put("credential", id);
+        details.put("storeCommand", command);
+        return new HostGatherRefusal(
+                HostGatherRefusal.Kind.MISSING_CENTRAL_TOKEN,
+                69,
+                "no valid central token is held for "
+                        + need.words()
+                        + "; store it with '"
+                        + String.join(" ", command)
+                        + "'",
+                details);
     }
 
     private Path program(String name) {

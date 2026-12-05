@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Map;
 import org.fuin.porelo.core.credential.CredentialRegistry;
 import org.fuin.porelo.organization.gittree.ForgeAddress;
 import org.fuin.porelo.vault.VaultEntry;
@@ -18,18 +17,18 @@ class OrganizationAccessTest {
     @TempDir private Path dir;
 
     /**
-     * A port is another server than the one a forge's name stands for: a token held under the
-     * forge's name, or declared for the host alone, must not go there.
+     * A port is another server than the one a forge's name stands for: a token declared for the
+     * host alone must not go there, and nothing is found by a name the host implies.
      */
     @ParameterizedTest
     @CsvSource({
-        "https://forge.example.org/acme/o.git, , tok-forge",
+        "https://forge.example.org/acme/o.git, , ",
         "https://forge.example.org:9999/acme/o.git, , ",
         "https://forge.example.org:9999/acme/o.git, https://forge.example.org, ",
         "https://forge.example.org:9999/acme/o.git, https://forge.example.org:9999, tok-declared",
         "https://forge.example.org:9999/acme/o.git, https://forge.example.org:9999/acme/, tok-declared",
         "ssh://git@forge.example.org:2222/acme/o.git, , ",
-        "git@forge.example.org:acme/o.git, , tok-forge",
+        "git@forge.example.org:acme/o.git, , ",
     })
     void a_token_goes_to_an_address_with_a_port_only_when_declared_for_that_port(
             final String address, final String declared, final String expected) throws Exception {
@@ -38,20 +37,13 @@ class OrganizationAccessTest {
                 file,
                 declared == null
                         ? "credentials: []\n"
-                        : "credentials:\n  - match: "
-                                + declared
-                                + "\n    kind: token\n    source: vault\n    vault: declared\n");
-        final Map<String, VaultEntry> held =
-                Map.of(
-                        "git.token.forge.example.org",
-                        new VaultEntry("tok-forge", "token"),
-                        "declared",
-                        new VaultEntry("tok-declared", "token"));
+                        : TestCredentials.yaml(declared, "token", "vault", "declared"));
+        final CredentialRegistry registry = CredentialRegistry.read(file);
 
         assertThat(
                         OrganizationAccess.forgeToken(
-                                held,
-                                CredentialRegistry.read(file),
+                                found -> new VaultEntry("tok-declared", "token"),
+                                url -> declaredFor(registry, url),
                                 name -> null,
                                 ForgeAddress.of(address)))
                 .isEqualTo(expected);
@@ -82,8 +74,8 @@ class OrganizationAccessTest {
             Files.createDirectories(file.getParent());
             Files.writeString(
                     file,
-                    "credentials:\n  - match: https://forge.example.org/acme/\n    kind: token\n"
-                            + "    source: env\n    env: FORGE_TOKEN\n");
+                    TestCredentials.yaml(
+                            "https://forge.example.org/acme/", "token", "env", "FORGE_TOKEN"));
             final String address = "https://forge.example.org/acme/o.git";
 
             try (var lease = OrganizationAccess.lent(context, null).lend(address)) {
@@ -129,15 +121,82 @@ class OrganizationAccessTest {
         final Path file = dir.resolve("credentials.yml");
         Files.writeString(
                 file,
-                "credentials:\n  - match: https://forge.example.org/acme/\n    kind: token\n"
-                        + "    source: env\n    env: FORGE_TOKEN\n");
+                TestCredentials.yaml(
+                        "https://forge.example.org/acme/", "token", "env", "FORGE_TOKEN"));
 
         assertThat(
                         OrganizationAccess.forgeToken(
-                                Map.of(),
-                                CredentialRegistry.read(file),
+                                found -> null,
+                                url -> declaredFor(CredentialRegistry.read(file), url),
                                 name -> "FORGE_TOKEN".equals(name) ? " tok-variable\n" : null,
                                 ForgeAddress.of("https://forge.example.org/acme/o.git")))
                 .isEqualTo("tok-variable");
+    }
+
+    /**
+     * Harm guarded: a person's sign-in token, or a token declared for fetching and pushing, used to
+     * make repositories, deploy keys or memberships at the organization: only a token declared for
+     * the admin function goes there.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        "'', ''",
+        "git, ''",
+        "git, fetch push",
+        "review, admin",
+        "git, admin push",
+    })
+    void only_a_token_declared_for_admin_answers_an_organization_admin_call(
+            final String service, final String functions) {
+        final var scope =
+                service.isEmpty()
+                        ? null
+                        : new org.fuin.porelo.core.credential.Credential.Scope(
+                                service,
+                                functions.isEmpty()
+                                        ? java.util.List.of()
+                                        : java.util.List.of(functions.split(" ")));
+        final var found =
+                new org.fuin.porelo.core.credential.Credential(
+                        "marker",
+                        new org.fuin.porelo.core.credential.Credential.Instance(
+                                "git", "https://forge.example.org/", null),
+                        scope,
+                        NeedCredentials.PERSON,
+                        null,
+                        "token",
+                        java.util.Map.of(),
+                        java.util.Map.of(),
+                        org.fuin.porelo.core.credential.Credential.Source.VAULT,
+                        null,
+                        null,
+                        false);
+
+        assertThat(
+                        OrganizationAccess.adminToken(
+                                each -> new VaultEntry("tok-admin", "token"),
+                                url -> found,
+                                name -> null,
+                                ForgeAddress.of("https://forge.example.org/acme/o.git")))
+                .isEqualTo(
+                        functions.contains("admin") && "git".equals(service) ? "tok-admin" : null);
+    }
+
+    @org.junit.jupiter.api.Test
+    void the_refusal_names_the_line_that_declares_an_admin_token() {
+        assertThat(
+                        OrganizationAccess.adminMissing(
+                                ForgeAddress.of("https://forge.example.org/acme/o.git")))
+                .contains(
+                        "porelo credentials declare --id <id> --instance git@https://forge.example.org/"
+                                + " --holder PERSON --service git:admin --kind token");
+    }
+
+    private static org.fuin.porelo.core.credential.@org.jspecify.annotations.Nullable Credential
+            declaredFor(final CredentialRegistry registry, final String url) {
+        return registry.all().stream()
+                .filter(each -> each.covers(CredentialRegistry.normalise(url)))
+                .findFirst()
+                .orElse(null);
     }
 }

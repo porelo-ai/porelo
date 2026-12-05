@@ -60,7 +60,6 @@ class TaskDoneMethodsTest {
                                     org.fuin.porelo.gate.review.TaskParts.Workspace.OWN,
                                     java.util.List.of(),
                                     true,
-                                    org.fuin.porelo.gate.review.TaskParts.Account.AUTHOR,
                                     java.util.Set.of(
                                             org.fuin.porelo.gate.review.Right.PUSH,
                                             org.fuin.porelo.gate.review.Right.REPLY,

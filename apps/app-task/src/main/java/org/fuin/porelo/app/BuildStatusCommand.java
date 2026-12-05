@@ -154,8 +154,8 @@ public class BuildStatusCommand implements Callable<Integer>, PoreloFactory.Cont
 
     private record Installed(InstalledBuildReader reader) implements Reader {
         @Override
-        public String forge() {
-            return reader.forge();
+        public org.fuin.porelo.wire.adapter.AdapterDescription describe() {
+            return reader.description();
         }
 
         @Override

@@ -2,14 +2,16 @@ package org.fuin.porelo.ecosystem.api;
 
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Optional;
+import org.fuin.porelo.wire.adapter.AdapterDescription;
+import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 
 /**
  * What a build-tool plugin implements: one build tool, asked about one directory or one task's
  * repositories at a time.
  *
  * <p>A plugin in its own repository implements this, and its main method hands it to {@link
- * EcosystemMain#run}; Porelo finds the executable, starts it normally, and asks it over {@link
+ * EcosystemMain#run}; Porelo asks its describe over {@link
+ * org.fuin.porelo.wire.adapter.AdapterProtocol#INTERFACE} and its service over {@link
  * EcosystemProtocol#INTERFACE}. It opens a connection in {@link #resolve} alone, never runs the
  * project's code and holds no credential.
  */
@@ -21,17 +23,19 @@ public interface Ecosystem {
      *
      * @return Lower-case letters, digits and hyphens.
      */
-    String ecosystem();
+    default String ecosystem() {
+        return describe().adapter();
+    }
 
     /**
-     * Returns this plugin's own version, which Porelo shows beside its name.
+     * Returns the adapter's name and the build-tool service it implements, with every function it
+     * serves and the credential kinds {@code basic} and {@code header}. The name is its ecosystem,
+     * such as {@code maven}. A call needing an unlisted function answers {@code NotSupported}
+     * without calling the implementation.
      *
-     * @return Its version, or "" when it says none, which {@code Describe} then leaves out; ""
-     *     unless a plugin overrides it.
+     * @return The description; the same at every call.
      */
-    default String version() {
-        return "";
-    }
+    AdapterDescription describe();
 
     /**
      * Says what this plugin recognizes of its tool in a directory, writing nothing.
@@ -58,13 +62,46 @@ public interface Ecosystem {
      * @param directory The directory {@link #detect} read.
      * @param home The home it read.
      * @param findings What {@link #detect} answered for them.
-     * @return The findings that replace those whole, or empty when this plugin cannot say, which
-     *     its {@code Detect} findings then stand for. Empty unless a plugin overrides it.
+     * @return The findings that replace those whole; an empty list means no findings.
+     * @throws FunctionNotSupported When the adapter does not serve {@code resolve}.
      * @throws EcosystemRefused When it cannot answer.
      */
-    default Optional<List<Finding>> resolve(
+    default List<Finding> resolve(
             final Path directory, final Path home, final List<Finding> findings) {
-        return Optional.empty();
+        throw new FunctionNotSupported("resolve");
+    }
+
+    /**
+     * Returns the credentials the tool's own settings hold for a repository or a mirror, as offers
+     * Porelo may store as records at their address and path, when a project file is made. It reads
+     * the files and writes nothing, opens no connection and answers no secret.
+     *
+     * @param directory The directory {@link #detect} read.
+     * @param home The home whose files hold the person's own settings.
+     * @return The offers, and the credentials it left out with why; both empty when the settings
+     *     hold none.
+     * @throws FunctionNotSupported When the adapter does not serve {@code offered-credentials}.
+     * @throws EcosystemRefused When a file it needs cannot be read.
+     */
+    default Offers offeredCredentials(final Path directory, final Path home) {
+        throw new FunctionNotSupported("offered-credentials");
+    }
+
+    /**
+     * Returns the plain secret of one credential it offered, asked only after the person confirmed
+     * that offer. Porelo writes it to the vault at once and never shows, logs or passes it on a
+     * command line.
+     *
+     * @param directory The directory {@link #detect} read.
+     * @param home The home it read.
+     * @param id The offer's {@link Offer#id}.
+     * @return The secret alone: a basic credential's password, a header credential's value.
+     * @throws FunctionNotSupported When the adapter does not serve {@code offered-secret}.
+     * @throws OfferGone When the id is no longer in the settings, is one the person types, or has
+     *     no plain secret there.
+     */
+    default String offeredSecret(final Path directory, final Path home, final String id) {
+        throw new FunctionNotSupported("offered-secret");
     }
 
     /**

@@ -10,12 +10,10 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.agent.api.Agent;
+import org.fuin.porelo.agent.api.AgentContracts;
 import org.fuin.porelo.agent.api.AgentDefinition;
-import org.fuin.porelo.agent.api.AgentDefinitionJson;
 import org.fuin.porelo.agent.api.AgentDefinitionReader;
 import org.fuin.porelo.agent.api.AgentDirectory;
-import org.fuin.porelo.agent.api.AgentProtocol;
 import org.fuin.porelo.agent.api.AgentServer;
 import org.fuin.porelo.agent.api.Finder;
 import org.fuin.porelo.agent.api.Finding;
@@ -25,7 +23,6 @@ import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.KernelKeyring;
 import org.fuin.porelo.vault.VaultEntry;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -130,7 +127,7 @@ class AgentChoiceTest {
             }
             try (AgentServer server =
                     new AgentServer(
-                            new Agent() {
+                            new TestAgent() {
                                 @Override
                                 public AgentDefinition definition() {
                                     return definition;
@@ -148,32 +145,49 @@ class AgentChoiceTest {
             }
         }
 
-        /** Serves only what an agent built before {@code Find} serves, answering its version. */
+        /** Serves an agent whose describe leaves out {@code find}, or whose {@code find} fails. */
         private static void older(
                 final AgentDefinition definition, final String socket, final boolean errors) {
-            try (VarlinkServer server =
-                    new VarlinkServer(Path.of(socket), AgentProtocol.INTERFACE)) {
-                server.method(
-                        "Describe",
-                        (parameters, replies) ->
-                                replies.last(
-                                        Map.of(
-                                                "protocolVersion",
-                                                AgentProtocol.LOWEST,
-                                                "definition",
-                                                AgentDefinitionJson.write(definition))));
-                if (errors) {
-                    server.method(
-                            "Find",
-                            (parameters, replies) -> {
-                                throw new org.fuin.porelo.wire.varlink.VarlinkException(
-                                        "org.fuin.porelo.Agent1.Failed",
-                                        java.util.Map.of("reason", "value-that-must-not-be-told"));
-                            });
-                }
+            try (AgentServer server =
+                    new AgentServer(
+                            new TestAgent() {
+                                @Override
+                                public AgentDefinition definition() {
+                                    return definition;
+                                }
+
+                                @Override
+                                public Finder finder() {
+                                    return directory -> {
+                                        throw new IllegalStateException(
+                                                "value-that-must-not-be-told");
+                                    };
+                                }
+
+                                @Override
+                                public org.fuin.porelo.wire.adapter.AdapterDescription describe() {
+                                    final var all = super.describe().service("agent").orElseThrow();
+                                    return org.fuin.porelo.wire.adapter.AdapterDescription.of(
+                                            "only",
+                                            List.of(),
+                                            org.fuin.porelo.wire.adapter.AdapterDescription.Service
+                                                    .of(
+                                                            AgentContracts.AGENT,
+                                                            all.credentialKinds(),
+                                                            all.functions().stream()
+                                                                    .filter(
+                                                                            function ->
+                                                                                    errors
+                                                                                            || !function
+                                                                                                    .equals(
+                                                                                                            "find"))
+                                                                    .toArray(String[]::new)));
+                                }
+                            },
+                            Path.of(socket))) {
                 System.out.println("ready " + socket);
                 System.out.flush();
-                server.run();
+                server.serve();
             }
         }
 
@@ -304,7 +318,7 @@ class AgentChoiceTest {
         installed(context, "only", SIGNED_IN_ALPHA + ";" + SIGNED_IN_BETA);
         final char[] passphrase = "made-up-passphrase".toCharArray();
         Files.createDirectories(context.vault().path().getParent());
-        context.vault().write(Map.of("beta", VaultEntry.of("made-up-value")), passphrase);
+        ProviderRecords.write(context, Map.of("beta", VaultEntry.of("made-up-value")), passphrase);
         final KernelKeyring keyring = new KernelKeyring(context.paths().vault().vaultKeyringKey());
         keyring.store(passphrase);
 
@@ -327,7 +341,7 @@ class AgentChoiceTest {
             final PoreloContext context, final Map<String, VaultEntry> entries) throws IOException {
         final char[] passphrase = "made-up-passphrase".toCharArray();
         Files.createDirectories(context.vault().path().getParent());
-        context.vault().write(entries, passphrase);
+        ProviderRecords.write(context, entries, passphrase);
         final KernelKeyring keyring = new KernelKeyring(context.paths().vault().vaultKeyringKey());
         keyring.store(passphrase);
         return keyring;
@@ -491,7 +505,7 @@ class AgentChoiceTest {
     }
 
     @Test
-    void anAgentBuiltBeforeFindIsChosenAsBeforeAndNeverReadAsNotSignedIn(@TempDir final Path dir)
+    void anAgentThatLeavesFindOutIsChosenAndNeverReadAsNotSignedIn(@TempDir final Path dir)
             throws Exception {
 
         final PoreloContext context = withProviders(dir);
@@ -504,7 +518,10 @@ class AgentChoiceTest {
             assertThat(choice.agent().name()).isEqualTo("only");
             assertThat(choice.source()).isEqualTo(AgentChoice.Source.MACHINE);
             assertThat(choice.chosen().state()).isEqualTo(Finding.SignedIn.CANNOT_SAY);
-            assertThat(choice.chosen().warning()).as("an old agent is no failure").isNull();
+            assertThat(choice.chosen().warning())
+                    .as("the missing function is named with the program")
+                    .contains("find")
+                    .contains("only");
             assertThat(choice.line(dir)).contains("cannot say");
         }
     }

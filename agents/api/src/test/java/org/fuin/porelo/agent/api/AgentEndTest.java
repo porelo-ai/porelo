@@ -25,7 +25,7 @@ class AgentEndTest {
         // An adapter built before the method answers nothing, as today: no end is reported rather
         // than a wrong one.
         final Agent quiet =
-                new Agent() {
+                new TestAgent() {
                     @Override
                     public String name() {
                         return "quiet";

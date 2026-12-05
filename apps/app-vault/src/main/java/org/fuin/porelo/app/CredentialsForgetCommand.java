@@ -22,9 +22,9 @@ public class CredentialsForgetCommand implements Callable<Integer>, PoreloFactor
 
     @Parameters(
             index = "0",
-            paramLabel = "<match>",
-            description = "The destinations it covers, as 'porelo credentials list' shows them.")
-    private String match;
+            paramLabel = "<id>",
+            description = "The record's id, as 'porelo credentials list' shows it.")
+    private String id;
 
     @Spec private CommandSpec spec;
 
@@ -42,18 +42,18 @@ public class CredentialsForgetCommand implements Callable<Integer>, PoreloFactor
         final String left;
         final CredentialDeclarations declarations = new CredentialDeclarations(context);
         try {
-            left = declarations.forget(match);
+            left = declarations.forget(id);
         } catch (final java.io.IOException ex) {
             err.println("porelo: cannot write the record: " + ex.getMessage());
             err.flush();
             return 70;
         }
         if (left == null) {
-            err.println("porelo: nothing is declared for '" + match + "'");
+            err.println("porelo: no credential has the id '" + id + "'");
             err.flush();
             return 70;
         }
-        out.println("forgot     " + match);
+        out.println("forgot     " + id);
         final String inVault = declarations.leftInVault();
         if (inVault != null
                 && removeToo(
@@ -61,13 +61,37 @@ public class CredentialsForgetCommand implements Callable<Integer>, PoreloFactor
                         Offer.atTerminal()
                                 ? new Offer(Offer.Asker.terminal(), false, false, err)
                                 : Offer.NOBODY)) {
-            out.flush();
-            return context.exec()
-                    .applyAsInt(java.util.List.of(PoreloBinary.path(), "vault", "remove", inVault));
+            return removeSecret(out, err, inVault);
         }
         if (!left.isEmpty()) {
             out.println("           " + left);
         }
+        out.flush();
+        return 0;
+    }
+
+    /** Removes the secret a forgotten record bound, which only its record ever named. */
+    private int removeSecret(final PrintWriter out, final PrintWriter err, final String name) {
+        try {
+            final var opener = context.opener();
+            if (opener.isEmpty()) {
+                out.println("           " + name + " stays: the vault is locked");
+                out.flush();
+                return 0;
+            }
+            context.vault()
+                    .update(
+                            opener.get(),
+                            entries -> {
+                                entries.remove(name);
+                                return entries;
+                            });
+        } catch (final org.fuin.porelo.vault.VaultException ex) {
+            err.println("porelo: " + ex.getMessage());
+            err.flush();
+            return 70;
+        }
+        out.println("           removed " + name + " from the vault");
         out.flush();
         return 0;
     }
@@ -84,7 +108,7 @@ public class CredentialsForgetCommand implements Callable<Integer>, PoreloFactor
         return offer != Offer.NOBODY
                 && offer.confirm(
                         "'" + id + "' is still in the vault",
-                        "Remove it too, as 'porelo vault remove' does?",
+                        "Remove it too?",
                         "the vault entry '" + id + "'",
                         true);
     }

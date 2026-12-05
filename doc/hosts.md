@@ -410,9 +410,12 @@ is only ever an answer to `PullRequestsPage`.
 
 ### Tokens and commit makers
 
-Both methods read the vault entry `<name>.person` written by `porelo host forge-token`. The name and port come from
-the same bounded, root-owned plain forge-settings file that command reads. A missing or unusable entry answers
-`MissingHostForgeToken(credential, storeCommand)`, naming `porelo host forge-token`. A locked or unreadable vault is
+Both methods read the person's token at the host's forge, a credential held by the person at the forge's instance
+that `porelo host forge-token` declares: the need is `review: read` at the forge's instance, held by the person,
+and it is answered as a git or review credential is, by what it states. The port comes from the same bounded,
+root-owned plain forge-settings file that command reads. A missing or unusable token answers
+`MissingHostForgeToken(need, credential, storeCommand)`, with the need, the id of the credential found whose value
+is missing (absent when none answers) and `porelo host forge-token`. A locked or unreadable vault is
 `HostPullRequestsRefused` with reason `vault-unreadable`. When the gate's mirror lacks a review head, the reader
 fetches exactly `refs/pull/<number>/head` from that repository's loopback copy into
 `$XDG_STATE_HOME/porelo/reviews/<project>/<repository>.git`.
@@ -484,14 +487,14 @@ are separate named answers the window can act on. No process output or credentia
 Before the first push, every selected central Git receive endpoint is checked with the central credential and
 the checked CA. Public repository reads do not replace this write-authentication check. A central HTTP `401`
 stops the whole selection before any repository is pushed. The command names the central forge and `401` and
-exits nonzero; the daemon returns `CentralTokenRefused` with `forge` and `status`. That refusal asks for no
-credential and offers no replacement-token command. A token refused during a later transfer retains any earlier
+exits nonzero; the daemon returns `CentralTokenRefused` with `need`, `credential` (the id of the one refused), `forge`
+and `status`. That refusal asks for no credential and offers no replacement-token command. A token refused during a later transfer retains any earlier
 confirmed pushes in its answer; no rollback is claimed.
 
 ### Vault, transfer and cancellation
 
-The daemon asks no passphrase, terminal or sudo password. Unlock the vault through the route it names, or store
-`<forge>.central` with `porelo vault put <forge>.central`, then retry. It uses the same checked programs and existing
+The daemon asks no passphrase, terminal or sudo password. Unlock the vault through the route it names, or declare
+the person's token for pushing at the central with the `storeCommand` of `MissingCentralToken`, then retry. It uses the same checked programs and existing
 sudo rule as the command. Issuance and transfer hold one account lock so overlapping releases or a separate
 `porelo host forge-token` cannot revoke an active transfer's token. The daemon gives each Git process ten minutes
 and stops it when a streaming client disconnects.
@@ -499,10 +502,14 @@ and stops it when a streaming client disconnects.
 A one-shot client can finish sending while still reading. A cut-short write can have reached central; inspect it before retrying. Confirmed earlier pushes remain in the result of a later refusal. This release is a person's judgment and is
 never offered to a task through MCP, even when listed locally.
 
-Root publishes the forge's `name` and `git_port` in `/etc/porelo-host/forge.conf`. That checked `name` determines the
-vault entries: `<forge>.central` for the person's central token and `<forge>.person` for the freshly issued local
-token. Store the central token with `porelo vault put <forge>.central`. A missing entry in a readable vault names
-this command and runs
+Root publishes the forge's `name` and `git_port` in `/etc/porelo-host/forge.conf`. The `git_port` places the forge's
+instance at `http://127.0.0.1:<git_port>/`, where the person's token is a credential held by the person; a task's
+own token there stays the task's own secret, kept in the task's vault entries as made for its account, and is not a
+credential. The checked `name` forms the id of the person's credential, and its `account` is recorded on it. The person's token for
+pushing at the central is a credential held by the person at the central's instance, found by the repositories'
+central addresses, one credential for a selection. Declare it with `porelo credentials declare`; a vault still holding the `<forge>.person` or
+`<forge>.central` entries an older Porelo wrote has them moved to these credentials at its first opening. A missing
+credential in a readable vault names the need and this command and runs
 nothing. A non-interactively shut vault also refuses before any process runs.
 
 At a terminal, configuration is

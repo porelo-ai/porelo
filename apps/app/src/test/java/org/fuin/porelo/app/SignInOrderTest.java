@@ -1,0 +1,182 @@
+package org.fuin.porelo.app;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.util.List;
+import java.util.Map;
+import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.testing.FakeCommandRunner;
+import org.fuin.porelo.vault.KernelKeyring;
+import org.fuin.porelo.vault.VaultEntry;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import picocli.CommandLine;
+
+/**
+ * Tests that every place that tells a person how to give an agent its credential names the agent's
+ * own sign-in first and the copy of what it holds on this machine second, as the alternative.
+ */
+class SignInOrderTest {
+
+    /** Signed in on this machine to the provider the agent defaults to, and importable. */
+    private static final String SIGNED_IN_HERE = "SIGNED_IN,true,alpha,API_KEY,/home/x/.tool/in";
+
+    private static final String LOGIN = "porelo vault login only";
+
+    private static final String IMPORT = "porelo vault import only --provider alpha";
+
+    private static final String MINIMAL =
+            """
+            project:
+              name: "uc"
+              security_class: "guarded"
+            image:
+              from: "ubuntu:24.04"
+            """;
+
+    private static PoreloContext context(final Path dir) throws IOException {
+        final XdgPaths xdg =
+                XdgPaths.of(
+                        name ->
+                                switch (name) {
+                                    case "XDG_DATA_HOME" -> dir.resolve("data").toString();
+                                    case "XDG_CONFIG_HOME" -> dir.resolve("config").toString();
+                                    case "XDG_RUNTIME_DIR" -> dir.resolve("run").toString();
+                                    case "XDG_STATE_HOME" -> dir.resolve("state").toString();
+                                    default -> null;
+                                },
+                        dir);
+        Files.createDirectories(dir.resolve("bin"));
+        for (final String name :
+                List.of("porelo-hook-nft", "porelo-hook-supervisor", "porelo-hook-reader")) {
+            final Path binary = dir.resolve("bin").resolve(name);
+            Files.writeString(binary, "#!/bin/sh\n");
+            binary.toFile().setExecutable(true);
+        }
+        return new PoreloContext(
+                new FakeCommandRunner(),
+                new PoreloPaths(
+                        new XdgPaths(
+                                xdg.config(),
+                                xdg.data(),
+                                xdg.state(),
+                                SocketPaths.shortest(xdg.runtime()),
+                                xdg.home()),
+                        dir.resolve("bin")),
+                command -> 0);
+    }
+
+    /** An agent that signs itself in, found signed in on this machine, whose provider is alpha. */
+    private static PoreloContext withAgent(final Path dir, final boolean signsIn)
+            throws IOException {
+        final PoreloContext context = context(dir);
+        AgentChoiceTest.provider(context, "alpha", "spoken");
+        AgentChoiceTest.installed(context, "only", SIGNED_IN_HERE);
+        if (signsIn) {
+            Files.writeString(
+                    context.paths().xdg().data().resolve("agents/only.yaml"),
+                    "login:\n  arguments: [auth, login]\n",
+                    StandardOpenOption.APPEND);
+        }
+        return context;
+    }
+
+    private static String setup(final PoreloContext context) {
+        final StringWriter out = new StringWriter();
+        final CommandLine command = PoreloCli.commandLine(context);
+        command.setOut(new PrintWriter(out));
+        command.setErr(new PrintWriter(new StringWriter()));
+        assertThat(command.execute("setup")).isZero();
+        return out.toString();
+    }
+
+    private static StartCheck.Result start(final PoreloContext context, final Path dir)
+            throws IOException {
+        final Path project = dir.resolve("project.yml");
+        Files.writeString(project, MINIMAL);
+        return StartCheck.check(
+                context, project, null, "only", null, null, null, false, Map.of(), Map.of(), null,
+                null, false);
+    }
+
+    @Test
+    void setupNamesTheSignInBeforeTheImportForAProviderWithNoCredential(@TempDir final Path dir)
+            throws IOException {
+
+        final String said = setup(withAgent(dir, true));
+
+        assertThat(said).contains("only has none for 'alpha'").contains(LOGIN).contains(IMPORT);
+        assertThat(said.indexOf(LOGIN)).as("login first").isLessThan(said.indexOf(IMPORT));
+        assertThat(said).as("the import is the alternative").contains(", or copy what 'only'");
+    }
+
+    @Test
+    void setupNamesOnlyTheImportForAnAgentThatCannotSignInHere(@TempDir final Path dir)
+            throws IOException {
+
+        final String said = setup(withAgent(dir, false));
+
+        assertThat(said).contains(IMPORT).doesNotContain("vault login");
+    }
+
+    @Test
+    void setupNamesNeitherForAProviderThatHoldsARecord(@TempDir final Path dir) throws Exception {
+
+        org.junit.jupiter.api.Assumptions.assumeTrue(
+                KernelKeyring.available(), "no kernel keyring here");
+        final PoreloContext context = withAgent(dir, true);
+        final KernelKeyring keyring =
+                AgentChoiceTest.openVault(context, Map.of("alpha", VaultEntry.of("made-up-value")));
+        try {
+            final String said = setup(context);
+
+            assertThat(said).doesNotContain("vault login").doesNotContain("vault import");
+        } finally {
+            keyring.forget();
+        }
+    }
+
+    @Test
+    void aStartRefusedForTheMissingCredentialNamesTheSignInFirstAndTheImportSecond(
+            @TempDir final Path dir) throws IOException {
+
+        final StartCheck.Result result = start(withAgent(dir, true), dir);
+
+        assertThat(result.outcome()).isEqualTo(StartCheck.Outcome.CREDENTIAL_MISSING);
+        assertThat(result.detail()).contains(LOGIN).contains(IMPORT);
+        assertThat(result.detail().indexOf(LOGIN))
+                .as("login first")
+                .isLessThan(result.detail().indexOf(IMPORT));
+    }
+
+    @Test
+    void theDaemonsAnswerCarriesTheSameOrderAsTheWholeCommands(@TempDir final Path dir)
+            throws IOException {
+
+        final Map<String, Object> answer = start(withAgent(dir, true), dir).asMap();
+
+        assertThat(answer)
+                .containsEntry("loginCommand", List.of("porelo", "vault", "login", "only"))
+                .containsEntry(
+                        "importCommand",
+                        List.of("porelo", "vault", "import", "only", "--provider", "alpha"));
+        assertThat(String.valueOf(answer.get("detail")))
+                .contains(LOGIN + "', or copy what 'only' already holds with '" + IMPORT);
+    }
+
+    @Test
+    void theDaemonsAnswerNamesNoLoginForAnAgentThatCannotSignInHere(@TempDir final Path dir)
+            throws IOException {
+
+        final Map<String, Object> answer = start(withAgent(dir, false), dir).asMap();
+
+        assertThat(answer).containsEntry("loginCommand", List.of());
+        assertThat(String.valueOf(answer.get("detail"))).doesNotContain("vault login");
+    }
+}

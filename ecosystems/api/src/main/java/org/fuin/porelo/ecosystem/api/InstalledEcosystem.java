@@ -11,7 +11,6 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -19,6 +18,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import org.fuin.porelo.wire.adapter.AdapterDescription;
+import org.fuin.porelo.wire.adapter.AdapterRefused;
+import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.fuin.porelo.wire.varlink.VarlinkClient;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkTimeoutException;
@@ -28,10 +30,9 @@ import org.jspecify.annotations.Nullable;
  * Porelo's side of {@link EcosystemProtocol#INTERFACE}: one plugin executable, started, handshaken,
  * and asked.
  *
- * <p>A plugin that will not start, speaks a version below {@link EcosystemProtocol#LOWEST}, or
- * calls itself anything but its file's name is refused here, with its own name in the message,
- * before anything is asked of it. A plugin whose process has ended is started again at the next
- * question.
+ * <p>A plugin that will not start, describes a contract Porelo does not speak, or calls itself
+ * anything but its file's name is refused here, with its own name in the message, before anything
+ * is asked of it. A plugin whose process has ended is started again at the next question.
  *
  * <p>One caller at a time: a question and its answer share one connection.
  */
@@ -128,6 +129,8 @@ public final class InstalledEcosystem implements AutoCloseable {
     private final Map<String, String> environment;
 
     private Running running;
+
+    private @Nullable AdapterDescription description;
 
     /** The plugin's process and the connection to it. */
     private record Running(Process process, VarlinkClient client) {}
@@ -269,28 +272,6 @@ public final class InstalledEcosystem implements AutoCloseable {
     }
 
     /**
-     * Says why a plugin reporting a version is refused.
-     *
-     * @param executable The plugin.
-     * @param version What it reported.
-     * @param lowest The lowest this Porelo needs.
-     * @return The refusal, or {@code null} for a version this Porelo can work with, a newer one
-     *     included, since it calls only methods it knows.
-     */
-    static @Nullable String refusal(final Path executable, final long version, final int lowest) {
-        return version >= lowest
-                ? null
-                : executable
-                        + " speaks "
-                        + EcosystemProtocol.INTERFACE
-                        + " version "
-                        + version
-                        + ", and this Porelo needs at least "
-                        + lowest
-                        + ". Upgrade the ecosystem adapter.";
-    }
-
-    /**
      * Returns where this plugin's socket is.
      *
      * @return The path.
@@ -344,17 +325,18 @@ public final class InstalledEcosystem implements AutoCloseable {
      * @throws EcosystemException When it failed, took longer, or answered something that is not
      *     findings.
      */
-    public Optional<List<Finding>> resolve(
+    public List<Finding> resolve(
             final Path directory, final Path home, final List<Finding> findings) {
         return resolve(directory, home, findings, resolveLimit(limits));
     }
 
     /** As {@link #resolve(Path, Path, List)}, within a bound a test can wait out. */
-    Optional<List<Finding>> resolve(
+    List<Finding> resolve(
             final Path directory,
             final Path home,
             final List<Finding> findings,
             final Duration limit) {
+        description().requireServes(EcosystemContracts.BUILD_TOOL.name(), "resolve");
         final Map<String, Object> parameters = new LinkedHashMap<>();
         parameters.put("directory", directory.toString());
         parameters.put("home", home.toString());
@@ -363,16 +345,69 @@ public final class InstalledEcosystem implements AutoCloseable {
         try {
             answer = ask(EcosystemProtocol.RESOLVE, parameters, limit);
         } catch (VarlinkException ex) {
-            if (METHOD_NOT_FOUND.equals(ex.getErrorName())) {
-                return Optional.empty();
-            }
             throw heard(ex);
         }
         try {
-            return Optional.of(Wire.list(answer, "findings", Finding::of));
+            return Wire.list(answer, "findings", Finding::of);
         } catch (IllegalArgumentException ex) {
             throw fault(
                     executable + " answered something that is not findings: " + ex.getMessage());
+        }
+    }
+
+    /**
+     * Asks the credentials the plugin's tool settings hold for repositories and mirrors.
+     *
+     * @param directory The directory it read.
+     * @param home The home it read.
+     * @return The offers and what was left out; both empty when the settings hold none.
+     * @throws FunctionNotSupported When the plugin's describe does not name {@code
+     *     offered-credentials}; nothing is asked of it.
+     * @throws EcosystemRefused When it refuses.
+     * @throws EcosystemException When it failed or answered something that is not offers.
+     */
+    public Offers offeredCredentials(final Path directory, final Path home) {
+        description().requireServes(EcosystemContracts.BUILD_TOOL.name(), "offered-credentials");
+        final Map<String, Object> parameters = new LinkedHashMap<>();
+        parameters.put("directory", directory.toString());
+        parameters.put("home", home.toString());
+        final Map<String, Object> answer = call(EcosystemProtocol.OFFERED_CREDENTIALS, parameters);
+        try {
+            return new Offers(
+                    Wire.list(answer, "offers", Offer::of),
+                    Wire.list(answer, "notOffered", NotOffered::of));
+        } catch (IllegalArgumentException ex) {
+            throw fault(executable + " answered something that is not offers: " + ex.getMessage());
+        }
+    }
+
+    /**
+     * Asks the plain secret of one offer, only after the person confirmed that offer. The caller
+     * writes it to the vault at once and never shows, logs or passes it on a command line.
+     *
+     * @param directory The directory it read.
+     * @param home The home it read.
+     * @param id The offer's {@link Offer#id}.
+     * @return The secret alone.
+     * @throws FunctionNotSupported When the plugin's describe does not name {@code offered-secret};
+     *     nothing is asked of it.
+     * @throws OfferGone When the offer is no longer in the settings, is typed, or has no plain
+     *     secret.
+     * @throws EcosystemRefused When it refuses.
+     * @throws EcosystemException When it failed or answered no value; what it said is not quoted.
+     */
+    public String offeredSecret(final Path directory, final Path home, final String id) {
+        description().requireServes(EcosystemContracts.BUILD_TOOL.name(), "offered-secret");
+        final Map<String, Object> parameters = new LinkedHashMap<>();
+        parameters.put("directory", directory.toString());
+        parameters.put("home", home.toString());
+        parameters.put("id", id);
+        final Map<String, Object> answer = call(EcosystemProtocol.OFFERED_SECRET, parameters);
+        try {
+            return Wire.required(answer, "value");
+        } catch (IllegalArgumentException ex) {
+            // Never the answer itself: it is the secret.
+            throw fault(executable + " answered no secret");
         }
     }
 
@@ -486,9 +521,15 @@ public final class InstalledEcosystem implements AutoCloseable {
                                 return connected;
                             },
                             readyLimit);
-            handshake(
-                    executable,
-                    answered(process, client, EcosystemProtocol.DESCRIBE, Map.of(), readyLimit));
+            this.description =
+                    handshake(
+                            executable,
+                            answered(
+                                    process,
+                                    client,
+                                    EcosystemProtocol.DESCRIBE,
+                                    Map.of(),
+                                    readyLimit));
             return new Running(process, client);
         } catch (RuntimeException ex) {
             ended(process);
@@ -504,47 +545,33 @@ public final class InstalledEcosystem implements AutoCloseable {
         }
     }
 
-    /**
-     * What an accepted plugin said of itself.
-     *
-     * @param protocolVersion The version of the contract it speaks.
-     * @param version Its own version, made plain, or null when it says none.
-     */
-    record Described(int protocolVersion, @Nullable String version) {}
-
-    static Described handshake(final Path executable, final Map<?, ?> answer) {
-        final long spoken = Wire.whole(answer.get("protocolVersion")).orElse(-1);
-        final String refused = refusal(executable, spoken, EcosystemProtocol.LOWEST);
-        if (refused != null) {
-            throw fault(refused);
-        }
-        final Object said = answer.get("version");
-        if (said != null && !(said instanceof String)) {
-            throw fault(executable + " describes a version that is no string");
-        }
-        if (!(answer.get("ecosystem") instanceof String says)) {
-            throw fault(executable + " describes no string ecosystem");
-        }
-        final String ecosystem = executable.getFileName().toString();
-        if (!ecosystem.equals(says)) {
-            throw fault(
-                    executable
-                            + " calls itself '"
-                            + says
-                            + "', and its file is named '"
-                            + ecosystem
-                            + "'");
-        }
-        return new Described(
-                // A newer plugin than any int names still speaks every version this one knows.
-                (int) Math.min(spoken, Integer.MAX_VALUE),
-                said instanceof String text ? shown(text) : null);
+    /** Returns the last checked describe of this program. */
+    public AdapterDescription description() {
+        return java.util.Objects.requireNonNull(description, "described at its start");
     }
 
-    /** A version as it is shown, or null when nothing of it would show. */
-    private static @Nullable String shown(final String version) {
-        final String plain = Wire.plain(version, VERSION_LENGTH);
-        return plain.isBlank() ? null : plain;
+    static AdapterDescription handshake(final Path executable, final Map<?, ?> answer) {
+        final Map<String, Object> members = new LinkedHashMap<>();
+        answer.forEach((key, value) -> members.put(String.valueOf(key), value));
+        try {
+            final AdapterDescription described =
+                    AdapterDescription.parse(members, executable.toString())
+                            .checked(EcosystemContracts.KNOWN);
+            final String name = executable.getFileName().toString();
+            if (!name.equals(described.adapter())) {
+                throw fault(
+                        executable
+                                + " calls itself '"
+                                + described.adapter()
+                                + "', and its file is named '"
+                                + name
+                                + "'");
+            }
+            return described;
+        } catch (AdapterRefused ex) {
+            throw new EcosystemException(
+                    Wire.plain(ex.getMessage() + " (" + executable + ")", MESSAGE));
+        }
     }
 
     /**
@@ -604,6 +631,15 @@ public final class InstalledEcosystem implements AutoCloseable {
     private RuntimeException heard(final VarlinkException ex) {
         final Map<String, Object> said = ex.getParameters() == null ? Map.of() : ex.getParameters();
         final EcosystemRefused.Reason reason = EcosystemRefused.Reason.of(ex.getErrorName());
+        if (EcosystemProtocol.NOT_SUPPORTED.equals(ex.getErrorName())) {
+            return new FunctionNotSupported(
+                    ecosystem,
+                    EcosystemContracts.BUILD_TOOL.name(),
+                    String.valueOf(said.getOrDefault("function", "resolve")));
+        }
+        if (EcosystemProtocol.OFFER_GONE.equals(ex.getErrorName())) {
+            return new OfferGone(Wire.plain(String.valueOf(said.getOrDefault("id", "")), MESSAGE));
+        }
         if (reason != null) {
             return new EcosystemRefused(
                     reason, Wire.plain(String.valueOf(said.getOrDefault("detail", "")), MESSAGE));

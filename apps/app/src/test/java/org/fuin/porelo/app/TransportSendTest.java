@@ -14,7 +14,10 @@ import org.junit.jupiter.api.io.TempDir;
 /** Test for {@link TransportSend}, whose whole contract is three exit codes. */
 class TransportSendTest {
 
-    private final FakeCommandRunner runner = new TransportTestRunner();
+    private final FakeCommandRunner runner =
+            new TransportTestRunner()
+                    .answering(
+                            "describe", "{" + TransportFixture.SERVICES + "\"scheme\":\"local\"}");
 
     private TransportDirectory withAdapter(final Path dir) throws IOException {
         final Path transports = dir.resolve("transports");
@@ -58,6 +61,7 @@ class TransportSendTest {
                     }
                 };
         // Deferred, so the message moves to a queue of the mailbox rather than beside a receipt.
+        removing.answering("describe", "{" + TransportFixture.SERVICES + "\"scheme\":\"local\"}");
         removing.failing("send", TransportSend.TEMPORARY, "not now");
         final TransportDirectory transports = withAdapter(dir);
 
@@ -109,12 +113,61 @@ class TransportSendTest {
         assertThat(mailbox.queueDeferred("local").resolve("m-1.json")).exists();
 
         // The next pass finds it again, and this time the far side is there.
-        final FakeCommandRunner later = new TransportTestRunner().answering("send", "{}");
+        final FakeCommandRunner later =
+                new TransportTestRunner()
+                        .answering(
+                                "describe",
+                                "{" + TransportFixture.SERVICES + "\"scheme\":\"local\"}")
+                        .answering("send", "{}");
         final TransportSend.Result second =
                 new TransportSend(later, transports, org.fuin.porelo.wire.LimitFactors.DEFAULT)
                         .send(mailbox, "local");
 
         assertThat(second.sent()).containsExactly("m-1.json");
+        assertThat(mailbox.queueDeferred("local")).isEmptyDirectory();
+    }
+
+    @Test
+    void aTransportWhoseDescribeIsRefusedGetsNothingAndLosesNothing(@TempDir final Path dir)
+            throws IOException {
+        // Harm: a program Porelo does not understand was handed a message, or the message was lost
+        // or sent twice once the program was fixed.
+        final Mailbox mailbox = queued(dir);
+        final TransportDirectory transports = withAdapter(dir);
+        final FakeCommandRunner refusing =
+                new TransportTestRunner()
+                        .answering(
+                                "describe",
+                                ("{" + TransportFixture.SERVICES + "\"scheme\":\"local\"}")
+                                        .replace("\"version\":1", "\"version\":2"))
+                        .answering("send", "{}");
+
+        final TransportSend.Result first =
+                new TransportSend(refusing, transports, org.fuin.porelo.wire.LimitFactors.DEFAULT)
+                        .send(mailbox, "local");
+
+        assertThat(first.sent()).isEmpty();
+        assertThat(first.deferred()).containsExactly("m-1.json");
+        assertThat(first.waiting()).contains("refused");
+        assertThat(refusing.invocations())
+                .as("the program was asked what it is and nothing more")
+                .noneMatch(command -> command.arguments().contains("send"));
+        assertThat(mailbox.queueDeferred("local").resolve("m-1.json")).exists();
+        assertThat(mailbox.queueActive("local")).isEmptyDirectory();
+
+        // Fixed, the next pass sends it, once.
+        final FakeCommandRunner fixed =
+                new TransportTestRunner()
+                        .answering(
+                                "describe",
+                                "{" + TransportFixture.SERVICES + "\"scheme\":\"local\"}")
+                        .answering("send", "{}");
+        final TransportSend.Result second =
+                new TransportSend(fixed, transports, org.fuin.porelo.wire.LimitFactors.DEFAULT)
+                        .send(mailbox, "local");
+
+        assertThat(second.sent()).containsExactly("m-1.json");
+        assertThat(second.deferred()).isEmpty();
         assertThat(mailbox.queueDeferred("local")).isEmptyDirectory();
     }
 
@@ -199,7 +252,9 @@ class TransportSendTest {
         // here from the checked message alone, and passed only to a transport that says it takes
         // it.
         final Mailbox mailbox = queued(dir);
-        runner.answering("describe", "{\"scheme\":\"local\",\"shown\":true}");
+        runner.answering(
+                "describe",
+                "{" + TransportFixture.SERVICES + "\"scheme\":\"local\",\"shown\":true}");
         runner.answering("send", "{}");
 
         new TransportSend(runner, withAdapter(dir), org.fuin.porelo.wire.LimitFactors.DEFAULT)
@@ -216,7 +271,9 @@ class TransportSendTest {
         final Mailbox other = queued(dir.resolve("other"));
         final FakeCommandRunner plain =
                 new TransportTestRunner()
-                        .answering("describe", "{\"scheme\":\"local\"}")
+                        .answering(
+                                "describe",
+                                "{" + TransportFixture.SERVICES + "\"scheme\":\"local\"}")
                         .answering("send", "{}");
         new TransportSend(
                         plain,
@@ -263,7 +320,9 @@ class TransportSendTest {
                 mailbox.queueActive("local").resolve("m-2.json.sig"),
                 "-----BEGIN SSH SIGNATURE-----");
         Files.writeString(mailbox.queueActive("local").resolve("m-2.json.to"), "@alice:localhost");
-        runner.answering("describe", "{\"scheme\":\"local\",\"mention\":true}");
+        runner.answering(
+                "describe",
+                "{" + TransportFixture.SERVICES + "\"scheme\":\"local\",\"mention\":true}");
         runner.answering("send", "{}");
 
         new TransportSend(
@@ -303,7 +362,11 @@ class TransportSendTest {
                 mailbox.queueActive("local").resolve("m-1.json"),
                 "{\"messageId\":\"m-1\",\"metadata\":{\"to\":\"review\"}}");
         Files.writeString(mailbox.queueActive("local").resolve("m-1.json.to"), "");
-        runner.answering("describe", "{\"scheme\":\"local\",\"shown\":true,\"mention\":true}");
+        runner.answering(
+                "describe",
+                "{"
+                        + TransportFixture.SERVICES
+                        + "\"scheme\":\"local\",\"shown\":true,\"mention\":true}");
         runner.answering("send", "{}");
 
         new TransportSend(
@@ -363,7 +426,9 @@ class TransportSendTest {
 
         // In the environment, any process of the account reads it from /proc while it runs.
         final Mailbox mailbox = queued(dir);
-        runner.answering("describe", "{\"scheme\":\"local\",\"secrets\":\"input\"}");
+        runner.answering(
+                "describe",
+                "{" + TransportFixture.SERVICES + "\"scheme\":\"local\",\"secrets\":\"input\"}");
         runner.answering("send", "{}");
 
         new TransportSend(
@@ -399,6 +464,7 @@ class TransportSendTest {
                         };
                     }
                 };
+        resolving.answering("describe", "{" + TransportFixture.SERVICES + "\"scheme\":\"local\"}");
         resolving.answering("send", "{}");
         final Mailbox gone = queuedFor(dir, "porelo-p-t", "m-1.json", "m-2.json");
         final Mailbox other = queuedFor(dir, "porelo-q-t", "m-3.json");

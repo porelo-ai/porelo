@@ -90,7 +90,10 @@ class RunStartTest {
                     runs,
                     gate,
                     delivery,
-                    asked -> {
+                    (asked, function) -> {
+                        assertThat(function)
+                                .as("a run states its review read need")
+                                .isEqualTo("read");
                         events.add("lend");
                         lentFor.add(asked);
                         return LENT;
@@ -226,7 +229,7 @@ class RunStartTest {
                         runs,
                         gate,
                         delivery,
-                        asked -> {
+                        (asked, function) -> {
                             throw new PlaceUnreadable(
                                     PlaceUnreadable.Reason.MISSING_FORGE_TOKEN, "no token");
                         });

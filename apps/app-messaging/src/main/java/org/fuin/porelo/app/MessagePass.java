@@ -292,7 +292,9 @@ public final class MessagePass {
                             message,
                             "",
                             "",
-                            transport,
+                            result.waiting().isEmpty()
+                                    ? transport
+                                    : transport + ": " + result.waiting().replaceAll("\\s+", " "),
                             "",
                             MessageRead.joined(record.markOf(message), sending));
                 }

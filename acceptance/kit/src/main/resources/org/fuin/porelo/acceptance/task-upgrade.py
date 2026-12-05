@@ -20,7 +20,7 @@ DATA = HOME / ".local/share/porelo"
 CONFIG = HOME / ".config/porelo"
 STATE = HOME / ".local/state/porelo"
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "porelo"
-OLD = "porelo-porelo-kept"
+OLD = "porelo_kept"
 UNIT = "porelo-acceptance-upgrade-provider"
 FAKE = "sk-porelo-acceptance-not-a-real-key"
 
@@ -86,6 +86,8 @@ def install(state, name):
     require(len(hooks) >= 2, f"{name} has no complete hook payload")
     for source in binaries + hooks:
         place(source, HOME / ".local/bin" / source.name)
+    # The stub of the same side: the baseline's agent API on the baseline, the candidate's on the candidate.
+    place(pinned(state, "STUB_" + name), DATA / "agents/porelo-agent-stub")
     for area in ("providers", "egress"):
         sources = list((directory / "usr/share/porelo" / area).glob("*.yaml"))
         require(sources, f"{name} has no {area} payload")
@@ -216,7 +218,7 @@ def start(state, project, task, expected, certify=False):
     # Find only this account's tasks with the two exact logical labels/legacy spellings.
     found = []
     for name in run("podman", "ps", "-a", "--format", "{{.Names}}").splitlines():
-        if name in {expected, f"porelo-{project}-{task}",
+        if name in {expected, f"porelo-{project}-{task}", f"porelo_{task}",
                     "porelo-" + (task if project == "porelo" else project + "_" + task)}:
             remember(state, name)
             found.append(name)
@@ -283,7 +285,9 @@ def local_services(state):
     (transports / "porelo-message-transport-upgrade").write_text(
         '#!/usr/bin/python3\nimport json, sys\n'
         'if sys.argv[1] == "describe":\n'
-        ' print(json.dumps({"scheme":"upgrade","poll":False,"confirms":"handover",'
+        ' print(json.dumps({"adapter":"upgrade","services":[{"name":"transport","contract":"Transport",'
+        '"version":1,"functions":["send"],"credentialKinds":["token"]}],'
+        '"scheme":"upgrade","poll":False,"confirms":"handover",'
         '"max_bytes":1048576,"credentials":[],"hosts":[],"attests":[],"secrets":"input"}))\n'
         'elif sys.argv[1] == "send":\n sys.stdin.read()\n sys.exit(75)\n'
         'else:\n sys.exit(64)\n')
@@ -326,7 +330,7 @@ def prepare():
             "first prepare this account with deploy --account and a login PATH for ~/.local/bin")
     state = {"pins": pins, "tasks": {}, "attempts": [], "prepared": False}
     # Validate all input bytes before installing the first package.
-    for name in ("BASELINE", "CANDIDATE", "STUB", "MCP", "FILTER"):
+    for name in ("BASELINE", "CANDIDATE", "STUB_BASELINE", "STUB_CANDIDATE", "MCP", "FILTER"):
         pinned(state, name)
     require(pins["BASELINE_SHA256"] != pins["CANDIDATE_SHA256"], "baseline and candidate are identical")
     for name in ("BASELINE", "CANDIDATE"):
@@ -334,11 +338,11 @@ def prepare():
                 f"{name} version differs from its pin")
     save(state)
     install(state, "BASELINE")
-    place(pinned(state, "STUB"), DATA / "agents/porelo-agent-stub")
     place(pinned(state, "MCP"), HOME / ".local/bin/porelo-mcp")
     place(pinned(state, "FILTER"), DATA / "filter/porelo-message-sluice-filter")
     local_services(state)
     print(run("porelo", "agents", "--verbose"))
+    # The baseline's stub is asked here: it answers describe, with its definition inside.
     described = json.loads(run(str(DATA / "agents/porelo-agent-stub"), "describe"))
     definition = described.get("definition", described)
     require(definition.get("supportsResume"), "the installed stub does not declare session resume")
@@ -424,8 +428,10 @@ def helper_start(record):
 
 
 def witnesses(state):
-    exec_task("printf upgrade-workspace-before > /workspace/upgrade-sentinel; "
-              "tmux send-keys -t porelo upgrade-session-before Enter")
+    exec_task("printf upgrade-workspace-before > /workspace/upgrade-sentinel")
+    # The task's tmux server runs as root on its own socket; each pane drops to the agent.
+    run("podman", "exec", OLD, "tmux", "-S", "/run/porelo-tmux/tmux",
+        "send-keys", "-t", "porelo", "upgrade-session-before", "Enter")
     run("porelo", "talk", "tell", OLD, input="upgrade-inbox-before")
     said = run("porelo", "talk", "say", OLD, "reviewer", input="upgrade-mail-before")
     passed = run("porelo", "talk", "pass", OLD)
@@ -449,7 +455,7 @@ def witnesses(state):
                            "agent": "stub", "prompt": "upgrade-child-before", "minutes": 1})
     require(result.get("exitCode") == 0, "the allowed MCP child did not finish successfully")
     state["child"] = result["container"]
-    require(state["child"] == "porelo-porelo-child", "the baseline did not create a legacy MCP child")
+    require(state["child"] == "porelo_child", "the baseline did not create its MCP child")
     remember(state, state["child"])
     state["helpers"] = {p.name: p.read_text() for p in (RUNTIME / OLD).glob("*.pid")}
     require("gate.pid" in state["helpers"], "baseline gate helper missing")

@@ -4,43 +4,53 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import org.fuin.porelo.wire.adapter.AdapterDescription;
+import org.fuin.porelo.wire.adapter.AdapterProtocol;
+import org.fuin.porelo.wire.adapter.AdapterRefused;
+import org.fuin.porelo.wire.adapter.FunctionNotSupported;
+import org.fuin.porelo.wire.adapter.ServiceContract;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The reader's side of {@link BuildProtocol#INTERFACE}: binds the socket and answers Porelo with a
- * {@link BuildReader}, and on the same socket {@link ReviewProtocol#INTERFACE} when the reader is
- * also a {@link ReviewReader}.
+ * The adapter's side: binds the socket, answers {@link AdapterProtocol#INTERFACE} with the
+ * adapter's describe, and serves each service the describe names - {@link BuildProtocol#INTERFACE}
+ * with a {@link BuildReader}, and {@link ReviewProtocol#INTERFACE} when the reader is also a {@link
+ * ReviewReader}. A call needing a function the describe does not name is answered {@code
+ * NotSupported} without calling the reader.
  */
 public class BuildServer implements AutoCloseable {
 
     private final VarlinkServer server;
 
     /**
-     * Binds the socket and registers the protocol, and the review contract for a reader that reads
-     * reviews.
+     * Checks the describe, binds the socket and registers the describe and every service it names.
      *
-     * @param reader The reader to serve.
+     * @param reader The adapter to serve.
      * @param socket Where to create the socket.
+     * @throws AdapterRefused When the adapter's own describe is not one Porelo would accept.
+     * @throws IllegalStateException When the describe names a service the reader does not
+     *     implement, or leaves out the build service.
      */
     public BuildServer(final BuildReader reader, final Path socket) {
 
-        this.server = new VarlinkServer(socket, BuildProtocol.INTERFACE).describedBy(idl());
+        final AdapterDescription description = reader.describe().checked(ForgeContracts.KNOWN);
+        if (description.service(ForgeContracts.BUILD.name()).isEmpty()) {
+            throw new IllegalStateException(
+                    "The adapter " + description.adapter() + " describes no build service");
+        }
+        this.server =
+                new VarlinkServer(socket, AdapterProtocol.INTERFACE)
+                        .describedBy(idl(AdapterProtocol.INTERFACE));
+        server.method("Describe", (parameters, replies) -> replies.last(description.asMap()));
+
+        server.serving(BuildProtocol.INTERFACE, idl(BuildProtocol.INTERFACE));
 
         server.method(
-                "Describe",
-                (parameters, replies) -> {
-                    final Map<String, Object> answer = new LinkedHashMap<>();
-                    answer.put("protocolVersion", Integer.valueOf(BuildProtocol.VERSION));
-                    answer.put("forge", reader.forge());
-                    replies.last(answer);
-                });
-
-        server.method(
+                BuildProtocol.INTERFACE,
                 "Head",
                 (parameters, replies) -> {
                     final String branch = required(parameters, "branch");
@@ -49,45 +59,57 @@ public class BuildServer implements AutoCloseable {
                 });
 
         server.method(
+                BuildProtocol.INTERFACE,
                 "Build",
                 (parameters, replies) -> {
                     final String commit = required(parameters, "commit");
                     final Build.Logs logs = logs(parameters);
+                    if (logs != Build.Logs.NONE) {
+                        serving(description, ForgeContracts.BUILD.name(), "read-log");
+                    }
                     replies.last(
                             answering(() -> reader.build(target(parameters), commit, logs))
                                     .asMap());
                 });
 
-        server.method(
-                "OpenPullRequest",
-                (parameters, replies) -> {
-                    final String branch = required(parameters, "branch");
-                    final Object title = parameters.get("title");
-                    final PullRequest opened;
-                    try {
-                        opened =
-                                answering(
-                                        () ->
-                                                reader.openPullRequest(
-                                                        target(parameters),
-                                                        branch,
-                                                        title == null
-                                                                ? null
-                                                                : String.valueOf(title)));
-                    } catch (UnsupportedOperationException ex) {
-                        throw new VarlinkException(
-                                "org.varlink.service.MethodNotImplemented",
-                                Map.of("method", BuildProtocol.OPEN_PULL_REQUEST));
-                    }
-                    final Map<String, Object> answer = new LinkedHashMap<>();
-                    answer.put("url", opened.url());
-                    answer.put("opened", Boolean.valueOf(opened.opened()));
-                    replies.last(answer);
-                });
-
-        if (reader instanceof ReviewReader review) {
-            ReviewMethods.register(server, review, reader.forge());
+        if (description.service(ForgeContracts.REVIEW.name()).isPresent()) {
+            if (!(reader instanceof ReviewReader review)) {
+                throw new IllegalStateException(
+                        "The adapter "
+                                + description.adapter()
+                                + " describes a review service it does not implement");
+            }
+            ReviewMethods.register(server, review, description);
         }
+    }
+
+    /**
+     * Answers {@code NotSupported} for a function the describe leaves out, before any call.
+     *
+     * @param description The adapter's describe.
+     * @param service The service's name.
+     * @param function The function the call needs.
+     */
+    static void serving(
+            final AdapterDescription description, final String service, final String function) {
+        if (!description.serves(service, function)) {
+            throw notSupported(service, function);
+        }
+    }
+
+    /**
+     * Returns the contract's error for a function not served.
+     *
+     * @param service The service's name.
+     * @param function The function.
+     * @return The error to throw.
+     */
+    static VarlinkException notSupported(final String service, final String function) {
+        final ServiceContract contract =
+                ServiceContract.named(ForgeContracts.KNOWN, service)
+                        .orElseThrow(() -> new IllegalArgumentException(service));
+        return new VarlinkException(
+                contract.method(FunctionNotSupported.ERROR), Map.of("function", function));
     }
 
     /**
@@ -119,21 +141,22 @@ public class BuildServer implements AutoCloseable {
     }
 
     /**
-     * Returns the interface description, as the jar carries it.
+     * Returns an interface's description, as the jar carries it.
      *
+     * @param iface The interface's name.
      * @return The IDL.
      */
-    static String idl() {
-        try (InputStream in =
-                BuildServer.class.getResourceAsStream(BuildProtocol.INTERFACE + ".varlink")) {
+    static String idl(final String iface) {
+        // The describe contract lies in the wire jar; a service's lies in this one.
+        final Class<?> beside =
+                AdapterProtocol.INTERFACE.equals(iface) ? AdapterProtocol.class : BuildServer.class;
+        try (InputStream in = beside.getResourceAsStream(iface + ".varlink")) {
             if (in == null) {
-                throw new IllegalStateException(
-                        "The jar has no " + BuildProtocol.INTERFACE + ".varlink");
+                throw new IllegalStateException("The jar has no " + iface + ".varlink");
             }
             return new String(in.readAllBytes(), StandardCharsets.UTF_8);
         } catch (IOException ex) {
-            throw new IllegalStateException(
-                    "Cannot read " + BuildProtocol.INTERFACE + ".varlink", ex);
+            throw new IllegalStateException("Cannot read " + iface + ".varlink", ex);
         }
     }
 
@@ -144,6 +167,8 @@ public class BuildServer implements AutoCloseable {
     private static <T> T answering(final java.util.function.Supplier<T> call) {
         try {
             return call.get();
+        } catch (FunctionNotSupported ex) {
+            throw notSupported(ForgeContracts.BUILD.name(), ex.function());
         } catch (BuildRefused ex) {
             throw new VarlinkException(
                     BuildProtocol.error(ex.reason()),

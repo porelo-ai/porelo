@@ -3,6 +3,7 @@ package org.fuin.porelo.app;
 import java.io.PrintWriter;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.SecurityClass;
 import org.jspecify.annotations.Nullable;
@@ -855,6 +856,31 @@ final class TaskConversations {
                     + ".homeserver and, if it wants one, a room in project.yml and signs it";
         } catch (ProjectMembers.Withheld ex) {
             return null;
+        }
+    }
+
+    /**
+     * Returns the instance of the project's conversation homeserver, which a credential for the
+     * person's access token there is held at.
+     *
+     * @param project The project.
+     * @return The transport at the homeserver's address, or {@code null} when the address is none a
+     *     credential can name: a gate on a socket, or an address not plain https, a gate's name or
+     *     loopback http.
+     * @throws TransportLifecycle.Refused If the project's settings are withheld, or the address is
+     *     refused as an instance (code 64).
+     */
+    Credential.@Nullable Instance homeserver(Project project) throws TransportLifecycle.Refused {
+        final String scheme = scheme(project);
+        final String address =
+                LentEntry.invitationInstance(settings(project, scheme).get("homeserver"));
+        try {
+            return address == null ? null : Credential.Instance.at(scheme, address);
+        } catch (org.fuin.porelo.core.credential.CredentialException ex) {
+            throw new TransportLifecycle.Refused(
+                    "the conversation's homeserver is no instance a credential can name: "
+                            + ex.getMessage(),
+                    64);
         }
     }
 

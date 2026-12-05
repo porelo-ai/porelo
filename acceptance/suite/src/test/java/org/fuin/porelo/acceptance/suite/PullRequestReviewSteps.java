@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -50,6 +51,9 @@ public final class PullRequestReviewSteps {
 
     /** The project the scenario's reviewers start in, or {@code null} for the default one. */
     private @Nullable String project;
+
+    private String reviewAdapter = "stub-forge";
+    private @Nullable String reviewAddress;
 
     /** The forge account the scenario's pull request was opened by. */
     private @Nullable String openedBy;
@@ -117,8 +121,8 @@ public final class PullRequestReviewSteps {
     }
 
     /**
-     * Sets the forge file to read a host with an installed adapter; a missing adapter stops the
-     * scenario with Porelo's own answer.
+     * Checks the installed adapter before a project names its review instance; a missing adapter
+     * stops the scenario with Porelo's own answer.
      *
      * @param adapter The adapter.
      * @param host The forge's host.
@@ -126,31 +130,85 @@ public final class PullRequestReviewSteps {
      */
     @Given("the installed forge adapter {string} reads {string}")
     public void theAdapterReads(String adapter, String host) throws IOException {
-        final Ssh.Output output =
-                world.run("porelo forge add " + quote(host) + " --adapter " + quote(adapter));
+        final Ssh.Output output = world.run("porelo forge list --json");
         world.output(output);
         requireAdapter(output, adapter, host, world::redact);
+        reviewAdapter = adapter;
+        reviewAddress = host.contains("://") ? host : "https://" + host + "/";
     }
 
     /**
-     * Fails when Porelo did not set the forge file, naming the adapter and showing what Porelo
-     * answered.
+     * Declares a credential of the person for an instance, the secret on standard input, as a
+     * person declares one; {@code {forge}} in the instance stands for the stub git forge's address.
+     * No account is named: the instance says whose the token is, so a scenario that writes states
+     * the token's account first, or the first write meets another account than the record's.
      *
-     * @param output What {@code porelo forge add} printed.
+     * @param variable The variable the secret is read from.
+     * @param id The credential's id.
+     * @param instance The instance, {@code adapter@address}.
+     * @param kind The credential's kind.
+     * @throws IOException If the machine cannot be reached.
+     */
+    @Given(
+            "the credentials hold the value of {string} as {string} for the instance {string} of"
+                    + " kind {string}")
+    public void theCredentialsHold(String variable, String id, String instance, String kind)
+            throws IOException {
+        final Ssh.Output output =
+                world.run(
+                        "porelo credentials declare --id "
+                                + quote(id)
+                                + " --instance "
+                                + quote(url(instance))
+                                + " --holder PERSON --kind "
+                                + quote(kind)
+                                + " --json",
+                        world.secret(variable));
+        assertThat(output.status())
+                .as("credentials declare said:%n%s", world.redact(output.all()))
+                .isZero();
+        assertThat(world.contains(variable, output.all()))
+                .as("credentials declare printed the value of %s", variable)
+                .isFalse();
+    }
+
+    /**
+     * Fails when no installed adapter describes the review service, naming the adapter and showing
+     * what Porelo answered.
+     *
+     * @param output What {@code porelo forge list --json} printed.
      * @param adapter The adapter.
      * @param host The forge's host.
      * @param redact What removes secrets from a text shown.
      */
     static void requireAdapter(
             Ssh.Output output, String adapter, String host, UnaryOperator<String> redact) {
-        if (output.status() != 0) {
+        boolean describesReview = false;
+        if (output.status() == 0
+                && Json.parse(output.out()) instanceof Map<?, ?> answer
+                && answer.get("adapters") instanceof List<?> rows) {
+            for (final Object row : rows) {
+                if (row instanceof Map<?, ?> fields
+                        && adapter.equals(fields.get("adapter"))
+                        && fields.get("description") instanceof Map<?, ?> description
+                        && description.get("services") instanceof List<?> services) {
+                    describesReview =
+                            services.stream()
+                                    .anyMatch(
+                                            service ->
+                                                    service instanceof Map<?, ?> each
+                                                            && "review".equals(each.get("name")));
+                }
+            }
+        }
+        if (!describesReview) {
             throw new AssertionError(
                     "the forge adapter "
                             + adapter
                             + " cannot read "
                             + host
-                            + " in the suite's account; install it there first. porelo forge add"
-                            + " exited "
+                            + " in the suite's account; no installed adapter describes that review"
+                            + " service. porelo forge list exited "
                             + output.status()
                             + ":\n"
                             + redact.apply(output.all()));
@@ -205,7 +263,13 @@ public final class PullRequestReviewSteps {
      */
     @Given("a guarded project called {string} whose upstream is {string}")
     public void aReviewersProject(String name, String written) throws IOException {
-        projects.aProjectNamingTheUpstream(name, "guarded", url(written), "");
+        projects.aProjectNamingTheUpstream(
+                name,
+                "guarded",
+                url(written),
+                written.contains("{forge}") || reviewAddress != null
+                        ? reviewSettings(url(written))
+                        : "");
         project = name;
     }
 
@@ -226,8 +290,45 @@ public final class PullRequestReviewSteps {
     public void anOnlineProjectOnTheForge(String name, String written, String more)
             throws IOException {
         final String address = url(written);
-        projects.anOnlineProjectPushingTo(name, address, more);
+        projects.anOnlineProjectPushingTo(name, address, more + "\n" + reviewSettings(address));
         gitForge.serveUpstream(address, upstreamOf(name));
+    }
+
+    private String reviewSettings(final String upstream) {
+        final java.net.URI repository = java.net.URI.create(upstream);
+        final String origin =
+                reviewAddress == null
+                        ? repository.getScheme() + "://" + repository.getRawAuthority() + "/"
+                        : reviewAddress;
+        return "reviews:\n  adapter: "
+                + Json.write(reviewAdapter)
+                + "\n  address: "
+                + Json.write(origin)
+                + "\n  comments: extended\n";
+    }
+
+    /** Changes the scenario project's review policy through its local project file. */
+    @When("the project reads review comments as {string}")
+    public void reviewComments(final String policy) throws IOException {
+        if (!List.of("trusted", "extended").contains(policy) || project == null) {
+            throw new IllegalArgumentException(
+                    "a named project and a known comment policy are required");
+        }
+        final String file =
+                "${XDG_CONFIG_HOME:-$HOME/.config}/porelo/projects/" + project + "/project.yml";
+        final Ssh.Output changed =
+                world.run(
+                        "sed -i 's/^  comments: .*$/  comments: "
+                                + policy
+                                + "/' \""
+                                + file
+                                + "\" && sed -n '/^  comments: /p' \""
+                                + file
+                                + "\"");
+        assertThat(changed.status()).as("project policy was written").isZero();
+        assertThat(changed.out().strip())
+                .as("the project names its policy")
+                .isEqualTo("comments: " + policy);
     }
 
     /**
@@ -432,29 +533,13 @@ public final class PullRequestReviewSteps {
      * it the scenario's task when the run names its container.
      *
      * @param task The task's name.
-     * @param account The account its items are written as, {@code author} or {@code review}.
-     * @param rights The rights it names, separated by commas, such as {@code reply, openThreads}.
-     * @param url The pull request.
-     * @throws IOException If the machine cannot be reached.
-     */
-    @When(
-            "the task {string} is run by the stub agent as {word} with the rights {string} at"
-                    + " {string}")
-    public void aRun(String task, String account, String rights, String url) throws IOException {
-        run(task, account, ScenarioTasks.words(rights), url);
-    }
-
-    /**
-     * Runs a task at a pull request with the stub agent, naming no account to write as.
-     *
-     * @param task The task's name.
      * @param rights The rights it names, separated by commas, such as {@code reply, openThreads}.
      * @param url The pull request.
      * @throws IOException If the machine cannot be reached.
      */
     @When("the task {string} is run by the stub agent with the rights {string} at {string}")
-    public void aRunNamingNoAccount(String task, String rights, String url) throws IOException {
-        run(task, null, ScenarioTasks.words(rights), url);
+    public void aRun(String task, String rights, String url) throws IOException {
+        run(task, ScenarioTasks.words(rights), url);
     }
 
     /**
@@ -473,14 +558,12 @@ public final class PullRequestReviewSteps {
      * Runs a task at a pull request with the stub agent, naming the rights given.
      *
      * @param task The task's name.
-     * @param account The account its items are written as, or {@code null} for the default.
      * @param rights The rights it names; none named takes the default of its workspace.
      * @param url The pull request.
      * @throws IOException If the machine cannot be reached.
      */
-    void run(String task, @Nullable String account, List<String> rights, String url)
-            throws IOException {
-        final Ssh.Output output = world.run(runCommand(task, project, account, rights, url(url)));
+    void run(String task, List<String> rights, String url) throws IOException {
+        final Ssh.Output output = world.run(runCommand(task, project, rights, url(url)));
         world.output(output);
         final Matcher container = CONTAINER.matcher(output.all());
         if (container.find()) {
@@ -497,7 +580,7 @@ public final class PullRequestReviewSteps {
      */
     @When("the task is run by the stub agent at {string}")
     public void theTaskRuns(String url) throws IOException {
-        run(world.task().container(), null, List.of(), url);
+        run(world.task().container(), List.of(), url);
     }
 
     /**
@@ -510,19 +593,12 @@ public final class PullRequestReviewSteps {
      *
      * @param task The task's name.
      * @param project The project the scenario gave its reviewers, or {@code null} for none.
-     * @param account The account its items are written as, {@code author} or {@code review}, or
-     *     {@code null} to name none, which a start takes as {@code author} at its own pull request
-     *     and as {@code review} at any other.
      * @param rights The rights it names, each as one {@code --right}; none named takes the default.
      * @param url The place.
      * @return The command.
      */
     static String runCommand(
-            String task,
-            @Nullable String project,
-            @Nullable String account,
-            List<String> rights,
-            String url) {
+            String task, @Nullable String project, List<String> rights, String url) {
         final String in = ScenarioTasks.name(project == null ? "default" : project);
         final StringBuilder named = new StringBuilder();
         for (final String right : rights) {
@@ -540,9 +616,6 @@ public final class PullRequestReviewSteps {
                                 : " --project " + quote(in) + " --repository " + quote(in))
                         + " --agent stub"
                         + named
-                        + (account == null
-                                ? ""
-                                : " --write-as " + quote(ScenarioTasks.name(account)))
                         + " --place "
                         + quote(url)
                         + " --prompt review");
@@ -1241,6 +1314,199 @@ public final class PullRequestReviewSteps {
         assertThat(search.out())
                 .as("these files hold the value of %s", variable)
                 .doesNotContain("holds: ");
+    }
+
+    /** Where the stub authorization server's files lie on the machine while it runs. */
+    private static final String AUTHORIZATION = "\"$HOME/porelo-stub-auth-server\"";
+
+    /** The stub authorization server, as a resource beside this class. */
+    private static final String AUTHORIZATION_SERVER = "stub-auth-server.py";
+
+    /** The account's settings, where a sign-in's client is named. */
+    private static final String SETTINGS =
+            "\"${XDG_CONFIG_HOME:-$HOME/.config}/porelo/config.yml\"";
+
+    /** The stub authorization server's address, or {@code null} while none runs. */
+    private @Nullable String authorization;
+
+    /** Whether this scenario wrote the account's settings, which it then removes. */
+    private boolean wroteSettings;
+
+    /**
+     * Starts the stub authorization server, which grants a device sign-in the token the variable
+     * holds and a refresh token of its own. The token reaches the machine on standard input.
+     *
+     * @param variable The variable holding the token the forge's other side accepts.
+     * @throws IOException If the machine cannot be reached.
+     */
+    @Given("a stub authorization server grants the value of {string} to a device sign-in")
+    public void anAuthorizationServerGrants(String variable) throws IOException {
+        startAuthorization("grant", world.secret(variable));
+    }
+
+    /**
+     * Starts the stub authorization server, which denies every device sign-in.
+     *
+     * @throws IOException If the machine cannot be reached.
+     */
+    @Given("a stub authorization server denies a device sign-in")
+    public void anAuthorizationServerDenies() throws IOException {
+        startAuthorization("deny", "a-token-that-is-never-given");
+    }
+
+    private void startAuthorization(String mode, String token) throws IOException {
+        final String work = AUTHORIZATION;
+        final Ssh.Output written =
+                world.run(
+                        "set -e; w="
+                                + work
+                                + "; [ ! -e \"$w\" ] || { echo \"a stub authorization server is there"
+                                + " already: $w\" >&2; exit 1; }; umask 077; mkdir -p \"$w\"; cat >"
+                                + " \"$w/"
+                                + AUTHORIZATION_SERVER
+                                + "\"",
+                        resource(AUTHORIZATION_SERVER));
+        assertThat(written.status())
+                .as("the stub authorization server written:%n%s", world.redact(written.all()))
+                .isZero();
+        final Ssh.Output kept =
+                world.run(
+                        "set -e; umask 077; cat > "
+                                + work
+                                + "/token; printf %s stub-refresh-token > "
+                                + work
+                                + "/refresh; printf %s "
+                                + mode
+                                + " > "
+                                + work
+                                + "/mode",
+                        token);
+        assertThat(kept.status()).as("what it grants kept:%n%s", world.redact(kept.all())).isZero();
+        final Ssh.Output started =
+                world.run(
+                        "set -e; cd "
+                                + work
+                                + "; setsid python3 -I "
+                                + AUTHORIZATION_SERVER
+                                + " \"$PWD\" > server.log 2>&1 < /dev/null & echo $! > pid;"
+                                + " for i in $(seq 1 200); do [ -s port ] && break;"
+                                + " kill -0 \"$(cat pid)\" 2>/dev/null || break; sleep 0.05; done;"
+                                + " if [ -s port ]; then cat port; else cat server.log >&2; exit 1; fi");
+        assertThat(started.status())
+                .as("the stub authorization server listening:%n%s", world.redact(started.all()))
+                .isZero();
+        authorization = "http://127.0.0.1:" + started.out().strip();
+    }
+
+    /**
+     * Says in the stub forge adapter how the instance grants a token: a device grant at the stub
+     * authorization server.
+     *
+     * @param instance The instance's address, {@code {forge}} standing for the stub git forge's.
+     * @throws IOException If the machine cannot be reached.
+     */
+    @Given("the stub forge adapter grants a sign-in at {string} from the stub authorization server")
+    public void theForgeGrantsASignIn(String instance) throws IOException {
+        final String server =
+                Objects.requireNonNull(authorization, "the stub authorization server is started");
+        forge.signIn(url(instance), server + "/device", server + "/token");
+    }
+
+    /**
+     * Has the stub forge adapter leave a function out of what it serves.
+     *
+     * @param function The function, such as {@code sign-in}.
+     * @throws IOException If the machine cannot be reached.
+     */
+    @Given("the stub forge adapter does not serve {string}")
+    public void theForgeDoesNotServe(String function) throws IOException {
+        forge.leaveOut(function);
+    }
+
+    /**
+     * Names the client an administrator registered at the instance, in the account's settings.
+     *
+     * @param client The client's public id.
+     * @param instance The instance's address, {@code {forge}} standing for the stub git forge's.
+     * @throws IOException If the machine cannot be reached.
+     */
+    @Given("the account's settings name the client {string} for the instance {string}")
+    public void theSettingsNameTheClient(String client, String instance) throws IOException {
+        final Ssh.Output written =
+                world.run(
+                        "set -e; f="
+                                + SETTINGS
+                                + "; [ ! -e \"$f\" ] || { echo \"the account has settings already: $f\""
+                                + " >&2; exit 1; }; mkdir -p \"$(dirname \"$f\")\"; cat > \"$f\"",
+                        "sign_in:\n  clients:\n    \"" + url(instance) + "\": " + client + "\n");
+        assertThat(written.status())
+                .as("the account's settings written:%n%s", written.all())
+                .isZero();
+        wroteSettings = true;
+    }
+
+    /**
+     * Signs the person in at an instance, as {@code porelo credentials sign-in} does, and keeps
+     * what it wrote for the steps that follow.
+     *
+     * @param instance The instance, {@code {forge}} standing for the stub git forge's address.
+     * @throws IOException If the machine cannot be reached.
+     */
+    @When("the person signs in at the instance {string}")
+    public void thePersonSignsIn(String instance) throws IOException {
+        thePersonSignsInWith(instance, "");
+    }
+
+    /**
+     * Signs the person in at an instance with more options.
+     *
+     * @param instance The instance, {@code {forge}} standing for the stub git forge's address.
+     * @param options What follows the instance, such as {@code --id my-forge}.
+     * @throws IOException If the machine cannot be reached.
+     */
+    @When("the person signs in at the instance {string} with {string}")
+    public void thePersonSignsInWith(String instance, String options) throws IOException {
+        final int at = instance.indexOf('@');
+        world.output(
+                world.run(
+                        "timeout 120 porelo credentials sign-in --instance "
+                                + quote(
+                                        instance.substring(0, at + 1)
+                                                + url(instance.substring(at + 1)))
+                                + (options.isBlank() ? "" : " " + options)));
+    }
+
+    /**
+     * Stops the stub authorization server and takes back the account's settings, even when an
+     * earlier step failed.
+     *
+     * @throws IOException If the machine cannot be reached.
+     */
+    @After("@pr-review")
+    public void clearTheAuthorization() throws IOException {
+        final Ssh.Output removed =
+                world.run(
+                        "w="
+                                + AUTHORIZATION
+                                + "; [ -d \"$w\" ] || true; if [ -s \"$w/pid\" ]; then kill"
+                                + " \"$(cat \"$w/pid\")\" 2>/dev/null || true; fi; rm -rf -- \"$w\""
+                                + (wroteSettings ? "; rm -f -- " + SETTINGS : ""));
+        authorization = null;
+        wroteSettings = false;
+        assertThat(removed.status())
+                .as("the stub authorization server removed:%n%s", removed.all())
+                .isZero();
+    }
+
+    private static String resource(String name) {
+        try (java.io.InputStream in = PullRequestReviewSteps.class.getResourceAsStream(name)) {
+            if (in == null) {
+                throw new AssertionError("no " + name + " on the classpath");
+            }
+            return new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (IOException ex) {
+            throw new AssertionError(name + " could not be read", ex);
+        }
     }
 
     private static String quote(@Nullable String value) {

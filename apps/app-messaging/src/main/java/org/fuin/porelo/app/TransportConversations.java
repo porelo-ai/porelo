@@ -248,6 +248,18 @@ final class TransportConversations {
                                 .resolve(project);
                 Directories.create(inbound);
                 final TransportDescription described = TransportDescription.of(verbs, adapter);
+                if (described == TransportDescription.UNKNOWN) {
+                    // A refused description is said once per pass, by name, rather than the
+                    // conversation going quiet.
+                    TransportDescription.refusal(verbs, adapter)
+                            .ifPresent(
+                                    why ->
+                                            failures.add(
+                                                    "the "
+                                                            + scheme
+                                                            + " transport was refused: "
+                                                            + why));
+                }
                 // Where a waiting poll runs for this conversation, it fetches; here only what it
                 // left is handed out.
                 if (!WAITING.contains(key(scheme, project))) {

@@ -24,7 +24,6 @@ import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.KernelKeyring;
-import org.fuin.porelo.vault.VaultEntry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -97,10 +96,10 @@ class TokenFetchOnItsOwnPortTest {
         System.setProperty(PoreloBinary.NAMED, ownPorelo(dir).toString());
         final Path token = Files.writeString(dir.resolve("token"), TOKEN + "\n");
         new CredentialDeclarations(context)
-                .declare(
-                        new Credential(
+                .recordOnly(
+                        TestCredentials.of(
                                 token.toString(),
-                                Credential.Kind.TOKEN,
+                                "token",
                                 "https://127.0.0.1",
                                 null,
                                 "git",
@@ -144,7 +143,7 @@ class TokenFetchOnItsOwnPortTest {
      * credential --for <url>} as its helper, and the token reaches the forge and nothing else.
      */
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"declared-file", "implied-vault"})
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"declared-file", "declared-vault"})
     void aProgramReadsAPrivateRepositoryByItsAddressAlone(final String held, @TempDir Path dir)
             throws Exception {
         org.junit.jupiter.api.Assumptions.assumeTrue(
@@ -157,19 +156,33 @@ class TokenFetchOnItsOwnPortTest {
         if (held.equals("declared-file")) {
             final Path token = Files.writeString(dir.resolve("token"), TOKEN + "\n");
             new CredentialDeclarations(context)
-                    .declare(
-                            new Credential(
+                    .recordOnly(
+                            TestCredentials.of(
                                     token.toString(),
-                                    Credential.Kind.TOKEN,
+                                    "token",
                                     "https://127.0.0.1",
                                     null,
                                     "git",
                                     Credential.Source.FILE));
         } else {
             Files.createDirectories(context.vault().path().getParent());
+            final Credential record =
+                    TestCredentials.of(
+                            "forge-token",
+                            "token",
+                            "https://127.0.0.1",
+                            null,
+                            "git",
+                            Credential.Source.VAULT);
+            new CredentialDeclarations(context).recordOnly(record);
+            final Credential recorded =
+                    context.credentialRegistry().all().stream()
+                            .filter(each -> each.id().equals("forge-token"))
+                            .findFirst()
+                            .orElseThrow();
             context.vault()
                     .write(
-                            Map.of("git.token.127.0.0.1", VaultEntry.of(TOKEN)),
+                            Map.of(recorded.vaultName(), CredentialSecrets.bind(recorded, TOKEN)),
                             "test-passphrase".toCharArray());
             keyring.store("test-passphrase".toCharArray());
         }
@@ -225,7 +238,7 @@ class TokenFetchOnItsOwnPortTest {
                     .isEqualTo(commit);
         } finally {
             forge.stop(0);
-            if (held.equals("implied-vault")) {
+            if (held.equals("declared-vault")) {
                 keyring.forget();
             }
         }

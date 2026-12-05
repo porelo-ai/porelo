@@ -23,6 +23,7 @@ import picocli.CommandLine.Spec;
         subcommands = {
             CredentialsListCommand.class,
             CredentialsDeclareCommand.class,
+            CredentialsSignInCommand.class,
             CredentialsForgetCommand.class,
             CredentialsCheckCommand.class,
             CredentialsKeysCommand.class,

@@ -74,7 +74,6 @@ class TaskRunPlaceTest {
                 .containsEntry("workspace", "own")
                 .containsEntry("rights", List.of("push", "reply"))
                 .containsEntry("readLanded", List.of())
-                .containsEntry("writeAs", "author")
                 .containsEntry("projectServices", Boolean.TRUE)
                 .doesNotContainKeys("role", "readOnly");
         assertThat(row)
@@ -122,8 +121,7 @@ class TaskRunPlaceTest {
         profile(state);
         RunPlace.recordParts(
                 state,
-                new TaskParts.Asked(null, null, null, null, false, true, false, false)
-                        .withoutGate());
+                new TaskParts.Asked(null, null, null, false, true, false, false).withoutGate());
         runner.answering("ps", row(true));
 
         assertThat(rows().getFirst())

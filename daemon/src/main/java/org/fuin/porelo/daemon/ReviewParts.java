@@ -12,7 +12,6 @@ import org.fuin.porelo.app.CommentIntake;
 import org.fuin.porelo.app.ConversationNote;
 import org.fuin.porelo.app.EventLog;
 import org.fuin.porelo.app.ForgeAdapters;
-import org.fuin.porelo.app.ForgeInstanceFile;
 import org.fuin.porelo.app.GateSupport;
 import org.fuin.porelo.app.HeldRuns;
 import org.fuin.porelo.app.HoldingRule;
@@ -98,13 +97,13 @@ final class ReviewParts {
      */
     static ReviewParts of(final PoreloContext context, final HeldRuns runs) {
         final HoldJournal holds = new HoldJournal(context.paths().gate().reviewHolds());
-        final ForgeInstanceFile forges = ForgeInstanceFile.of(context);
+        final var forges = PullRequestPlaces.instances(context);
         final ForgeAdapters adapters = ForgeAdapters.of(context);
         final ProfileTranslator reading = new ProfileTranslator();
         final ReviewSarif writing = new ReviewSarif();
         final ReleasedSender.Credentials credentials =
                 entry -> MachineTaskRights.lend(context, entry);
-        final RecordedTaskRights role = MachineTaskRights.of(context, forges, forwarded(context));
+        final RecordedTaskRights role = MachineTaskRights.of(context, forwarded(context));
         final CommentIntake.Parts comments = CommentIntake.Parts.of(context);
         final PullRequestPlaces places =
                 new PullRequestPlaces(
@@ -129,7 +128,14 @@ final class ReviewParts {
         final ConversationNote delivery = new ConversationNote(context);
         final PullRequestRunStart start =
                 new PullRequestRunStart(
-                        places, holds, runs, writing, filter, delivery, credentials);
+                        places,
+                        holds,
+                        runs,
+                        writing,
+                        filter,
+                        delivery,
+                        credentials,
+                        task -> MachineTaskRights.project(context, task));
         final WaitingPushRunStart waiting =
                 new WaitingPushRunStart(
                         container ->
@@ -149,7 +155,8 @@ final class ReviewParts {
                         role,
                         credentials,
                         Clock.systemUTC(),
-                        HoldingRule.classes(context));
+                        HoldingRule.classes(context),
+                        task -> MachineTaskRights.project(context, task));
         final java.util.concurrent.ExecutorService sending =
                 java.util.concurrent.Executors.newSingleThreadExecutor(
                         Thread.ofPlatform().daemon().name("porelod-review-send").factory());
@@ -373,8 +380,9 @@ final class ReviewParts {
                         PullRequestPins.gatesOn(context),
                         context.runner(),
                         new GitCertificates(context.paths().xdg())::environment,
-                        context.limits().services(FETCH));
-        return (ref, container) -> pins.pin(ref, recordedId(context, container));
+                        context.limits().services(FETCH),
+                        new org.fuin.porelo.app.VaultGitCredentials(context, "review-fetch"));
+        return (ref, container, need) -> pins.pin(ref, recordedId(context, container), need);
     }
 
     private static String recordedId(final PoreloContext context, final String container)

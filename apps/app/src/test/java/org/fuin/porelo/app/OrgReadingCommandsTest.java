@@ -587,29 +587,29 @@ class OrgReadingCommandsTest {
     }
 
     @Test
-    void theRegistrationEntryIsNamedByThePlainHttpsServerAndOtherwiseNone() throws Exception {
+    void theRegistrationInstanceIsNamedByThePlainHttpsServerAndOtherwiseNone() throws Exception {
         final Path file = dir.resolve("mine.yml");
         Files.writeString(file, LOCAL_PROJECT + MATRIX.formatted("https://Matrix.Example.org"));
         new ProjectRegistry(context().paths().projects().projectRegistry()).remember("mine", file);
         assertThat(run("project", "show", "mine", "--json")).as("what it said: %s", err).isZero();
-        assertThat(answer().get("matrix_registration_entry"))
-                .as("the name the lending looks up")
-                .isEqualTo("matrix-registration-token.matrix.example.org");
+        assertThat(answer().get("matrix_registration_instance"))
+                .as("the instance the lending looks at")
+                .isEqualTo("matrix@https://matrix.example.org/");
 
         Files.writeString(file, LOCAL_PROJECT);
         assertThat(run("project", "show", "mine", "--json")).isZero();
-        assertThat(answer().containsKey("matrix_registration_entry")).isTrue();
-        assertThat(answer().get("matrix_registration_entry")).as("no homeserver").isNull();
+        assertThat(answer().containsKey("matrix_registration_instance")).isTrue();
+        assertThat(answer().get("matrix_registration_instance")).as("no homeserver").isNull();
     }
 
     @Test
     void anAddressNotPlainHttpsLendsNothingThere() {
-        assertThat(LentEntry.name("t", "http://matrix.example.org")).isNull();
-        assertThat(LentEntry.name("t", "https://user@matrix.example.org")).isNull();
-        assertThat(LentEntry.name("t", 42)).isNull();
-        assertThat(LentEntry.name("t", null)).isNull();
-        assertThat(LentEntry.name("t", "https://matrix.example.org"))
-                .isEqualTo("t.matrix.example.org");
+        assertThat(LentEntry.instance("http://matrix.example.org")).isNull();
+        assertThat(LentEntry.instance("https://user@matrix.example.org")).isNull();
+        assertThat(LentEntry.instance(42)).isNull();
+        assertThat(LentEntry.instance(null)).isNull();
+        assertThat(LentEntry.instance("https://matrix.example.org"))
+                .isEqualTo("https://matrix.example.org/");
     }
 
     private void declareToken(final String match, final Path token) throws IOException {
@@ -621,14 +621,7 @@ class OrgReadingCommandsTest {
         final Path declared = context().paths().vault().credentialRegistry();
         Files.createDirectories(declared.getParent());
         Files.writeString(
-                declared,
-                "credentials:\n  - match: "
-                        + match
-                        + "\n    kind: "
-                        + kind
-                        + "\n    source: file\n    file: "
-                        + token
-                        + "\n");
+                declared, TestCredentials.yaml(match, kind, "file", String.valueOf(token)));
     }
 
     @Test
@@ -993,14 +986,14 @@ class OrgReadingCommandsTest {
         assertThat(answer().containsKey("me")).isTrue();
         assertThat(answer().get("members")).isEqualTo(List.of());
         assertThat(field(answer().get("repositories"), "state")).isEqualTo("read");
-        assertThat(field(answer().get("repositories"), "review")).isEqualTo("required");
+        assertThat(field(answer().get("repositories"), "review")).isEqualTo("optional");
         assertThat(field(answer().get("repositories"), "names"))
                 .as("what its file says")
                 .isEqualTo(
                         List.of(
                                 Map.of(
                                         "review",
-                                        "required",
+                                        "optional",
                                         "name",
                                         "mine",
                                         "upstream",
@@ -1126,7 +1119,11 @@ class OrgReadingCommandsTest {
                         "b".repeat(40),
                         org.fuin.porelo.core.project.ProjectReader.read(
                                 new java.io.StringReader(
-                                        LOCAL_PROJECT.replace("mine", "demo")
+                                        LOCAL_PROJECT
+                                                        .replace("mine", "demo")
+                                                        .replace(
+                                                                "security_class:",
+                                                                "review: required\n  security_class:")
                                                 + "\nrepositories:\n  app:\n    upstream: git@github.com:acme/app.git\n"
                                                 + "  free:\n    upstream: git@github.com:acme/free.git\n    review: optional\n"),
                                 "test"),
@@ -1196,6 +1193,12 @@ class OrgReadingCommandsTest {
 
         final Object repositories = answer().get("repositories");
         assertThat(field(repositories, "state")).isEqualTo("read");
+        assertThat(field(repositories, "review"))
+                .as("an organization project naming no review lets the person merge alone")
+                .isEqualTo("optional");
+        assertThat(field(repositories, "review_waits"))
+                .as("the optional default needs no second admin")
+                .isNull();
         assertThat(field(repositories, "revision"))
                 .as("the --base of project repository, and not the organization's")
                 .isEqualTo("b".repeat(40));
@@ -1263,7 +1266,7 @@ class OrgReadingCommandsTest {
         assertThat(field(repositories, "state")).isEqualTo("refused");
         assertThat(field(repositories, "why")).isEqualTo("signed by nobody");
         assertThat(((List<?>) field(repositories, "names"))).isEmpty();
-        assertThat(answer().get("matrix_registration_entry")).isNull();
+        assertThat(answer().get("matrix_registration_instance")).isNull();
     }
 
     @Test
@@ -1477,7 +1480,7 @@ class OrgReadingCommandsTest {
         assertThat(field(answer().get("repositories"), "state"))
                 .as("an admin removed since the keys were read could have signed it")
                 .isEqualTo("cannot-say");
-        assertThat(answer().get("matrix_registration_entry")).isNull();
+        assertThat(answer().get("matrix_registration_instance")).isNull();
     }
 
     @Test

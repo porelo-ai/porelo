@@ -62,18 +62,57 @@ class ReleasedSenderTest {
 
     private static final String EMPTY_PLACE = "https://forge.example/shop/app/pull/10";
 
-    private static final String EMPTY_ENTRY = "git.token.empty.example";
+    /** What the stand-in lends for a comment at the instance the vault holds no secret for. */
+    private static final String EMPTY_ENTRY =
+            ReviewStandIns.id("comment", "https://empty.example/");
 
     private static final String GONE_PLACE = "https://forge.example/shop/app/pull/9";
 
     private static final String COMMIT = "1".repeat(40);
 
-    private static final String ENTRY = "git.token.forge.example";
+    /** What the stand-in lends for a comment at the instance of the places. */
+    private static final String ENTRY = ReviewStandIns.id("comment", "https://review.example/");
 
     /** The project the holding rule judged. */
     private static final String PROJECT = "shop";
 
     private static final Instant START = Instant.parse("2026-11-25T12:00:00Z");
+
+    @Test
+    void eachReleasedWriteStatesItsOwnFunction() {
+        final Fixture fixture = new Fixture();
+        fixture.holds.add(held("reply", PLACE, HeldState.RELEASED, null, null));
+        fixture.holds.add(
+                held(
+                        "resolve",
+                        PLACE,
+                        HeldState.RELEASED,
+                        new org.fuin.porelo.gate.review.ThreadResolve("thread")));
+        fixture.holds.add(
+                held(
+                        "open",
+                        PLACE,
+                        HeldState.RELEASED,
+                        new org.fuin.porelo.gate.review.ReviewComment(
+                                new org.fuin.porelo.gate.review.LineAnchor(
+                                        "src/Cart.java",
+                                        org.fuin.porelo.gate.review.Side.NEW,
+                                        3,
+                                        3),
+                                new Body("said"),
+                                null)));
+        assertThat(fixture.sender().send())
+                .as("all allowed writes are handed to the place")
+                .isEqualTo(3);
+        assertThat(fixture.needs)
+                .extracting(need -> need.need().account())
+                .as("account is present before any write credential is selected")
+                .containsOnly("person");
+        assertThat(fixture.needs)
+                .extracting(need -> need.need().function())
+                .as("each act has its own credential need")
+                .containsExactly("comment", "thread-resolve", "thread-open");
+    }
 
     @Test
     void anItemNotReleasedIsNeverHandedToItsPlace() {
@@ -550,6 +589,7 @@ class ReleasedSenderTest {
         final Map<String, SecurityClass> classes = new HashMap<>();
 
         final List<String> classesAsked = new ArrayList<>();
+        final List<org.fuin.porelo.gate.review.ReviewNeed> needs = new ArrayList<>();
 
         Instant now = START;
 
@@ -575,7 +615,10 @@ class ReleasedSenderTest {
                     holds,
                     places,
                     role,
-                    entry -> lent.lend(entry),
+                    need -> {
+                        needs.add(need);
+                        return lent.lend(ReviewStandIns.id(need));
+                    },
                     clock,
                     project -> {
                         classesAsked.add(project);
@@ -584,7 +627,8 @@ class ReleasedSenderTest {
                             throw new IllegalStateException("no project file");
                         }
                         return known;
-                    });
+                    },
+                    lookupTask -> "uc");
         }
     }
 
@@ -804,7 +848,8 @@ class ReleasedSenderTest {
         }
 
         @Override
-        public Optional<ReviewPlace> named(final String name) {
+        public Optional<ReviewPlace> named(
+                final String name, final String task, final String project) {
             if (broken.contains(name)) {
                 throw new IllegalStateException("the forge file is broken");
             }
@@ -833,14 +878,24 @@ class ReleasedSenderTest {
         }
 
         @Override
-        public String postingEntry(final String task, final ReviewPlace place)
+        public org.fuin.porelo.gate.review.ReviewNeed postingNeed(
+                final String task,
+                final ReviewPlace place,
+                final String function,
+                final @org.jspecify.annotations.Nullable String account)
                 throws PlaceUnreadable {
             lent++;
             if (missing.contains(place.name())) {
                 throw new PlaceUnreadable(
                         PlaceUnreadable.Reason.MISSING_FORGE_TOKEN, "no entry for the account");
             }
-            return place.name().equals(EMPTY_PLACE) ? EMPTY_ENTRY : ENTRY;
+            return ReviewStandIns.need(
+                            null,
+                            place.name().equals(EMPTY_PLACE)
+                                    ? "https://empty.example/team/repo/pull/1"
+                                    : "https://review.example/team/repo/pull/1",
+                            function)
+                    .asAccount(account == null ? "person" : account);
         }
 
         @Override
@@ -855,7 +910,8 @@ class ReleasedSenderTest {
 
         @Override
         public Producer postingAccount(final String task, final ReviewPlace place) {
-            throw new UnsupportedOperationException();
+            throw new UnsupportedOperationException(
+                    "the sender obtains the account through postingNeed");
         }
 
         @Override

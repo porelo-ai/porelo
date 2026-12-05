@@ -259,7 +259,9 @@ class TalkPassProjectTest {
         assertThat(adapter.toFile().setExecutable(true)).as("the adapter runs").isTrue();
         runner.answering(
                 "describe",
-                "{\"scheme\":\"room\",\"poll\":true,\"display\":true,\"lifecycle\":[\"setup\",\"enroll\",\"join\",\"part\"]}");
+                "{"
+                        + TransportFixture.SERVICES
+                        + "\"scheme\":\"room\",\"poll\":true,\"display\":true,\"lifecycle\":[\"setup\",\"enroll\",\"join\",\"part\"]}");
         runner.answering(
                 " setup ", "{\"account\":{\"ADMIN\":\"a-1\"},\"secrets\":{\"POLLER\":\"p-1\"}}");
         Conversations.setUp(context, GateSupport.byName(context, "web-app"));
@@ -410,7 +412,9 @@ class TalkPassProjectTest {
         assertThat(adapter.toFile().setExecutable(true)).as("the adapter runs").isTrue();
         runner.answering(
                 "describe",
-                "{\"scheme\":\"room\",\"poll\":true,\"display\":true,\"lifecycle\":[\"setup\",\"enroll\",\"join\",\"part\"]}");
+                "{"
+                        + TransportFixture.SERVICES
+                        + "\"scheme\":\"room\",\"poll\":true,\"display\":true,\"lifecycle\":[\"setup\",\"enroll\",\"join\",\"part\"]}");
         runner.answering(
                 " setup ", "{\"account\":{\"ADMIN\":\"a-1\"},\"secrets\":{\"POLLER\":\"p-1\"}}");
         Conversations.setUp(context, GateSupport.byName(context, project));

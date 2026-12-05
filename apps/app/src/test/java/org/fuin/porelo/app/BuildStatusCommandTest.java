@@ -14,13 +14,15 @@ import java.util.Map;
 import org.fuin.porelo.build.api.Build;
 import org.fuin.porelo.build.api.BuildReaderException;
 import org.fuin.porelo.build.api.BuildRefused;
+import org.fuin.porelo.build.api.ForgeContracts;
 import org.fuin.porelo.build.api.Target;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.KernelKeyring;
-import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.vault.VaultFile;
 import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -59,9 +61,27 @@ class BuildStatusCommandTest {
         sealedVault = shared.resolve("vault");
         new VaultFile(sealedVault)
                 .write(
-                        Map.of("forge-token", VaultEntry.of(VAULT_TOKEN)),
+                        Map.of(
+                                FORGE_TOKEN.vaultName(),
+                                CredentialSecrets.bind(FORGE_TOKEN, VAULT_TOKEN)),
                         "test passphrase".toCharArray());
     }
+
+    /** The person's credential at the builds' instance, which the project names by its id. */
+    private static final Credential FORGE_TOKEN =
+            new Credential(
+                    "forge-token",
+                    new Credential.Instance("test-forge", "https://forge.example/", null),
+                    null,
+                    NeedCredentials.PERSON,
+                    null,
+                    "token",
+                    Map.of(),
+                    Map.of(),
+                    Credential.Source.VAULT,
+                    null,
+                    null,
+                    false);
 
     @BeforeEach
     void prepare() throws Exception {
@@ -84,6 +104,7 @@ class BuildStatusCommandTest {
                         .asking(prompt -> "test passphrase".toCharArray());
         Files.createDirectories(context.vault().path().getParent());
         Files.copy(sealedVault, context.vault().path());
+        new CredentialDeclarations(context).recordOnly(FORGE_TOKEN);
         project(true);
     }
 
@@ -117,7 +138,8 @@ class BuildStatusCommandTest {
                         + (builds
                                 ? """
                 builds:
-                  forge: test-forge
+                  adapter: test-forge
+                  address: https://forge.example/
                   credential: forge-token
                 """
                                 : ""));
@@ -191,6 +213,10 @@ class BuildStatusCommandTest {
 
     /** A host's file naming builds for acme. */
     private OrganizationProjects hostNamingBuilds() throws IOException {
+        return hostNamingBuilds("forge-token");
+    }
+
+    private OrganizationProjects hostNamingBuilds(final String credential) throws IOException {
         final Path hostFiles = directory.resolve("host-files");
         final OrganizationProjects host = new OrganizationProjects(hostFiles, hostFiles);
         host.write(
@@ -206,10 +232,80 @@ class BuildStatusCommandTest {
                         List.of(),
                         new org.fuin.porelo.core.project.Builds(
                                 "test-forge",
-                                "forge-token",
+                                "https://forge.example/",
                                 "",
-                                org.fuin.porelo.core.project.Builds.ALL)));
+                                org.fuin.porelo.core.project.Builds.ALL,
+                                credential)));
         return host;
+    }
+
+    private BuildStatus.Refused hostQueryRefused(final OrganizationProjects host) throws Exception {
+        return org.junit.jupiter.api.Assertions.assertThrows(
+                BuildStatus.Refused.class,
+                () ->
+                        BuildStatus.read(
+                                context,
+                                new BuildStatus.Request("acme", null, "main", null, "failure"),
+                                (machine, forge, socket) -> {
+                                    throw new AssertionError("a refused query reaches no reader");
+                                },
+                                new PrintWriter(err),
+                                onAHost(),
+                                host));
+    }
+
+    @Test
+    void aNamedCredentialThatExistsButDoesNotFitIsRefusedByNameNotProposedAgain() throws Exception {
+        // Declaring the id again would not make it fit; the person is told which need it fails.
+        project(false);
+        new CredentialDeclarations(context)
+                .recordOnly(
+                        new Credential(
+                                "forge-token",
+                                FORGE_TOKEN.instance(),
+                                new Credential.Scope("review", List.of()),
+                                NeedCredentials.PERSON,
+                                null,
+                                "token",
+                                Map.of(),
+                                Map.of(),
+                                Credential.Source.VAULT,
+                                null,
+                                null,
+                                false));
+
+        final BuildStatus.Refused refused = hostQueryRefused(hostNamingBuilds());
+
+        assertThat(refused.code()).isEqualTo(77);
+        assertThat(refused.getMessage())
+                .contains("credential 'forge-token' does not fit build: read-status at")
+                .contains("test-forge@https://forge.example/")
+                .doesNotContain("credentials declare");
+    }
+
+    @Test
+    void twoCredentialsAnsweringTheBuildsNeedRefuseTheQueryInsteadOfThrowing() throws Exception {
+        project(false);
+        new CredentialDeclarations(context)
+                .recordOnly(
+                        new Credential(
+                                "forge-second",
+                                FORGE_TOKEN.instance(),
+                                null,
+                                NeedCredentials.PERSON,
+                                null,
+                                "token",
+                                Map.of(),
+                                Map.of(),
+                                Credential.Source.VAULT,
+                                null,
+                                null,
+                                false));
+
+        final BuildStatus.Refused refused = hostQueryRefused(hostNamingBuilds(null));
+
+        assertThat(refused.code()).isEqualTo(77);
+        assertThat(refused.getMessage()).contains("forge-token", "forge-second");
     }
 
     @Test
@@ -231,8 +327,15 @@ class BuildStatusCommandTest {
                 .as("no build can be read without the token")
                 .isEqualTo("unknown");
         assertThat(answer.detail())
-                .as("the query gives the host's actionable sentence")
-                .contains("forge-token", "porelo host forge-token", "start the task again");
+                .as("the query names what is needed, the credential and how to declare it")
+                .contains(
+                        "forge-token",
+                        "build: read-status",
+                        "test-forge@https://forge.example/",
+                        "person",
+                        "porelo credentials declare --id forge-token",
+                        "start the task again")
+                .doesNotContain("porelo vault put");
         assertThat(answer.json())
                 .as("only tasks carry a structured missing credential")
                 .doesNotContainKeys("missing", "buildsCredential");
@@ -322,9 +425,10 @@ class BuildStatusCommandTest {
                         List.of(),
                         new org.fuin.porelo.core.project.Builds(
                                 "test-forge",
-                                "forge-token",
+                                "https://forge.example/",
                                 "",
-                                org.fuin.porelo.core.project.Builds.ALL)));
+                                org.fuin.porelo.core.project.Builds.ALL,
+                                "forge-token")));
 
         final BuildStatus answer;
         try {
@@ -366,9 +470,10 @@ class BuildStatusCommandTest {
                         List.of(),
                         new org.fuin.porelo.core.project.Builds(
                                 "another-forge",
-                                "another-token",
+                                "https://forge.example/",
                                 "",
-                                org.fuin.porelo.core.project.Builds.ALL)));
+                                org.fuin.porelo.core.project.Builds.ALL,
+                                "another-token")));
         final java.util.List<String> forges = new java.util.ArrayList<>();
 
         try {
@@ -559,7 +664,7 @@ class BuildStatusCommandTest {
         final String action =
                 switch (reason) {
                     case RATE_LIMITED -> "37 seconds";
-                    case CREDENTIAL_REFUSED -> "porelo vault put forge-token";
+                    case CREDENTIAL_REFUSED -> "porelo credentials declare --id forge-token";
                     case NO_SUCH_REPOSITORY -> "upstream";
                     case UNREACHABLE -> "retry";
                 };
@@ -613,21 +718,25 @@ class BuildStatusCommandTest {
 
     @Test
     @org.junit.jupiter.api.Timeout(5)
-    void aMissingCredentialNamesPutInsteadOfUnlock() {
+    void aMissingCredentialNamesDeclareInsteadOfUnlock() {
         // Unlocking a readable vault will not add its missing credential.
         context.vault().write(Map.of(), "test passphrase".toCharArray());
         assertThat(execute("build", "status", "-p", "acme", "--branch=main"))
                 .as("missing credential")
                 .isEqualTo(77);
         assertThat(err.toString())
-                .as("a way to add the missing entry")
-                .contains("porelo vault put forge-token")
+                .as("a way to add the missing value, naming what is needed")
+                .contains(
+                        "build: read-status",
+                        "test-forge@https://forge.example/",
+                        "person",
+                        "porelo credentials declare --id forge-token")
                 .doesNotContain("porelo vault unlock");
     }
 
     @Test
     @org.junit.jupiter.api.Timeout(5)
-    void anAbsentVaultNamesInitializationBeforeStoringTheEntry() throws Exception {
+    void anAbsentVaultNamesInitializationBeforeDeclaringTheCredential() throws Exception {
         // Unlocking or putting an entry cannot work until a missing vault is initialized.
         Files.delete(context.vault().path());
         assertThat(execute("build", "status", "-p", "acme", "--branch=main"))
@@ -635,7 +744,7 @@ class BuildStatusCommandTest {
                 .isEqualTo(77);
         assertThat(err.toString())
                 .as("actions available for an absent vault")
-                .contains("porelo vault init", "porelo vault put forge-token")
+                .contains("porelo vault init", "porelo credentials declare")
                 .doesNotContain("porelo vault unlock");
     }
 
@@ -1035,8 +1144,12 @@ class BuildStatusCommandTest {
                         "tests failed");
 
         @Override
-        public String forge() {
-            return "test-forge";
+        public AdapterDescription describe() {
+            return AdapterDescription.of(
+                    "test-forge",
+                    List.of(),
+                    AdapterDescription.Service.of(
+                            ForgeContracts.BUILD, List.of("token"), "read-status", "read-log"));
         }
 
         @Override

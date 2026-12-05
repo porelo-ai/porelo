@@ -376,11 +376,23 @@ public class VaultPutCommand implements Callable<Integer>, PoreloFactory.Context
         }
         final VaultPutting.Result result;
         try {
+            final org.fuin.porelo.agent.api.ProviderDefinition provider =
+                    context.providers().get(name);
             result =
-                    new VaultPutting(context.vault(), this::openerForPutting, context.runner())
-                            .put(
-                                    new VaultPutting.Request(name, value, type, settings, fromFile),
-                                    read -> reportRead(read, out));
+                    provider != null && ProviderCredentials.takes(type, value)
+                            ? putProvider(provider, value)
+                            : new VaultPutting(
+                                            context.vault(),
+                                            this::openerForPutting,
+                                            context.runner())
+                                    .put(
+                                            new VaultPutting.Request(
+                                                    name, value, type, settings, fromFile),
+                                            read -> reportRead(read, out));
+        } catch (org.fuin.porelo.core.credential.CredentialRefusal ex) {
+            err.println("porelo: " + ex.getMessage());
+            err.flush();
+            return 70;
         } catch (VaultPutting.Invalid ex) {
             err.println("porelo: " + ex.getMessage());
             err.flush();
@@ -436,6 +448,52 @@ public class VaultPutCommand implements Callable<Integer>, PoreloFactory.Context
         }
         out.flush();
         return 0;
+    }
+
+    /**
+     * Keeps a key or a token of a provider as that provider's record, of the kind given or an API
+     * key, replacing the record of its kind.
+     */
+    private VaultPutting.Result putProvider(
+            final org.fuin.porelo.agent.api.ProviderDefinition provider, final String given) {
+        final String value = fromFile == null ? given : VaultPutting.fileValue(given, type);
+        final String kind = type == null ? ProviderCredentials.API_KEY : type;
+        if (value.isEmpty()) {
+            throw new VaultPutting.Invalid(
+                    VaultPutting.Problem.EMPTY,
+                    "nothing on standard input. Use: echo <secret> | porelo vault put " + name);
+        }
+        final String malformed = CredentialLifetime.malformedEnd(settings);
+        if (malformed != null) {
+            throw new VaultPutting.Invalid(
+                    VaultPutting.Problem.SETTINGS, malformed + "; nothing was stored");
+        }
+        final org.fuin.porelo.vault.VaultEntry entry;
+        try {
+            entry = new org.fuin.porelo.vault.VaultEntry(value, kind, settings);
+        } catch (IllegalArgumentException ex) {
+            throw new VaultPutting.Invalid(
+                    VaultPutting.Problem.SETTINGS, String.valueOf(ex.getMessage()));
+        }
+        // The vault is asked for after the value is checked, as a plain put does.
+        openerForPutting();
+        final ProviderCredentials providers = new ProviderCredentials(context);
+        final java.util.Map<String, org.fuin.porelo.vault.VaultEntry> scratch =
+                new java.util.LinkedHashMap<>();
+        scratch.put(name, entry);
+        final boolean unchanged =
+                providers
+                        .held(provider, kind, java.util.List.of())
+                        .map(held -> held.view().equals(entry))
+                        .orElse(false);
+        if (!unchanged) {
+            try {
+                providers.keep(provider, scratch, name, null);
+            } catch (IOException ex) {
+                throw new VaultException("cannot keep the credential: " + ex.getMessage());
+            }
+        }
+        return new VaultPutting.Result(entry, !unchanged);
     }
 
     /** Maps a key preparation event to the terminal's existing output. */

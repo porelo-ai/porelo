@@ -205,9 +205,10 @@ final class OrgCreating {
         return new Refused(
                 Refused.CANNOT_SAY,
                 "the forge must say that you own this organization, and that takes a token:"
-                        + " porelo credentials declare "
+                        + " porelo credentials declare --id ID --instance git@"
                         + origin.forge()
-                        + " --kind token --vault NAME, porelo vault put NAME, then ask again",
+                        + "/ --holder PERSON --kind token, the token on standard input, then ask"
+                        + " again",
                 standing);
     }
 }

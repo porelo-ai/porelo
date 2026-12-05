@@ -143,6 +143,102 @@ class VaultAuthorizingTest {
         assertThat(cleared).isEmpty();
     }
 
+    @Test
+    void aProvidersRenewableGrantIsKeptAsAnOauthRecordWithItsRefreshTokenAndNoGrantEntry(
+            @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) {
+        final PoreloContext context = GrantedProvider.open(dir, "http://127.0.0.1:9", true);
+        try {
+            final VaultAuthorizing.Kept kept =
+                    VaultAuthorizing.of(context)
+                            .keepGranted(
+                                    GrantedProvider.NAME,
+                                    new DeviceGrant.Outcome(
+                                            "granted",
+                                            "rt-marker",
+                                            "at-marker",
+                                            Duration.ofHours(1)));
+
+            assertThat(kept.kept()).as(kept.detail()).isTrue();
+            assertThat(GrantedProvider.records(context))
+                    .as("one record of the provider's, of the sign-in kind")
+                    .singleElement()
+                    .satisfies(
+                            record -> {
+                                assertThat(record.kind()).isEqualTo(ProviderCredentials.OAUTH);
+                                assertThat(record.parameters())
+                                        .containsEntry(
+                                                ProviderCredentials.CLIENT_ID, "porelo-client")
+                                        .containsEntry(
+                                                ProviderCredentials.TOKEN_URL,
+                                                "http://127.0.0.1:9/token");
+                                assertThat(record.expires()).isNotNull();
+                                final ProviderViews.Lent lent =
+                                        new ProviderCredentials(context).lend(record).orElseThrow();
+                                assertThat(lent.refreshToken()).isEqualTo("rt-marker");
+                                assertThat(lent.token()).isEqualTo("at-marker");
+                            });
+            assertThat(context.vault().read(GrantedProvider.PASSPHRASE).keySet())
+                    .as("no grant entry beside the client any more")
+                    .doesNotContain(TaskSecrets.GRANT_PREFIX + GrantedProvider.NAME);
+        } finally {
+            PoreloContext.forgetAsked();
+        }
+    }
+
+    @Test
+    void aProvidersGrantThatNeverEndsIsKeptAsAnAccessTokenRecordAndSaysItCannotBeRevoked(
+            @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) {
+        final PoreloContext context = GrantedProvider.open(dir, "http://127.0.0.1:9", true);
+        try {
+            final VaultAuthorizing.Kept kept =
+                    VaultAuthorizing.of(context)
+                            .keepGranted(
+                                    GrantedProvider.NAME,
+                                    new DeviceGrant.Outcome("granted", null, "at-marker", null));
+
+            assertThat(kept.kept()).isTrue();
+            assertThat(kept.detail()).contains("does not expire", "cannot revoke");
+            assertThat(GrantedProvider.records(context))
+                    .singleElement()
+                    .satisfies(
+                            record -> {
+                                assertThat(record.kind())
+                                        .isEqualTo(ProviderCredentials.ACCESS_TOKEN);
+                                assertThat(record.expires()).isNull();
+                                assertThat(
+                                                new ProviderCredentials(context)
+                                                        .lend(record)
+                                                        .orElseThrow()
+                                                        .token())
+                                        .isEqualTo("at-marker");
+                            });
+            assertThat(context.vault().read(GrantedProvider.PASSPHRASE).keySet())
+                    .doesNotContain(TaskSecrets.GRANT_PREFIX + GrantedProvider.NAME);
+        } finally {
+            PoreloContext.forgetAsked();
+        }
+    }
+
+    @Test
+    void aProvidersGrantWithoutARefreshTokenThatEndsKeepsNothing(
+            @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) {
+        final PoreloContext context = GrantedProvider.open(dir, "http://127.0.0.1:9", true);
+        try {
+            final VaultAuthorizing.Kept kept =
+                    VaultAuthorizing.of(context)
+                            .keepGranted(
+                                    GrantedProvider.NAME,
+                                    new DeviceGrant.Outcome(
+                                            "granted", null, "at-marker", Duration.ofHours(1)));
+
+            assertThat(kept.kept()).isFalse();
+            assertThat(kept.detail()).contains("no refresh token");
+            assertThat(GrantedProvider.records(context)).isEmpty();
+        } finally {
+            PoreloContext.forgetAsked();
+        }
+    }
+
     private static VaultAuthorizing authorizing(
             final VaultPuttingTest.MemoryVault vault, final List<String> cleared) {
         return new VaultAuthorizing(

@@ -419,27 +419,20 @@ public final class CredentialImport {
 
             final boolean[] guarded = {false};
             final boolean[] endless = {false};
-            context.vault()
-                    .update(
-                            way.get(),
-                            entries -> {
-                                if (provider == null
-                                        && !reading.byDefault
-                                        && entries.containsKey(key)) {
-                                    guarded[0] = true;
-                                    return entries;
-                                }
-                                LoginCredentials.put(
-                                        entries,
+            if (provider == null && !reading.byDefault && held(context, key, value)) {
+                guarded[0] = true;
+            } else {
+                endless[0] =
+                        CredentialLifetime.endless(
+                                LoginCredentials.keep(
+                                        context,
+                                        way.get(),
                                         key,
                                         value,
                                         false,
-                                        LoginCredentials.kept(selection));
-                                final VaultEntry stored = entries.get(key);
-                                endless[0] =
-                                        stored != null && CredentialLifetime.endless(stored, null);
-                                return entries;
-                            });
+                                        LoginCredentials.kept(selection)),
+                                null);
+            }
 
             if (guarded[0]) {
                 return failed(
@@ -473,6 +466,14 @@ public final class CredentialImport {
         } catch (RuntimeException ex) {
             return failed(Outcome.FAILED, CliErrors.reason(ex));
         }
+    }
+
+    /** Tells whether the machine keeps a credential record of this provider and kind already. */
+    private static boolean held(
+            final PoreloContext context, final String key, final Credential value) {
+        final org.fuin.porelo.agent.api.ProviderDefinition provider = context.providers().get(key);
+        // An answer that names a provider the agent was not asked for is always a declared one.
+        return provider != null && new ProviderCredentials(context).kept(provider, value.type());
     }
 
     /**

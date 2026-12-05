@@ -464,13 +464,15 @@ public final class OrganizationProjects {
         document.put("room", placed.room());
         final Builds builds = placed.builds();
         if (builds != null) {
-            document.put(
-                    "builds",
-                    Map.of(
-                            "forge", builds.forge(),
-                            "credential", builds.credential(),
-                            "api", builds.api(),
-                            "logs", builds.logs()));
+            final Map<String, String> written = new LinkedHashMap<>();
+            written.put("adapter", builds.adapter());
+            written.put("address", builds.address());
+            written.put("api", builds.api());
+            written.put("logs", builds.logs());
+            if (builds.credential() != null) {
+                written.put("credential", builds.credential());
+            }
+            document.put("builds", written);
         }
         return document;
     }
@@ -529,19 +531,30 @@ public final class OrganizationProjects {
             throw new IOException(file + " has no builds block");
         }
         for (final Object key : builds.keySet()) {
-            if (!List.of("forge", "api", "credential", "logs").contains(key)) {
-                throw new IOException(file + " names an unknown builds field");
+            if (!List.of("adapter", "address", "api", "credential", "logs").contains(key)) {
+                throw new IOException(
+                        file
+                                + " names an unknown builds field '"
+                                + key
+                                + "'"
+                                + ("forge".equals(key)
+                                        ? ": 'builds.forge' is now 'builds.adapter' and"
+                                                + " 'builds.address'"
+                                        : ""));
             }
         }
         try {
             final Builds read =
                     new Builds(
-                            text(builds, "forge", file),
-                            text(builds, "credential", file),
+                            text(builds, "adapter", file),
+                            text(builds, "address", file),
                             builds.get("api") == null ? "" : text(builds, "api", file),
                             builds.get("logs") == null
                                     ? Builds.FAILURE
-                                    : text(builds, "logs", file));
+                                    : text(builds, "logs", file),
+                            builds.get("credential") == null
+                                    ? null
+                                    : text(builds, "credential", file));
             final URI api = URI.create(read.api());
             if ("http".equals(api.getScheme())
                     && !List.of("127.0.0.1", "[::1]").contains(api.getHost())) {

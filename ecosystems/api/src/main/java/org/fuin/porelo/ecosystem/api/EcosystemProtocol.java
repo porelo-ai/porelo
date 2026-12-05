@@ -1,42 +1,30 @@
 package org.fuin.porelo.ecosystem.api;
 
 import java.util.List;
+import org.fuin.porelo.wire.adapter.AdapterProtocol;
+import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 
 /**
  * The contract between Porelo and a build-tool plugin.
  *
  * <p>Porelo and the plugins are packaged, versioned and installed separately, so a machine will one
  * day hold a combination nobody tested. A plugin states which version of the contract it was built
- * against, and Porelo refuses one older than it needs rather than misread its answers.
- *
- * <p><strong>{@code Ecosystem1} only grows.</strong> A method or an optional field may be added,
- * and neither side has to release for it: a plugin built against an older contract goes on working,
- * a method it lacks answers {@code org.varlink.service.MethodNotFound}, and Porelo says of that
- * "this plugin cannot say", never "nothing found". A renamed, removed or reinterpreted method or
- * field raises {@link #LOWEST}.
+ * against. Only the exact contract version is understood; optional behavior is named explicitly in
+ * the adapter's describe.
  */
 public final class EcosystemProtocol {
 
     /** Varlink interface both sides implement. */
-    public static final String INTERFACE = "org.fuin.porelo.Ecosystem1";
+    public static final String INTERFACE = EcosystemContracts.BUILD_TOOL.varlinkInterface();
 
-    /**
-     * Version of this contract: what a plugin built against it reports in {@code Describe}.
-     *
-     * <p>Raised with every addition, so that a plugin says how much of the contract it knows.
-     */
-    public static final int VERSION = 3;
+    /** The exact Ecosystem service contract version reported in the common describe. */
+    public static final int VERSION = EcosystemContracts.BUILD_TOOL.version();
 
-    /**
-     * The lowest version this Porelo needs.
-     *
-     * <p>A plugin at or above it is accepted, a newer one included, since Porelo calls only methods
-     * it knows. Raised only when a method or field is renamed, removed or changes its meaning.
-     */
-    public static final int LOWEST = 1;
+    /** Returns the adapter's services and functions through the common describe interface. */
+    public static final String DESCRIBE = AdapterProtocol.DESCRIBE;
 
-    /** Returns the ecosystem a plugin serves and the protocol version it speaks. */
-    public static final String DESCRIBE = INTERFACE + ".Describe";
+    /** The error of a call needing a function the adapter does not serve. */
+    public static final String NOT_SUPPORTED = INTERFACE + "." + FunctionNotSupported.ERROR;
 
     /** Returns what a plugin recognizes of its tool in a directory. */
     public static final String DETECT = INTERFACE + ".Detect";
@@ -49,6 +37,12 @@ public final class EcosystemProtocol {
      * asked only when a project file is made.
      */
     public static final String RESOLVE = INTERFACE + ".Resolve";
+
+    /** Returns the credentials a plugin's tool settings hold for repositories and mirrors. */
+    public static final String OFFERED_CREDENTIALS = INTERFACE + ".OfferedCredentials";
+
+    /** Returns the plain secret of one offered credential, once the person confirmed the offer. */
+    public static final String OFFERED_SECRET = INTERFACE + ".OfferedSecret";
 
     /**
      * How long one request of a plugin's {@code Resolve} may take, which the plugin keeps itself.
@@ -71,6 +65,9 @@ public final class EcosystemProtocol {
                     "http_proxy",
                     "https_proxy",
                     "no_proxy");
+
+    /** The error that says an offer's secret cannot be given. */
+    public static final String OFFER_GONE = INTERFACE + ".OfferGone";
 
     private EcosystemProtocol() {
         throw new UnsupportedOperationException("Constants");

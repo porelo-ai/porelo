@@ -221,6 +221,7 @@ class TaskPartsStepsTest {
                 .contains("exit 1");
         assertThat(TaskPartsSteps.transportScript("parked"))
                 .contains("\"scheme\": \"parked\"")
+                .contains("\"contract\": \"Transport\"")
                 .contains("sys.exit(75)");
     }
 

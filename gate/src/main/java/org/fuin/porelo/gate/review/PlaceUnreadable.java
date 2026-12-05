@@ -31,16 +31,8 @@ public final class PlaceUnreadable extends Exception {
          * NoSuchPullRequest(url)}, never a reason of {@code PlaceUnreadable}.
          */
         NO_SUCH_PULL_REQUEST("NoSuchPullRequest"),
-        /**
-         * The machine knows no forge at the address's host, or its entry cannot be read; on the
-         * wire its own error {@code UnknownForge(host)}.
-         */
-        UNKNOWN_FORGE("UnknownForge"),
-        /**
-         * The machine's forge file cannot be read; on the wire its own error {@code
-         * ForgeFileUnreadable}.
-         */
-        FORGE_FILE_UNREADABLE("ForgeFileUnreadable");
+        /** No project, credential or installed adapter names a review instance at the address. */
+        UNKNOWN_FORGE("UnknownForge");
 
         private final String wireName;
 

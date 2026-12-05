@@ -86,7 +86,7 @@ Choose start options for the job:
 | Read one repository | `--read-only` |
 | Give text files at the start | `--given <name>=<file>` |
 | Ask for a text file back | `--result NAME` |
-| Choose run permissions and review work | `--right NAME`, `--read-landed TASK`, `--write-as author\|review`, `--place URL\|own\|push:NAME[@COMMIT]` |
+| Choose run permissions and review work | `--right NAME`, `--read-landed TASK`, `--place URL\|own\|push:NAME[@COMMIT]` |
 | Try waiting work without an agent | `--no-agent`, `--place push:NAME@COMMIT`, `--detach --json` |
 | Choose the credential kind | `--credential-type` |
 | Restart tasks interrupted by reboot | `--restarted` |
@@ -228,8 +228,8 @@ You want to sign in and make the credential available to a task.
 
 1. Run `porelo providers` to find the provider name.
 2. Choose how to store the credential:
-   - `porelo vault login AGENT` runs the agent’s sign-in.
-   - `porelo vault import AGENT` copies a sign-in already on this machine.
+   - `porelo vault login AGENT` runs the agent’s sign-in, which Porelo renews.
+   - `porelo vault import AGENT` copies a sign-in already on this machine instead, a copy nothing renews.
    - `porelo vault put NAME` reads a value from standard input.
 3. Run `porelo vault list`. It shows the stored names.
 
@@ -242,7 +242,8 @@ Additional choices:
 - `vault init --share-stdin` and `vault unlock --share-stdin [--json]` use a host share.
 - `porelo vault unlock --for 30m` keeps the passphrase for a chosen period.
 - `vault put --from-file` reads a credential from a file.
-- `vault credential --for <url>` supplies the credential for an HTTPS address.
+- `vault credential --for <url>` supplies the credential git needs at an HTTPS address, or an HTTP one on the loopback.
+- `vault agent --for <url>` serves the one ssh key git needs at that repository.
 
 The `serve`, `relay`, `repositories`, `agent` and `credential` commands are helpers.
 See [credentials](credentials.md) for sign-in and vault storage.
@@ -268,7 +269,7 @@ See [credentials](credentials.md) for sign-in and vault storage.
 | `porelo vault serve` | Task helper: brokers model credentials. |
 | `porelo vault relay` | Task helper: joins a task port to the credential proxy. |
 | `porelo vault repositories` | Task helper: brokers package repository credentials. |
-| `porelo vault agent` | Host helper: signs with a key from the vault. |
+| `porelo vault agent --for URL` | Host helper: signs with the key git needs for that repository. |
 | `porelo vault credential` | Git helper: supplies the credential for an address. |
 
 [Options and behavior](commands-details.md#vault).
@@ -333,9 +334,7 @@ A forge is the service that hosts a repository and its pull requests.
 
 | Command | What you get |
 |---|---|
-| `porelo forge add HOST --adapter NAME` | Adds a forge host and its adapter. |
-| `porelo forge comments HOST extended\|trusted` | Chooses how comments from that host are checked. |
-| `porelo forge list [--json]` | Lists forge hosts and installed adapters. |
+| `porelo forge list [--json]` | Lists installed adapters and the services they describe. |
 
 [Options and behavior](commands-details.md#forge).
 
@@ -363,9 +362,10 @@ For `try-push`, choose `--agent --key FINGERPRINT` or `--file PATH`.
 | Command | What you get |
 |---|---|
 | `porelo credentials list` | Lists how this machine signs in to destinations. |
-| `porelo credentials declare MATCH --kind=KIND` | Chooses where a destination’s credential comes from. |
+| `porelo credentials declare --id ID --instance ADAPTER@ADDRESS --holder KIND --kind KIND` | Records a credential for an instance and its holder, and stores its secret from standard input. |
+| `porelo credentials sign-in --instance ADAPTER@ADDRESS [--id ID] [--account LOGIN]` | Signs you in at a forge instance and stores the token it grants as your credential. |
 | `porelo credentials check URL [--no-connect]` | Checks which credential an address uses. |
-| `porelo credentials forget MATCH` | Forgets a destination’s credential setting. |
+| `porelo credentials forget ID` | Forgets a credential record. |
 | `porelo credentials keys` | Lists available SSH keys and their fingerprints. |
 | `porelo credentials try-push URL --repository PATH --refspec SOURCE:refs/heads/BRANCH` | Checks whether a selected SSH key can push. |
 | `porelo credentials trust-host HOST[:PORT] [--fingerprint=SHA256:...] [--json]` | Shows a host key for you to check and confirm. |
@@ -482,7 +482,7 @@ Here TASK is the container name shown by `porelo task list`.
 | `porelo talk log TASK [--json]` | Shows what happened to messages. |
 | `porelo talk verify TASK` | Checks the saved message record. |
 | `porelo talk machine` | Shows this machine’s transport login. |
-| `porelo talk join PROJECT PERSON [--reset] [--into-vault ENTRY] [--display NAME]` | Creates a person’s conversation account. |
+| `porelo talk join PROJECT PERSON [--reset] [--into-vault ID] [--display NAME]` | Creates a person’s conversation account. |
 | `porelo talk members PROJECT` | Lists people in the conversation. |
 | `porelo talk remove PROJECT PERSON` | Removes a person from the conversation. |
 | `porelo talk admit PROJECT MACHINE --into FILE` | Writes a private admission file for another machine. |

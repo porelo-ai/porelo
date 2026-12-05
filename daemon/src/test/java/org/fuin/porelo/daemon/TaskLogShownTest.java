@@ -24,7 +24,7 @@ class TaskLogShownTest {
         for (final VarlinkException failure :
                 List.of(
                         new VarlinkException("connection lost"),
-                        new VarlinkException("org.fuin.porelo.Agent1.Failed", Map.of()))) {
+                        new VarlinkException("org.fuin.porelo.Agent7.Failed", Map.of()))) {
             assertThat(
                             TaskMethods.tail(
                                             log,
