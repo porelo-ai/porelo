@@ -42,6 +42,8 @@ final class McpMethods {
                     "WatchPullRequests",
                     // A service asks who signed a request to it, on the person's socket alone.
                     "VerifySignature",
+                    // The person's window judges a commit before its push, never a task.
+                    "VerifyCommitSignature",
                     // A run begins for a task its start placed, never at a task's own asking.
                     "BeginRun",
                     // A host-credentialed query returns unfiltered server names for the operator.

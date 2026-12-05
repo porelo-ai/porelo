@@ -422,6 +422,7 @@ final class GateMethods {
                 reviews::send);
         sendOnTimer(sweep, reviews::send);
         AdapterMethods.register(server, context);
+        CommitSignatureMethods.register(server);
         // Readings too large for one reply, kept for their pages: this daemon's alone.
         final PullRequestPages pullRequestPages = new PullRequestPages(java.time.Instant::now);
         sweep.add(pullRequestPages::release);

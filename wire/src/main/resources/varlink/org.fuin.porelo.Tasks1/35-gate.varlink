@@ -949,3 +949,24 @@ method Arrivals(project: string, repository: string) -> (
   # Empty on cannot-say. An empty file is unavailable, never a successful empty history.
   entries: []object
 )
+# Whether a git commit carries a valid SSH signature by a signer its caller allows, for the window to judge a
+# commit before it pushes it. commit is the raw commit object, as `git cat-file commit` prints it, base64 (base64url
+# taken too), at most 1 MiB decoded; its gpgsig header holds the signature, and the signature is checked over the
+# object without that header, in SSH namespace "git", the only one a commit is signed in. allowedSigners are the
+# lines of an allowed-signers file (`<principal> ssh-ed25519 <key>` and the forms ssh-keygen reads), at most 1000.
+# The daemon reads no repository and no file of the person's: what it judges is what the caller sent. A commit
+# that is no base64 or too large, or allowed signers beyond the bound, answer InvalidParameter. A verifier that does
+# not run or answer in time is CheckImpossible(verifierFailed): nothing is known then, never a refusal. A window whose
+# daemon answers org.varlink.service.MethodNotFound refuses the push rather than push unchecked.
+# x-mcp: false the person's window judges a commit's signature before its push, never an agent's tool
+method VerifyCommitSignature(commit: string, allowedSigners: []string) -> (
+  # The signing key's fingerprint, "SHA256:" and unpadded base64, as ssh-keygen prints it.
+  fingerprint: string,
+  # The principal of the allowed-signers line whose key signed it.
+  principal: string
+)
+# VerifyCommitSignature judged and refused the commit. 'detail' is for a person, one sentence.
+# unsigned: the commit has no gpgsig header. notASignature: its gpgsig holds no SSH signature (an OpenPGP or X.509
+# one included). badSignature: the signature does not verify over the commit. signerNotAllowed: it verifies, but its
+# key is on no allowed-signers line.
+error CommitSignatureRefused(reason: (unsigned, notASignature, badSignature, signerNotAllowed), detail: string)

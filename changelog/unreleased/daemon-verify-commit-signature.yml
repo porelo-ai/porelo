@@ -1,0 +1,2 @@
+title: The daemon judges a commit's SSH signature against the allowed signers the window sends (VerifyCommitSignature), so the window checks a commit before its push without a verifier of its own
+type: added
