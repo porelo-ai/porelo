@@ -793,6 +793,90 @@ class McpTaskSocketsTest {
     }
 
     @Test
+    void aStartWithEveryKeySetCarriesEachIntoItsComponent() throws IOException {
+        final PoreloContext context = context(HEAD + SECTION);
+        final Map<String, Object> asked = new java.util.LinkedHashMap<>();
+        asked.put("task", "named-task");
+        asked.put("project", "uc");
+        asked.put("agent", "some-agent");
+        asked.put("provider", "prov");
+        asked.put("credentialType", "api-key");
+        asked.put("tokenHours", 3);
+        asked.put("upstream", "https://forge.example/r.git");
+        asked.put("noGate", true);
+        asked.put("dryRun", true);
+        asked.put("clearance", "deny");
+        asked.put("rm", true);
+        asked.put("mode", "agent");
+        asked.put("prompt", "echo marker");
+        asked.put("model", "m1");
+        asked.put("maxTurns", 4);
+        asked.put("minutes", 12);
+        asked.put("repository", "uc");
+        asked.put("credentials", Map.of("key", "forge.example"));
+        asked.put("parameters", Map.of("x", Map.of("value", "1", "origin", "form")));
+        asked.put("branch", "feature/x");
+        asked.put("subagents", 2);
+        asked.put("from", "main");
+        asked.put("short", "sh");
+        asked.put("allRepositories", true);
+        asked.put("work", List.of(Map.of("issue", "1", "phase", "build")));
+        asked.put("result", "out.txt");
+        asked.put("readOnly", true);
+        asked.put("given", Map.of("f.txt", "text"));
+        asked.put("effort", "high");
+        asked.put("stopOnExit", true);
+        asked.put("endWithAgent", true);
+
+        final org.fuin.porelo.app.TaskLaunch.Request request =
+                TaskRequestMapper.request(asked, context);
+
+        assertThat(request.task()).isEqualTo("named-task");
+        assertThat(request.projectFile()).isEqualTo(PoreloDaemon.projectFile(asked, context));
+        assertThat(request.agentName()).isEqualTo("some-agent");
+        assertThat(request.providerName()).isEqualTo("prov");
+        assertThat(request.credentialType()).isEqualTo("api-key");
+        assertThat(request.tokenHours()).isEqualTo(3);
+        assertThat(request.upstream()).isEqualTo("https://forge.example/r.git");
+        assertThat(request.noGate()).isTrue();
+        assertThat(request.dryRun()).isTrue();
+        assertThat(request.clearance()).isEqualTo("deny");
+        assertThat(request.keep()).as("rm asks to remove").isFalse();
+        assertThat(request.mode()).isEqualTo(TaskMode.AGENT);
+        assertThat(request.prompt()).isEqualTo("echo marker");
+        assertThat(request.model()).isEqualTo("m1");
+        assertThat(request.maxTurns()).isEqualTo(4);
+        assertThat(request.minutes()).isEqualTo(12);
+        assertThat(request.repository()).isEqualTo("uc");
+        assertThat(request.credentials()).containsExactly(Map.entry("key", "forge.example"));
+        assertThat(request.parameters())
+                .containsExactly(
+                        Map.entry(
+                                "x",
+                                new org.fuin.porelo.core.project.Parameters.Given("1", "form")));
+        assertThat(request.branch()).isEqualTo("feature/x");
+        assertThat(request.subagents()).isEqualTo(2);
+        assertThat(request.base()).isEqualTo(org.fuin.porelo.app.TaskBase.named("main"));
+        assertThat(request.parent()).as("no task's socket carried the call").isNull();
+        assertThat(request.named()).isEqualTo("named-task");
+        assertThat(request.shortName()).isEqualTo("sh");
+        assertThat(request.allRepositories()).isTrue();
+        assertThat(request.work())
+                .isEqualTo(
+                        new org.fuin.porelo.app.TaskWorkList(
+                                List.of(new org.fuin.porelo.app.TaskWork("1", "build"))));
+        assertThat(request.result()).isEqualTo("out.txt");
+        assertThat(request.readOnly()).isTrue();
+        assertThat(request.given()).containsExactly(Map.entry("f.txt", "text"));
+        assertThat(request.effort()).isEqualTo("high");
+        assertThat(request.stopOnExit()).isTrue();
+        assertThat(request.endWithAgent()).isTrue();
+        assertThat(org.fuin.porelo.app.TaskLaunch.Request.class.getRecordComponents())
+                .as("every component is asserted above")
+                .hasSize(33);
+    }
+
+    @Test
     void aTasksStartCannotOfferSessionEndChoices() {
         final String description = PoreloDaemon.description();
         assertThat(description).contains("  stopOnExit: ?bool,", "  endWithAgent: ?bool,");

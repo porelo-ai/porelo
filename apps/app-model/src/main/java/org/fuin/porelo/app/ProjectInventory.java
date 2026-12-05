@@ -86,119 +86,6 @@ public final class ProjectInventory {
             @Nullable String hostFileError,
             @Nullable String fileError) {
 
-        public Summary(
-                String name,
-                @Nullable String securityClass,
-                @Nullable String file,
-                @Nullable String mirror,
-                int pending,
-                int tasks,
-                int running,
-                boolean prepared,
-                Readiness readiness,
-                org.fuin.porelo.gate.UpstreamDistance.Distance behind,
-                List<RepositorySummary> repositories,
-                String lastUsed,
-                boolean carried) {
-            this(
-                    name,
-                    securityClass,
-                    file,
-                    mirror,
-                    pending,
-                    tasks,
-                    running,
-                    prepared,
-                    readiness,
-                    behind,
-                    repositories,
-                    lastUsed,
-                    carried,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null);
-        }
-
-        /**
-         * Constructor for a project whose image has not been looked for yet.
-         *
-         * @param name Project name.
-         * @param securityClass How much the agent is trusted, or {@code null} when unrecorded.
-         * @param file Path of the project file, or {@code null}.
-         * @param mirror The gate's mirror, or {@code null}.
-         * @param pending Pushes waiting for review.
-         * @param tasks How many tasks it has.
-         * @param running How many of those are up.
-         */
-        Summary(
-                String name,
-                @Nullable String securityClass,
-                @Nullable String file,
-                @Nullable String mirror,
-                int pending,
-                int tasks,
-                int running) {
-            this(
-                    name,
-                    securityClass,
-                    file,
-                    mirror,
-                    pending,
-                    tasks,
-                    running,
-                    false,
-                    Readiness.ABSENT,
-                    org.fuin.porelo.gate.UpstreamDistance.Distance.neverChecked(),
-                    List.of(),
-                    "",
-                    false);
-        }
-
-        /**
-         * Constructor for a project whose repositories have not been read yet.
-         *
-         * @param name Project name.
-         * @param securityClass How much the agent is trusted, or {@code null}.
-         * @param file Path of the project file, or {@code null}.
-         * @param mirror The gate's mirror, or {@code null}.
-         * @param pending Pushes waiting for review.
-         * @param tasks How many tasks it has.
-         * @param running How many of those are up.
-         * @param prepared Whether an image exists.
-         * @param readiness What the image state is.
-         * @param behind Last measured upstream distance.
-         */
-        Summary(
-                String name,
-                @Nullable String securityClass,
-                @Nullable String file,
-                @Nullable String mirror,
-                int pending,
-                int tasks,
-                int running,
-                boolean prepared,
-                Readiness readiness,
-                org.fuin.porelo.gate.UpstreamDistance.Distance behind) {
-            this(
-                    name,
-                    securityClass,
-                    file,
-                    mirror,
-                    pending,
-                    tasks,
-                    running,
-                    prepared,
-                    readiness,
-                    behind,
-                    List.of(),
-                    "",
-                    false);
-        }
-
         /**
          * Returns this project with its image state filled in.
          *
@@ -206,53 +93,11 @@ public final class ProjectInventory {
          * @return A copy.
          */
         Summary classed(@Nullable String named) {
-            return named == null
-                    ? this
-                    : new Summary(
-                            name,
-                            named,
-                            file,
-                            mirror,
-                            pending,
-                            tasks,
-                            running,
-                            prepared,
-                            readiness,
-                            behind,
-                            repositories,
-                            lastUsed,
-                            carried,
-                            hostState,
-                            hostWhy,
-                            hostTakingDone,
-                            hostTakingTotal,
-                            hostTakingSince,
-                            hostFileError,
-                            fileError);
+            return named == null ? this : toBuilder().securityClass(named).build();
         }
 
         Summary prepared(boolean built, Readiness state) {
-            return new Summary(
-                    name,
-                    securityClass,
-                    file,
-                    mirror,
-                    pending,
-                    tasks,
-                    running,
-                    built,
-                    state,
-                    behind,
-                    repositories,
-                    lastUsed,
-                    carried,
-                    hostState,
-                    hostWhy,
-                    hostTakingDone,
-                    hostTakingTotal,
-                    hostTakingSince,
-                    hostFileError,
-                    fileError);
+            return toBuilder().prepared(built).readiness(state).build();
         }
 
         /**
@@ -266,27 +111,7 @@ public final class ProjectInventory {
          * @return A copy.
          */
         Summary repositories(List<RepositorySummary> named) {
-            return new Summary(
-                    name,
-                    securityClass,
-                    file,
-                    mirror,
-                    pending,
-                    tasks,
-                    running,
-                    prepared,
-                    readiness,
-                    behind,
-                    named,
-                    lastUsed,
-                    carried,
-                    hostState,
-                    hostWhy,
-                    hostTakingDone,
-                    hostTakingTotal,
-                    hostTakingSince,
-                    hostFileError,
-                    fileError);
+            return toBuilder().repositories(named).build();
         }
 
         /**
@@ -296,27 +121,7 @@ public final class ProjectInventory {
          * @return A copy.
          */
         Summary lastUsed(String used) {
-            return new Summary(
-                    name,
-                    securityClass,
-                    file,
-                    mirror,
-                    pending,
-                    tasks,
-                    running,
-                    prepared,
-                    readiness,
-                    behind,
-                    repositories,
-                    used,
-                    carried,
-                    hostState,
-                    hostWhy,
-                    hostTakingDone,
-                    hostTakingTotal,
-                    hostTakingSince,
-                    hostFileError,
-                    fileError);
+            return toBuilder().lastUsed(used).build();
         }
 
         /**
@@ -326,27 +131,7 @@ public final class ProjectInventory {
          * @return A copy.
          */
         Summary asCarried() {
-            return new Summary(
-                    name,
-                    securityClass,
-                    null,
-                    mirror,
-                    pending,
-                    tasks,
-                    running,
-                    prepared,
-                    readiness,
-                    behind,
-                    repositories,
-                    lastUsed,
-                    true,
-                    hostState,
-                    hostWhy,
-                    hostTakingDone,
-                    hostTakingTotal,
-                    hostTakingSince,
-                    hostFileError,
-                    fileError);
+            return toBuilder().file(null).carried(true).build();
         }
 
         /**
@@ -356,100 +141,31 @@ public final class ProjectInventory {
          * @return A copy.
          */
         Summary behind(org.fuin.porelo.gate.UpstreamDistance.Distance distance) {
-            return new Summary(
-                    name,
-                    securityClass,
-                    file,
-                    mirror,
-                    pending,
-                    tasks,
-                    running,
-                    prepared,
-                    readiness,
-                    distance,
-                    repositories,
-                    lastUsed,
-                    carried,
-                    hostState,
-                    hostWhy,
-                    hostTakingDone,
-                    hostTakingTotal,
-                    hostTakingSince,
-                    hostFileError,
-                    fileError);
+            return toBuilder().behind(distance).build();
         }
 
         Summary hostStatus(HostCentral.@Nullable Status status) {
             if (status == null) return this;
-            return new Summary(
-                    name,
-                    securityClass,
-                    file,
-                    mirror,
-                    pending,
-                    tasks,
-                    running,
-                    prepared,
-                    readiness,
-                    behind,
-                    repositories.stream().map(repository -> repository.hostStatus(status)).toList(),
-                    lastUsed,
-                    carried && status.permitsCarrying(),
-                    status.state(),
-                    status.why(),
-                    status.takingDone(),
-                    status.takingTotal(),
-                    status.takingSince(),
-                    hostFileError,
-                    fileError);
+            return toBuilder()
+                    .repositories(
+                            repositories.stream()
+                                    .map(repository -> repository.hostStatus(status))
+                                    .toList())
+                    .carried(carried && status.permitsCarrying())
+                    .hostState(status.state())
+                    .hostWhy(status.why())
+                    .hostTakingDone(status.takingDone())
+                    .hostTakingTotal(status.takingTotal())
+                    .hostTakingSince(status.takingSince())
+                    .build();
         }
 
         Summary hostFileError(@Nullable String error) {
-            return new Summary(
-                    name,
-                    securityClass,
-                    file,
-                    mirror,
-                    pending,
-                    tasks,
-                    running,
-                    prepared,
-                    readiness,
-                    behind,
-                    repositories,
-                    lastUsed,
-                    carried,
-                    hostState,
-                    hostWhy,
-                    hostTakingDone,
-                    hostTakingTotal,
-                    hostTakingSince,
-                    error,
-                    fileError);
+            return toBuilder().hostFileError(error).build();
         }
 
         Summary fileError(@Nullable String error) {
-            return new Summary(
-                    name,
-                    securityClass,
-                    file,
-                    mirror,
-                    pending,
-                    tasks,
-                    running,
-                    prepared,
-                    readiness,
-                    behind,
-                    repositories,
-                    lastUsed,
-                    carried,
-                    hostState,
-                    hostWhy,
-                    hostTakingDone,
-                    hostTakingTotal,
-                    hostTakingSince,
-                    hostFileError,
-                    error);
+            return toBuilder().fileError(error).build();
         }
 
         /**
@@ -508,6 +224,378 @@ public final class ProjectInventory {
             }
             map.put("credentials", credentials);
             return map;
+        }
+
+        /**
+         * Returns a builder that demands every component in {@link Builder#REQUIRED} and gives the
+         * others their defaults.
+         *
+         * @return An empty builder.
+         */
+        static Builder builder() {
+            return new Builder();
+        }
+
+        /**
+         * Returns a builder holding every component of this one, the required ones counted as
+         * given.
+         *
+         * @return A builder that builds an equal copy until a setter changes it.
+         */
+        Builder toBuilder() {
+            final Builder builder = new Builder();
+            builder.name = name;
+            builder.securityClass = securityClass;
+            builder.file = file;
+            builder.mirror = mirror;
+            builder.pending = pending;
+            builder.tasks = tasks;
+            builder.running = running;
+            builder.prepared = prepared;
+            builder.readiness = readiness;
+            builder.behind = behind;
+            builder.repositories = repositories;
+            builder.lastUsed = lastUsed;
+            builder.carried = carried;
+            builder.hostState = hostState;
+            builder.hostWhy = hostWhy;
+            builder.hostTakingDone = hostTakingDone;
+            builder.hostTakingTotal = hostTakingTotal;
+            builder.hostTakingSince = hostTakingSince;
+            builder.hostFileError = hostFileError;
+            builder.fileError = fileError;
+            builder.supplied.addAll(Builder.REQUIRED);
+            return builder;
+        }
+
+        /**
+         * Builds a {@link Summary}: the one way one is made apart from its canonical constructor. A
+         * required component left out fails at {@link #build()}, naming it, never later as a value
+         * nobody gave.
+         */
+        static final class Builder {
+
+            /**
+             * The components a build demands; every other one has the default its field starts
+             * with.
+             */
+            static final java.util.List<String> REQUIRED =
+                    java.util.List.of(
+                            "name",
+                            "securityClass",
+                            "file",
+                            "mirror",
+                            "pending",
+                            "tasks",
+                            "running");
+
+            private final java.util.Set<String> supplied = new java.util.HashSet<>();
+
+            private @Nullable String name;
+            private @Nullable String securityClass;
+            private @Nullable String file;
+            private @Nullable String mirror;
+            private int pending;
+            private int tasks;
+            private int running;
+            private boolean prepared;
+            private Readiness readiness = Readiness.ABSENT;
+            private org.fuin.porelo.gate.UpstreamDistance.Distance behind =
+                    org.fuin.porelo.gate.UpstreamDistance.Distance.neverChecked();
+            private List<RepositorySummary> repositories = List.of();
+            private String lastUsed = "";
+            private boolean carried;
+            private @Nullable String hostState;
+            private @Nullable String hostWhy;
+            private @Nullable Integer hostTakingDone;
+            private @Nullable Integer hostTakingTotal;
+            private @Nullable String hostTakingSince;
+            private @Nullable String hostFileError;
+            private @Nullable String fileError;
+
+            private Builder() {}
+
+            /**
+             * Sets {@code name}.
+             *
+             * @param value Project name, as its file declares it.
+             * @return This builder.
+             */
+            public Builder name(final String value) {
+                this.name = java.util.Objects.requireNonNull(value, "name");
+                supplied.add("name");
+                return this;
+            }
+
+            /**
+             * Sets {@code securityClass}.
+             *
+             * @param value Its class, or {@code null} when no task recorded one.
+             * @return This builder.
+             */
+            public Builder securityClass(final @Nullable String value) {
+                this.securityClass = value;
+                supplied.add("securityClass");
+                return this;
+            }
+
+            /**
+             * Sets {@code file}.
+             *
+             * @param value Absolute path of its {@code project.yml}, or {@code null} when unknown
+             *     or when the recorded one is no longer there.
+             * @return This builder.
+             */
+            public Builder file(final @Nullable String value) {
+                this.file = value;
+                supplied.add("file");
+                return this;
+            }
+
+            /**
+             * Sets {@code mirror}.
+             *
+             * @param value The gate's mirror for it, or {@code null} when it has never used the
+             *     gate.
+             * @return This builder.
+             */
+            public Builder mirror(final @Nullable String value) {
+                this.mirror = value;
+                supplied.add("mirror");
+                return this;
+            }
+
+            /**
+             * Sets {@code pending}.
+             *
+             * @param value How many pushes are waiting for review in that mirror.
+             * @return This builder.
+             */
+            public Builder pending(final int value) {
+                this.pending = value;
+                supplied.add("pending");
+                return this;
+            }
+
+            /**
+             * Sets {@code tasks}.
+             *
+             * @param value How many tasks of this project exist right now, running or stopped.
+             * @return This builder.
+             */
+            public Builder tasks(final int value) {
+                this.tasks = value;
+                supplied.add("tasks");
+                return this;
+            }
+
+            /**
+             * Sets {@code running}.
+             *
+             * @param value How many of those are up. A project with none is not idle by mistake - a
+             *     stopped task keeps its workspace and can be resumed - so both numbers are
+             *     reported rather than one being inferred from the other.
+             * @return This builder.
+             */
+            public Builder running(final int value) {
+                this.running = value;
+                supplied.add("running");
+                return this;
+            }
+
+            /**
+             * Sets {@code prepared}. Defaults to {@code false}.
+             *
+             * @param value The value of {@code prepared}.
+             * @return This builder.
+             */
+            public Builder prepared(final boolean value) {
+                this.prepared = value;
+                supplied.add("prepared");
+                return this;
+            }
+
+            /**
+             * Sets {@code readiness}. Defaults to {@code Readiness.ABSENT}.
+             *
+             * @param value The value of {@code readiness}.
+             * @return This builder.
+             */
+            public Builder readiness(final Readiness value) {
+                this.readiness = java.util.Objects.requireNonNull(value, "readiness");
+                supplied.add("readiness");
+                return this;
+            }
+
+            /**
+             * Sets {@code behind}. Defaults to {@code
+             * org.fuin.porelo.gate.UpstreamDistance.Distance.neverChecked()}.
+             *
+             * @param value The value of {@code behind}.
+             * @return This builder.
+             */
+            public Builder behind(final org.fuin.porelo.gate.UpstreamDistance.Distance value) {
+                this.behind = java.util.Objects.requireNonNull(value, "behind");
+                supplied.add("behind");
+                return this;
+            }
+
+            /**
+             * Sets {@code repositories}. Defaults to {@code List.of()}.
+             *
+             * @param value The value of {@code repositories}.
+             * @return This builder.
+             */
+            public Builder repositories(final List<RepositorySummary> value) {
+                this.repositories = java.util.Objects.requireNonNull(value, "repositories");
+                supplied.add("repositories");
+                return this;
+            }
+
+            /**
+             * Sets {@code lastUsed}. Defaults to the empty string.
+             *
+             * @param value Latest recorded task start or message event, ISO-8601, or "".
+             * @return This builder.
+             */
+            public Builder lastUsed(final String value) {
+                this.lastUsed = java.util.Objects.requireNonNull(value, "lastUsed");
+                supplied.add("lastUsed");
+                return this;
+            }
+
+            /**
+             * Sets {@code carried}. Defaults to {@code false}.
+             *
+             * @param value Whether a host carries it for this person and it has no file here yet.
+             * @return This builder.
+             */
+            public Builder carried(final boolean value) {
+                this.carried = value;
+                supplied.add("carried");
+                return this;
+            }
+
+            /**
+             * Sets {@code hostState}. Defaults to {@code null}.
+             *
+             * @param value The value of {@code hostState}.
+             * @return This builder.
+             */
+            public Builder hostState(final @Nullable String value) {
+                this.hostState = value;
+                supplied.add("hostState");
+                return this;
+            }
+
+            /**
+             * Sets {@code hostWhy}. Defaults to {@code null}.
+             *
+             * @param value The value of {@code hostWhy}.
+             * @return This builder.
+             */
+            public Builder hostWhy(final @Nullable String value) {
+                this.hostWhy = value;
+                supplied.add("hostWhy");
+                return this;
+            }
+
+            /**
+             * Sets {@code hostTakingDone}. Defaults to {@code null}.
+             *
+             * @param value Completed copies in a live taking run, or {@code null} while counting.
+             * @return This builder.
+             */
+            public Builder hostTakingDone(final @Nullable Integer value) {
+                this.hostTakingDone = value;
+                supplied.add("hostTakingDone");
+                return this;
+            }
+
+            /**
+             * Sets {@code hostTakingTotal}. Defaults to {@code null}.
+             *
+             * @param value Repositories to copy in that run, or {@code null} while counting.
+             * @return This builder.
+             */
+            public Builder hostTakingTotal(final @Nullable Integer value) {
+                this.hostTakingTotal = value;
+                supplied.add("hostTakingTotal");
+                return this;
+            }
+
+            /**
+             * Sets {@code hostTakingSince}. Defaults to {@code null}.
+             *
+             * @param value The run's UTC start, or {@code null} outside taking.
+             * @return This builder.
+             */
+            public Builder hostTakingSince(final @Nullable String value) {
+                this.hostTakingSince = value;
+                supplied.add("hostTakingSince");
+                return this;
+            }
+
+            /**
+             * Sets {@code hostFileError}. Defaults to {@code null}.
+             *
+             * @param value The host file and why it does not read, or {@code null}.
+             * @return This builder.
+             */
+            public Builder hostFileError(final @Nullable String value) {
+                this.hostFileError = value;
+                supplied.add("hostFileError");
+                return this;
+            }
+
+            /**
+             * Sets {@code fileError}. Defaults to {@code null}.
+             *
+             * @param value Why the project file here does not read, or {@code null} when it reads
+             *     or there is none.
+             * @return This builder.
+             */
+            public Builder fileError(final @Nullable String value) {
+                this.fileError = value;
+                supplied.add("fileError");
+                return this;
+            }
+
+            /**
+             * Builds the ProjectInventory.Summary.
+             *
+             * @return The ProjectInventory.Summary.
+             * @throws IllegalStateException When a required component was not given.
+             */
+            public Summary build() {
+                final java.util.List<String> missing =
+                        REQUIRED.stream().filter(each -> !supplied.contains(each)).toList();
+                if (!missing.isEmpty()) {
+                    throw new IllegalStateException(
+                            "ProjectInventory.Summary is missing: " + String.join(", ", missing));
+                }
+                return new Summary(
+                        java.util.Objects.requireNonNull(name, "name"),
+                        securityClass,
+                        file,
+                        mirror,
+                        pending,
+                        tasks,
+                        running,
+                        prepared,
+                        readiness,
+                        behind,
+                        repositories,
+                        lastUsed,
+                        carried,
+                        hostState,
+                        hostWhy,
+                        hostTakingDone,
+                        hostTakingTotal,
+                        hostTakingSince,
+                        hostFileError,
+                        fileError);
+            }
         }
     }
 
@@ -570,16 +658,27 @@ public final class ProjectInventory {
         // name.
         found.put(
                 DefaultProject.NAME,
-                new Summary(
-                        DefaultProject.NAME,
-                        "guarded",
-                        fileOf(DefaultProject.NAME),
-                        null,
-                        pendingIn(DefaultProject.NAME),
-                        0,
-                        0));
+                Summary.builder()
+                        .name(DefaultProject.NAME)
+                        .securityClass("guarded")
+                        .file(fileOf(DefaultProject.NAME))
+                        .mirror(null)
+                        .pending(pendingIn(DefaultProject.NAME))
+                        .tasks(0)
+                        .running(0)
+                        .build());
         for (final String name : placed) {
-            found.put(name, new Summary(name, null, fileOf(name), null, pendingIn(name), 0, 0));
+            found.put(
+                    name,
+                    Summary.builder()
+                            .name(name)
+                            .securityClass(null)
+                            .file(fileOf(name))
+                            .mirror(null)
+                            .pending(pendingIn(name))
+                            .tasks(0)
+                            .running(0)
+                            .build());
         }
         final Map<String, OrganizationProjects.HostRead> hosted = hosted(organization);
         final java.util.Set<String> untaken = new java.util.LinkedHashSet<>();
@@ -588,19 +687,30 @@ public final class ProjectInventory {
                 .forEach(each -> untaken.add(each.project()));
         untaken.removeAll(placed);
         for (final String name : hosted.keySet()) {
-            found.putIfAbsent(name, new Summary(name, null, null, null, 0, 0, 0));
+            found.putIfAbsent(
+                    name,
+                    Summary.builder()
+                            .name(name)
+                            .securityClass(null)
+                            .file(null)
+                            .mirror(null)
+                            .pending(0)
+                            .tasks(0)
+                            .running(0)
+                            .build());
         }
         for (final String name : mirroredNames()) {
             found.put(
                     name,
-                    new Summary(
-                            name,
-                            null,
-                            fileOf(name),
-                            mirrorOf(name).toString(),
-                            pendingIn(name),
-                            0,
-                            0));
+                    Summary.builder()
+                            .name(name)
+                            .securityClass(null)
+                            .file(fileOf(name))
+                            .mirror(mirrorOf(name).toString())
+                            .pending(pendingIn(name))
+                            .tasks(0)
+                            .running(0)
+                            .build());
         }
         final Map<String, Map<String, int[]>> perRepository = new java.util.HashMap<>();
         for (final TaskInventory.Task task : new TaskInventory(context).tasks()) {
@@ -612,16 +722,20 @@ public final class ProjectInventory {
             // A class recorded by a task wins over nothing, and the task count grows per task.
             found.put(
                     task.project(),
-                    new Summary(
-                            task.project(),
-                            task.securityClass() == null && known != null
-                                    ? known.securityClass()
-                                    : task.securityClass(),
-                            fileOf(task.project()),
-                            known == null ? null : known.mirror(),
-                            known == null ? pendingIn(task.project()) : known.pending(),
-                            (known == null ? 0 : known.tasks()) + 1,
-                            (known == null ? 0 : known.running()) + (task.running() ? 1 : 0)));
+                    Summary.builder()
+                            .name(task.project())
+                            .securityClass(
+                                    task.securityClass() == null && known != null
+                                            ? known.securityClass()
+                                            : task.securityClass())
+                            .file(fileOf(task.project()))
+                            .mirror(known == null ? null : known.mirror())
+                            .pending(known == null ? pendingIn(task.project()) : known.pending())
+                            .tasks((known == null ? 0 : known.tasks()) + 1)
+                            .running(
+                                    (known == null ? 0 : known.running())
+                                            + (task.running() ? 1 : 0))
+                            .build());
         }
         // A project whose file was recorded but that has neither a mirror nor a task: it ran once
         // and everything was removed. Still worth showing - the file is what an interface acts on.
@@ -631,14 +745,15 @@ public final class ProjectInventory {
                         name ->
                                 found.put(
                                         name,
-                                        new Summary(
-                                                name,
-                                                null,
-                                                fileOf(name),
-                                                null,
-                                                pendingIn(name),
-                                                0,
-                                                0)));
+                                        Summary.builder()
+                                                .name(name)
+                                                .securityClass(null)
+                                                .file(fileOf(name))
+                                                .mirror(null)
+                                                .pending(pendingIn(name))
+                                                .tasks(0)
+                                                .running(0)
+                                                .build()));
 
         // Asked once for every project rather than once per project: 'podman image exists' is a
         // subprocess, and this list is re-read after every task start and every approval.

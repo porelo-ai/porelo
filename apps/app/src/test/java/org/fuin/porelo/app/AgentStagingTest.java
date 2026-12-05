@@ -13,9 +13,6 @@ import java.util.List;
 import org.fuin.porelo.agent.api.AgentException;
 import org.fuin.porelo.agent.api.PackagedTree;
 import org.fuin.porelo.core.config.XdgPaths;
-import org.fuin.porelo.core.project.Egress;
-import org.fuin.porelo.core.project.Limits;
-import org.fuin.porelo.core.project.Mail;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.SecurityClass;
 import org.fuin.porelo.testing.FakeCommandRunner;
@@ -125,16 +122,13 @@ class AgentStagingTest {
     }
 
     private static Project project() {
-        return new Project(
-                "p",
-                "a project",
-                SecurityClass.GUARDED,
-                "ubuntu:24.04",
-                null,
-                null,
-                Limits.defaults(),
-                Egress.none(),
-                Project.DEFAULT_PACKAGE_SOURCES,
-                Mail.none());
+        return Project.builder()
+                .name("p")
+                .description("a project")
+                .securityClass(SecurityClass.GUARDED)
+                .baseImage("ubuntu:24.04")
+                .imageSnippet(null)
+                .packageSources(Project.DEFAULT_PACKAGE_SOURCES)
+                .build();
     }
 }

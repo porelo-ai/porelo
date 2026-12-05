@@ -34,7 +34,14 @@ class OfflineUpstreamTest {
                         dir);
         final PoreloContext context =
                 new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0);
-        final Project offline = new Project("uc", "", SecurityClass.OFFLINE, "ubuntu:24.04", null);
+        final Project offline =
+                Project.builder()
+                        .name("uc")
+                        .description("")
+                        .securityClass(SecurityClass.OFFLINE)
+                        .baseImage("ubuntu:24.04")
+                        .imageSnippet(null)
+                        .build();
         final StringWriter err = new StringWriter();
 
         final TaskWorkspace workspace =

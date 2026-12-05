@@ -17,58 +17,65 @@ import org.junit.jupiter.api.Test;
 class TaskRowsTest {
 
     private static TaskInventory.Task everythingSet() {
-        return new TaskInventory.Task(
-                "porelo-uc_build",
-                "uc",
-                "guarded",
-                "Up 4 minutes",
-                true,
-                3,
-                "an-agent",
-                "AGENT",
-                "do the work",
-                "porelo/build",
-                "2026-11-12T09:58:00Z",
-                TaskInventory.Activity.WAITING,
-                "an answer",
-                "ask",
-                "the build",
-                1,
-                "RUNNING",
-                "",
-                "api",
-                "0123456789abcdef",
-                new AgentWaiting.Derived(
-                        AgentWaiting.Screen.WAITING,
-                        "trust",
-                        true,
-                        "Trust this folder?",
-                        AgentWaiting.Asked.ASKED,
-                        "declared",
-                        "session-1",
-                        AgentWaiting.Turn.CANNOT_SAY),
-                Map.of("forge", "example.org"),
-                Map.of(
-                        "forge",
-                        Map.of("grantedBy", "someone", "grantedAt", "2026-11-12T09:00:00Z")),
-                "anthropic",
-                null,
-                HandIns.Summary.none(),
-                TaskBuilds.View.none(),
-                Map.of("depth", Map.of("value", "2", "from", "start")),
-                "Starting the agent",
-                "2026-11-12T09:59:00Z",
-                2,
-                "feature/build",
-                true,
-                "2026-11-13T09:00:00Z",
-                "a-model",
-                "A Model",
-                "start",
-                "named-build",
-                "build",
-                new TaskInventory.Ended(
-                        TaskInventory.EndOutcome.BLOCKED, "needs a key", "2026-11-12T10:00:00Z"));
+        return TaskInventory.Task.builder()
+                .name("porelo-uc_build")
+                .project("uc")
+                .securityClass("guarded")
+                .state("Up 4 minutes")
+                .running(true)
+                .helpers(3)
+                .agent("an-agent")
+                .mode("AGENT")
+                .prompt("do the work")
+                .branch("porelo/build")
+                .since("2026-11-12T09:58:00Z")
+                .activity(TaskInventory.Activity.WAITING)
+                .waitingFor("an answer")
+                .clearance("ask")
+                .label("the build")
+                .waiting(1)
+                .startAction("RUNNING")
+                .startDetail("")
+                .repository("api")
+                .commit("0123456789abcdef")
+                .derived(
+                        new AgentWaiting.Derived(
+                                AgentWaiting.Screen.WAITING,
+                                "trust",
+                                true,
+                                "Trust this folder?",
+                                AgentWaiting.Asked.ASKED,
+                                "declared",
+                                "session-1",
+                                AgentWaiting.Turn.CANNOT_SAY))
+                .credentials(Map.of("forge", "example.org"))
+                .grants(
+                        Map.of(
+                                "forge",
+                                Map.of(
+                                        "grantedBy",
+                                        "someone",
+                                        "grantedAt",
+                                        "2026-11-12T09:00:00Z")))
+                .provider("anthropic")
+                .parameters(Map.of("depth", Map.of("value", "2", "from", "start")))
+                .phase("Starting the agent")
+                .lastWrote("2026-11-12T09:59:00Z")
+                .inboxWaiting(2)
+                .forgeBranch("feature/build")
+                .certified(true)
+                .certifiedUntil("2026-11-13T09:00:00Z")
+                .model("a-model")
+                .modelLabel("A Model")
+                .modelFrom("start")
+                .named("named-build")
+                .logicalTask("build")
+                .ended(
+                        new TaskInventory.Ended(
+                                TaskInventory.EndOutcome.BLOCKED,
+                                "needs a key",
+                                "2026-11-12T10:00:00Z"))
+                .build();
     }
 
     @Test

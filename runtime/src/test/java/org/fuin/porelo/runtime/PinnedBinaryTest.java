@@ -13,7 +13,13 @@ import org.junit.jupiter.api.Test;
 class PinnedBinaryTest {
 
     private static final Project PROJECT =
-            new Project("uc", "", SecurityClass.GUARDED, "ubuntu:24.04", null);
+            Project.builder()
+                    .name("uc")
+                    .description("")
+                    .securityClass(SecurityClass.GUARDED)
+                    .baseImage("ubuntu:24.04")
+                    .imageSnippet(null)
+                    .build();
 
     private final FakeCommandRunner runner = new FakeCommandRunner();
 

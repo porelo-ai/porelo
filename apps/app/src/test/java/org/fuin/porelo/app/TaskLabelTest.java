@@ -140,34 +140,27 @@ class TaskLabelTest {
 
         assertThat(TaskProfile.readFrom(state).provider()).isEqualTo("github-copilot");
         assertThat(
-                        new TaskInventory.Task(
-                                        "porelo-uc-shell-2",
-                                        "uc",
-                                        null,
-                                        "Up",
-                                        true,
-                                        0,
-                                        "example",
-                                        "AGENT",
-                                        null,
-                                        null,
-                                        "now",
-                                        TaskInventory.Activity.WORKING,
-                                        null,
-                                        null,
-                                        null,
-                                        0,
-                                        "RUNNING",
-                                        "",
-                                        null,
-                                        null,
-                                        AgentWaiting.Derived.NOTHING,
-                                        java.util.Map.of(),
-                                        java.util.Map.of(),
-                                        "github-copilot",
-                                        null,
-                                        HandIns.Summary.none(),
-                                        TaskBuilds.View.none())
+                        TaskInventory.Task.builder()
+                                .name("porelo-uc-shell-2")
+                                .project("uc")
+                                .securityClass(null)
+                                .state("Up")
+                                .running(true)
+                                .helpers(0)
+                                .agent("example")
+                                .mode("AGENT")
+                                .prompt(null)
+                                .branch(null)
+                                .since("now")
+                                .activity(TaskInventory.Activity.WORKING)
+                                .waitingFor(null)
+                                .clearance(null)
+                                .label(null)
+                                .waiting(0)
+                                .startAction("RUNNING")
+                                .startDetail("")
+                                .provider("github-copilot")
+                                .build()
                                 .asMap())
                 .containsEntry("provider", "github-copilot");
         // A profile from before the provider was recorded reads as brokered to none.

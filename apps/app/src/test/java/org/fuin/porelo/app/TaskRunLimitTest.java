@@ -224,33 +224,23 @@ class TaskRunLimitTest {
     }
 
     private static TaskLaunch.Request readingAll(final Path dir) {
-        return new TaskLaunch.Request(
-                "all",
-                dir.resolve("project.yml"),
-                "an-agent",
-                null,
-                null,
-                8,
-                null,
-                false,
-                false,
-                "deny",
-                false,
-                org.fuin.porelo.wire.TaskMode.UNATTENDED,
-                "read it all",
-                null,
-                null,
-                1,
-                null,
-                java.util.Map.of(),
-                java.util.Map.of(),
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                true);
+        return TaskLaunch.Request.builder()
+                .task("all")
+                .projectFile(dir.resolve("project.yml"))
+                .agentName("an-agent")
+                .providerName(null)
+                .credentialType(null)
+                .tokenHours(8)
+                .upstream(null)
+                .noGate(false)
+                .dryRun(false)
+                .clearance("deny")
+                .keep(false)
+                .mode(org.fuin.porelo.wire.TaskMode.UNATTENDED)
+                .prompt("read it all")
+                .minutes(1)
+                .allRepositories(true)
+                .build();
     }
 
     @Test

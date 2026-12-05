@@ -7,7 +7,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.time.Instant;
-import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -380,32 +379,20 @@ final class RunSettling {
     private TaskLaunch launch(final boolean kept) {
         return new TaskLaunch(
                 context,
-                new TaskLaunch.Request(
-                        "",
-                        Path.of(""),
-                        null,
-                        null,
-                        null,
-                        1,
-                        null,
-                        false,
-                        false,
-                        "deny",
-                        kept,
-                        TaskMode.UNATTENDED,
-                        null,
-                        null,
-                        null,
-                        1,
-                        null,
-                        Map.of(),
-                        Map.of(),
-                        null,
-                        null,
-                        null,
-                        null,
-                        null,
-                        null,
-                        false));
+                TaskLaunch.Request.builder()
+                        .task("")
+                        .projectFile(Path.of(""))
+                        .agentName(null)
+                        .providerName(null)
+                        .credentialType(null)
+                        .tokenHours(1)
+                        .upstream(null)
+                        .noGate(false)
+                        .dryRun(false)
+                        .clearance("deny")
+                        .keep(kept)
+                        .mode(TaskMode.UNATTENDED)
+                        .minutes(1)
+                        .build());
     }
 }

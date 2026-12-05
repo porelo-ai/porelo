@@ -36,138 +36,217 @@ public final class StartCheck {
     private static final ScopedValue<String> EFFORT = ScopedValue.newInstance();
 
     /**
-     * Settles everything a start would, the reasoning effort it would be given among them.
+     * Settles everything a start would, from the choices it would be made with, and answers whether
+     * it could start. The options are only checked; no workspace or task is started.
      *
-     * @param context Where the machine's state comes from.
-     * @param projectFile The project file, or {@code null}.
-     * @param taskName The task's name, or {@code null}.
-     * @param agentName Agent to run, or {@code null} for the only one installed.
-     * @param providerName Provider to route through, or {@code null}.
-     * @param credentialType Overrides the stored credential kind, or {@code null}.
-     * @param repository Which repository the task is for, or {@code null}.
-     * @param needsRepository Whether this run would have a gate at all.
-     * @param credentials The credentials the run adds.
-     * @param parameters The values the start hands in, each with where it came from.
-     * @param branch The branch named outright, or {@code null} for the one the scheme makes.
-     * @param shortName The optional container spelling, or {@code null}.
-     * @param allRepositories Whether the task would read every repository of the project.
-     * @param work The issues and phases the task would work on, or {@code null} when none is given.
-     * @param readOnly Whether the task would read its one repository.
-     * @param given The files the task would be given, by name.
-     * @param effort The effort Start would be given, or {@code null} for none; one the agent does
-     *     not list is {@link Outcome#EFFORT_REFUSED}.
+     * <p><strong>The repository has to be checked here or the promise breaks.</strong> This check
+     * exists so that an answer of READY and a Start that refuses cannot disagree, and starting a
+     * task now always names a repository. A check that skipped it would tell an interface to enable
+     * its button and let the start fail a second later, which is the exact failure this method was
+     * written to remove.
+     *
+     * <p>Each option has its rule, asked in the order Start refuses them: the reasoning effort is
+     * bound for the whole check, then the files given, a start that reads one repository, the work,
+     * a start that reads every repository, the short spelling, and then the rest as Start settles
+     * it. The first refusal is the answer.
+     *
+     * @param context Where the agents, providers and vault come from.
+     * @param request The choices; see {@link StartCheckRequest} for each.
      * @return What was found.
      */
-    public static Result check(
-            PoreloContext context,
-            @Nullable Path projectFile,
-            @Nullable String taskName,
-            @Nullable String agentName,
-            @Nullable String providerName,
-            @Nullable String credentialType,
-            @Nullable String repository,
-            boolean needsRepository,
-            Map<String, String> credentials,
-            Map<String, org.fuin.porelo.core.project.Parameters.Given> parameters,
-            @Nullable String branch,
-            @Nullable String shortName,
-            boolean allRepositories,
-            @Nullable TaskWorkList work,
-            boolean readOnly,
-            Map<String, String> given,
-            @Nullable String effort) {
-        return check(
-                context,
-                projectFile,
-                taskName,
-                agentName,
-                providerName,
-                credentialType,
-                repository,
-                needsRepository,
-                credentials,
-                parameters,
-                branch,
-                shortName,
-                allRepositories,
-                work,
-                readOnly,
-                given,
-                effort,
-                null,
-                null);
-    }
-
-    /**
-     * Checks the start choices, including an explicit starting branch and upstream. These options
-     * are only checked; no workspace or task is started.
-     *
-     * @param context Where the machine's state comes from.
-     * @param projectFile The project file, or {@code null}.
-     * @param taskName The task's name, or {@code null}.
-     * @param agentName Agent to run, or {@code null} for the only one installed.
-     * @param providerName Provider to route through, or {@code null}.
-     * @param credentialType Overrides the stored credential kind, or {@code null}.
-     * @param repository Which repository the task is for, or {@code null}.
-     * @param needsRepository Whether this run would have a gate at all.
-     * @param credentials The credentials the run adds.
-     * @param parameters The values the start hands in, each with where it came from.
-     * @param branch The branch named outright, or {@code null} for the one the scheme makes.
-     * @param shortName The optional container spelling, or {@code null}.
-     * @param allRepositories Whether the task would read every repository of the project.
-     * @param work The issues and phases the task would work on, or {@code null} when none is given.
-     * @param readOnly Whether the task would read its one repository.
-     * @param given The files the task would be given, by name.
-     * @param effort The effort Start would be given, or {@code null} for none; one the agent does
-     *     not list is {@link Outcome#EFFORT_REFUSED}.
-     * @param from The explicit starting branch, or {@code null}.
-     * @param upstream The upstream override, or {@code null}.
-     * @return What was found.
-     */
-    public static Result check(
-            PoreloContext context,
-            @Nullable Path projectFile,
-            @Nullable String taskName,
-            @Nullable String agentName,
-            @Nullable String providerName,
-            @Nullable String credentialType,
-            @Nullable String repository,
-            boolean needsRepository,
-            Map<String, String> credentials,
-            Map<String, org.fuin.porelo.core.project.Parameters.Given> parameters,
-            @Nullable String branch,
-            @Nullable String shortName,
-            boolean allRepositories,
-            @Nullable TaskWorkList work,
-            boolean readOnly,
-            Map<String, String> given,
-            @Nullable String effort,
-            @Nullable String from,
-            @Nullable String upstream) {
-        final java.util.function.Supplier<Result> checked =
-                () ->
-                        check(
-                                context,
-                                projectFile,
-                                taskName,
-                                agentName,
-                                providerName,
-                                credentialType,
-                                repository,
-                                needsRepository,
-                                credentials,
-                                parameters,
-                                branch,
-                                shortName,
-                                allRepositories,
-                                work,
-                                readOnly,
-                                given,
-                                from,
-                                upstream);
+    public static Result check(final PoreloContext context, final StartCheckRequest request) {
+        final java.util.function.Supplier<Result> checked = () -> givenRule(context, request);
+        final String effort = request.effort();
         return effort == null
                 ? checked.get()
                 : ScopedValue.where(EFFORT, effort).call(checked::get);
+    }
+
+    /** The files given are refused first, then a start that reads one repository is settled. */
+    private static Result givenRule(final PoreloContext context, final StartCheckRequest request) {
+        final String givenRefused = TaskGiven.refusal(request.given());
+        if (givenRefused != null) {
+            return refused(Outcome.GIVEN_REFUSED, "--given: " + givenRefused);
+        }
+        if (request.readOnly()) {
+            return readOnlyRule(context, request);
+        }
+        return workRule(context, request);
+    }
+
+    /** Work Start refuses is refused first, as Start refuses it before anything else of the run. */
+    private static Result workRule(final PoreloContext context, final StartCheckRequest request) {
+        final TaskWorkList work = request.work();
+        final String workRefused = work == null ? null : work.refusal();
+        if (workRefused != null) {
+            return refused(Outcome.WORK_REFUSED, workRefused);
+        }
+        return allRepositoriesRule(context, request);
+    }
+
+    /**
+     * Settles a start that reads every repository, or passes any other on to the short spelling.
+     */
+    private static Result allRepositoriesRule(
+            final PoreloContext context, final StartCheckRequest request) {
+        if (!request.allRepositories()) {
+            return shortNameRule(context, request);
+        }
+        // From the options alone, as Start refuses them. Whether each repository can be read is
+        // not asked: that reaches every upstream, and Start names each one it cannot read.
+        final java.util.List<String> named = new java.util.ArrayList<>();
+        final String repository = request.repository();
+        if (repository != null && !repository.isBlank()) {
+            named.add("--repository");
+        }
+        if (request.branch() != null) {
+            named.add("--branch");
+        }
+        if (!request.needsRepository()) {
+            named.add("--no-gate");
+        }
+        if (!named.isEmpty()) {
+            return refused(
+                    Outcome.ALL_REPOSITORIES_REFUSED, TaskLaunch.allRepositoriesBeside(named));
+        }
+        // Otherwise as a start without a gate: on the project's own repository's agent, image
+        // and egress, with no repository to name and none behind a gate.
+        final Result ungated =
+                shortNameRule(
+                        context,
+                        request.toBuilder()
+                                .repository(null)
+                                .needsRepository(false)
+                                .branch(null)
+                                .build());
+        // Its settings are its own repository's, as Start takes them: asked with none named, the
+        // signature and the image this machine has not allowed were never asked about.
+        return withSettings(
+                context, ungated, request.projectFile(), ownRepositoryName(request.projectFile()));
+    }
+
+    /** Settles a start on its one repository read only, as Start settles it. */
+    private static Result readOnlyRule(
+            final PoreloContext context, final StartCheckRequest request) {
+        final TaskWorkList work = request.work();
+        final String workRefused = work == null ? null : work.refusal();
+        if (workRefused != null) {
+            return refused(Outcome.WORK_REFUSED, workRefused);
+        }
+        final String refused =
+                TaskLaunch.readOnlyRefusal(
+                        request.allRepositories(),
+                        request.branch(),
+                        request.from(),
+                        !request.needsRepository(),
+                        request.upstream());
+        if (refused != null) {
+            return refused(Outcome.READ_ONLY_REFUSED, refused);
+        }
+        // Its repository is named as for any start: asked as one with a gate, an unnamed one is
+        // NO_REPOSITORY_CHOSEN naming the choices. Named, the rest is answered as for a start on
+        // it without a gate, with that repository's agent, image and egress.
+        final String repository = request.repository();
+        final boolean chosen = repository != null && !repository.isBlank();
+        return shortNameRule(
+                context, request.toBuilder().needsRepository(!chosen).branch(null).build());
+    }
+
+    /**
+     * Preflights the same optional container spelling that the shared start records, then settles
+     * the rest as Start does. Never asks the rules above again: a request that reaches here is
+     * answered as one that reads no repository and every repository alike.
+     */
+    private static Result shortNameRule(
+            final PoreloContext context, final StartCheckRequest request) {
+        final @Nullable Path projectFile = request.projectFile();
+        final @Nullable String taskName = request.taskName();
+        final @Nullable String agentName = request.agentName();
+        final @Nullable String providerName = request.providerName();
+        final @Nullable String credentialType = request.credentialType();
+        final @Nullable String repository = request.repository();
+        final boolean needsRepository = request.needsRepository();
+        final Map<String, String> credentials = request.credentials();
+        final Map<String, org.fuin.porelo.core.project.Parameters.Given> parameters =
+                request.parameters();
+        final @Nullable String branch = request.branch();
+        final @Nullable String shortName = request.shortName();
+
+        final java.util.Optional<String> badShort =
+                org.fuin.porelo.core.project.ShortName.refusal(shortName);
+        if (badShort.isPresent())
+            return refused(Outcome.BAD_TASK_NAME, "short: " + badShort.orElseThrow());
+
+        if (shortName != null
+                && projectFile != null
+                && Files.isRegularFile(projectFile)
+                && taskName != null) {
+            org.fuin.porelo.core.project.Project project = null;
+            try {
+                project = org.fuin.porelo.core.project.ProjectReader.read(projectFile);
+            } catch (org.fuin.porelo.core.project.ProjectException ex) {
+                // The file's own check below reports why it cannot be read.
+            }
+            if (project != null) {
+                final java.util.Optional<String> immutable =
+                        TaskIdentities.shortNameRefusal(
+                                new TaskIdentities(context).lookup(taskName, project.name()),
+                                shortName);
+                if (immutable.isPresent())
+                    return refused(Outcome.BAD_TASK_NAME, immutable.orElseThrow());
+            }
+        }
+
+        // One repository for its agent, as Start settles it.
+        final org.fuin.porelo.core.project.Repository settled =
+                settledRepository(projectFile, repository, needsRepository);
+        final Result checked =
+                checkEverythingElse(
+                        context,
+                        projectFile,
+                        taskName,
+                        agentName,
+                        providerName,
+                        credentialType,
+                        settled);
+        final Result valued = withParameters(checked, projectFile, parameters);
+        final Result rest =
+                needsRepository
+                        ? withBranch(
+                                context,
+                                valued,
+                                projectFile,
+                                repository,
+                                taskName,
+                                parameters,
+                                branch)
+                        : valued;
+        final Result chosen =
+                withSettings(
+                        context,
+                        withRepository(
+                                context,
+                                withCredentials(context, rest, projectFile, credentials),
+                                projectFile,
+                                repository,
+                                needsRepository),
+                        projectFile,
+                        repository);
+        final Result answer =
+                needsRepository
+                        ? withUpstream(
+                                context,
+                                withHost(context, chosen, projectFile, repository),
+                                projectFile,
+                                repository)
+                        : withoutAGate(chosen, projectFile, repository);
+        return withBuilds(
+                context,
+                answer,
+                projectFile,
+                needsRepository,
+                new HostPerson(context).present(),
+                OrganizationProjects.of(context));
     }
 
     /**
@@ -684,487 +763,6 @@ public final class StartCheck {
     }
 
     /**
-     * Answers whether a run with these choices could start.
-     *
-     * @param context Where the agents, providers and vault come from.
-     * @param projectFile The project file, or {@code null} not to check one.
-     * @param agentName Agent to run, or {@code null} for the only one installed.
-     * @param providerName Provider to route through, or {@code null} for the agent's own default.
-     * @param credentialType Overrides the stored credential kind, or {@code null}.
-     * @return What was found.
-     */
-    public static Result check(
-            PoreloContext context,
-            @Nullable Path projectFile,
-            @Nullable String agentName,
-            @Nullable String providerName,
-            @Nullable String credentialType) {
-        return check(context, projectFile, null, agentName, providerName, credentialType);
-    }
-
-    /**
-     * Answers whether a run with these choices, under this task name, could start.
-     *
-     * @param context Where the agents, providers and vault come from.
-     * @param projectFile The project file, or {@code null} not to check one.
-     * @param taskName The task name Start would be given, or {@code null} not to check one.
-     * @param agentName Agent to run, or {@code null} for the only one installed.
-     * @param providerName Provider to route through, or {@code null} for the agent's own default.
-     * @param credentialType Overrides the stored credential kind, or {@code null}.
-     * @return What was found.
-     */
-    public static Result check(
-            PoreloContext context,
-            @Nullable Path projectFile,
-            @Nullable String taskName,
-            @Nullable String agentName,
-            @Nullable String providerName,
-            @Nullable String credentialType) {
-        return check(
-                context,
-                projectFile,
-                taskName,
-                agentName,
-                providerName,
-                credentialType,
-                null,
-                true);
-    }
-
-    /**
-     * Answers whether a run with these choices could start, including the repository.
-     *
-     * <p><strong>The repository has to be checked here or the promise breaks.</strong> This check
-     * exists so that an answer of READY and a Start that refuses cannot disagree, and starting a
-     * task now always names a repository. A check that skipped it would tell an interface to enable
-     * its button and let the start fail a second later, which is the exact failure this method was
-     * written to remove.
-     *
-     * @param context Where the agents, providers and vault come from.
-     * @param projectFile The project file, or {@code null} not to check one.
-     * @param taskName The task name Start would be given, or {@code null} not to check one.
-     * @param agentName Agent to run, or {@code null} for the only one installed.
-     * @param providerName Provider to route through, or {@code null} for the agent's own default.
-     * @param credentialType Overrides the stored credential kind, or {@code null}.
-     * @param repository Which repository the task is for, or {@code null} when none was named.
-     * @param needsRepository Whether this run would have a gate at all. A task started with no gate
-     *     gets an empty directory and works on no repository, so there is nothing for it to name.
-     * @return What was found.
-     */
-    public static Result check(
-            PoreloContext context,
-            @Nullable Path projectFile,
-            @Nullable String taskName,
-            @Nullable String agentName,
-            @Nullable String providerName,
-            @Nullable String credentialType,
-            @Nullable String repository,
-            boolean needsRepository) {
-
-        return check(
-                context,
-                projectFile,
-                taskName,
-                agentName,
-                providerName,
-                credentialType,
-                repository,
-                needsRepository,
-                Map.of());
-    }
-
-    /**
-     * Answers whether a run with these choices could start, including the credentials it names.
-     *
-     * @param context Where the agents, providers and vault come from.
-     * @param projectFile The project file, or {@code null} not to check one.
-     * @param taskName The task name Start would be given, or {@code null} not to check one.
-     * @param agentName Agent to run, or {@code null} for the only one installed.
-     * @param providerName Provider to route through, or {@code null} for the agent's own default.
-     * @param credentialType Overrides the stored credential kind, or {@code null}.
-     * @param repository Which repository the task is for, or {@code null} when none was named.
-     * @param needsRepository Whether this run would have a gate at all.
-     * @param credentials The credentials the run adds, a vault entry to its destination.
-     * @return What was found.
-     */
-    public static Result check(
-            PoreloContext context,
-            @Nullable Path projectFile,
-            @Nullable String taskName,
-            @Nullable String agentName,
-            @Nullable String providerName,
-            @Nullable String credentialType,
-            @Nullable String repository,
-            boolean needsRepository,
-            Map<String, String> credentials) {
-        return check(
-                context,
-                projectFile,
-                taskName,
-                agentName,
-                providerName,
-                credentialType,
-                repository,
-                needsRepository,
-                credentials,
-                Map.of());
-    }
-
-    /**
-     * Settles everything a start would, the values it hands in among them.
-     *
-     * @param context Where the machine's state comes from.
-     * @param projectFile The project file, or {@code null}.
-     * @param taskName The task's name, or {@code null}.
-     * @param agentName Agent to run, or {@code null} for the only one installed.
-     * @param providerName Provider to route through, or {@code null}.
-     * @param credentialType Overrides the stored credential kind, or {@code null}.
-     * @param repository Which repository the task is for, or {@code null}.
-     * @param needsRepository Whether this run would have a gate at all.
-     * @param credentials The credentials the run adds.
-     * @param parameters The values the start hands in, each with where it came from.
-     * @return What was found.
-     */
-    public static Result check(
-            PoreloContext context,
-            @Nullable Path projectFile,
-            @Nullable String taskName,
-            @Nullable String agentName,
-            @Nullable String providerName,
-            @Nullable String credentialType,
-            @Nullable String repository,
-            boolean needsRepository,
-            Map<String, String> credentials,
-            Map<String, org.fuin.porelo.core.project.Parameters.Given> parameters) {
-        return check(
-                context,
-                projectFile,
-                taskName,
-                agentName,
-                providerName,
-                credentialType,
-                repository,
-                needsRepository,
-                credentials,
-                parameters,
-                null);
-    }
-
-    /**
-     * Settles everything a start would, its branch at the forge among it.
-     *
-     * @param context Where the machine's state comes from.
-     * @param projectFile The project file, or {@code null}.
-     * @param taskName The task's name, or {@code null}.
-     * @param agentName Agent to run, or {@code null} for the only one installed.
-     * @param providerName Provider to route through, or {@code null}.
-     * @param credentialType Overrides the stored credential kind, or {@code null}.
-     * @param repository Which repository the task is for, or {@code null}.
-     * @param needsRepository Whether this run would have a gate at all.
-     * @param credentials The credentials the run adds.
-     * @param parameters The values the start hands in, each with where it came from.
-     * @param branch The branch named outright, or {@code null} for the one the scheme makes.
-     * @return What was found.
-     */
-    public static Result check(
-            PoreloContext context,
-            @Nullable Path projectFile,
-            @Nullable String taskName,
-            @Nullable String agentName,
-            @Nullable String providerName,
-            @Nullable String credentialType,
-            @Nullable String repository,
-            boolean needsRepository,
-            Map<String, String> credentials,
-            Map<String, org.fuin.porelo.core.project.Parameters.Given> parameters,
-            @Nullable String branch) {
-
-        return check(
-                context,
-                projectFile,
-                taskName,
-                agentName,
-                providerName,
-                credentialType,
-                repository,
-                needsRepository,
-                credentials,
-                parameters,
-                branch,
-                null);
-    }
-
-    /**
-     * Settles everything a start would, the work it is started for among them: work Start refuses
-     * is refused first, as Start refuses it before anything else of the run.
-     *
-     * @param context Where the machine's state comes from.
-     * @param projectFile The project file, or {@code null}.
-     * @param taskName The task's name, or {@code null}.
-     * @param agentName Agent to run, or {@code null} for the only one installed.
-     * @param providerName Provider to route through, or {@code null}.
-     * @param credentialType Overrides the stored credential kind, or {@code null}.
-     * @param repository Which repository the task is for, or {@code null}.
-     * @param needsRepository Whether this run would have a gate at all: {@code false} for {@code
-     *     noGate}.
-     * @param credentials The credentials the run adds.
-     * @param parameters The values the start hands in, each with where it came from.
-     * @param branch The branch named outright, or {@code null} for the one the scheme makes.
-     * @param shortName The optional container spelling, or {@code null}.
-     * @param allRepositories Whether the task would read every repository of the project.
-     * @param work The issues and phases the task would work on, or {@code null} when none is given.
-     * @return What was found.
-     */
-    public static Result check(
-            PoreloContext context,
-            @Nullable Path projectFile,
-            @Nullable String taskName,
-            @Nullable String agentName,
-            @Nullable String providerName,
-            @Nullable String credentialType,
-            @Nullable String repository,
-            boolean needsRepository,
-            Map<String, String> credentials,
-            Map<String, org.fuin.porelo.core.project.Parameters.Given> parameters,
-            @Nullable String branch,
-            @Nullable String shortName,
-            boolean allRepositories,
-            @Nullable TaskWorkList work) {
-        final String workRefused = work == null ? null : work.refusal();
-        if (workRefused != null) {
-            return refused(Outcome.WORK_REFUSED, workRefused);
-        }
-        return check(
-                context,
-                projectFile,
-                taskName,
-                agentName,
-                providerName,
-                credentialType,
-                repository,
-                needsRepository,
-                credentials,
-                parameters,
-                branch,
-                shortName,
-                allRepositories);
-    }
-
-    /**
-     * Settles everything a start would, a start on its one repository read only and the files it is
-     * given among them.
-     *
-     * @param context Where the machine's state comes from.
-     * @param projectFile The project file, or {@code null}.
-     * @param taskName The task's name, or {@code null}.
-     * @param agentName Agent to run, or {@code null} for the only one installed.
-     * @param providerName Provider to route through, or {@code null}.
-     * @param credentialType Overrides the stored credential kind, or {@code null}.
-     * @param repository Which repository the task is for, or {@code null}.
-     * @param needsRepository Whether this run would have a gate at all: {@code false} for {@code
-     *     noGate}.
-     * @param credentials The credentials the run adds.
-     * @param parameters The values the start hands in, each with where it came from.
-     * @param branch The branch named outright, or {@code null} for the one the scheme makes.
-     * @param shortName The optional container spelling, or {@code null}.
-     * @param allRepositories Whether the task would read every repository of the project.
-     * @param work The issues and phases the task would work on, or {@code null} when none is given.
-     * @param readOnly Whether the task would read its one repository.
-     * @param given The files the task would be given, by name.
-     * @param from The explicit starting branch, or {@code null}; only checked.
-     * @param upstream The upstream override, or {@code null}; only checked.
-     * @return What was found.
-     */
-    public static Result check(
-            PoreloContext context,
-            @Nullable Path projectFile,
-            @Nullable String taskName,
-            @Nullable String agentName,
-            @Nullable String providerName,
-            @Nullable String credentialType,
-            @Nullable String repository,
-            boolean needsRepository,
-            Map<String, String> credentials,
-            Map<String, org.fuin.porelo.core.project.Parameters.Given> parameters,
-            @Nullable String branch,
-            @Nullable String shortName,
-            boolean allRepositories,
-            @Nullable TaskWorkList work,
-            boolean readOnly,
-            Map<String, String> given,
-            @Nullable String from,
-            @Nullable String upstream) {
-        final String givenRefused = TaskGiven.refusal(given);
-        if (givenRefused != null) {
-            return refused(Outcome.GIVEN_REFUSED, "--given: " + givenRefused);
-        }
-        if (readOnly) {
-            final String workRefused = work == null ? null : work.refusal();
-            if (workRefused != null) {
-                return refused(Outcome.WORK_REFUSED, workRefused);
-            }
-            return readOnly(
-                    context,
-                    projectFile,
-                    taskName,
-                    agentName,
-                    providerName,
-                    credentialType,
-                    repository,
-                    needsRepository,
-                    credentials,
-                    parameters,
-                    branch,
-                    shortName,
-                    allRepositories,
-                    from,
-                    upstream);
-        }
-        return check(
-                context,
-                projectFile,
-                taskName,
-                agentName,
-                providerName,
-                credentialType,
-                repository,
-                needsRepository,
-                credentials,
-                parameters,
-                branch,
-                shortName,
-                allRepositories,
-                work);
-    }
-
-    /**
-     * Settles everything a start would, a start that reads every repository among them.
-     *
-     * @param context Where the machine's state comes from.
-     * @param projectFile The project file, or {@code null}.
-     * @param taskName The task's name, or {@code null}.
-     * @param agentName Agent to run, or {@code null} for the only one installed.
-     * @param providerName Provider to route through, or {@code null}.
-     * @param credentialType Overrides the stored credential kind, or {@code null}.
-     * @param repository Which repository the task is for, or {@code null}.
-     * @param needsRepository Whether this run would have a gate at all: {@code false} for {@code
-     *     noGate}.
-     * @param credentials The credentials the run adds.
-     * @param parameters The values the start hands in, each with where it came from.
-     * @param branch The branch named outright, or {@code null} for the one the scheme makes.
-     * @param shortName The optional container spelling, or {@code null}.
-     * @param allRepositories Whether the task would read every repository of the project.
-     * @return What was found.
-     */
-    public static Result check(
-            PoreloContext context,
-            @Nullable Path projectFile,
-            @Nullable String taskName,
-            @Nullable String agentName,
-            @Nullable String providerName,
-            @Nullable String credentialType,
-            @Nullable String repository,
-            boolean needsRepository,
-            Map<String, String> credentials,
-            Map<String, org.fuin.porelo.core.project.Parameters.Given> parameters,
-            @Nullable String branch,
-            @Nullable String shortName,
-            boolean allRepositories) {
-        if (!allRepositories) {
-            return check(
-                    context,
-                    projectFile,
-                    taskName,
-                    agentName,
-                    providerName,
-                    credentialType,
-                    repository,
-                    needsRepository,
-                    credentials,
-                    parameters,
-                    branch,
-                    shortName);
-        }
-        // From the options alone, as Start refuses them. Whether each repository can be read is
-        // not asked: that reaches every upstream, and Start names each one it cannot read.
-        final java.util.List<String> named = new java.util.ArrayList<>();
-        if (repository != null && !repository.isBlank()) {
-            named.add("--repository");
-        }
-        if (branch != null) {
-            named.add("--branch");
-        }
-        if (!needsRepository) {
-            named.add("--no-gate");
-        }
-        if (!named.isEmpty()) {
-            return refused(
-                    Outcome.ALL_REPOSITORIES_REFUSED, TaskLaunch.allRepositoriesBeside(named));
-        }
-        // Otherwise as a start without a gate: on the project's own repository's agent, image
-        // and egress, with no repository to name and none behind a gate.
-        final Result ungated =
-                check(
-                        context,
-                        projectFile,
-                        taskName,
-                        agentName,
-                        providerName,
-                        credentialType,
-                        null,
-                        false,
-                        credentials,
-                        parameters,
-                        null,
-                        shortName);
-        // Its settings are its own repository's, as Start takes them: asked with none named, the
-        // signature and the image this machine has not allowed were never asked about.
-        return withSettings(context, ungated, projectFile, ownRepositoryName(projectFile));
-    }
-
-    /** Settles a start on its one repository read only, as Start settles it. */
-    private static Result readOnly(
-            PoreloContext context,
-            @Nullable Path projectFile,
-            @Nullable String taskName,
-            @Nullable String agentName,
-            @Nullable String providerName,
-            @Nullable String credentialType,
-            @Nullable String repository,
-            boolean needsRepository,
-            Map<String, String> credentials,
-            Map<String, org.fuin.porelo.core.project.Parameters.Given> parameters,
-            @Nullable String branch,
-            @Nullable String shortName,
-            boolean allRepositories,
-            @Nullable String from,
-            @Nullable String upstream) {
-        final String refused =
-                TaskLaunch.readOnlyRefusal(
-                        allRepositories, branch, from, !needsRepository, upstream);
-        if (refused != null) {
-            return refused(Outcome.READ_ONLY_REFUSED, refused);
-        }
-        // Its repository is named as for any start: asked as one with a gate, an unnamed one is
-        // NO_REPOSITORY_CHOSEN naming the choices. Named, the rest is answered as for a start on
-        // it without a gate, with that repository's agent, image and egress.
-        final boolean chosen = repository != null && !repository.isBlank();
-        return check(
-                context,
-                projectFile,
-                taskName,
-                agentName,
-                providerName,
-                credentialType,
-                repository,
-                !chosen,
-                credentials,
-                parameters,
-                null,
-                shortName);
-    }
-
-    /**
      * Returns the name of the project's own repository, or {@code null} without a readable file.
      */
     private static @Nullable String ownRepositoryName(@Nullable Path projectFile) {
@@ -1178,98 +776,6 @@ public final class StartCheck {
         } catch (RuntimeException ex) {
             return null;
         }
-    }
-
-    /** Preflights the same optional container spelling that the shared start records. */
-    public static Result check(
-            PoreloContext context,
-            @Nullable Path projectFile,
-            @Nullable String taskName,
-            @Nullable String agentName,
-            @Nullable String providerName,
-            @Nullable String credentialType,
-            @Nullable String repository,
-            boolean needsRepository,
-            Map<String, String> credentials,
-            Map<String, org.fuin.porelo.core.project.Parameters.Given> parameters,
-            @Nullable String branch,
-            @Nullable String shortName) {
-
-        final java.util.Optional<String> badShort =
-                org.fuin.porelo.core.project.ShortName.refusal(shortName);
-        if (badShort.isPresent())
-            return refused(Outcome.BAD_TASK_NAME, "short: " + badShort.orElseThrow());
-
-        if (shortName != null
-                && projectFile != null
-                && Files.isRegularFile(projectFile)
-                && taskName != null) {
-            org.fuin.porelo.core.project.Project project = null;
-            try {
-                project = org.fuin.porelo.core.project.ProjectReader.read(projectFile);
-            } catch (org.fuin.porelo.core.project.ProjectException ex) {
-                // The file's own check below reports why it cannot be read.
-            }
-            if (project != null) {
-                final java.util.Optional<String> immutable =
-                        TaskIdentities.shortNameRefusal(
-                                new TaskIdentities(context).lookup(taskName, project.name()),
-                                shortName);
-                if (immutable.isPresent())
-                    return refused(Outcome.BAD_TASK_NAME, immutable.orElseThrow());
-            }
-        }
-
-        // One repository for its agent, as Start settles it.
-        final org.fuin.porelo.core.project.Repository settled =
-                settledRepository(projectFile, repository, needsRepository);
-        final Result checked =
-                checkEverythingElse(
-                        context,
-                        projectFile,
-                        taskName,
-                        agentName,
-                        providerName,
-                        credentialType,
-                        settled);
-        final Result valued = withParameters(checked, projectFile, parameters);
-        final Result rest =
-                needsRepository
-                        ? withBranch(
-                                context,
-                                valued,
-                                projectFile,
-                                repository,
-                                taskName,
-                                parameters,
-                                branch)
-                        : valued;
-        final Result chosen =
-                withSettings(
-                        context,
-                        withRepository(
-                                context,
-                                withCredentials(context, rest, projectFile, credentials),
-                                projectFile,
-                                repository,
-                                needsRepository),
-                        projectFile,
-                        repository);
-        final Result answer =
-                needsRepository
-                        ? withUpstream(
-                                context,
-                                withHost(context, chosen, projectFile, repository),
-                                projectFile,
-                                repository)
-                        : withoutAGate(chosen, projectFile, repository);
-        return withBuilds(
-                context,
-                answer,
-                projectFile,
-                needsRepository,
-                new HostPerson(context).present(),
-                OrganizationProjects.of(context));
     }
 
     /**

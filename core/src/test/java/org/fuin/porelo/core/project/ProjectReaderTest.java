@@ -741,7 +741,13 @@ class ProjectReaderTest {
     @Test
     void aProjectConstructedWithoutReviewAlsoMakesItOptional() {
         final Project project =
-                new Project("demo", "", SecurityClass.GUARDED, "ubuntu:24.04", null);
+                Project.builder()
+                        .name("demo")
+                        .description("")
+                        .securityClass(SecurityClass.GUARDED)
+                        .baseImage("ubuntu:24.04")
+                        .imageSnippet(null)
+                        .build();
         assertThat(project.review())
                 .as("the model and file have the same default")
                 .isEqualTo("optional");

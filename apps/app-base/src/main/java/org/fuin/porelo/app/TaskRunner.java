@@ -42,25 +42,6 @@ public class TaskRunner {
         void containerDone();
     }
 
-    private static final StartProgress NO_PROGRESS =
-            new StartProgress() {
-                /** {@inheritDoc} */
-                @Override
-                public void imageStarted() {}
-
-                /** {@inheritDoc} */
-                @Override
-                public void imageDone() {}
-
-                /** {@inheritDoc} */
-                @Override
-                public void containerStarted() {}
-
-                /** {@inheritDoc} */
-                @Override
-                public void containerDone() {}
-            };
-
     /**
      * The file in a task's state holding the bytes one handed-in file may have, fixed when the task
      * starts.
@@ -169,234 +150,26 @@ public class TaskRunner {
     /**
      * Prepares and starts a container for one task.
      *
-     * <p>The name is passed in rather than returned, so that a caller can clean up a container that
-     * was created but failed to start. Returning it would leave that container behind, because the
-     * failure happens before the return.
+     * <p>The name is part of the spec rather than returned, so that a caller can clean up a
+     * container that was created but failed to start. Returning it would leave that container
+     * behind, because the failure happens before the return.
      *
-     * @param project The project.
-     * @param container Container name.
-     * @param out Where progress is reported.
+     * @param spec What to start; see {@link StartSpec} for each part.
      * @throws IOException If a file cannot be written.
      */
-    public void start(Project project, String container, PrintWriter out) throws IOException {
-        start(project, container, org.fuin.porelo.runtime.ImageLayers.none(), out);
-    }
-
-    /**
-     * Prepares and starts a container for one task, with layers contributed by an agent and by the
-     * project itself.
-     *
-     * @param project The project.
-     * @param container Container name.
-     * @param layers What the agent and the project add to the image.
-     * @param out Where progress is reported.
-     * @throws IOException If a file cannot be written.
-     */
-    public void start(
-            Project project,
-            String container,
-            org.fuin.porelo.runtime.ImageLayers layers,
-            PrintWriter out)
-            throws IOException {
-        start(project, container, layers, java.util.Map.of(), out);
-    }
-
-    /**
-     * Prepares and starts a container for one task.
-     *
-     * @param project The project.
-     * @param container Container name.
-     * @param layers What the agent and the project add to the image.
-     * @param environment Variables to set inside the container. Phantom tokens only.
-     * @param out Where progress is reported.
-     * @throws IOException If a file cannot be written.
-     */
-    public void start(
-            Project project,
-            String container,
-            org.fuin.porelo.runtime.ImageLayers layers,
-            java.util.Map<String, String> environment,
-            PrintWriter out)
-            throws IOException {
-        start(project, container, layers, environment, java.util.List.of(), out);
-    }
-
-    /**
-     * Prepares and starts a container for one task.
-     *
-     * @param project The project.
-     * @param container Container name.
-     * @param layers What the agent and the project add to the image.
-     * @param environment Variables to set inside the container. Phantom tokens only.
-     * @param allowedDomains Domains the container's resolver will answer for.
-     * @param out Where progress is reported.
-     * @throws IOException If a file cannot be written.
-     */
-    public void start(
-            Project project,
-            String container,
-            org.fuin.porelo.runtime.ImageLayers layers,
-            java.util.Map<String, String> environment,
-            java.util.List<String> allowedDomains,
-            PrintWriter out)
-            throws IOException {
-        start(project, container, layers, environment, allowedDomains, TaskWiring.none(), out);
-    }
-
-    /**
-     * Prepares and starts a container for one task.
-     *
-     * @param project The project.
-     * @param container Container name.
-     * @param layers What the agent and the project add to the image.
-     * @param environment Variables to set inside the container.
-     * @param allowedDomains Domains the container's resolver will answer for.
-     * @param wiring Host-side endpoints this container is attached to.
-     * @param out Where progress is reported.
-     * @throws IOException If a file cannot be written.
-     */
-    public void start(
-            Project project,
-            String container,
-            org.fuin.porelo.runtime.ImageLayers layers,
-            java.util.Map<String, String> environment,
-            java.util.List<String> allowedDomains,
-            TaskWiring wiring,
-            PrintWriter out)
-            throws IOException {
-        start(
-                project,
-                project.ownRepository(),
-                container,
-                layers,
-                environment,
-                allowedDomains,
-                wiring,
-                out);
-    }
-
-    /**
-     * Starts a task, naming the repository it works on.
-     *
-     * @param project The project.
-     * @param repository Which of its repositories this task works on.
-     * @param container Container name.
-     * @param layers What the image is built from.
-     * @param environment What the container is given.
-     * @param allowedDomains What its resolver may answer.
-     * @param wiring Host-side endpoints this container is attached to.
-     * @param out Where progress is reported.
-     * @throws IOException If a file cannot be written.
-     */
-    public void start(
-            Project project,
-            org.fuin.porelo.core.project.Repository repository,
-            String container,
-            org.fuin.porelo.runtime.ImageLayers layers,
-            java.util.Map<String, String> environment,
-            java.util.List<String> allowedDomains,
-            TaskWiring wiring,
-            PrintWriter out)
-            throws IOException {
-        start(project, repository, "", container, layers, environment, allowedDomains, wiring, out);
-    }
-
-    /**
-     * Starts a task, naming the repository it works on.
-     *
-     * @param project The project.
-     * @param repository Which of its repositories this task works on.
-     * @param container Container name.
-     * @param layers What the image is built from.
-     * @param environment What the container is given.
-     * @param allowedDomains What its resolver may answer.
-     * @param wiring Host-side endpoints this container is attached to.
-     * @param out Where progress is reported.
-     * @throws IOException If a file cannot be written.
-     */
-    public void start(
-            Project project,
-            org.fuin.porelo.core.project.Repository repository,
-            String commit,
-            String container,
-            org.fuin.porelo.runtime.ImageLayers layers,
-            java.util.Map<String, String> environment,
-            java.util.List<String> allowedDomains,
-            TaskWiring wiring,
-            PrintWriter out)
-            throws IOException {
-
-        start(
-                project,
-                repository,
-                commit,
-                container,
-                layers,
-                environment,
-                allowedDomains,
-                wiring,
-                out,
-                NO_PROGRESS);
-    }
-
-    /**
-     * Starts a task while reporting build and container progress.
-     *
-     * @param project The project.
-     * @param repository Its repository.
-     * @param commit Verified commit.
-     * @param container Container name.
-     * @param layers Image layers.
-     * @param environment Container variables.
-     * @param allowedDomains Resolver names.
-     * @param wiring Host endpoints.
-     * @param out Existing output.
-     * @param progress Build and container transitions.
-     * @throws IOException If state cannot be written.
-     */
-    public void start(
-            Project project,
-            org.fuin.porelo.core.project.Repository repository,
-            String commit,
-            String container,
-            org.fuin.porelo.runtime.ImageLayers layers,
-            java.util.Map<String, String> environment,
-            java.util.List<String> allowedDomains,
-            TaskWiring wiring,
-            PrintWriter out,
-            StartProgress progress)
-            throws IOException {
-
-        start(
-                project,
-                repository,
-                commit,
-                container,
-                layers,
-                environment,
-                allowedDomains,
-                wiring,
-                out,
-                progress,
-                org.fuin.porelo.runtime.ContainerName.taskIn(project.name(), container),
-                null);
-    }
-
-    /** Starts a container with its logical task and original short spelling in its sidecar. */
-    public void start(
-            Project project,
-            org.fuin.porelo.core.project.Repository repository,
-            String commit,
-            String container,
-            org.fuin.porelo.runtime.ImageLayers layers,
-            java.util.Map<String, String> environment,
-            java.util.List<String> allowedDomains,
-            TaskWiring wiring,
-            PrintWriter out,
-            StartProgress progress,
-            String task,
-            @org.jspecify.annotations.Nullable String shortName)
-            throws IOException {
+    public void start(final StartSpec spec) throws IOException {
+        final Project project = spec.project();
+        final org.fuin.porelo.core.project.Repository repository = spec.repository();
+        final String commit = spec.commit();
+        final String container = spec.container();
+        final org.fuin.porelo.runtime.ImageLayers layers = spec.layers();
+        final java.util.Map<String, String> environment = spec.environment();
+        final java.util.List<String> allowedDomains = spec.allowedDomains();
+        final TaskWiring wiring = spec.wiring();
+        final PrintWriter out = spec.out();
+        final StartProgress progress = spec.progress();
+        final String task = spec.task();
+        final @Nullable String shortName = spec.shortName();
 
         final Path state = paths.tasks().containerState(container);
         Directories.create(state);

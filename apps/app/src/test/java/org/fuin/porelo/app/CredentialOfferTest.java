@@ -38,24 +38,20 @@ class CredentialOfferTest {
                         });
         return new TaskLaunch(
                 context,
-                new TaskLaunch.Request(
-                        "t",
-                        dir.resolve("project.yml"),
-                        null,
-                        null,
-                        null,
-                        8,
-                        null,
-                        false,
-                        false,
-                        "prompt",
-                        true,
-                        org.fuin.porelo.wire.TaskMode.SHELL,
-                        null,
-                        null,
-                        null,
-                        60,
-                        null));
+                TaskLaunch.Request.builder()
+                        .task("t")
+                        .projectFile(dir.resolve("project.yml"))
+                        .agentName(null)
+                        .providerName(null)
+                        .credentialType(null)
+                        .tokenHours(8)
+                        .upstream(null)
+                        .noGate(false)
+                        .dryRun(false)
+                        .clearance("prompt")
+                        .keep(true)
+                        .minutes(60)
+                        .build());
     }
 
     @Test

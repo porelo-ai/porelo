@@ -98,24 +98,22 @@ class StartCredentialEffectsTest {
                 """);
         return new TaskLaunch(
                 context,
-                new TaskLaunch.Request(
-                        "work",
-                        project,
-                        AGENT,
-                        "anthropic",
-                        null,
-                        8,
-                        null,
-                        false,
-                        false,
-                        "deny",
-                        true,
-                        TaskMode.AGENT,
-                        null,
-                        null,
-                        null,
-                        1,
-                        "p"));
+                TaskLaunch.Request.builder()
+                        .task("work")
+                        .projectFile(project)
+                        .agentName(AGENT)
+                        .providerName("anthropic")
+                        .credentialType(null)
+                        .tokenHours(8)
+                        .upstream(null)
+                        .noGate(false)
+                        .dryRun(false)
+                        .clearance("deny")
+                        .keep(true)
+                        .mode(TaskMode.AGENT)
+                        .minutes(1)
+                        .repository("p")
+                        .build());
     }
 
     private void requireStub(PoreloContext context) {
@@ -327,24 +325,23 @@ class StartCredentialEffectsTest {
             final TaskLaunch launch =
                     new TaskLaunch(
                             context,
-                            new TaskLaunch.Request(
-                                    "work",
-                                    project,
-                                    null,
-                                    null,
-                                    null,
-                                    8,
-                                    null,
-                                    false,
-                                    false,
-                                    "deny",
-                                    true,
-                                    TaskMode.UNATTENDED,
-                                    "work",
-                                    null,
-                                    null,
-                                    1,
-                                    "p"));
+                            TaskLaunch.Request.builder()
+                                    .task("work")
+                                    .projectFile(project)
+                                    .agentName(null)
+                                    .providerName(null)
+                                    .credentialType(null)
+                                    .tokenHours(8)
+                                    .upstream(null)
+                                    .noGate(false)
+                                    .dryRun(false)
+                                    .clearance("deny")
+                                    .keep(true)
+                                    .mode(TaskMode.UNATTENDED)
+                                    .prompt("work")
+                                    .minutes(1)
+                                    .repository("p")
+                                    .build());
             assertThat(launch.credentialsReady(sink, sink))
                     .as("an authorized non-model grant must remain usable: %s", text)
                     .isTrue();
@@ -373,24 +370,23 @@ class StartCredentialEffectsTest {
         final TaskLaunch launch =
                 new TaskLaunch(
                         context,
-                        new TaskLaunch.Request(
-                                "work",
-                                project,
-                                null,
-                                null,
-                                null,
-                                8,
-                                null,
-                                false,
-                                false,
-                                "deny",
-                                true,
-                                TaskMode.UNATTENDED,
-                                "work",
-                                null,
-                                null,
-                                1,
-                                "p"));
+                        TaskLaunch.Request.builder()
+                                .task("work")
+                                .projectFile(project)
+                                .agentName(null)
+                                .providerName(null)
+                                .credentialType(null)
+                                .tokenHours(8)
+                                .upstream(null)
+                                .noGate(false)
+                                .dryRun(false)
+                                .clearance("deny")
+                                .keep(true)
+                                .mode(TaskMode.UNATTENDED)
+                                .prompt("work")
+                                .minutes(1)
+                                .repository("p")
+                                .build());
         assertThat(launch.credentialsReady(sink, sink)).as("%s", text).isFalse();
         assertThat(launch.credentialCheckCode()).isEqualTo(69);
         assertThat(text.toString())
@@ -434,24 +430,23 @@ class StartCredentialEffectsTest {
             final TaskLaunch launch =
                     new TaskLaunch(
                             context,
-                            new TaskLaunch.Request(
-                                    "work",
-                                    project,
-                                    null,
-                                    null,
-                                    null,
-                                    8,
-                                    null,
-                                    false,
-                                    false,
-                                    "deny",
-                                    true,
-                                    TaskMode.UNATTENDED,
-                                    "work",
-                                    null,
-                                    null,
-                                    1,
-                                    "p"));
+                            TaskLaunch.Request.builder()
+                                    .task("work")
+                                    .projectFile(project)
+                                    .agentName(null)
+                                    .providerName(null)
+                                    .credentialType(null)
+                                    .tokenHours(8)
+                                    .upstream(null)
+                                    .noGate(false)
+                                    .dryRun(false)
+                                    .clearance("deny")
+                                    .keep(true)
+                                    .mode(TaskMode.UNATTENDED)
+                                    .prompt("work")
+                                    .minutes(1)
+                                    .repository("p")
+                                    .build());
             assertThat(launch.credentialsReady(sink, sink)).as("%s", text).isFalse();
             assertThat(text.toString())
                     .contains("credential 'forge': nobody has granted it yet")
@@ -486,24 +481,23 @@ class StartCredentialEffectsTest {
         final TaskLaunch launch =
                 new TaskLaunch(
                         context,
-                        new TaskLaunch.Request(
-                                "work",
-                                defaults.file(),
-                                null,
-                                null,
-                                null,
-                                8,
-                                null,
-                                false,
-                                false,
-                                "deny",
-                                true,
-                                TaskMode.UNATTENDED,
-                                "work",
-                                null,
-                                null,
-                                1,
-                                "shop"));
+                        TaskLaunch.Request.builder()
+                                .task("work")
+                                .projectFile(defaults.file())
+                                .agentName(null)
+                                .providerName(null)
+                                .credentialType(null)
+                                .tokenHours(8)
+                                .upstream(null)
+                                .noGate(false)
+                                .dryRun(false)
+                                .clearance("deny")
+                                .keep(true)
+                                .mode(TaskMode.UNATTENDED)
+                                .prompt("work")
+                                .minutes(1)
+                                .repository("shop")
+                                .build());
         assertThat(launch.credentialsReady(sink, sink))
                 .as("a repository-added missing credential refuses in preflight")
                 .isFalse();
@@ -646,24 +640,23 @@ class StartCredentialEffectsTest {
         final TaskLaunch launch =
                 new TaskLaunch(
                         context,
-                        new TaskLaunch.Request(
-                                "work",
-                                project,
-                                AGENT,
-                                "anthropic",
-                                null,
-                                8,
-                                null,
-                                false,
-                                false,
-                                "deny",
-                                true,
-                                TaskMode.UNATTENDED,
-                                "work",
-                                null,
-                                null,
-                                1,
-                                "p"));
+                        TaskLaunch.Request.builder()
+                                .task("work")
+                                .projectFile(project)
+                                .agentName(AGENT)
+                                .providerName("anthropic")
+                                .credentialType(null)
+                                .tokenHours(8)
+                                .upstream(null)
+                                .noGate(false)
+                                .dryRun(false)
+                                .clearance("deny")
+                                .keep(true)
+                                .mode(TaskMode.UNATTENDED)
+                                .prompt("work")
+                                .minutes(1)
+                                .repository("p")
+                                .build());
         final AgentSignInRuns runs =
                 new AgentSignInRuns(
                         new AgentSignInRuns.Machine() {

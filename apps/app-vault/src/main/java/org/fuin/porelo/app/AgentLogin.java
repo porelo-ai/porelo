@@ -457,12 +457,13 @@ public final class AgentLogin {
      * @return A project describing the login image.
      */
     static Project loginProject() {
-        return new Project(
-                "porelo-login",
-                "Throwaway image for an agent login",
-                SecurityClass.OFFLINE,
-                LOGIN_BASE_IMAGE,
-                null);
+        return Project.builder()
+                .name("porelo-login")
+                .description("Throwaway image for an agent login")
+                .securityClass(SecurityClass.OFFLINE)
+                .baseImage(LOGIN_BASE_IMAGE)
+                .imageSnippet(null)
+                .build();
     }
 
     /**

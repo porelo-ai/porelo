@@ -16,7 +16,6 @@ import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.testing.FakeCommandRunner;
-import org.fuin.porelo.wire.TaskMode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -106,24 +105,21 @@ class StartStepsTest {
                         });
         try {
             final TaskLaunch.Request request =
-                    new TaskLaunch.Request(
-                            "work",
-                            projectFile,
-                            null,
-                            null,
-                            null,
-                            8,
-                            null,
-                            true,
-                            false,
-                            "deny",
-                            true,
-                            TaskMode.SHELL,
-                            null,
-                            null,
-                            null,
-                            1,
-                            "p");
+                    TaskLaunch.Request.builder()
+                            .task("work")
+                            .projectFile(projectFile)
+                            .agentName(null)
+                            .providerName(null)
+                            .credentialType(null)
+                            .tokenHours(8)
+                            .upstream(null)
+                            .noGate(true)
+                            .dryRun(false)
+                            .clearance("deny")
+                            .keep(true)
+                            .minutes(1)
+                            .repository("p")
+                            .build();
             final int code =
                     new TaskLaunch(context, request, steps)
                             .launch(
@@ -215,24 +211,21 @@ class StartStepsTest {
                             }
                         });
         final TaskLaunch.Request request =
-                new TaskLaunch.Request(
-                        "work",
-                        projectFile,
-                        null,
-                        null,
-                        null,
-                        8,
-                        null,
-                        true,
-                        false,
-                        "deny",
-                        true,
-                        TaskMode.SHELL,
-                        null,
-                        null,
-                        null,
-                        1,
-                        "p");
+                TaskLaunch.Request.builder()
+                        .task("work")
+                        .projectFile(projectFile)
+                        .agentName(null)
+                        .providerName(null)
+                        .credentialType(null)
+                        .tokenHours(8)
+                        .upstream(null)
+                        .noGate(true)
+                        .dryRun(false)
+                        .clearance("deny")
+                        .keep(true)
+                        .minutes(1)
+                        .repository("p")
+                        .build();
         final int code =
                 new TaskLaunch(context, request, steps)
                         .launch(
@@ -301,24 +294,21 @@ class StartStepsTest {
                             StartSteps.render(out, event);
                         });
         final TaskLaunch.Request request =
-                new TaskLaunch.Request(
-                        "work",
-                        dir.resolve("absent.yml"),
-                        null,
-                        null,
-                        null,
-                        8,
-                        null,
-                        true,
-                        false,
-                        "deny",
-                        true,
-                        TaskMode.SHELL,
-                        null,
-                        null,
-                        null,
-                        1,
-                        "p");
+                TaskLaunch.Request.builder()
+                        .task("work")
+                        .projectFile(dir.resolve("absent.yml"))
+                        .agentName(null)
+                        .providerName(null)
+                        .credentialType(null)
+                        .tokenHours(8)
+                        .upstream(null)
+                        .noGate(true)
+                        .dryRun(false)
+                        .clearance("deny")
+                        .keep(true)
+                        .minutes(1)
+                        .repository("p")
+                        .build();
         new TaskLaunch(context(new TransportTestRunner()), request, steps)
                 .launch(out, new PrintWriter(new StringWriter()), running -> 0);
         assertThat(events)

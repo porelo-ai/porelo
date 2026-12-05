@@ -49,69 +49,68 @@ class CredentialChangeTest {
             final boolean running,
             final String agent,
             final Map<String, String> credentials) {
-        return new TaskInventory.Task(
-                name,
-                "uc",
-                "guarded",
-                running ? "Up 4 minutes" : "Exited",
-                running,
-                1,
-                agent,
-                "AGENT",
-                null,
-                null,
-                "2026-11-08T12:00:00Z",
-                TaskInventory.Activity.WORKING,
-                null,
-                null,
-                null,
-                0,
-                "RUNNING",
-                "",
-                null,
-                null,
-                AgentWaiting.Derived.NOTHING,
-                credentials);
+        return TaskInventory.Task.builder()
+                .name(name)
+                .project("uc")
+                .securityClass("guarded")
+                .state(running ? "Up 4 minutes" : "Exited")
+                .running(running)
+                .helpers(1)
+                .agent(agent)
+                .mode("AGENT")
+                .prompt(null)
+                .branch(null)
+                .since("2026-11-08T12:00:00Z")
+                .activity(TaskInventory.Activity.WORKING)
+                .waitingFor(null)
+                .clearance(null)
+                .label(null)
+                .waiting(0)
+                .startAction("RUNNING")
+                .startDetail("")
+                .credentials(credentials)
+                .build();
     }
 
     /** The same task, its provider named. */
     private static TaskInventory.Task withProvider(
             final TaskInventory.Task t, final String provider) {
-        return new TaskInventory.Task(
-                t.name(),
-                t.project(),
-                t.securityClass(),
-                t.state(),
-                t.running(),
-                t.helpers(),
-                t.agent(),
-                t.mode(),
-                t.prompt(),
-                t.branch(),
-                t.since(),
-                t.activity(),
-                t.waitingFor(),
-                t.clearance(),
-                t.label(),
-                t.waiting(),
-                t.startAction(),
-                t.startDetail(),
-                t.repository(),
-                t.commit(),
-                t.derived(),
-                t.credentials(),
-                t.grants(),
-                provider,
-                t.agentEnded(),
-                t.handIns(),
-                t.builds(),
-                t.parameters(),
-                t.phase(),
-                t.lastWrote(),
-                t.inboxWaiting(),
-                t.forgeBranch(),
-                t.certified(),
-                t.certifiedUntil());
+        return TaskInventory.Task.builder()
+                .name(t.name())
+                .project(t.project())
+                .securityClass(t.securityClass())
+                .state(t.state())
+                .running(t.running())
+                .helpers(t.helpers())
+                .agent(t.agent())
+                .mode(t.mode())
+                .prompt(t.prompt())
+                .branch(t.branch())
+                .since(t.since())
+                .activity(t.activity())
+                .waitingFor(t.waitingFor())
+                .clearance(t.clearance())
+                .label(t.label())
+                .waiting(t.waiting())
+                .startAction(t.startAction())
+                .startDetail(t.startDetail())
+                .repository(t.repository())
+                .commit(t.commit())
+                .derived(t.derived())
+                .credentials(t.credentials())
+                .grants(t.grants())
+                .provider(provider)
+                .agentEnded(t.agentEnded())
+                .handIns(t.handIns())
+                .builds(t.builds())
+                .parameters(t.parameters())
+                .phase(t.phase())
+                .lastWrote(t.lastWrote())
+                .inboxWaiting(t.inboxWaiting())
+                .forgeBranch(t.forgeBranch())
+                .certified(t.certified())
+                .certifiedUntil(t.certifiedUntil())
+                .build();
     }
 
     @Test

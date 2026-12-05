@@ -57,24 +57,22 @@ class TaskReservationsTest {
         final TaskLaunch launch =
                 new TaskLaunch(
                         context,
-                        new TaskLaunch.Request(
-                                "x",
-                                project,
-                                null,
-                                null,
-                                null,
-                                8,
-                                null,
-                                false,
-                                false,
-                                "deny",
-                                true,
-                                org.fuin.porelo.wire.TaskMode.AGENT,
-                                null,
-                                null,
-                                null,
-                                1,
-                                "web-app"));
+                        TaskLaunch.Request.builder()
+                                .task("x")
+                                .projectFile(project)
+                                .agentName(null)
+                                .providerName(null)
+                                .credentialType(null)
+                                .tokenHours(8)
+                                .upstream(null)
+                                .noGate(false)
+                                .dryRun(false)
+                                .clearance("deny")
+                                .keep(true)
+                                .mode(org.fuin.porelo.wire.TaskMode.AGENT)
+                                .minutes(1)
+                                .repository("web-app")
+                                .build());
         final var sink = new java.io.PrintWriter(java.io.Writer.nullWriter());
         final TaskLaunch.Existing refused = launch.startExisting(sink, sink);
         assertThat(refused).isNotNull();

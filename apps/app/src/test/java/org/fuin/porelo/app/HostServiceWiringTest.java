@@ -55,14 +55,16 @@ class HostServiceWiringTest {
                         dir.resolve("bin"));
         new TaskRunner(new FakeCommandRunner().answering(" create ", "0123456789abcdef"), paths)
                 .start(
-                        project,
-                        project.repository("backend"),
-                        "porelo-local-service",
-                        ImageLayers.none(),
-                        Map.of(),
-                        List.of("external.example"),
-                        new TaskWiring(address, 9418, null),
-                        new PrintWriter(said, true));
+                        StartSpec.builder()
+                                .project(project)
+                                .repository(project.repository("backend"))
+                                .container("porelo-local-service")
+                                .layers(ImageLayers.none())
+                                .environment(Map.of())
+                                .allowedDomains(List.of("external.example"))
+                                .wiring(new TaskWiring(address, 9418, null))
+                                .out(new PrintWriter(said, true))
+                                .build());
         return paths.tasks().containerState("porelo-local-service");
     }
 

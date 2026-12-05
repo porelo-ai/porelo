@@ -11,8 +11,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
-import org.fuin.porelo.core.project.Egress;
-import org.fuin.porelo.core.project.Limits;
 import org.fuin.porelo.core.project.Mail;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.SecurityClass;
@@ -92,21 +90,20 @@ class ReadingTaskDispatchTest {
     private Moderation allowing(final Mailbox mailbox) {
         return new Moderation(
                 mailbox.root().resolveSibling("moderation-p.json"),
-                new Project(
-                        "p",
-                        "a project whose agents may talk unwatched",
-                        SecurityClass.GUARDED,
-                        "ubuntu:24.04",
-                        null,
-                        null,
-                        Limits.defaults(),
-                        Egress.none(),
-                        Project.DEFAULT_PACKAGE_SOURCES,
-                        new Mail(
-                                peers.peers(),
-                                Map.of(),
-                                false,
-                                new Mail.Rules(null, null, Mail.ALLOW))));
+                Project.builder()
+                        .name("p")
+                        .description("a project whose agents may talk unwatched")
+                        .securityClass(SecurityClass.GUARDED)
+                        .baseImage("ubuntu:24.04")
+                        .imageSnippet(null)
+                        .packageSources(Project.DEFAULT_PACKAGE_SOURCES)
+                        .mail(
+                                new Mail(
+                                        peers.peers(),
+                                        Map.of(),
+                                        false,
+                                        new Mail.Rules(null, null, Mail.ALLOW)))
+                        .build());
     }
 
     /** The answers the host wrote into the task's feedback, apart from the filter's receipt. */

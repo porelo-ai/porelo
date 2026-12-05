@@ -10,8 +10,6 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import org.fuin.porelo.core.project.Egress;
-import org.fuin.porelo.core.project.Limits;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.SecurityClass;
 import org.fuin.porelo.core.project.TaskVariables;
@@ -29,7 +27,13 @@ class ContainerfileTest {
     @Test
     void buildThreadHintReachesSnippetsAndAgentLayersWithoutRebuildingPackages() {
         final Project project =
-                new Project("uc", "", SecurityClass.GUARDED, "ubuntu:24.04", "RUN nproc");
+                Project.builder()
+                        .name("uc")
+                        .description("")
+                        .securityClass(SecurityClass.GUARDED)
+                        .baseImage("ubuntu:24.04")
+                        .imageSnippet("RUN nproc")
+                        .build();
         final ImageLayers layers =
                 new ImageLayers(List.of("RUN echo root-tooling"), List.of("RUN echo user-tooling"))
                         .and(project.imageSnippetLines(), List.of());
@@ -56,8 +60,13 @@ class ContainerfileTest {
     void rendersTheExpectedFile() throws IOException {
 
         final Project project =
-                new Project(
-                        "uc", "Ultimate Container", SecurityClass.GUARDED, "ubuntu:24.04", null);
+                Project.builder()
+                        .name("uc")
+                        .description("Ultimate Container")
+                        .securityClass(SecurityClass.GUARDED)
+                        .baseImage("ubuntu:24.04")
+                        .imageSnippet(null)
+                        .build();
 
         // The mirror lines are MirrorListsTest's, so a changed shared list changes no golden file.
         assertThat(Containerfile.render(project).replaceAll("(?m)^ {12}'https?://.*\\n", ""))
@@ -67,7 +76,14 @@ class ContainerfileTest {
     @Test
     void theImageSetsTheFixedValuesItsRefusalPromises() {
 
-        final Project project = new Project("uc", "", SecurityClass.GUARDED, "ubuntu:24.04", null);
+        final Project project =
+                Project.builder()
+                        .name("uc")
+                        .description("")
+                        .securityClass(SecurityClass.GUARDED)
+                        .baseImage("ubuntu:24.04")
+                        .imageSnippet(null)
+                        .build();
         final List<String> environment =
                 Containerfile.render(project)
                         .lines()
@@ -87,7 +103,14 @@ class ContainerfileTest {
         // The agent owns ~/.local/bin: a 'pi' it drops there was found before the root-owned
         // wrapper in /usr/local/bin, and was what the next start ran. It stays on PATH, last, for
         // what the agent installs for its own use.
-        final Project project = new Project("uc", "", SecurityClass.GUARDED, "ubuntu:24.04", null);
+        final Project project =
+                Project.builder()
+                        .name("uc")
+                        .description("")
+                        .securityClass(SecurityClass.GUARDED)
+                        .baseImage("ubuntu:24.04")
+                        .imageSnippet(null)
+                        .build();
         final String path =
                 Containerfile.render(project)
                         .lines()
@@ -107,7 +130,13 @@ class ContainerfileTest {
         // Python, and a person cannot change 'default'.
         final String rendered =
                 Containerfile.render(
-                        new Project("default", "", SecurityClass.GUARDED, "ubuntu:24.04", null));
+                        Project.builder()
+                                .name("default")
+                                .description("")
+                                .securityClass(SecurityClass.GUARDED)
+                                .baseImage("ubuntu:24.04")
+                                .imageSnippet(null)
+                                .build());
 
         assertThat(rendered)
                 .contains("if command -v python3 >/dev/null 2>&1; then :;")
@@ -128,7 +157,13 @@ class ContainerfileTest {
         // recording stayed empty: an image whose split is not GNU's gets coreutils.
         final String rendered =
                 Containerfile.render(
-                        new Project("uc", "", SecurityClass.GUARDED, "alpine:3.20", null));
+                        Project.builder()
+                                .name("uc")
+                                .description("")
+                                .securityClass(SecurityClass.GUARDED)
+                                .baseImage("alpine:3.20")
+                                .imageSnippet(null)
+                                .build());
         final String step = rendered.substring(rendered.indexOf("if command -v curl"));
         final String tools = step.substring(0, step.indexOf("    fi"));
 
@@ -146,7 +181,13 @@ class ContainerfileTest {
 
         // A default Ubuntu mirror must not make Debian package installation fail.
         final Project project =
-                new Project("uc", "", SecurityClass.GUARDED, "python:3.13-slim", null);
+                Project.builder()
+                        .name("uc")
+                        .description("")
+                        .securityClass(SecurityClass.GUARDED)
+                        .baseImage("python:3.13-slim")
+                        .imageSnippet(null)
+                        .build();
         final Path debian = Files.writeString(directory.resolve("debian.sources"), debianSources());
         final Path ubuntu = Files.writeString(directory.resolve("ubuntu.sources"), ubuntuSources());
 
@@ -266,7 +307,14 @@ class ContainerfileTest {
 
     @Test
     void theBuildFailsOnlyWhenEveryMirrorHasFailed(@TempDir Path directory) throws Exception {
-        final Project project = new Project("uc", "", SecurityClass.GUARDED, "ubuntu:24.04", null);
+        final Project project =
+                Project.builder()
+                        .name("uc")
+                        .description("")
+                        .securityClass(SecurityClass.GUARDED)
+                        .baseImage("ubuntu:24.04")
+                        .imageSnippet(null)
+                        .build();
         Files.writeString(directory.resolve("ubuntu.sources"), ubuntuSources());
         rewriteSources(project, directory);
 
@@ -290,7 +338,14 @@ class ContainerfileTest {
         // A warning still moves on to the next mirror, but a mirror that answered with some lists
         // is not a reason to stop: the old recipe installed from them, and the install's own error
         // is the honest answer when they are not enough.
-        final Project project = new Project("uc", "", SecurityClass.GUARDED, "ubuntu:24.04", null);
+        final Project project =
+                Project.builder()
+                        .name("uc")
+                        .description("")
+                        .securityClass(SecurityClass.GUARDED)
+                        .baseImage("ubuntu:24.04")
+                        .imageSnippet(null)
+                        .build();
         final Path ubuntu = Files.writeString(directory.resolve("ubuntu.sources"), ubuntuSources());
         rewriteSources(project, directory);
         final String first = Files.readString(ubuntu);
@@ -321,7 +376,13 @@ class ContainerfileTest {
         // is the one it already has, so a failed update is not repeated against the same host.
         // Debian's other mirrors follow.
         final Project project =
-                new Project("uc", "", SecurityClass.GUARDED, "python:3.13-slim", null);
+                Project.builder()
+                        .name("uc")
+                        .description("")
+                        .securityClass(SecurityClass.GUARDED)
+                        .baseImage("python:3.13-slim")
+                        .imageSnippet(null)
+                        .build();
         Files.writeString(directory.resolve("debian.sources"), debianSources());
         rewriteSources(project, directory);
 
@@ -355,7 +416,13 @@ class ContainerfileTest {
 
         // Left behind, the security stanza would fail or stall the next mirror's attempt too.
         final Project project =
-                new Project("uc", "", SecurityClass.GUARDED, "python:3.13-slim", null);
+                Project.builder()
+                        .name("uc")
+                        .description("")
+                        .securityClass(SecurityClass.GUARDED)
+                        .baseImage("python:3.13-slim")
+                        .imageSnippet(null)
+                        .build();
         Files.writeString(directory.resolve("debian.sources"), debianSources());
 
         final Run run = runAptStep(project, directory, "http://deb.debian.org", false);
@@ -374,7 +441,13 @@ class ContainerfileTest {
         // installs against today's archive.
         final String rendered =
                 Containerfile.render(
-                        new Project("uc", "", SecurityClass.GUARDED, "ubuntu:24.04", null));
+                        Project.builder()
+                                .name("uc")
+                                .description("")
+                                .securityClass(SecurityClass.GUARDED)
+                                .baseImage("ubuntu:24.04")
+                                .imageSnippet(null)
+                                .build());
         final String mount =
                 "RUN --mount=type=cache,id=porelo-apt-ubuntu-24.04,"
                         + "target=/var/cache/apt/archives,sharing=locked set -eux; \\";
@@ -580,16 +653,14 @@ class ContainerfileTest {
     }
 
     private static Project projectWithSources(List<String> sources) {
-        return new Project(
-                "uc",
-                "",
-                SecurityClass.GUARDED,
-                "python:3.13-slim",
-                null,
-                null,
-                Limits.defaults(),
-                Egress.none(),
-                sources);
+        return Project.builder()
+                .name("uc")
+                .description("")
+                .securityClass(SecurityClass.GUARDED)
+                .baseImage("python:3.13-slim")
+                .imageSnippet(null)
+                .packageSources(sources)
+                .build();
     }
 
     private static void rewriteSources(Project project, Path directory) throws Exception {
@@ -652,16 +723,14 @@ class ContainerfileTest {
         // The point of the key: a machine behind a corporate mirror, or one where Canonical's own
         // is the only thing reachable, says so once in the project file.
         final Project project =
-                new Project(
-                        "uc",
-                        "",
-                        SecurityClass.GUARDED,
-                        "ubuntu:24.04",
-                        null,
-                        null,
-                        Limits.defaults(),
-                        Egress.none(),
-                        List.of("http://mirror.example.test/ubuntu/"));
+                Project.builder()
+                        .name("uc")
+                        .description("")
+                        .securityClass(SecurityClass.GUARDED)
+                        .baseImage("ubuntu:24.04")
+                        .imageSnippet(null)
+                        .packageSources(List.of("http://mirror.example.test/ubuntu/"))
+                        .build();
 
         // The URIs line itself, not the whole file: the comment above it names the default's hosts
         // as measurements, and a naive doesNotContain trips over its own documentation.
@@ -678,20 +747,25 @@ class ContainerfileTest {
         // Said rather than ignored. Somebody who names sources under an image that cannot use them
         // has an expectation nothing will meet, and a silent no-op reads as configured.
         final Project named =
-                new Project(
-                        "uc",
-                        "",
-                        SecurityClass.GUARDED,
-                        "fedora:41",
-                        null,
-                        null,
-                        Limits.defaults(),
-                        Egress.none(),
-                        List.of("http://mirror.example.test/f/"));
+                Project.builder()
+                        .name("uc")
+                        .description("")
+                        .securityClass(SecurityClass.GUARDED)
+                        .baseImage("fedora:41")
+                        .imageSnippet(null)
+                        .packageSources(List.of("http://mirror.example.test/f/"))
+                        .build();
         assertThat(Containerfile.render(named)).contains("elif true; then");
 
         // And a project that named nothing must still build on the same base.
-        final Project silent = new Project("uc", "", SecurityClass.GUARDED, "fedora:41", null);
+        final Project silent =
+                Project.builder()
+                        .name("uc")
+                        .description("")
+                        .securityClass(SecurityClass.GUARDED)
+                        .baseImage("fedora:41")
+                        .imageSnippet(null)
+                        .build();
         assertThat(Containerfile.render(silent)).contains("elif false; then");
     }
 
@@ -702,7 +776,14 @@ class ContainerfileTest {
         // agent cannot execute it. Root fragments must run before the switch, or they cannot
         // install packages. Getting this backwards produces an image that builds and then fails at
         // run time.
-        final Project project = new Project("uc", "", SecurityClass.GUARDED, "ubuntu:24.04", null);
+        final Project project =
+                Project.builder()
+                        .name("uc")
+                        .description("")
+                        .securityClass(SecurityClass.GUARDED)
+                        .baseImage("ubuntu:24.04")
+                        .imageSnippet(null)
+                        .build();
         final String rendered =
                 Containerfile.render(
                         project,
@@ -724,12 +805,13 @@ class ContainerfileTest {
 
         // This is how additional tooling gets into a box.
         final Project project =
-                new Project(
-                        "uc",
-                        "",
-                        SecurityClass.GUARDED,
-                        "ubuntu:24.04",
-                        "RUN apt-get update && apt-get install -y ripgrep\n");
+                Project.builder()
+                        .name("uc")
+                        .description("")
+                        .securityClass(SecurityClass.GUARDED)
+                        .baseImage("ubuntu:24.04")
+                        .imageSnippet("RUN apt-get update && apt-get install -y ripgrep\n")
+                        .build();
 
         assertThat(project.imageSnippetLines())
                 .containsExactly("RUN apt-get update && apt-get install -y ripgrep");
@@ -743,7 +825,13 @@ class ContainerfileTest {
         // the failure is a confusing "not found" inside someone else's layer.
         assertThat(
                         Containerfile.render(
-                                new Project("uc", "", SecurityClass.GUARDED, "ubuntu:24.04", null)))
+                                Project.builder()
+                                        .name("uc")
+                                        .description("")
+                                        .securityClass(SecurityClass.GUARDED)
+                                        .baseImage("ubuntu:24.04")
+                                        .imageSnippet(null)
+                                        .build()))
                 .contains("command -v curl")
                 .contains("command -v git")
                 .contains("command -v ssh")
@@ -755,14 +843,27 @@ class ContainerfileTest {
 
         assertThat(
                         Containerfile.render(
-                                new Project("uc", "", SecurityClass.GUARDED, "scratch", null)))
+                                Project.builder()
+                                        .name("uc")
+                                        .description("")
+                                        .securityClass(SecurityClass.GUARDED)
+                                        .baseImage("scratch")
+                                        .imageSnippet(null)
+                                        .build()))
                 .contains("no curl/git/ssh/tmux/setpriv and no known package manager in scratch");
     }
 
     @Test
     void carriesTheSecurityClassAsALabel() {
 
-        final Project project = new Project("uc", "", SecurityClass.OFFLINE, "ubuntu:24.04", null);
+        final Project project =
+                Project.builder()
+                        .name("uc")
+                        .description("")
+                        .securityClass(SecurityClass.OFFLINE)
+                        .baseImage("ubuntu:24.04")
+                        .imageSnippet(null)
+                        .build();
 
         assertThat(Containerfile.render(project))
                 .contains("org.fuin.porelo.security-class=\"offline\"");
@@ -781,8 +882,13 @@ class ContainerfileTest {
         // Checked before the project's own image lines run, which could create /porelo themselves:
         // what is refused is the base image, and what comes after is Porelo's.
         final Project project =
-                new Project(
-                        "uc", "Ultimate Container", SecurityClass.GUARDED, "ubuntu:24.04", null);
+                Project.builder()
+                        .name("uc")
+                        .description("Ultimate Container")
+                        .securityClass(SecurityClass.GUARDED)
+                        .baseImage("ubuntu:24.04")
+                        .imageSnippet(null)
+                        .build();
         final String rendered = Containerfile.render(project);
 
         assertThat(rendered)
@@ -802,8 +908,13 @@ class ContainerfileTest {
         // would be whatever the base image or a dotfile happened to say, and an interface would
         // have nothing true to put on the screen.
         final Project project =
-                new Project(
-                        "uc", "Ultimate Container", SecurityClass.GUARDED, "ubuntu:24.04", null);
+                Project.builder()
+                        .name("uc")
+                        .description("Ultimate Container")
+                        .securityClass(SecurityClass.GUARDED)
+                        .baseImage("ubuntu:24.04")
+                        .imageSnippet(null)
+                        .build();
 
         assertThat(Containerfile.render(project))
                 .contains("history-limit " + Containerfile.SCROLLBACK)
@@ -817,7 +928,14 @@ class ContainerfileTest {
         // tmux: Esc arrived 501 ms late, Shift+Enter and focus events not at all, and truecolour,
         // the clipboard (OSC 52), links and the title were dropped on the way out. The wheel
         // reached an agent in the alternate screen as nothing it asked for.
-        final Project project = new Project("uc", "", SecurityClass.GUARDED, "ubuntu:24.04", null);
+        final Project project =
+                Project.builder()
+                        .name("uc")
+                        .description("")
+                        .securityClass(SecurityClass.GUARDED)
+                        .baseImage("ubuntu:24.04")
+                        .imageSnippet(null)
+                        .build();
 
         assertThat(Containerfile.render(project))
                 .contains("set -sg escape-time 10")
@@ -843,7 +961,14 @@ class ContainerfileTest {
 
         // The smallest client sized the agent's screen: a person's large window showed a small
         // terminal.
-        final Project project = new Project("uc", "", SecurityClass.GUARDED, "ubuntu:24.04", null);
+        final Project project =
+                Project.builder()
+                        .name("uc")
+                        .description("")
+                        .securityClass(SecurityClass.GUARDED)
+                        .baseImage("ubuntu:24.04")
+                        .imageSnippet(null)
+                        .build();
         final String rendered = Containerfile.render(project);
 
         assertThat(rendered)
@@ -861,7 +986,13 @@ class ContainerfileTest {
         // about a session: how much it remembers, and the terminal the agent is told it has.
         final String rendered =
                 Containerfile.render(
-                        new Project("uc", "", SecurityClass.GUARDED, "ubuntu:24.04", null));
+                        Project.builder()
+                                .name("uc")
+                                .description("")
+                                .securityClass(SecurityClass.GUARDED)
+                                .baseImage("ubuntu:24.04")
+                                .imageSnippet(null)
+                                .build());
 
         final int own = rendered.indexOf("source-file -q " + Containerfile.ACCOUNT_TMUX_CONF);
         final int porelos = rendered.indexOf("source-file " + Containerfile.REQUIRED_TMUX_CONF);
@@ -880,7 +1011,13 @@ class ContainerfileTest {
         // away or names a key that does not detach.
         final String rendered =
                 Containerfile.render(
-                        new Project("uc", "", SecurityClass.GUARDED, "ubuntu:24.04", null));
+                        Project.builder()
+                                .name("uc")
+                                .description("")
+                                .securityClass(SecurityClass.GUARDED)
+                                .baseImage("ubuntu:24.04")
+                                .imageSnippet(null)
+                                .build());
         final String required =
                 rendered.substring(
                         rendered.indexOf("source-file " + Containerfile.REQUIRED_TMUX_CONF));
@@ -904,7 +1041,14 @@ class ContainerfileTest {
         //
         // LANG, not LC_ALL: LANG is what every LC_* category falls back to, so this sets a default
         // without taking away the ability to override one category.
-        final Project project = new Project("uc", "", SecurityClass.GUARDED, "ubuntu:24.04", null);
+        final Project project =
+                Project.builder()
+                        .name("uc")
+                        .description("")
+                        .securityClass(SecurityClass.GUARDED)
+                        .baseImage("ubuntu:24.04")
+                        .imageSnippet(null)
+                        .build();
 
         assertThat(Containerfile.render(project))
                 .contains("ENV LANG=C.UTF-8")
@@ -921,7 +1065,14 @@ class ContainerfileTest {
         //
         // Asserted through a property rather than a literal digest: a test that named the hash
         // would have to be edited by whoever broke it, which is the one person it has to survive.
-        final Project project = new Project("uc", "", SecurityClass.GUARDED, "ubuntu:24.04", null);
+        final Project project =
+                Project.builder()
+                        .name("uc")
+                        .description("")
+                        .securityClass(SecurityClass.GUARDED)
+                        .baseImage("ubuntu:24.04")
+                        .imageSnippet(null)
+                        .build();
         final String rendered = Containerfile.render(project);
         final String recipe =
                 rendered.lines()
@@ -935,7 +1086,13 @@ class ContainerfileTest {
         // The body is in the digest: a project whose base image and snippet are identical but whose
         // rendered recipe differs must not share a fingerprint.
         final Project other =
-                new Project("uc", "", SecurityClass.GUARDED, "ubuntu:24.04", "RUN echo different");
+                Project.builder()
+                        .name("uc")
+                        .description("")
+                        .securityClass(SecurityClass.GUARDED)
+                        .baseImage("ubuntu:24.04")
+                        .imageSnippet("RUN echo different")
+                        .build();
         assertThat(Containerfile.fingerprint(other))
                 .as("a different recipe is a different fingerprint")
                 .isNotEqualTo(Containerfile.fingerprint(project));
@@ -965,7 +1122,14 @@ class ContainerfileTest {
     @Test
     void recordingTheSettingsKeepsEveryLayerAboveItCached() {
         // Anything above the new label that moved would rebuild every image on the next start.
-        final Project project = new Project("uc", "", SecurityClass.GUARDED, "ubuntu:24.04", null);
+        final Project project =
+                Project.builder()
+                        .name("uc")
+                        .description("")
+                        .securityClass(SecurityClass.GUARDED)
+                        .baseImage("ubuntu:24.04")
+                        .imageSnippet(null)
+                        .build();
         final ImageLayers layers = new ImageLayers(List.of("RUN one"), List.of("RUN two"));
         final String without = Containerfile.render(project, layers);
 
@@ -982,7 +1146,14 @@ class ContainerfileTest {
     @Test
     void theRecordIsKeptWhenMoreLayersAreAdded() {
         // The start adds the project's lines after the agent's; a record lost there says nothing.
-        final Project project = new Project("uc", "", SecurityClass.GUARDED, "ubuntu:24.04", null);
+        final Project project =
+                Project.builder()
+                        .name("uc")
+                        .description("")
+                        .securityClass(SecurityClass.GUARDED)
+                        .baseImage("ubuntu:24.04")
+                        .imageSnippet(null)
+                        .build();
 
         final ImageLayers layers =
                 ImageLayers.none().recording(RECORDED).and(List.of("RUN one"), List.of());
@@ -994,7 +1165,14 @@ class ContainerfileTest {
     void theLabelHidesNothingFromTheBuildsOwnExpansion() {
         // podman expands $VAR in a LABEL and strips a backslash: unescaped, the record would be
         // what the build's environment made of it, and a quote would end the value.
-        final Project project = new Project("uc", "", SecurityClass.GUARDED, "ubuntu:24.04", null);
+        final Project project =
+                Project.builder()
+                        .name("uc")
+                        .description("")
+                        .securityClass(SecurityClass.GUARDED)
+                        .baseImage("ubuntu:24.04")
+                        .imageSnippet(null)
+                        .build();
 
         final String label =
                 settingsLabel(
@@ -1015,7 +1193,13 @@ class ContainerfileTest {
         // The list is written twice, here and in the steps; a person trusts the list.
         final String apt =
                 Containerfile.render(
-                                new Project("uc", "", SecurityClass.GUARDED, "ubuntu:24.04", null))
+                                Project.builder()
+                                        .name("uc")
+                                        .description("")
+                                        .securityClass(SecurityClass.GUARDED)
+                                        .baseImage("ubuntu:24.04")
+                                        .imageSnippet(null)
+                                        .build())
                         .lines()
                         .filter(line -> line.contains("apt-get install"))
                         .map(line -> line.substring(line.indexOf("--no-install-recommends")))
@@ -1030,7 +1214,14 @@ class ContainerfileTest {
     void aBuildThatRecordsNothingCoversALabelItsBaseImageCarries() {
         // A label comes through FROM (measured, podman 5.7): left alone, a base image's false claim
         // would answer as this image's record. podman reads an empty one back as empty.
-        final Project project = new Project("uc", "", SecurityClass.GUARDED, "ubuntu:24.04", null);
+        final Project project =
+                Project.builder()
+                        .name("uc")
+                        .description("")
+                        .securityClass(SecurityClass.GUARDED)
+                        .baseImage("ubuntu:24.04")
+                        .imageSnippet(null)
+                        .build();
 
         assertThat(settingsLabel(Containerfile.render(project)))
                 .isEqualTo("LABEL " + ImageSettings.LABEL + "=\"\"");
@@ -1043,7 +1234,14 @@ class ContainerfileTest {
         // Unchanged rule, restated as a test because the fingerprint now hashes a rendering and it
         // would be easy to hash the wrong one: which agent runs is chosen per task, so an image is
         // not stale because somebody picked a different agent.
-        final Project project = new Project("uc", "", SecurityClass.GUARDED, "ubuntu:24.04", null);
+        final Project project =
+                Project.builder()
+                        .name("uc")
+                        .description("")
+                        .securityClass(SecurityClass.GUARDED)
+                        .baseImage("ubuntu:24.04")
+                        .imageSnippet(null)
+                        .build();
         final String withoutLayers = Containerfile.fingerprint(project);
 
         assertThat(Containerfile.render(project, ImageLayers.none())).contains(withoutLayers);

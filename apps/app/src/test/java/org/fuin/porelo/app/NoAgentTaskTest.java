@@ -189,23 +189,22 @@ class NoAgentTaskTest {
         final TaskLaunch launch =
                 new TaskLaunch(
                         context,
-                        new TaskLaunch.Request(
-                                "t",
-                                dir.resolve("project.yml"),
-                                null,
-                                null,
-                                null,
-                                8,
-                                null,
-                                false,
-                                false,
-                                "deny",
-                                false,
-                                org.fuin.porelo.wire.TaskMode.UNATTENDED,
-                                "build",
-                                null,
-                                null,
-                                60),
+                        TaskLaunch.Request.builder()
+                                .task("t")
+                                .projectFile(dir.resolve("project.yml"))
+                                .agentName(null)
+                                .providerName(null)
+                                .credentialType(null)
+                                .tokenHours(8)
+                                .upstream(null)
+                                .noGate(false)
+                                .dryRun(false)
+                                .clearance("deny")
+                                .keep(false)
+                                .mode(org.fuin.porelo.wire.TaskMode.UNATTENDED)
+                                .prompt("build")
+                                .minutes(60)
+                                .build(),
                         new StartSteps(step -> {}),
                         new HostPerson(context),
                         null);
@@ -290,18 +289,19 @@ class NoAgentTaskTest {
     private TaskLaunch launch(PoreloContext context) {
         return new TaskLaunch(
                 context,
-                new TaskLaunch.Request(
-                        "t",
-                        dir.resolve("project.yml"),
-                        null,
-                        null,
-                        null,
-                        8,
-                        null,
-                        false,
-                        false,
-                        "deny",
-                        false),
+                TaskLaunch.Request.builder()
+                        .task("t")
+                        .projectFile(dir.resolve("project.yml"))
+                        .agentName(null)
+                        .providerName(null)
+                        .credentialType(null)
+                        .tokenHours(8)
+                        .upstream(null)
+                        .noGate(false)
+                        .dryRun(false)
+                        .clearance("deny")
+                        .keep(false)
+                        .build(),
                 new StartSteps(step -> {}),
                 new HostPerson(context),
                 null);

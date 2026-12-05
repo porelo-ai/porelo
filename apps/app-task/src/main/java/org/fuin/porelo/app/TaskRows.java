@@ -41,74 +41,74 @@ final class TaskRows {
      */
     static TaskInventory.Task read(final Map<?, ?> row) {
         final String within = text(row, "task");
-        return new TaskInventory.Task(
-                text(row, "name"),
-                absent(row, "project"),
-                absent(row, "securityClass"),
-                text(row, "state"),
-                flag(row, "running"),
-                number(row, "helpers"),
-                absent(row, "agent"),
-                absent(row, "mode"),
-                absent(row, "prompt"),
-                absent(row, "branch"),
-                text(row, "since"),
-                named(
-                        TaskInventory.Activity.class,
-                        text(row, "activity"),
-                        TaskInventory.Activity.UNKNOWN),
-                absent(row, "waitingFor"),
-                absent(row, "clearance"),
-                absent(row, "label"),
-                (int) number(row, "waiting"),
-                text(row, "startAction"),
-                text(row, "startDetail"),
-                absent(row, "repository"),
-                absent(row, "commit"),
-                new AgentWaiting.Derived(
+        return TaskInventory.Task.builder()
+                .name(text(row, "name"))
+                .project(absent(row, "project"))
+                .securityClass(absent(row, "securityClass"))
+                .state(text(row, "state"))
+                .running(flag(row, "running"))
+                .helpers(number(row, "helpers"))
+                .agent(absent(row, "agent"))
+                .mode(absent(row, "mode"))
+                .prompt(absent(row, "prompt"))
+                .branch(absent(row, "branch"))
+                .since(text(row, "since"))
+                .activity(
                         named(
-                                AgentWaiting.Screen.class,
-                                text(row, "screen"),
-                                AgentWaiting.Screen.UNSEEN),
-                        text(row, "screenWaitingFor"),
-                        flag(row, "screenUnproven"),
-                        text(row, "lastMessage"),
-                        named(
-                                AgentWaiting.Asked.class,
-                                text(row, "asked"),
-                                AgentWaiting.Asked.CANNOT_SAY),
-                        text(row, "askedFrom"),
-                        text(row, "session"),
-                        // The row carries its activity already worked out; the turn it came from
-                        // is not on the wire.
-                        AgentWaiting.Turn.CANNOT_SAY),
-                texts(row.get("credentials")),
-                nested(row.get("grants")),
-                absent(row, "provider"),
-                null,
-                HandIns.Summary.none(),
-                TaskBuilds.View.none(),
-                nested(row.get("parameters")),
-                text(row, "phase"),
-                text(row, "lastWrote"),
-                (int) number(row, "inboxWaiting"),
-                absent(row, "forgeBranch"),
-                flag(row, "certified"),
-                text(row, "certifiedUntil"),
-                text(row, "model"),
-                text(row, "modelLabel"),
-                text(row, "modelFrom"),
-                absent(row, "named"),
+                                TaskInventory.Activity.class,
+                                text(row, "activity"),
+                                TaskInventory.Activity.UNKNOWN))
+                .waitingFor(absent(row, "waitingFor"))
+                .clearance(absent(row, "clearance"))
+                .label(absent(row, "label"))
+                .waiting((int) number(row, "waiting"))
+                .startAction(text(row, "startAction"))
+                .startDetail(text(row, "startDetail"))
+                .repository(absent(row, "repository"))
+                .commit(absent(row, "commit"))
+                .derived(
+                        new AgentWaiting.Derived(
+                                named(
+                                        AgentWaiting.Screen.class,
+                                        text(row, "screen"),
+                                        AgentWaiting.Screen.UNSEEN),
+                                text(row, "screenWaitingFor"),
+                                flag(row, "screenUnproven"),
+                                text(row, "lastMessage"),
+                                named(
+                                        AgentWaiting.Asked.class,
+                                        text(row, "asked"),
+                                        AgentWaiting.Asked.CANNOT_SAY),
+                                text(row, "askedFrom"),
+                                text(row, "session"),
+                                // The row carries its activity already worked out; the turn
+                                // it came from is not on the wire.
+                                AgentWaiting.Turn.CANNOT_SAY))
+                .credentials(texts(row.get("credentials")))
+                .grants(nested(row.get("grants")))
+                .provider(absent(row, "provider"))
+                .parameters(nested(row.get("parameters")))
+                .phase(text(row, "phase"))
+                .lastWrote(text(row, "lastWrote"))
+                .inboxWaiting((int) number(row, "inboxWaiting"))
+                .forgeBranch(absent(row, "forgeBranch"))
+                .certified(flag(row, "certified"))
+                .certifiedUntil(text(row, "certifiedUntil"))
+                .model(text(row, "model"))
+                .modelLabel(text(row, "modelLabel"))
+                .modelFrom(text(row, "modelFrom"))
+                .named(absent(row, "named"))
                 // The name within its project, as the sender worked it out: a client that cut it
                 // from the container name would follow a rule that has changed before.
-                within,
-                ended(row.get("ended")),
-                null,
+                .logicalTask(within)
+                .ended(ended(row.get("ended")))
                 // Read only on its one repository or on every one, as the daemon recorded it.
-                "readOnly".equals(row.get("workspace"))
-                        || "allRepositories".equals(row.get("workspace")),
+                .readOnly(
+                        "readOnly".equals(row.get("workspace"))
+                                || "allRepositories".equals(row.get("workspace")))
                 // Absent where the start named none, and from an older daemon.
-                absent(row, "effort"));
+                .effort(absent(row, "effort"))
+                .build();
     }
 
     private static TaskInventory.@Nullable Ended ended(final @Nullable Object value) {

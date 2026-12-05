@@ -62,12 +62,13 @@ class TaskSessionPrivilegeTest {
                 Files.writeString(
                         context.resolve("Containerfile"),
                         Containerfile.render(
-                                new Project(
-                                        "privilege-test",
-                                        "",
-                                        SecurityClass.GUARDED,
-                                        "docker.io/library/ubuntu:24.04",
-                                        null)));
+                                Project.builder()
+                                        .name("privilege-test")
+                                        .description("")
+                                        .securityClass(SecurityClass.GUARDED)
+                                        .baseImage("docker.io/library/ubuntu:24.04")
+                                        .imageSnippet(null)
+                                        .build()));
         try {
             final Ran build =
                     run(

@@ -114,7 +114,16 @@ class TaskSessionTest {
                 List.of(),
                 null,
                 null,
-                ids);
+                ids,
+                List.of(),
+                null,
+                List.of(),
+                null,
+                org.fuin.porelo.agent.api.SubagentLimit.OFF,
+                null,
+                org.fuin.porelo.agent.api.Effort.NONE,
+                org.fuin.porelo.agent.api.AgentModels.NONE,
+                null);
     }
 
     @org.junit.jupiter.params.ParameterizedTest

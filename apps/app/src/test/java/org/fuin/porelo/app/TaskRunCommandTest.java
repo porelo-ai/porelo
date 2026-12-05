@@ -1056,26 +1056,21 @@ class TaskRunCommandTest {
             code =
                     new TaskLaunch(
                                     context,
-                                    new TaskLaunch.Request(
-                                            "first",
-                                            projectFile,
-                                            "preview",
-                                            null,
-                                            null,
-                                            8,
-                                            null,
-                                            false,
-                                            false,
-                                            "deny",
-                                            false,
-                                            org.fuin.porelo.wire.TaskMode.SHELL,
-                                            null,
-                                            null,
-                                            null,
-                                            60,
-                                            "uc",
-                                            java.util.Map.of(),
-                                            java.util.Map.of()),
+                                    TaskLaunch.Request.builder()
+                                            .task("first")
+                                            .projectFile(projectFile)
+                                            .agentName("preview")
+                                            .providerName(null)
+                                            .credentialType(null)
+                                            .tokenHours(8)
+                                            .upstream(null)
+                                            .noGate(false)
+                                            .dryRun(false)
+                                            .clearance("deny")
+                                            .keep(false)
+                                            .minutes(60)
+                                            .repository("uc")
+                                            .build(),
                                     new StartSteps(step -> {}, new PrintWriter(err)),
                                     new HostPerson(context, helper),
                                     null)
@@ -1765,24 +1760,21 @@ class TaskRunCommandTest {
             final int code =
                     new TaskLaunch(
                                     context,
-                                    new TaskLaunch.Request(
-                                            "shell",
-                                            projectFile,
-                                            null,
-                                            null,
-                                            null,
-                                            8,
-                                            null,
-                                            noGate,
-                                            false,
-                                            "deny",
-                                            true,
-                                            org.fuin.porelo.wire.TaskMode.SHELL,
-                                            null,
-                                            null,
-                                            null,
-                                            60,
-                                            "uc"),
+                                    TaskLaunch.Request.builder()
+                                            .task("shell")
+                                            .projectFile(projectFile)
+                                            .agentName(null)
+                                            .providerName(null)
+                                            .credentialType(null)
+                                            .tokenHours(8)
+                                            .upstream(null)
+                                            .noGate(noGate)
+                                            .dryRun(false)
+                                            .clearance("deny")
+                                            .keep(true)
+                                            .minutes(60)
+                                            .repository("uc")
+                                            .build(),
                                     new StartSteps(step -> {}),
                                     new HostPerson(context, hostHelper),
                                     socket,
@@ -3474,28 +3466,23 @@ class TaskRunCommandTest {
     private static TaskLaunch rerunLaunch(PoreloContext context, Path dir) {
         return new TaskLaunch(
                 context,
-                new TaskLaunch.Request(
-                        "shell",
-                        dir.resolve("project.yml"),
-                        null,
-                        null,
-                        null,
-                        8,
-                        null,
-                        true,
-                        false,
-                        "deny",
-                        true,
-                        org.fuin.porelo.wire.TaskMode.UNATTENDED,
-                        "go on",
-                        null,
-                        null,
-                        1,
-                        "uc",
-                        java.util.Map.of(),
-                        java.util.Map.of(),
-                        null,
-                        null));
+                TaskLaunch.Request.builder()
+                        .task("shell")
+                        .projectFile(dir.resolve("project.yml"))
+                        .agentName(null)
+                        .providerName(null)
+                        .credentialType(null)
+                        .tokenHours(8)
+                        .upstream(null)
+                        .noGate(true)
+                        .dryRun(false)
+                        .clearance("deny")
+                        .keep(true)
+                        .mode(org.fuin.porelo.wire.TaskMode.UNATTENDED)
+                        .prompt("go on")
+                        .minutes(1)
+                        .repository("uc")
+                        .build());
     }
 
     /**
@@ -4088,28 +4075,23 @@ class TaskRunCommandTest {
 
         new TaskLaunch(
                         context,
-                        new TaskLaunch.Request(
-                                "t",
-                                dir.resolve("project.yml"),
-                                null,
-                                null,
-                                null,
-                                8,
-                                null,
-                                false,
-                                false,
-                                "prompt",
-                                true,
-                                org.fuin.porelo.wire.TaskMode.AGENT,
-                                "work",
-                                null,
-                                null,
-                                60,
-                                "uc",
-                                java.util.Map.of(),
-                                java.util.Map.of(),
-                                null,
-                                null),
+                        TaskLaunch.Request.builder()
+                                .task("t")
+                                .projectFile(dir.resolve("project.yml"))
+                                .agentName(null)
+                                .providerName(null)
+                                .credentialType(null)
+                                .tokenHours(8)
+                                .upstream(null)
+                                .noGate(false)
+                                .dryRun(false)
+                                .clearance("prompt")
+                                .keep(true)
+                                .mode(org.fuin.porelo.wire.TaskMode.AGENT)
+                                .prompt("work")
+                                .minutes(60)
+                                .repository("uc")
+                                .build(),
                         new StartSteps(step -> {}, said))
                 .offering(new Offer(question -> "1", false, false, said))
                 .launch(new PrintWriter(out, true), said, running -> 0);
@@ -4675,30 +4657,21 @@ class TaskRunCommandTest {
         final int code =
                 new TaskLaunch(
                                 context,
-                                new TaskLaunch.Request(
-                                        "shell",
-                                        dir.resolve("project.yml"),
-                                        "preview",
-                                        null,
-                                        null,
-                                        8,
-                                        null,
-                                        true,
-                                        false,
-                                        "prompt",
-                                        true,
-                                        org.fuin.porelo.wire.TaskMode.SHELL,
-                                        null,
-                                        null,
-                                        null,
-                                        60,
-                                        null,
-                                        java.util.Map.of(),
-                                        java.util.Map.of(),
-                                        null,
-                                        null,
-                                        null,
-                                        "porelo-uc-lead"),
+                                TaskLaunch.Request.builder()
+                                        .task("shell")
+                                        .projectFile(dir.resolve("project.yml"))
+                                        .agentName("preview")
+                                        .providerName(null)
+                                        .credentialType(null)
+                                        .tokenHours(8)
+                                        .upstream(null)
+                                        .noGate(true)
+                                        .dryRun(false)
+                                        .clearance("prompt")
+                                        .keep(true)
+                                        .minutes(60)
+                                        .parent("porelo-uc-lead")
+                                        .build(),
                                 new StartSteps(step -> {}, said))
                         .launch(new PrintWriter(out, true), said, running -> 0);
 
@@ -5446,26 +5419,21 @@ class TaskRunCommandTest {
         try {
             return new TaskLaunch(
                             context,
-                            new TaskLaunch.Request(
-                                    "shell",
-                                    dir.resolve("project.yml"),
-                                    "preview",
-                                    null,
-                                    null,
-                                    8,
-                                    null,
-                                    false,
-                                    false,
-                                    "deny",
-                                    false,
-                                    org.fuin.porelo.wire.TaskMode.SHELL,
-                                    null,
-                                    null,
-                                    null,
-                                    60,
-                                    "uc",
-                                    java.util.Map.of(),
-                                    java.util.Map.of()))
+                            TaskLaunch.Request.builder()
+                                    .task("shell")
+                                    .projectFile(dir.resolve("project.yml"))
+                                    .agentName("preview")
+                                    .providerName(null)
+                                    .credentialType(null)
+                                    .tokenHours(8)
+                                    .upstream(null)
+                                    .noGate(false)
+                                    .dryRun(false)
+                                    .clearance("deny")
+                                    .keep(false)
+                                    .minutes(60)
+                                    .repository("uc")
+                                    .build())
                     .at(
                             new StartParts(
                                     TaskParts.Asked.nothing(),
@@ -5578,26 +5546,22 @@ class TaskRunCommandTest {
         try {
             return new TaskLaunch(
                             context,
-                            new TaskLaunch.Request(
-                                    "shell",
-                                    dir.resolve("project.yml"),
-                                    "preview",
-                                    null,
-                                    null,
-                                    8,
-                                    upstream,
-                                    noGate,
-                                    false,
-                                    "deny",
-                                    false,
-                                    mode,
-                                    null,
-                                    null,
-                                    null,
-                                    60,
-                                    "uc",
-                                    java.util.Map.of(),
-                                    java.util.Map.of()))
+                            TaskLaunch.Request.builder()
+                                    .task("shell")
+                                    .projectFile(dir.resolve("project.yml"))
+                                    .agentName("preview")
+                                    .providerName(null)
+                                    .credentialType(null)
+                                    .tokenHours(8)
+                                    .upstream(upstream)
+                                    .noGate(noGate)
+                                    .dryRun(false)
+                                    .clearance("deny")
+                                    .keep(false)
+                                    .mode(mode)
+                                    .minutes(60)
+                                    .repository("uc")
+                                    .build())
                     .launch(new PrintWriter(out, true), new PrintWriter(err, true), after);
         } finally {
             System.setProperty(PoreloBinary.NAMED, ownPorelo);
@@ -7008,24 +6972,22 @@ class TaskRunCommandTest {
             final TaskLaunch losing =
                     new TaskLaunch(
                             context,
-                            new TaskLaunch.Request(
-                                    "shell",
-                                    projectFile,
-                                    "preview",
-                                    null,
-                                    null,
-                                    8,
-                                    null,
-                                    true,
-                                    false,
-                                    "deny",
-                                    false,
-                                    org.fuin.porelo.wire.TaskMode.AGENT,
-                                    null,
-                                    null,
-                                    null,
-                                    60,
-                                    "uc"));
+                            TaskLaunch.Request.builder()
+                                    .task("shell")
+                                    .projectFile(projectFile)
+                                    .agentName("preview")
+                                    .providerName(null)
+                                    .credentialType(null)
+                                    .tokenHours(8)
+                                    .upstream(null)
+                                    .noGate(true)
+                                    .dryRun(false)
+                                    .clearance("deny")
+                                    .keep(false)
+                                    .mode(org.fuin.porelo.wire.TaskMode.AGENT)
+                                    .minutes(60)
+                                    .repository("uc")
+                                    .build());
             assertThat(losing.startExisting(new PrintWriter(out, true), new PrintWriter(err, true)))
                     .as("nothing to bring back yet: %s", err)
                     .isNull();
@@ -7286,24 +7248,21 @@ class TaskRunCommandTest {
                     () ->
                             new TaskLaunch(
                                     context,
-                                    new TaskLaunch.Request(
-                                            "shell",
-                                            projectFile,
-                                            null,
-                                            null,
-                                            null,
-                                            8,
-                                            null,
-                                            false,
-                                            false,
-                                            "deny",
-                                            false,
-                                            org.fuin.porelo.wire.TaskMode.SHELL,
-                                            null,
-                                            null,
-                                            null,
-                                            60,
-                                            "uc"),
+                                    TaskLaunch.Request.builder()
+                                            .task("shell")
+                                            .projectFile(projectFile)
+                                            .agentName(null)
+                                            .providerName(null)
+                                            .credentialType(null)
+                                            .tokenHours(8)
+                                            .upstream(null)
+                                            .noGate(false)
+                                            .dryRun(false)
+                                            .clearance("deny")
+                                            .keep(false)
+                                            .minutes(60)
+                                            .repository("uc")
+                                            .build(),
                                     new StartSteps(step -> {}),
                                     new HostPerson(context, hostHelper),
                                     socket,
@@ -7617,24 +7576,21 @@ class TaskRunCommandTest {
         projectFile(dir, MINIMAL);
         return new TaskLaunch(
                         context,
-                        new TaskLaunch.Request(
-                                "shell",
-                                dir.resolve("project.yml"),
-                                null,
-                                null,
-                                null,
-                                8,
-                                null,
-                                false,
-                                false,
-                                "deny",
-                                false,
-                                org.fuin.porelo.wire.TaskMode.AGENT,
-                                null,
-                                null,
-                                null,
-                                60,
-                                null))
+                        TaskLaunch.Request.builder()
+                                .task("shell")
+                                .projectFile(dir.resolve("project.yml"))
+                                .agentName(null)
+                                .providerName(null)
+                                .credentialType(null)
+                                .tokenHours(8)
+                                .upstream(null)
+                                .noGate(false)
+                                .dryRun(false)
+                                .clearance("deny")
+                                .keep(false)
+                                .mode(org.fuin.porelo.wire.TaskMode.AGENT)
+                                .minutes(60)
+                                .build())
                 .startingRuns(starts)
                 .startExisting(new PrintWriter(out, true), new PrintWriter(err, true));
     }
@@ -8080,28 +8036,23 @@ class TaskRunCommandTest {
             code =
                     new TaskLaunch(
                                     context,
-                                    new TaskLaunch.Request(
-                                            "shell",
-                                            dir.resolve("project.yml"),
-                                            null,
-                                            null,
-                                            null,
-                                            8,
-                                            null,
-                                            true,
-                                            false,
-                                            "deny",
-                                            true,
-                                            org.fuin.porelo.wire.TaskMode.UNATTENDED,
-                                            "go on",
-                                            null,
-                                            null,
-                                            1,
-                                            "uc",
-                                            java.util.Map.of(),
-                                            java.util.Map.of(),
-                                            null,
-                                            null))
+                                    TaskLaunch.Request.builder()
+                                            .task("shell")
+                                            .projectFile(dir.resolve("project.yml"))
+                                            .agentName(null)
+                                            .providerName(null)
+                                            .credentialType(null)
+                                            .tokenHours(8)
+                                            .upstream(null)
+                                            .noGate(true)
+                                            .dryRun(false)
+                                            .clearance("deny")
+                                            .keep(true)
+                                            .mode(org.fuin.porelo.wire.TaskMode.UNATTENDED)
+                                            .prompt("go on")
+                                            .minutes(1)
+                                            .repository("uc")
+                                            .build())
                             .runAgentInExisting(
                                     "porelo-uc-shell",
                                     null,
@@ -8385,28 +8336,23 @@ class TaskRunCommandTest {
             code =
                     new TaskLaunch(
                                     context,
-                                    new TaskLaunch.Request(
-                                            "shell",
-                                            dir.resolve("project.yml"),
-                                            null,
-                                            null,
-                                            null,
-                                            8,
-                                            null,
-                                            true,
-                                            false,
-                                            "deny",
-                                            true,
-                                            org.fuin.porelo.wire.TaskMode.UNATTENDED,
-                                            "go on",
-                                            null,
-                                            null,
-                                            1,
-                                            "uc",
-                                            java.util.Map.of(),
-                                            java.util.Map.of(),
-                                            null,
-                                            null))
+                                    TaskLaunch.Request.builder()
+                                            .task("shell")
+                                            .projectFile(dir.resolve("project.yml"))
+                                            .agentName(null)
+                                            .providerName(null)
+                                            .credentialType(null)
+                                            .tokenHours(8)
+                                            .upstream(null)
+                                            .noGate(true)
+                                            .dryRun(false)
+                                            .clearance("deny")
+                                            .keep(true)
+                                            .mode(org.fuin.porelo.wire.TaskMode.UNATTENDED)
+                                            .prompt("go on")
+                                            .minutes(1)
+                                            .repository("uc")
+                                            .build())
                             .runAgentInExisting(
                                     "porelo-uc-shell",
                                     null,
@@ -8443,28 +8389,23 @@ class TaskRunCommandTest {
         try {
             new TaskLaunch(
                             context,
-                            new TaskLaunch.Request(
-                                    "shell",
-                                    dir.resolve("project.yml"),
-                                    null,
-                                    null,
-                                    null,
-                                    8,
-                                    null,
-                                    true,
-                                    false,
-                                    "deny",
-                                    true,
-                                    org.fuin.porelo.wire.TaskMode.UNATTENDED,
-                                    "go on",
-                                    null,
-                                    null,
-                                    1,
-                                    "uc",
-                                    java.util.Map.of(),
-                                    java.util.Map.of(),
-                                    null,
-                                    null),
+                            TaskLaunch.Request.builder()
+                                    .task("shell")
+                                    .projectFile(dir.resolve("project.yml"))
+                                    .agentName(null)
+                                    .providerName(null)
+                                    .credentialType(null)
+                                    .tokenHours(8)
+                                    .upstream(null)
+                                    .noGate(true)
+                                    .dryRun(false)
+                                    .clearance("deny")
+                                    .keep(true)
+                                    .mode(org.fuin.porelo.wire.TaskMode.UNATTENDED)
+                                    .prompt("go on")
+                                    .minutes(1)
+                                    .repository("uc")
+                                    .build(),
                             new StartSteps(steps::add, new PrintWriter(err)))
                     .runAgentInExisting(
                             "porelo-uc-shell", null, new PrintWriter(out), new PrintWriter(err));
@@ -8534,28 +8475,23 @@ class TaskRunCommandTest {
     private static TaskLaunch unattended(final PoreloContext context, final Path dir) {
         return new TaskLaunch(
                 context,
-                new TaskLaunch.Request(
-                        "shell",
-                        dir.resolve("project.yml"),
-                        null,
-                        null,
-                        null,
-                        8,
-                        null,
-                        true,
-                        false,
-                        "deny",
-                        true,
-                        org.fuin.porelo.wire.TaskMode.UNATTENDED,
-                        "go on",
-                        null,
-                        null,
-                        1,
-                        "uc",
-                        java.util.Map.of(),
-                        java.util.Map.of(),
-                        null,
-                        null));
+                TaskLaunch.Request.builder()
+                        .task("shell")
+                        .projectFile(dir.resolve("project.yml"))
+                        .agentName(null)
+                        .providerName(null)
+                        .credentialType(null)
+                        .tokenHours(8)
+                        .upstream(null)
+                        .noGate(true)
+                        .dryRun(false)
+                        .clearance("deny")
+                        .keep(true)
+                        .mode(org.fuin.porelo.wire.TaskMode.UNATTENDED)
+                        .prompt("go on")
+                        .minutes(1)
+                        .repository("uc")
+                        .build());
     }
 
     /** The minimal project, naming the model its preview provider's tasks run on. */
@@ -8947,22 +8883,15 @@ class TaskRunCommandTest {
     private StartCheck.Result canStart(PoreloContext context, Path dir, String effort) {
         return StartCheck.check(
                 context,
-                dir.resolve("project.yml"),
-                "shell",
-                "preview",
-                null,
-                null,
-                "uc",
-                true,
-                java.util.Map.of(),
-                java.util.Map.of(),
-                null,
-                null,
-                false,
-                null,
-                false,
-                java.util.Map.of(),
-                effort);
+                StartCheckRequest.builder()
+                        .projectFile(dir.resolve("project.yml"))
+                        .taskName("shell")
+                        .agentName("preview")
+                        .providerName(null)
+                        .credentialType(null)
+                        .repository("uc")
+                        .effort(effort)
+                        .build());
     }
 
     /** The preview agent, updated to take only a low effort, and its attended task started high. */
@@ -9051,23 +8980,21 @@ class TaskRunCommandTest {
         final int code =
                 new TaskLaunch(
                                 context,
-                                new TaskLaunch.Request(
-                                        "shell",
-                                        Path.of(projectFile(dir, MINIMAL)),
-                                        null,
-                                        null,
-                                        null,
-                                        8,
-                                        null,
-                                        true,
-                                        false,
-                                        "deny",
-                                        true,
-                                        org.fuin.porelo.wire.TaskMode.UNATTENDED,
-                                        "do the work",
-                                        null,
-                                        null,
-                                        TaskLaunch.DEFAULT_MINUTES))
+                                TaskLaunch.Request.builder()
+                                        .task("shell")
+                                        .projectFile(Path.of(projectFile(dir, MINIMAL)))
+                                        .agentName(null)
+                                        .providerName(null)
+                                        .credentialType(null)
+                                        .tokenHours(8)
+                                        .upstream(null)
+                                        .noGate(true)
+                                        .dryRun(false)
+                                        .clearance("deny")
+                                        .keep(true)
+                                        .mode(org.fuin.porelo.wire.TaskMode.UNATTENDED)
+                                        .prompt("do the work")
+                                        .build())
                         .runAgentInExisting(
                                 "porelo-uc-shell",
                                 null,
@@ -9188,30 +9115,21 @@ class TaskRunCommandTest {
         final PrintWriter said = new PrintWriter(err, true);
         return new TaskLaunch(
                         context,
-                        new TaskLaunch.Request(
-                                "shell",
-                                dir.resolve("project.yml"),
-                                "preview",
-                                null,
-                                null,
-                                8,
-                                null,
-                                true,
-                                false,
-                                "prompt",
-                                true,
-                                org.fuin.porelo.wire.TaskMode.SHELL,
-                                null,
-                                null,
-                                null,
-                                60,
-                                null,
-                                java.util.Map.of(),
-                                java.util.Map.of(),
-                                null,
-                                null,
-                                null,
-                                "porelo-uc-lead"),
+                        TaskLaunch.Request.builder()
+                                .task("shell")
+                                .projectFile(dir.resolve("project.yml"))
+                                .agentName("preview")
+                                .providerName(null)
+                                .credentialType(null)
+                                .tokenHours(8)
+                                .upstream(null)
+                                .noGate(true)
+                                .dryRun(false)
+                                .clearance("prompt")
+                                .keep(true)
+                                .minutes(60)
+                                .parent("porelo-uc-lead")
+                                .build(),
                         new StartSteps(step -> {}, said))
                 .launch(new PrintWriter(out, true), said, running -> 0);
     }
@@ -9251,16 +9169,14 @@ class TaskRunCommandTest {
     private StartCheck.Result canStart(PoreloContext context, Path dir) {
         return StartCheck.check(
                 context,
-                dir.resolve("project.yml"),
-                "shell",
-                "preview",
-                null,
-                null,
-                "uc",
-                true,
-                java.util.Map.of(),
-                java.util.Map.of(),
-                null);
+                StartCheckRequest.builder()
+                        .projectFile(dir.resolve("project.yml"))
+                        .taskName("shell")
+                        .agentName("preview")
+                        .providerName(null)
+                        .credentialType(null)
+                        .repository("uc")
+                        .build());
     }
 
     @Test
@@ -9283,7 +9199,14 @@ class TaskRunCommandTest {
         final String project = projectFile(dir, MINIMAL);
 
         final StartCheck.Result checked =
-                StartCheck.check(context, dir.resolve("project.yml"), "preview", "elsewhere", null);
+                StartCheck.check(
+                        context,
+                        StartCheckRequest.builder()
+                                .projectFile(dir.resolve("project.yml"))
+                                .agentName("preview")
+                                .providerName("elsewhere")
+                                .credentialType(null)
+                                .build());
 
         assertThat(checked.outcome())
                 .as("CanStart preserves the provider's specific refusal")
@@ -9416,28 +9339,23 @@ class TaskRunCommandTest {
             code =
                     new TaskLaunch(
                                     context,
-                                    new TaskLaunch.Request(
-                                            "shell",
-                                            dir.resolve("project.yml"),
-                                            null,
-                                            null,
-                                            null,
-                                            8,
-                                            null,
-                                            true,
-                                            false,
-                                            "deny",
-                                            true,
-                                            org.fuin.porelo.wire.TaskMode.UNATTENDED,
-                                            "go on",
-                                            null,
-                                            null,
-                                            1,
-                                            "uc",
-                                            java.util.Map.of(),
-                                            java.util.Map.of(),
-                                            null,
-                                            null))
+                                    TaskLaunch.Request.builder()
+                                            .task("shell")
+                                            .projectFile(dir.resolve("project.yml"))
+                                            .agentName(null)
+                                            .providerName(null)
+                                            .credentialType(null)
+                                            .tokenHours(8)
+                                            .upstream(null)
+                                            .noGate(true)
+                                            .dryRun(false)
+                                            .clearance("deny")
+                                            .keep(true)
+                                            .mode(org.fuin.porelo.wire.TaskMode.UNATTENDED)
+                                            .prompt("go on")
+                                            .minutes(1)
+                                            .repository("uc")
+                                            .build())
                             .runAgentInExisting(
                                     "porelo-uc-shell",
                                     null,
@@ -9656,16 +9574,14 @@ class TaskRunCommandTest {
         final StartCheck.Result checked =
                 StartCheck.check(
                         context,
-                        dir.resolve("project.yml"),
-                        "shell",
-                        "preview",
-                        null,
-                        null,
-                        "backend",
-                        true,
-                        java.util.Map.of(),
-                        java.util.Map.of(),
-                        null);
+                        StartCheckRequest.builder()
+                                .projectFile(dir.resolve("project.yml"))
+                                .taskName("shell")
+                                .agentName("preview")
+                                .providerName(null)
+                                .credentialType(null)
+                                .repository("backend")
+                                .build());
         final int started =
                 execute(
                         context,
@@ -9705,16 +9621,14 @@ class TaskRunCommandTest {
         final StartCheck.Result checked =
                 StartCheck.check(
                         context,
-                        dir.resolve("project.yml"),
-                        "shell",
-                        "preview",
-                        null,
-                        null,
-                        "uc",
-                        true,
-                        java.util.Map.of(),
-                        java.util.Map.of(),
-                        null);
+                        StartCheckRequest.builder()
+                                .projectFile(dir.resolve("project.yml"))
+                                .taskName("shell")
+                                .agentName("preview")
+                                .providerName(null)
+                                .credentialType(null)
+                                .repository("uc")
+                                .build());
         final int started =
                 execute(
                         context,
@@ -9756,16 +9670,15 @@ class TaskRunCommandTest {
         final StartCheck.Result checked =
                 StartCheck.check(
                         context,
-                        dir.resolve("project.yml"),
-                        "shell",
-                        "preview",
-                        null,
-                        null,
-                        named,
-                        false,
-                        java.util.Map.of(),
-                        java.util.Map.of(),
-                        null);
+                        StartCheckRequest.builder()
+                                .projectFile(dir.resolve("project.yml"))
+                                .taskName("shell")
+                                .agentName("preview")
+                                .providerName(null)
+                                .credentialType(null)
+                                .repository(named)
+                                .needsRepository(false)
+                                .build());
         final int started =
                 execute(
                         context,
@@ -9799,16 +9712,14 @@ class TaskRunCommandTest {
         final StartCheck.Result checked =
                 StartCheck.check(
                         context,
-                        dir.resolve("project.yml"),
-                        "shell",
-                        null,
-                        null,
-                        null,
-                        "nosuch",
-                        true,
-                        java.util.Map.of(),
-                        java.util.Map.of(),
-                        null);
+                        StartCheckRequest.builder()
+                                .projectFile(dir.resolve("project.yml"))
+                                .taskName("shell")
+                                .agentName(null)
+                                .providerName(null)
+                                .credentialType(null)
+                                .repository("nosuch")
+                                .build());
         final int started =
                 execute(
                         context,
@@ -9851,16 +9762,15 @@ class TaskRunCommandTest {
         final StartCheck.Result checked =
                 StartCheck.check(
                         context,
-                        dir.resolve("project.yml"),
-                        "shell",
-                        null,
-                        null,
-                        null,
-                        "backend",
-                        false,
-                        java.util.Map.of(),
-                        java.util.Map.of(),
-                        null);
+                        StartCheckRequest.builder()
+                                .projectFile(dir.resolve("project.yml"))
+                                .taskName("shell")
+                                .agentName(null)
+                                .providerName(null)
+                                .credentialType(null)
+                                .repository("backend")
+                                .needsRepository(false)
+                                .build());
         final int started =
                 execute(
                         context,
@@ -10392,28 +10302,21 @@ class TaskRunCommandTest {
         final int code =
                 new TaskLaunch(
                                 context,
-                                new TaskLaunch.Request(
-                                        "shell",
-                                        projectFile,
-                                        null,
-                                        null,
-                                        null,
-                                        8,
-                                        null,
-                                        true,
-                                        false,
-                                        "deny",
-                                        true,
-                                        org.fuin.porelo.wire.TaskMode.SHELL,
-                                        null,
-                                        null,
-                                        null,
-                                        60,
-                                        "uc",
-                                        java.util.Map.of(),
-                                        java.util.Map.of(),
-                                        null,
-                                        null),
+                                TaskLaunch.Request.builder()
+                                        .task("shell")
+                                        .projectFile(projectFile)
+                                        .agentName(null)
+                                        .providerName(null)
+                                        .credentialType(null)
+                                        .tokenHours(8)
+                                        .upstream(null)
+                                        .noGate(true)
+                                        .dryRun(false)
+                                        .clearance("deny")
+                                        .keep(true)
+                                        .minutes(60)
+                                        .repository("uc")
+                                        .build(),
                                 new StartSteps(step -> {}, said))
                         .offering(
                                 new Offer(
@@ -10466,28 +10369,21 @@ class TaskRunCommandTest {
         final int code =
                 new TaskLaunch(
                                 context,
-                                new TaskLaunch.Request(
-                                        "shell",
-                                        projectFile,
-                                        null,
-                                        null,
-                                        null,
-                                        8,
-                                        null,
-                                        false,
-                                        false,
-                                        "deny",
-                                        true,
-                                        org.fuin.porelo.wire.TaskMode.SHELL,
-                                        null,
-                                        null,
-                                        null,
-                                        60,
-                                        "uc",
-                                        java.util.Map.of(),
-                                        java.util.Map.of(),
-                                        null,
-                                        null),
+                                TaskLaunch.Request.builder()
+                                        .task("shell")
+                                        .projectFile(projectFile)
+                                        .agentName(null)
+                                        .providerName(null)
+                                        .credentialType(null)
+                                        .tokenHours(8)
+                                        .upstream(null)
+                                        .noGate(false)
+                                        .dryRun(false)
+                                        .clearance("deny")
+                                        .keep(true)
+                                        .minutes(60)
+                                        .repository("uc")
+                                        .build(),
                                 new StartSteps(step -> {}, said))
                         .offering(
                                 new Offer(
@@ -10688,25 +10584,21 @@ class TaskRunCommandTest {
         final var launch =
                 new TaskLaunch(
                         context,
-                        new TaskLaunch.Request(
-                                "shell",
-                                projectFile,
-                                null,
-                                null,
-                                null,
-                                8,
-                                null,
-                                false,
-                                false,
-                                "deny",
-                                true,
-                                org.fuin.porelo.wire.TaskMode.SHELL,
-                                null,
-                                null,
-                                null,
-                                60,
-                                "uc",
-                                java.util.Map.of()));
+                        TaskLaunch.Request.builder()
+                                .task("shell")
+                                .projectFile(projectFile)
+                                .agentName(null)
+                                .providerName(null)
+                                .credentialType(null)
+                                .tokenHours(8)
+                                .upstream(null)
+                                .noGate(false)
+                                .dryRun(false)
+                                .clearance("deny")
+                                .keep(true)
+                                .minutes(60)
+                                .repository("uc")
+                                .build());
         final var moved =
                 TaskLaunch.class.getDeclaredMethod(
                         "settingsMovedOn",
@@ -10828,25 +10720,20 @@ class TaskRunCommandTest {
         final var launch =
                 new TaskLaunch(
                         context,
-                        new TaskLaunch.Request(
-                                "shell",
-                                dir.resolve("project.yml"),
-                                null,
-                                null,
-                                null,
-                                8,
-                                null,
-                                false,
-                                false,
-                                "deny",
-                                true,
-                                org.fuin.porelo.wire.TaskMode.SHELL,
-                                null,
-                                null,
-                                null,
-                                60,
-                                null,
-                                java.util.Map.of()));
+                        TaskLaunch.Request.builder()
+                                .task("shell")
+                                .projectFile(dir.resolve("project.yml"))
+                                .agentName(null)
+                                .providerName(null)
+                                .credentialType(null)
+                                .tokenHours(8)
+                                .upstream(null)
+                                .noGate(false)
+                                .dryRun(false)
+                                .clearance("deny")
+                                .keep(true)
+                                .minutes(60)
+                                .build());
         final var result =
                 launch.startExisting(new PrintWriter(out, true), new PrintWriter(err, true));
         assertThat(result).as("the saved task was found").isNotNull();
@@ -12650,18 +12537,14 @@ class TaskRunCommandTest {
         final StartCheck.Result asked =
                 StartCheck.check(
                         context,
-                        projectFile,
-                        "all",
-                        "preview",
-                        null,
-                        null,
-                        null,
-                        true,
-                        java.util.Map.of(),
-                        java.util.Map.of(),
-                        null,
-                        null,
-                        true);
+                        StartCheckRequest.builder()
+                                .projectFile(projectFile)
+                                .taskName("all")
+                                .agentName("preview")
+                                .providerName(null)
+                                .credentialType(null)
+                                .allRepositories(true)
+                                .build());
 
         assertThat(asked.outcome())
                 .as("CanStart refuses it as Start does: %s", asked.detail())
@@ -13644,25 +13527,21 @@ class TaskRunCommandTest {
         // credentials were dropped on the way: the task started without them, and a destination
         // nobody declared was never refused.
         final TaskLaunch.Request asked =
-                new TaskLaunch.Request(
-                        "porelo-uc-t",
-                        Path.of("project.yml"),
-                        null,
-                        null,
-                        null,
-                        8,
-                        null,
-                        false,
-                        false,
-                        "prompt",
-                        true,
-                        org.fuin.porelo.wire.TaskMode.SHELL,
-                        null,
-                        null,
-                        null,
-                        TaskLaunch.DEFAULT_MINUTES,
-                        "app",
-                        java.util.Map.of("search", "brave-search"));
+                TaskLaunch.Request.builder()
+                        .task("porelo-uc-t")
+                        .projectFile(Path.of("project.yml"))
+                        .agentName(null)
+                        .providerName(null)
+                        .credentialType(null)
+                        .tokenHours(8)
+                        .upstream(null)
+                        .noGate(false)
+                        .dryRun(false)
+                        .clearance("prompt")
+                        .keep(true)
+                        .repository("app")
+                        .credentials(java.util.Map.of("search", "brave-search"))
+                        .build();
 
         assertThat(asked.withTask("t").credentials())
                 .containsExactly(java.util.Map.entry("search", "brave-search"));

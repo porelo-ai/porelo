@@ -27,15 +27,19 @@ class EgressReportTest {
             new EgressSetDirectory(List.of(Path.of("..", "..", "egress")));
 
     private static Project project(SecurityClass securityClass, Egress egress) {
-        return new Project(
-                "demo",
-                "",
-                securityClass,
-                "ubuntu:24.04",
-                null,
-                securityClass == SecurityClass.ONLINE ? "git@github.com:you/demo.git" : null,
-                org.fuin.porelo.core.project.Limits.defaults(),
-                egress);
+        return Project.builder()
+                .name("demo")
+                .description("")
+                .securityClass(securityClass)
+                .baseImage("ubuntu:24.04")
+                .imageSnippet(null)
+                .upstream(
+                        securityClass == SecurityClass.ONLINE
+                                ? "git@github.com:you/demo.git"
+                                : null)
+                .limits(org.fuin.porelo.core.project.Limits.defaults())
+                .egress(egress)
+                .build();
     }
 
     private static String report(

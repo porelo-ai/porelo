@@ -109,18 +109,19 @@ class UpstreamProbeTest {
         final var launch =
                 new TaskLaunch(
                                 context,
-                                new TaskLaunch.Request(
-                                        "task",
-                                        dir.resolve("project.yml"),
-                                        null,
-                                        null,
-                                        null,
-                                        8,
-                                        UPSTREAM,
-                                        false,
-                                        false,
-                                        "deny",
-                                        true))
+                                TaskLaunch.Request.builder()
+                                        .task("task")
+                                        .projectFile(dir.resolve("project.yml"))
+                                        .agentName(null)
+                                        .providerName(null)
+                                        .credentialType(null)
+                                        .tokenHours(8)
+                                        .upstream(UPSTREAM)
+                                        .noGate(false)
+                                        .dryRun(false)
+                                        .clearance("deny")
+                                        .keep(true)
+                                        .build())
                         .offering(
                                 new Offer(
                                         question -> {
@@ -304,18 +305,19 @@ class UpstreamProbeTest {
         final var launch =
                 new TaskLaunch(
                                 context(dir),
-                                new TaskLaunch.Request(
-                                        "task",
-                                        dir.resolve("project.yml"),
-                                        null,
-                                        null,
-                                        null,
-                                        8,
-                                        "ssh://evil.example#@github.com/x",
-                                        false,
-                                        false,
-                                        "deny",
-                                        true))
+                                TaskLaunch.Request.builder()
+                                        .task("task")
+                                        .projectFile(dir.resolve("project.yml"))
+                                        .agentName(null)
+                                        .providerName(null)
+                                        .credentialType(null)
+                                        .tokenHours(8)
+                                        .upstream("ssh://evil.example#@github.com/x")
+                                        .noGate(false)
+                                        .dryRun(false)
+                                        .clearance("deny")
+                                        .keep(true)
+                                        .build())
                         .offering(
                                 new Offer(
                                         question -> {

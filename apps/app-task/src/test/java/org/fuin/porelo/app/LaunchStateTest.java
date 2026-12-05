@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Path;
-import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -15,40 +14,21 @@ import org.junit.jupiter.api.Test;
 class LaunchStateTest {
 
     private static TaskLaunch.Request request(final String effort) {
-        return new TaskLaunch.Request(
-                "marker",
-                Path.of("porelo.yml"),
-                null,
-                null,
-                null,
-                1,
-                null,
-                false,
-                false,
-                "deny",
-                true,
-                org.fuin.porelo.wire.TaskMode.SHELL,
-                null,
-                null,
-                null,
-                60,
-                null,
-                Map.of(),
-                Map.of(),
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                false,
-                null,
-                null,
-                false,
-                Map.of(),
-                effort,
-                false,
-                false);
+        return TaskLaunch.Request.builder()
+                .task("marker")
+                .projectFile(Path.of("porelo.yml"))
+                .agentName(null)
+                .providerName(null)
+                .credentialType(null)
+                .tokenHours(1)
+                .upstream(null)
+                .noGate(false)
+                .dryRun(false)
+                .clearance("deny")
+                .keep(true)
+                .minutes(60)
+                .effort(effort)
+                .build();
     }
 
     @Test

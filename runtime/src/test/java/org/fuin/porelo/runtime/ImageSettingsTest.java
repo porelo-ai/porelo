@@ -18,7 +18,13 @@ class ImageSettingsTest {
     private static final String W = ImageSettings.WITHHELD;
 
     private static Project project(final String snippet) {
-        return new Project("uc", "", SecurityClass.OFFLINE, "ubuntu:24.04", snippet);
+        return Project.builder()
+                .name("uc")
+                .description("")
+                .securityClass(SecurityClass.OFFLINE)
+                .baseImage("ubuntu:24.04")
+                .imageSnippet(snippet)
+                .build();
     }
 
     private static ImageSettings of(final String snippet) {

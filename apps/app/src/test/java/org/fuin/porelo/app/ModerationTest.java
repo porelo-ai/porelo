@@ -8,8 +8,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.core.project.Egress;
-import org.fuin.porelo.core.project.Limits;
 import org.fuin.porelo.core.project.Mail;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.SecurityClass;
@@ -28,19 +26,18 @@ class ModerationTest {
             new Mail.Peer("ops", "mail:ops@example.org", Mail.Peer.EXTERNAL);
 
     private Project project(final SecurityClass securityClass, final Mail mail) {
-        return new Project(
-                "p",
-                "a project",
-                securityClass,
-                "ubuntu:24.04",
-                null,
+        return Project.builder()
+                .name("p")
+                .description("a project")
+                .securityClass(securityClass)
+                .baseImage("ubuntu:24.04")
+                .imageSnippet(null)
                 // An online project needs one, and this test is about what a mode may be, not about
                 // where work goes.
-                securityClass == SecurityClass.ONLINE ? "git@example.org:p.git" : null,
-                Limits.defaults(),
-                Egress.none(),
-                Project.DEFAULT_PACKAGE_SOURCES,
-                mail);
+                .upstream(securityClass == SecurityClass.ONLINE ? "git@example.org:p.git" : null)
+                .packageSources(Project.DEFAULT_PACKAGE_SOURCES)
+                .mail(mail)
+                .build();
     }
 
     private Project guarded(final Mail.Rules rules, final Mail.Peer... peers) {

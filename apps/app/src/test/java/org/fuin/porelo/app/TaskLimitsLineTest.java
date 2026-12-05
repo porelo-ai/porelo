@@ -64,14 +64,16 @@ class TaskLimitsLineTest {
                         dir.resolve("bin"));
         new TaskRunner(commands, paths, name -> null, () -> factors)
                 .start(
-                        project,
-                        project.repository("backend"),
-                        "porelo-local-limits",
-                        ImageLayers.none(),
-                        Map.of(),
-                        List.of(),
-                        new TaskWiring("192.0.2.5", 9418, null),
-                        new PrintWriter(new StringWriter(), true));
+                        StartSpec.builder()
+                                .project(project)
+                                .repository(project.repository("backend"))
+                                .container("porelo-local-limits")
+                                .layers(ImageLayers.none())
+                                .environment(Map.of())
+                                .allowedDomains(List.of())
+                                .wiring(new TaskWiring("192.0.2.5", 9418, null))
+                                .out(new PrintWriter(new StringWriter(), true))
+                                .build());
         return paths.tasks().containerState("porelo-local-limits");
     }
 

@@ -1483,45 +1483,48 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
         final TaskLaunch launch =
                 new TaskLaunch(
                                 context,
-                                new TaskLaunch.Request(
-                                        task,
-                                        projectFile,
-                                        agentName,
-                                        providerName,
-                                        credentialType,
-                                        tokenHours,
-                                        upstream,
-                                        noGate,
-                                        dryRun,
-                                        clearance,
-                                        !rm,
-                                        mode(),
-                                        prompt,
-                                        model,
-                                        maxTurns,
-                                        minutes,
-                                        repository,
-                                        credentials,
-                                        given,
-                                        branch,
-                                        subagents,
-                                        base,
-                                        null,
+                                TaskLaunch.Request.builder()
+                                        .task(task)
+                                        .projectFile(projectFile)
+                                        .agentName(agentName)
+                                        .providerName(providerName)
+                                        .credentialType(credentialType)
+                                        .tokenHours(tokenHours)
+                                        .upstream(upstream)
+                                        .noGate(noGate)
+                                        .dryRun(dryRun)
+                                        .clearance(clearance)
+                                        .keep(!rm)
+                                        .mode(mode())
+                                        .prompt(prompt)
+                                        .model(model)
+                                        .maxTurns(maxTurns)
+                                        .minutes(minutes)
+                                        .repository(repository)
+                                        .credentials(credentials)
+                                        .parameters(given)
+                                        .branch(branch)
+                                        .subagents(subagents)
+                                        .base(base)
                                         // Only the person's own word: a name taken from the
                                         // repository is no name anybody gave.
-                                        spec.commandLine().getParseResult().hasMatchedPositional(0)
-                                                        || nameGiven
-                                                ? task
-                                                : null,
-                                        shortName,
-                                        allRepositories,
-                                        work == null ? null : TaskWorkList.parse(work),
-                                        result,
-                                        readOnly,
-                                        givenRead,
-                                        effort,
-                                        stopOnExit,
-                                        endWithAgent),
+                                        .named(
+                                                spec.commandLine()
+                                                                        .getParseResult()
+                                                                        .hasMatchedPositional(0)
+                                                                || nameGiven
+                                                        ? task
+                                                        : null)
+                                        .shortName(shortName)
+                                        .allRepositories(allRepositories)
+                                        .work(work == null ? null : TaskWorkList.parse(work))
+                                        .result(result)
+                                        .readOnly(readOnly)
+                                        .given(givenRead)
+                                        .effort(effort)
+                                        .stopOnExit(stopOnExit)
+                                        .endWithAgent(endWithAgent)
+                                        .build(),
                                 new StartSteps(step -> StartSteps.render(out, step), err))
                         // What a refusal would name is offered at a terminal instead; a script or a
                         // pipe is refused as before.

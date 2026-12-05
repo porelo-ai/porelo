@@ -7,8 +7,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
-import org.fuin.porelo.core.project.Egress;
-import org.fuin.porelo.core.project.Limits;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.SecurityClass;
 import org.junit.jupiter.api.Tag;
@@ -30,16 +28,14 @@ class TaskImageMirrorBuildTest {
     void aTaskImageBuildsWhenItsFirstMirrorRefuses(@TempDir Path context) throws Exception {
         // Port 9 on the container's own loopback: nothing listens, so the mirror refuses at once.
         final Project project =
-                new Project(
-                        "mirror-test",
-                        "",
-                        SecurityClass.GUARDED,
-                        "docker.io/library/debian:trixie-slim",
-                        null,
-                        null,
-                        Limits.defaults(),
-                        Egress.none(),
-                        List.of("http://127.0.0.1:9/debian/"));
+                Project.builder()
+                        .name("mirror-test")
+                        .description("")
+                        .securityClass(SecurityClass.GUARDED)
+                        .baseImage("docker.io/library/debian:trixie-slim")
+                        .imageSnippet(null)
+                        .packageSources(List.of("http://127.0.0.1:9/debian/"))
+                        .build();
         final Path file =
                 Files.writeString(context.resolve("Containerfile"), Containerfile.render(project));
         final String tag = "localhost/mirror-build-test-" + ProcessHandle.current().pid();

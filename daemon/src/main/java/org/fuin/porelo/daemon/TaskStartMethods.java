@@ -70,26 +70,28 @@ final class TaskStartMethods {
             java.nio.file.@org.jspecify.annotations.Nullable Path projectFile) {
         return org.fuin.porelo.app.StartCheck.check(
                 context,
-                projectFile,
-                empty(parameters, "task"),
-                empty(parameters, "agent"),
-                empty(parameters, "provider"),
-                empty(parameters, "credentialType"),
-                empty(parameters, "repository"),
-                !flag(parameters, "noGate"),
-                credentials(parameters),
-                values(parameters),
-                empty(parameters, "branch"),
-                VarlinkParameters.shortName(parameters),
-                flag(parameters, "allRepositories"),
-                // Start's own, and refused by the same rule before anything else.
-                VarlinkParameters.work(parameters),
-                flag(parameters, "readOnly"),
-                VarlinkParameters.givenFiles(parameters),
-                VarlinkParameters.effort(parameters),
-                empty(parameters, "from"),
-                // As Start reads it: a leading dash is InvalidParameter here too.
-                upstream(parameters));
+                org.fuin.porelo.app.StartCheckRequest.builder()
+                        .projectFile(projectFile)
+                        .taskName(empty(parameters, "task"))
+                        .agentName(empty(parameters, "agent"))
+                        .providerName(empty(parameters, "provider"))
+                        .credentialType(empty(parameters, "credentialType"))
+                        .repository(empty(parameters, "repository"))
+                        .needsRepository(!flag(parameters, "noGate"))
+                        .credentials(credentials(parameters))
+                        .parameters(values(parameters))
+                        .branch(empty(parameters, "branch"))
+                        .shortName(VarlinkParameters.shortName(parameters))
+                        .allRepositories(flag(parameters, "allRepositories"))
+                        // Start's own, and refused by the same rule before anything else.
+                        .work(VarlinkParameters.work(parameters))
+                        .readOnly(flag(parameters, "readOnly"))
+                        .given(VarlinkParameters.givenFiles(parameters))
+                        .effort(VarlinkParameters.effort(parameters))
+                        .from(empty(parameters, "from"))
+                        // As Start reads it: a leading dash is InvalidParameter here too.
+                        .upstream(upstream(parameters))
+                        .build());
     }
 
     /** The upstream a CanStart names, read as Start reads it, or {@code null} for none. */

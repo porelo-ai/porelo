@@ -785,7 +785,15 @@ class ProjectInventoryTest {
     @Test
     void measuringItsDistanceKeepsWhatARowHolds() {
         final ProjectInventory.Summary carried =
-                new ProjectInventory.Summary("foo", null, null, null, 0, 0, 0)
+                ProjectInventory.Summary.builder()
+                        .name("foo")
+                        .securityClass(null)
+                        .file(null)
+                        .mirror(null)
+                        .pending(0)
+                        .tasks(0)
+                        .running(0)
+                        .build()
                         .asCarried()
                         .lastUsed("2026-11-04T00:00:00Z");
 
@@ -799,7 +807,15 @@ class ProjectInventoryTest {
     @Test
     void aCarriedProjectIsNotSaidToHaveAnUnreadableFile() {
         final ProjectInventory.Summary project =
-                new ProjectInventory.Summary("foo", null, null, null, 0, 0, 0);
+                ProjectInventory.Summary.builder()
+                        .name("foo")
+                        .securityClass(null)
+                        .file(null)
+                        .mirror(null)
+                        .pending(0)
+                        .tasks(0)
+                        .running(0)
+                        .build();
 
         assertThat(DoctorCommand.repositories(project)).isEqualTo("(file unreadable)");
         assertThat(DoctorCommand.repositories(project.asCarried()))
@@ -810,7 +826,16 @@ class ProjectInventoryTest {
     @Test
     void aCarriedProjectIsNoLeftover() {
         final ProjectInventory.Summary carried =
-                new ProjectInventory.Summary("foo", null, null, null, 0, 0, 0).asCarried();
+                ProjectInventory.Summary.builder()
+                        .name("foo")
+                        .securityClass(null)
+                        .file(null)
+                        .mirror(null)
+                        .pending(0)
+                        .tasks(0)
+                        .running(0)
+                        .build()
+                        .asCarried();
 
         assertThat(Prune.orphaned(carried, java.util.Set.of())).isFalse();
     }

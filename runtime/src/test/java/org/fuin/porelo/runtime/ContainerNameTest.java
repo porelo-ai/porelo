@@ -134,12 +134,13 @@ class ContainerNameTest {
 
         final String task =
                 ContainerName.of(
-                        new org.fuin.porelo.core.project.Project(
-                                "utils4j",
-                                "Utils",
-                                org.fuin.porelo.core.project.SecurityClass.GUARDED,
-                                "ubuntu:24.04",
-                                null),
+                        org.fuin.porelo.core.project.Project.builder()
+                                .name("utils4j")
+                                .description("Utils")
+                                .securityClass(org.fuin.porelo.core.project.SecurityClass.GUARDED)
+                                .baseImage("ubuntu:24.04")
+                                .imageSnippet(null)
+                                .build(),
                         "shell");
         assertThat(task).isEqualTo("porelo-utils4j-shell");
         assertThat(ContainerName.isPorelo(task)).isTrue();
@@ -154,12 +155,13 @@ class ContainerNameTest {
         // two invocations never shared a container and nothing could map a task to one - 'start'
         // would build a second beside the one that was named.
         final org.fuin.porelo.core.project.Project project =
-                new org.fuin.porelo.core.project.Project(
-                        "utils4j",
-                        "",
-                        org.fuin.porelo.core.project.SecurityClass.GUARDED,
-                        "ubuntu:24.04",
-                        null);
+                org.fuin.porelo.core.project.Project.builder()
+                        .name("utils4j")
+                        .description("")
+                        .securityClass(org.fuin.porelo.core.project.SecurityClass.GUARDED)
+                        .baseImage("ubuntu:24.04")
+                        .imageSnippet(null)
+                        .build();
 
         assertThat(ContainerName.of(project, "shell"))
                 .isEqualTo(ContainerName.of(project, "shell"));

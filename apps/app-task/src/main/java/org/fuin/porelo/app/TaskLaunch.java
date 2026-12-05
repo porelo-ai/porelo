@@ -118,204 +118,6 @@ public final class TaskLaunch {
             given = java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(given));
         }
 
-        /** Constructor for a start with both session end choices off. */
-        public Request(
-                String task,
-                Path projectFile,
-                @Nullable String agentName,
-                @Nullable String providerName,
-                @Nullable String credentialType,
-                int tokenHours,
-                @Nullable String upstream,
-                boolean noGate,
-                boolean dryRun,
-                String clearance,
-                boolean keep,
-                org.fuin.porelo.wire.TaskMode mode,
-                @Nullable String prompt,
-                @Nullable String model,
-                @Nullable Integer maxTurns,
-                int minutes,
-                @Nullable String repository,
-                java.util.Map<String, String> credentials,
-                java.util.Map<String, org.fuin.porelo.core.project.Parameters.Given> parameters,
-                @Nullable String branch,
-                @Nullable Integer subagents,
-                @Nullable TaskBase base,
-                @Nullable String parent,
-                @Nullable String named,
-                @Nullable String shortName,
-                boolean allRepositories,
-                @Nullable TaskWorkList work,
-                @Nullable String result,
-                boolean readOnly,
-                java.util.Map<String, String> given,
-                @Nullable String effort) {
-            this(
-                    task,
-                    projectFile,
-                    agentName,
-                    providerName,
-                    credentialType,
-                    tokenHours,
-                    upstream,
-                    noGate,
-                    dryRun,
-                    clearance,
-                    keep,
-                    mode,
-                    prompt,
-                    model,
-                    maxTurns,
-                    minutes,
-                    repository,
-                    credentials,
-                    parameters,
-                    branch,
-                    subagents,
-                    base,
-                    parent,
-                    named,
-                    shortName,
-                    allRepositories,
-                    work,
-                    result,
-                    readOnly,
-                    given,
-                    effort,
-                    false,
-                    false);
-        }
-
-        /** Constructor for a start that names no reasoning effort. */
-        public Request(
-                String task,
-                Path projectFile,
-                @Nullable String agentName,
-                @Nullable String providerName,
-                @Nullable String credentialType,
-                int tokenHours,
-                @Nullable String upstream,
-                boolean noGate,
-                boolean dryRun,
-                String clearance,
-                boolean keep,
-                org.fuin.porelo.wire.TaskMode mode,
-                @Nullable String prompt,
-                @Nullable String model,
-                @Nullable Integer maxTurns,
-                int minutes,
-                @Nullable String repository,
-                java.util.Map<String, String> credentials,
-                java.util.Map<String, org.fuin.porelo.core.project.Parameters.Given> parameters,
-                @Nullable String branch,
-                @Nullable Integer subagents,
-                @Nullable TaskBase base,
-                @Nullable String parent,
-                @Nullable String named,
-                @Nullable String shortName,
-                boolean allRepositories,
-                @Nullable TaskWorkList work,
-                @Nullable String result,
-                boolean readOnly,
-                java.util.Map<String, String> given) {
-            this(
-                    task,
-                    projectFile,
-                    agentName,
-                    providerName,
-                    credentialType,
-                    tokenHours,
-                    upstream,
-                    noGate,
-                    dryRun,
-                    clearance,
-                    keep,
-                    mode,
-                    prompt,
-                    model,
-                    maxTurns,
-                    minutes,
-                    repository,
-                    credentials,
-                    parameters,
-                    branch,
-                    subagents,
-                    base,
-                    parent,
-                    named,
-                    shortName,
-                    allRepositories,
-                    work,
-                    result,
-                    readOnly,
-                    given,
-                    null);
-        }
-
-        /** Constructor for a start that works on its repository and is given no file. */
-        public Request(
-                String task,
-                Path projectFile,
-                @Nullable String agentName,
-                @Nullable String providerName,
-                @Nullable String credentialType,
-                int tokenHours,
-                @Nullable String upstream,
-                boolean noGate,
-                boolean dryRun,
-                String clearance,
-                boolean keep,
-                org.fuin.porelo.wire.TaskMode mode,
-                @Nullable String prompt,
-                @Nullable String model,
-                @Nullable Integer maxTurns,
-                int minutes,
-                @Nullable String repository,
-                java.util.Map<String, String> credentials,
-                java.util.Map<String, org.fuin.porelo.core.project.Parameters.Given> parameters,
-                @Nullable String branch,
-                @Nullable Integer subagents,
-                @Nullable TaskBase base,
-                @Nullable String parent,
-                @Nullable String named,
-                @Nullable String shortName,
-                boolean allRepositories,
-                @Nullable TaskWorkList work,
-                @Nullable String result) {
-            this(
-                    task,
-                    projectFile,
-                    agentName,
-                    providerName,
-                    credentialType,
-                    tokenHours,
-                    upstream,
-                    noGate,
-                    dryRun,
-                    clearance,
-                    keep,
-                    mode,
-                    prompt,
-                    model,
-                    maxTurns,
-                    minutes,
-                    repository,
-                    credentials,
-                    parameters,
-                    branch,
-                    subagents,
-                    base,
-                    parent,
-                    named,
-                    shortName,
-                    allRepositories,
-                    work,
-                    result,
-                    false,
-                    java.util.Map.of());
-        }
-
         /**
          * Returns whether the task only reads: its one repository, or every repository of its
          * project. It has no gate and pushes nothing either way.
@@ -374,65 +176,6 @@ public final class TaskLaunch {
                     + " stops and keeps it then; give one of them";
         }
 
-        /** Constructor for a start whose work nobody named and that names no file to hand back. */
-        public Request(
-                String task,
-                Path projectFile,
-                @Nullable String agentName,
-                @Nullable String providerName,
-                @Nullable String credentialType,
-                int tokenHours,
-                @Nullable String upstream,
-                boolean noGate,
-                boolean dryRun,
-                String clearance,
-                boolean keep,
-                org.fuin.porelo.wire.TaskMode mode,
-                @Nullable String prompt,
-                @Nullable String model,
-                @Nullable Integer maxTurns,
-                int minutes,
-                @Nullable String repository,
-                java.util.Map<String, String> credentials,
-                java.util.Map<String, org.fuin.porelo.core.project.Parameters.Given> parameters,
-                @Nullable String branch,
-                @Nullable Integer subagents,
-                @Nullable TaskBase base,
-                @Nullable String parent,
-                @Nullable String named,
-                @Nullable String shortName,
-                boolean allRepositories) {
-            this(
-                    task,
-                    projectFile,
-                    agentName,
-                    providerName,
-                    credentialType,
-                    tokenHours,
-                    upstream,
-                    noGate,
-                    dryRun,
-                    clearance,
-                    keep,
-                    mode,
-                    prompt,
-                    model,
-                    maxTurns,
-                    minutes,
-                    repository,
-                    credentials,
-                    parameters,
-                    branch,
-                    subagents,
-                    base,
-                    parent,
-                    named,
-                    shortName,
-                    allRepositories,
-                    null,
-                    null);
-        }
-
         /**
          * Says why the file this request names to hand back cannot be one, or {@code null}.
          *
@@ -441,62 +184,6 @@ public final class TaskLaunch {
         public @Nullable String resultRefusal() {
             final String refused = TaskResult.refusal(result);
             return refused == null ? null : "--result: " + refused;
-        }
-
-        /** Constructor for a start on one repository, or on none. */
-        public Request(
-                String task,
-                Path projectFile,
-                @Nullable String agentName,
-                @Nullable String providerName,
-                @Nullable String credentialType,
-                int tokenHours,
-                @Nullable String upstream,
-                boolean noGate,
-                boolean dryRun,
-                String clearance,
-                boolean keep,
-                org.fuin.porelo.wire.TaskMode mode,
-                @Nullable String prompt,
-                @Nullable String model,
-                @Nullable Integer maxTurns,
-                int minutes,
-                @Nullable String repository,
-                java.util.Map<String, String> credentials,
-                java.util.Map<String, org.fuin.porelo.core.project.Parameters.Given> parameters,
-                @Nullable String branch,
-                @Nullable Integer subagents,
-                @Nullable TaskBase base,
-                @Nullable String parent,
-                @Nullable String named,
-                @Nullable String shortName) {
-            this(
-                    task,
-                    projectFile,
-                    agentName,
-                    providerName,
-                    credentialType,
-                    tokenHours,
-                    upstream,
-                    noGate,
-                    dryRun,
-                    clearance,
-                    keep,
-                    mode,
-                    prompt,
-                    model,
-                    maxTurns,
-                    minutes,
-                    repository,
-                    credentials,
-                    parameters,
-                    branch,
-                    subagents,
-                    base,
-                    parent,
-                    named,
-                    shortName,
-                    false);
         }
 
         /**
@@ -532,598 +219,6 @@ public final class TaskLaunch {
             return named.isEmpty() ? null : allRepositoriesBeside(named);
         }
 
-        /** Constructor for a start without a task short spelling. */
-        public Request(
-                String task,
-                Path projectFile,
-                @Nullable String agentName,
-                @Nullable String providerName,
-                @Nullable String credentialType,
-                int tokenHours,
-                @Nullable String upstream,
-                boolean noGate,
-                boolean dryRun,
-                String clearance,
-                boolean keep,
-                org.fuin.porelo.wire.TaskMode mode,
-                @Nullable String prompt,
-                @Nullable String model,
-                @Nullable Integer maxTurns,
-                int minutes,
-                @Nullable String repository,
-                java.util.Map<String, String> credentials,
-                java.util.Map<String, org.fuin.porelo.core.project.Parameters.Given> parameters,
-                @Nullable String branch,
-                @Nullable Integer subagents,
-                @Nullable TaskBase base,
-                @Nullable String parent,
-                @Nullable String named) {
-            this(
-                    task,
-                    projectFile,
-                    agentName,
-                    providerName,
-                    credentialType,
-                    tokenHours,
-                    upstream,
-                    noGate,
-                    dryRun,
-                    clearance,
-                    keep,
-                    mode,
-                    prompt,
-                    model,
-                    maxTurns,
-                    minutes,
-                    repository,
-                    credentials,
-                    parameters,
-                    branch,
-                    subagents,
-                    base,
-                    parent,
-                    named,
-                    null);
-        }
-
-        /**
-         * Constructor for a start whose name nobody gave.
-         *
-         * @param task Task name.
-         * @param projectFile Project file.
-         * @param agentName Agent to use, or {@code null} for the only one installed.
-         * @param providerName Provider to use, or {@code null} for the agent's own.
-         * @param credentialType Credential kind, or {@code null} for the stored one.
-         * @param tokenHours How long the phantom token is accepted.
-         * @param upstream Upstream for the gate, or {@code null}.
-         * @param noGate Whether to run without a workspace and gate.
-         * @param dryRun Whether to report rather than start.
-         * @param clearance What to do with a blocked connection.
-         * @param keep Whether the container survives the run.
-         * @param mode How somebody is involved.
-         * @param prompt What an unattended task is asked, or {@code null}.
-         * @param model Model to request, or {@code null}.
-         * @param maxTurns Turn limit, or {@code null}.
-         * @param minutes How long an unattended run may take.
-         * @param repository The repository, or {@code null}.
-         * @param credentials Credentials beyond the agent's own.
-         * @param parameters The values a start hands in.
-         * @param branch Value of {@code --branch}, or {@code null}.
-         * @param subagents Value of {@code --subagents}, or {@code null}.
-         * @param base The starting branch, or {@code null}.
-         * @param parent The task that asked for this start, or {@code null}.
-         */
-        public Request(
-                String task,
-                Path projectFile,
-                @Nullable String agentName,
-                @Nullable String providerName,
-                @Nullable String credentialType,
-                int tokenHours,
-                @Nullable String upstream,
-                boolean noGate,
-                boolean dryRun,
-                String clearance,
-                boolean keep,
-                org.fuin.porelo.wire.TaskMode mode,
-                @Nullable String prompt,
-                @Nullable String model,
-                @Nullable Integer maxTurns,
-                int minutes,
-                @Nullable String repository,
-                java.util.Map<String, String> credentials,
-                java.util.Map<String, org.fuin.porelo.core.project.Parameters.Given> parameters,
-                @Nullable String branch,
-                @Nullable Integer subagents,
-                @Nullable TaskBase base,
-                @Nullable String parent) {
-            this(
-                    task,
-                    projectFile,
-                    agentName,
-                    providerName,
-                    credentialType,
-                    tokenHours,
-                    upstream,
-                    noGate,
-                    dryRun,
-                    clearance,
-                    keep,
-                    mode,
-                    prompt,
-                    model,
-                    maxTurns,
-                    minutes,
-                    repository,
-                    credentials,
-                    parameters,
-                    branch,
-                    subagents,
-                    base,
-                    parent,
-                    null);
-        }
-
-        /** Constructor for a start a person asked for. */
-        public Request(
-                String task,
-                Path projectFile,
-                @Nullable String agentName,
-                @Nullable String providerName,
-                @Nullable String credentialType,
-                int tokenHours,
-                @Nullable String upstream,
-                boolean noGate,
-                boolean dryRun,
-                String clearance,
-                boolean keep,
-                org.fuin.porelo.wire.TaskMode mode,
-                @Nullable String prompt,
-                @Nullable String model,
-                @Nullable Integer maxTurns,
-                int minutes,
-                @Nullable String repository,
-                java.util.Map<String, String> credentials,
-                java.util.Map<String, org.fuin.porelo.core.project.Parameters.Given> parameters,
-                @Nullable String branch,
-                @Nullable Integer subagents,
-                @Nullable TaskBase base) {
-            this(
-                    task,
-                    projectFile,
-                    agentName,
-                    providerName,
-                    credentialType,
-                    tokenHours,
-                    upstream,
-                    noGate,
-                    dryRun,
-                    clearance,
-                    keep,
-                    mode,
-                    prompt,
-                    model,
-                    maxTurns,
-                    minutes,
-                    repository,
-                    credentials,
-                    parameters,
-                    branch,
-                    subagents,
-                    base,
-                    null);
-        }
-
-        /** Constructor leaving the starting branch to the project and mirror. */
-        public Request(
-                String task,
-                Path projectFile,
-                @Nullable String agentName,
-                @Nullable String providerName,
-                @Nullable String credentialType,
-                int tokenHours,
-                @Nullable String upstream,
-                boolean noGate,
-                boolean dryRun,
-                String clearance,
-                boolean keep,
-                org.fuin.porelo.wire.TaskMode mode,
-                @Nullable String prompt,
-                @Nullable String model,
-                @Nullable Integer maxTurns,
-                int minutes,
-                @Nullable String repository,
-                java.util.Map<String, String> credentials,
-                java.util.Map<String, org.fuin.porelo.core.project.Parameters.Given> parameters,
-                @Nullable String branch,
-                @Nullable Integer subagents) {
-            this(
-                    task,
-                    projectFile,
-                    agentName,
-                    providerName,
-                    credentialType,
-                    tokenHours,
-                    upstream,
-                    noGate,
-                    dryRun,
-                    clearance,
-                    keep,
-                    mode,
-                    prompt,
-                    model,
-                    maxTurns,
-                    minutes,
-                    repository,
-                    credentials,
-                    parameters,
-                    branch,
-                    subagents,
-                    null);
-        }
-
-        /**
-         * Constructor for a request that leaves its subagents to the project file.
-         *
-         * @param task Task name.
-         * @param projectFile Project file.
-         * @param agentName Agent to use, or {@code null}.
-         * @param providerName Provider, or {@code null}.
-         * @param credentialType Credential type override, or {@code null}.
-         * @param tokenHours Phantom token lifetime.
-         * @param upstream Upstream override, or {@code null}.
-         * @param noGate Whether to skip the gate.
-         * @param dryRun Whether to stop before starting.
-         * @param clearance Clearance mode.
-         * @param keep Whether to keep the container.
-         * @param mode What the task is for.
-         * @param prompt Prompt, or {@code null}.
-         * @param model Model, or {@code null}.
-         * @param maxTurns Turn limit, or {@code null}.
-         * @param minutes Minutes an unattended run may take.
-         * @param repository Which repository, or {@code null}.
-         * @param credentials Further credentials, by vault entry.
-         * @param parameters The values a start hands in.
-         * @param branch The task's branch at the forge, or {@code null}.
-         */
-        public Request(
-                String task,
-                Path projectFile,
-                @Nullable String agentName,
-                @Nullable String providerName,
-                @Nullable String credentialType,
-                int tokenHours,
-                @Nullable String upstream,
-                boolean noGate,
-                boolean dryRun,
-                String clearance,
-                boolean keep,
-                org.fuin.porelo.wire.TaskMode mode,
-                @Nullable String prompt,
-                @Nullable String model,
-                @Nullable Integer maxTurns,
-                int minutes,
-                @Nullable String repository,
-                java.util.Map<String, String> credentials,
-                java.util.Map<String, org.fuin.porelo.core.project.Parameters.Given> parameters,
-                @Nullable String branch) {
-            this(
-                    task,
-                    projectFile,
-                    agentName,
-                    providerName,
-                    credentialType,
-                    tokenHours,
-                    upstream,
-                    noGate,
-                    dryRun,
-                    clearance,
-                    keep,
-                    mode,
-                    prompt,
-                    model,
-                    maxTurns,
-                    minutes,
-                    repository,
-                    credentials,
-                    parameters,
-                    branch,
-                    null);
-        }
-
-        /**
-         * Constructor for a request that names no branch: the project's scheme makes it.
-         *
-         * @param task Task name.
-         * @param projectFile Project file.
-         * @param agentName Agent to use, or {@code null}.
-         * @param providerName Provider, or {@code null}.
-         * @param credentialType Credential type override, or {@code null}.
-         * @param tokenHours Phantom token lifetime.
-         * @param upstream Upstream override, or {@code null}.
-         * @param noGate Whether to skip the gate.
-         * @param dryRun Whether to stop before starting.
-         * @param clearance Clearance mode.
-         * @param keep Whether to keep the container.
-         * @param mode What the task is for.
-         * @param prompt Prompt, or {@code null}.
-         * @param model Model, or {@code null}.
-         * @param maxTurns Turn limit, or {@code null}.
-         * @param minutes Minutes an unattended run may take.
-         * @param repository Which repository, or {@code null}.
-         * @param credentials Further credentials, by vault entry.
-         * @param parameters The values a start hands in.
-         */
-        public Request(
-                String task,
-                Path projectFile,
-                @Nullable String agentName,
-                @Nullable String providerName,
-                @Nullable String credentialType,
-                int tokenHours,
-                @Nullable String upstream,
-                boolean noGate,
-                boolean dryRun,
-                String clearance,
-                boolean keep,
-                org.fuin.porelo.wire.TaskMode mode,
-                @Nullable String prompt,
-                @Nullable String model,
-                @Nullable Integer maxTurns,
-                int minutes,
-                @Nullable String repository,
-                java.util.Map<String, String> credentials,
-                java.util.Map<String, org.fuin.porelo.core.project.Parameters.Given> parameters) {
-            this(
-                    task,
-                    projectFile,
-                    agentName,
-                    providerName,
-                    credentialType,
-                    tokenHours,
-                    upstream,
-                    noGate,
-                    dryRun,
-                    clearance,
-                    keep,
-                    mode,
-                    prompt,
-                    model,
-                    maxTurns,
-                    minutes,
-                    repository,
-                    credentials,
-                    parameters,
-                    null);
-        }
-
-        /**
-         * Constructor for a request that hands in no values, as every start did before a project
-         * could declare them.
-         *
-         * @param task Task name.
-         * @param projectFile Project file.
-         * @param agentName Agent to use, or {@code null}.
-         * @param providerName Provider, or {@code null}.
-         * @param credentialType Credential type override, or {@code null}.
-         * @param tokenHours Phantom token lifetime.
-         * @param upstream Upstream override, or {@code null}.
-         * @param noGate Whether to skip the gate.
-         * @param dryRun Whether to stop before starting.
-         * @param clearance Clearance mode.
-         * @param keep Whether to keep the container.
-         * @param mode What the task is for.
-         * @param prompt Prompt, or {@code null}.
-         * @param model Model, or {@code null}.
-         * @param maxTurns Turn limit, or {@code null}.
-         * @param minutes Minutes an unattended run may take.
-         * @param repository Which repository, or {@code null}.
-         * @param credentials Further credentials, by vault entry.
-         */
-        public Request(
-                String task,
-                Path projectFile,
-                @Nullable String agentName,
-                @Nullable String providerName,
-                @Nullable String credentialType,
-                int tokenHours,
-                @Nullable String upstream,
-                boolean noGate,
-                boolean dryRun,
-                String clearance,
-                boolean keep,
-                org.fuin.porelo.wire.TaskMode mode,
-                @Nullable String prompt,
-                @Nullable String model,
-                @Nullable Integer maxTurns,
-                int minutes,
-                @Nullable String repository,
-                java.util.Map<String, String> credentials) {
-            this(
-                    task,
-                    projectFile,
-                    agentName,
-                    providerName,
-                    credentialType,
-                    tokenHours,
-                    upstream,
-                    noGate,
-                    dryRun,
-                    clearance,
-                    keep,
-                    mode,
-                    prompt,
-                    model,
-                    maxTurns,
-                    minutes,
-                    repository,
-                    credentials,
-                    java.util.Map.of());
-        }
-
-        /**
-         * Constructor for a request that names no credentials of its own beyond the project's.
-         *
-         * @param task Task name.
-         * @param projectFile Project file.
-         * @param agentName Agent to use, or {@code null}.
-         * @param providerName Provider, or {@code null}.
-         * @param credentialType Credential type override, or {@code null}.
-         * @param tokenHours Phantom token lifetime.
-         * @param upstream Upstream override, or {@code null}.
-         * @param noGate Whether to skip the gate.
-         * @param dryRun Whether to stop before starting.
-         * @param clearance Clearance mode.
-         * @param keep Whether to keep the container.
-         * @param mode What the task is for.
-         * @param prompt Prompt, or {@code null}.
-         * @param model Model, or {@code null}.
-         * @param maxTurns Turn limit, or {@code null}.
-         * @param minutes Minutes an unattended run may take.
-         * @param repository Which repository, or {@code null}.
-         */
-        public Request(
-                String task,
-                Path projectFile,
-                @Nullable String agentName,
-                @Nullable String providerName,
-                @Nullable String credentialType,
-                int tokenHours,
-                @Nullable String upstream,
-                boolean noGate,
-                boolean dryRun,
-                String clearance,
-                boolean keep,
-                org.fuin.porelo.wire.TaskMode mode,
-                @Nullable String prompt,
-                @Nullable String model,
-                @Nullable Integer maxTurns,
-                int minutes,
-                @Nullable String repository) {
-            this(
-                    task,
-                    projectFile,
-                    agentName,
-                    providerName,
-                    credentialType,
-                    tokenHours,
-                    upstream,
-                    noGate,
-                    dryRun,
-                    clearance,
-                    keep,
-                    mode,
-                    prompt,
-                    model,
-                    maxTurns,
-                    minutes,
-                    repository,
-                    java.util.Map.of());
-        }
-
-        /**
-         * Constructor for a request that predates the repository being named.
-         *
-         * @param task Task name.
-         * @param projectFile Project file.
-         * @param agentName Agent to use, or {@code null}.
-         * @param providerName Provider to use, or {@code null}.
-         * @param credentialType Credential kind, or {@code null}.
-         * @param tokenHours How long the phantom token is accepted.
-         * @param upstream Upstream for the gate, or {@code null}.
-         * @param noGate Whether to run without a workspace and gate.
-         * @param dryRun Whether to report rather than start.
-         * @param clearance What to do with a blocked connection.
-         * @param keep Whether the container survives the run.
-         * @param mode How somebody is involved.
-         * @param prompt What to run unattended, or {@code null}.
-         * @param model Model to ask for, or {@code null}.
-         * @param maxTurns Turn limit, or {@code null}.
-         * @param minutes How long the agent may run.
-         */
-        public Request(
-                String task,
-                Path projectFile,
-                @Nullable String agentName,
-                @Nullable String providerName,
-                @Nullable String credentialType,
-                int tokenHours,
-                @Nullable String upstream,
-                boolean noGate,
-                boolean dryRun,
-                String clearance,
-                boolean keep,
-                org.fuin.porelo.wire.TaskMode mode,
-                @Nullable String prompt,
-                @Nullable String model,
-                @Nullable Integer maxTurns,
-                int minutes) {
-            this(
-                    task,
-                    projectFile,
-                    agentName,
-                    providerName,
-                    credentialType,
-                    tokenHours,
-                    upstream,
-                    noGate,
-                    dryRun,
-                    clearance,
-                    keep,
-                    mode,
-                    prompt,
-                    model,
-                    maxTurns,
-                    minutes,
-                    null);
-        }
-
-        /**
-         * Constructor for a request that does not say how somebody is involved.
-         *
-         * @param task Task name.
-         * @param projectFile Project file.
-         * @param agentName Agent to use, or {@code null} for the only one installed.
-         * @param providerName Provider to use, or {@code null} for the agent's own.
-         * @param credentialType Credential kind, or {@code null} for the stored one.
-         * @param tokenHours How long the phantom token is accepted.
-         * @param upstream Upstream for the gate, or {@code null}.
-         * @param noGate Whether to run without a workspace and gate.
-         * @param dryRun Whether to report rather than start.
-         * @param clearance What to do with a blocked connection.
-         * @param keep Whether the container survives the run.
-         */
-        public Request(
-                String task,
-                Path projectFile,
-                @Nullable String agentName,
-                @Nullable String providerName,
-                @Nullable String credentialType,
-                int tokenHours,
-                @Nullable String upstream,
-                boolean noGate,
-                boolean dryRun,
-                String clearance,
-                boolean keep) {
-            this(
-                    task,
-                    projectFile,
-                    agentName,
-                    providerName,
-                    credentialType,
-                    tokenHours,
-                    upstream,
-                    noGate,
-                    dryRun,
-                    clearance,
-                    keep,
-                    org.fuin.porelo.wire.TaskMode.SHELL,
-                    null,
-                    null,
-                    null,
-                    DEFAULT_MINUTES);
-        }
-
         /**
          * Returns this request for another task name.
          *
@@ -1131,41 +226,592 @@ public final class TaskLaunch {
          * @return The request.
          */
         public Request withTask(String name) {
-            return new Request(
-                    name,
-                    projectFile,
-                    agentName,
-                    providerName,
-                    credentialType,
-                    tokenHours,
-                    upstream,
-                    noGate,
-                    dryRun,
-                    clearance,
-                    keep,
-                    mode,
-                    prompt,
-                    model,
-                    maxTurns,
-                    minutes,
-                    repository,
-                    credentials,
-                    parameters,
-                    branch,
-                    subagents,
-                    base,
-                    parent,
-                    // The same task by its other name: a person who named it named it so.
-                    named == null ? null : name,
-                    shortName,
-                    allRepositories,
-                    work,
-                    result,
-                    readOnly,
-                    given,
-                    effort,
-                    stopOnExit,
-                    endWithAgent);
+            // The same task by its other name: a person who named it named it so.
+            return toBuilder().task(name).named(named == null ? null : name).build();
+        }
+
+        /**
+         * Returns a builder that demands every component in {@link Builder#REQUIRED} and gives the
+         * others their defaults.
+         *
+         * @return An empty builder.
+         */
+        public static Builder builder() {
+            return new Builder();
+        }
+
+        /**
+         * Returns a builder holding every component of this one, the required ones counted as
+         * given.
+         *
+         * @return A builder that builds an equal copy until a setter changes it.
+         */
+        public Builder toBuilder() {
+            final Builder builder = new Builder();
+            builder.task = task;
+            builder.projectFile = projectFile;
+            builder.agentName = agentName;
+            builder.providerName = providerName;
+            builder.credentialType = credentialType;
+            builder.tokenHours = tokenHours;
+            builder.upstream = upstream;
+            builder.noGate = noGate;
+            builder.dryRun = dryRun;
+            builder.clearance = clearance;
+            builder.keep = keep;
+            builder.mode = mode;
+            builder.prompt = prompt;
+            builder.model = model;
+            builder.maxTurns = maxTurns;
+            builder.minutes = minutes;
+            builder.repository = repository;
+            builder.credentials = credentials;
+            builder.parameters = parameters;
+            builder.branch = branch;
+            builder.subagents = subagents;
+            builder.base = base;
+            builder.parent = parent;
+            builder.named = named;
+            builder.shortName = shortName;
+            builder.allRepositories = allRepositories;
+            builder.work = work;
+            builder.result = result;
+            builder.readOnly = readOnly;
+            builder.given = given;
+            builder.effort = effort;
+            builder.stopOnExit = stopOnExit;
+            builder.endWithAgent = endWithAgent;
+            builder.supplied.addAll(Builder.REQUIRED);
+            return builder;
+        }
+
+        /**
+         * Builds a {@link Request}: the one way one is made apart from its canonical constructor. A
+         * required component left out fails at {@link #build()}, naming it, never later as a value
+         * nobody gave.
+         */
+        public static final class Builder {
+
+            /**
+             * The components a build demands; every other one has the default its field starts
+             * with.
+             */
+            static final java.util.List<String> REQUIRED =
+                    java.util.List.of(
+                            "task",
+                            "projectFile",
+                            "agentName",
+                            "providerName",
+                            "credentialType",
+                            "tokenHours",
+                            "upstream",
+                            "noGate",
+                            "dryRun",
+                            "clearance",
+                            "keep");
+
+            private final java.util.Set<String> supplied = new java.util.HashSet<>();
+
+            private @Nullable String task;
+            private @Nullable Path projectFile;
+            private @Nullable String agentName;
+            private @Nullable String providerName;
+            private @Nullable String credentialType;
+            private int tokenHours;
+            private @Nullable String upstream;
+            private boolean noGate;
+            private boolean dryRun;
+            private @Nullable String clearance;
+            private boolean keep;
+            private org.fuin.porelo.wire.TaskMode mode = org.fuin.porelo.wire.TaskMode.SHELL;
+            private @Nullable String prompt;
+            private @Nullable String model;
+            private @Nullable Integer maxTurns;
+            private int minutes = DEFAULT_MINUTES;
+            private @Nullable String repository;
+            private java.util.Map<String, String> credentials = java.util.Map.of();
+            private java.util.Map<String, org.fuin.porelo.core.project.Parameters.Given>
+                    parameters = java.util.Map.of();
+            private @Nullable String branch;
+            private @Nullable Integer subagents;
+            private @Nullable TaskBase base;
+            private @Nullable String parent;
+            private @Nullable String named;
+            private @Nullable String shortName;
+            private boolean allRepositories;
+            private @Nullable TaskWorkList work;
+            private @Nullable String result;
+            private boolean readOnly;
+            private java.util.Map<String, String> given = java.util.Map.of();
+            private @Nullable String effort;
+            private boolean stopOnExit;
+            private boolean endWithAgent;
+
+            private Builder() {}
+
+            /**
+             * Sets {@code task}.
+             *
+             * @param value Task name, which becomes the ref an agent pushes to.
+             * @return This builder.
+             */
+            public Builder task(final String value) {
+                this.task = java.util.Objects.requireNonNull(value, "task");
+                supplied.add("task");
+                return this;
+            }
+
+            /**
+             * Sets {@code projectFile}.
+             *
+             * @param value The project file to read.
+             * @return This builder.
+             */
+            public Builder projectFile(final Path value) {
+                this.projectFile = java.util.Objects.requireNonNull(value, "projectFile");
+                supplied.add("projectFile");
+                return this;
+            }
+
+            /**
+             * Sets {@code agentName}.
+             *
+             * @param value Value of {@code --agent}, or {@code null} for the only one installed.
+             * @return This builder.
+             */
+            public Builder agentName(final @Nullable String value) {
+                this.agentName = value;
+                supplied.add("agentName");
+                return this;
+            }
+
+            /**
+             * Sets {@code providerName}.
+             *
+             * @param value Value of {@code --provider}, or {@code null}.
+             * @return This builder.
+             */
+            public Builder providerName(final @Nullable String value) {
+                this.providerName = value;
+                supplied.add("providerName");
+                return this;
+            }
+
+            /**
+             * Sets {@code credentialType}.
+             *
+             * @param value Value of {@code --credential-type}, or {@code null}.
+             * @return This builder.
+             */
+            public Builder credentialType(final @Nullable String value) {
+                this.credentialType = value;
+                supplied.add("credentialType");
+                return this;
+            }
+
+            /**
+             * Sets {@code tokenHours}.
+             *
+             * @param value How long the task's own token lasts.
+             * @return This builder.
+             */
+            public Builder tokenHours(final int value) {
+                this.tokenHours = value;
+                supplied.add("tokenHours");
+                return this;
+            }
+
+            /**
+             * Sets {@code upstream}.
+             *
+             * @param value Value of {@code --upstream}, or {@code null}.
+             * @return This builder.
+             */
+            public Builder upstream(final @Nullable String value) {
+                this.upstream = value;
+                supplied.add("upstream");
+                return this;
+            }
+
+            /**
+             * Sets {@code noGate}.
+             *
+             * @param value Whether to run without a workspace and gate.
+             * @return This builder.
+             */
+            public Builder noGate(final boolean value) {
+                this.noGate = value;
+                supplied.add("noGate");
+                return this;
+            }
+
+            /**
+             * Sets {@code dryRun}.
+             *
+             * @param value Whether to stop after reporting what the project opens.
+             * @return This builder.
+             */
+            public Builder dryRun(final boolean value) {
+                this.dryRun = value;
+                supplied.add("dryRun");
+                return this;
+            }
+
+            /**
+             * Sets {@code clearance}.
+             *
+             * @param value What to do about a blocked connection: prompt, allow, deny or off.
+             * @return This builder.
+             */
+            public Builder clearance(final String value) {
+                this.clearance = java.util.Objects.requireNonNull(value, "clearance");
+                supplied.add("clearance");
+                return this;
+            }
+
+            /**
+             * Sets {@code keep}.
+             *
+             * @param value Whether the container survives the end of the run.
+             * @return This builder.
+             */
+            public Builder keep(final boolean value) {
+                this.keep = value;
+                supplied.add("keep");
+                return this;
+            }
+
+            /**
+             * Sets {@code mode}. Defaults to {@code org.fuin.porelo.wire.TaskMode.SHELL}.
+             *
+             * @param value The value of {@code mode}.
+             * @return This builder.
+             */
+            public Builder mode(final org.fuin.porelo.wire.TaskMode value) {
+                this.mode = java.util.Objects.requireNonNull(value, "mode");
+                supplied.add("mode");
+                return this;
+            }
+
+            /**
+             * Sets {@code prompt}. Defaults to {@code null}.
+             *
+             * @param value The value of {@code prompt}.
+             * @return This builder.
+             */
+            public Builder prompt(final @Nullable String value) {
+                this.prompt = value;
+                supplied.add("prompt");
+                return this;
+            }
+
+            /**
+             * Sets {@code model}. Defaults to {@code null}.
+             *
+             * @param value The value of {@code model}.
+             * @return This builder.
+             */
+            public Builder model(final @Nullable String value) {
+                this.model = value;
+                supplied.add("model");
+                return this;
+            }
+
+            /**
+             * Sets {@code maxTurns}. Defaults to {@code null}.
+             *
+             * @param value The value of {@code maxTurns}.
+             * @return This builder.
+             */
+            public Builder maxTurns(final @Nullable Integer value) {
+                this.maxTurns = value;
+                supplied.add("maxTurns");
+                return this;
+            }
+
+            /**
+             * Sets {@code minutes}. Defaults to {@code DEFAULT_MINUTES}.
+             *
+             * @param value The value of {@code minutes}.
+             * @return This builder.
+             */
+            public Builder minutes(final int value) {
+                this.minutes = value;
+                supplied.add("minutes");
+                return this;
+            }
+
+            /**
+             * Sets {@code repository}. Defaults to {@code null}.
+             *
+             * @param value Which of the project's repositories the task works on. Never guessed: a
+             *     request that names none is refused, because a command whose meaning depends on
+             *     how many repositories exist today is one nobody can read.
+             * @return This builder.
+             */
+            public Builder repository(final @Nullable String value) {
+                this.repository = value;
+                supplied.add("repository");
+                return this;
+            }
+
+            /**
+             * Sets {@code credentials}. Defaults to {@code java.util.Map.of()}.
+             *
+             * @param value The value of {@code credentials}.
+             * @return This builder.
+             */
+            public Builder credentials(final java.util.Map<String, String> value) {
+                this.credentials = java.util.Objects.requireNonNull(value, "credentials");
+                supplied.add("credentials");
+                return this;
+            }
+
+            /**
+             * Sets {@code parameters}. Defaults to {@code java.util.Map.of()}.
+             *
+             * @param value The values a start hands in, each with where it came from, not yet
+             *     checked against the project's declarations.
+             * @return This builder.
+             */
+            public Builder parameters(
+                    final java.util.Map<String, org.fuin.porelo.core.project.Parameters.Given>
+                            value) {
+                this.parameters = java.util.Objects.requireNonNull(value, "parameters");
+                supplied.add("parameters");
+                return this;
+            }
+
+            /**
+             * Sets {@code branch}. Defaults to {@code null}.
+             *
+             * @param value Value of {@code --branch}: the task's branch at the forge named
+             *     outright, or {@code null} for the one the project's scheme makes.
+             * @return This builder.
+             */
+            public Builder branch(final @Nullable String value) {
+                this.branch = value;
+                supplied.add("branch");
+                return this;
+            }
+
+            /**
+             * Sets {@code subagents}. Defaults to {@code null}.
+             *
+             * @param value Value of {@code --subagents}: the most subagents the agent may run at
+             *     the same time, or {@code null} for what the project file says, and none when it
+             *     says nothing.
+             * @return This builder.
+             */
+            public Builder subagents(final @Nullable Integer value) {
+                this.subagents = value;
+                supplied.add("subagents");
+                return this;
+            }
+
+            /**
+             * Sets {@code base}. Defaults to {@code null}.
+             *
+             * @param value The caller's starting branch, or null for the project and mirror
+             *     default.
+             * @return This builder.
+             */
+            public Builder base(final @Nullable TaskBase value) {
+                this.base = value;
+                supplied.add("base");
+                return this;
+            }
+
+            /**
+             * Sets {@code parent}. Defaults to {@code null}.
+             *
+             * @param value The task whose MCP endpoint asked for this start, by container name, or
+             *     {@code null} for a person's start. The daemon takes it from the socket the start
+             *     came over.
+             * @return This builder.
+             */
+            public Builder parent(final @Nullable String value) {
+                this.parent = value;
+                supplied.add("parent");
+                return this;
+            }
+
+            /**
+             * Sets {@code named}. Defaults to {@code null}.
+             *
+             * @param value The task name as the caller gave it, or {@code null} when the start took
+             *     it from the repository or numbered it; recorded so a client shows the name a
+             *     person chose.
+             * @return This builder.
+             */
+            public Builder named(final @Nullable String value) {
+                this.named = value;
+                supplied.add("named");
+                return this;
+            }
+
+            /**
+             * Sets {@code shortName}. Defaults to {@code null}.
+             *
+             * @param value Optional container spelling, fixed when the task is created.
+             * @return This builder.
+             */
+            public Builder shortName(final @Nullable String value) {
+                this.shortName = value;
+                supplied.add("shortName");
+                return this;
+            }
+
+            /**
+             * Sets {@code allRepositories}. Defaults to {@code false}.
+             *
+             * @param value Whether the task reads every repository of its project, read only and
+             *     with no gate, instead of working on one; refused beside an option that names one.
+             * @return This builder.
+             */
+            public Builder allRepositories(final boolean value) {
+                this.allRepositories = value;
+                supplied.add("allRepositories");
+                return this;
+            }
+
+            /**
+             * Sets {@code work}. Defaults to {@code null}.
+             *
+             * @param value The value of {@code work}.
+             * @return This builder.
+             */
+            public Builder work(final @Nullable TaskWorkList value) {
+                this.work = value;
+                supplied.add("work");
+                return this;
+            }
+
+            /**
+             * Sets {@code result}. Defaults to {@code null}.
+             *
+             * @param value The name of the one file the task hands back at its end, or {@code null}
+             *     for none; fixed when the task is made.
+             * @return This builder.
+             */
+            public Builder result(final @Nullable String value) {
+                this.result = value;
+                supplied.add("result");
+                return this;
+            }
+
+            /**
+             * Sets {@code readOnly}. Defaults to {@code false}.
+             *
+             * @param value Whether the task reads its one repository, read only and with no gate,
+             *     instead of working on it; refused beside an option it cannot go with.
+             * @return This builder.
+             */
+            public Builder readOnly(final boolean value) {
+                this.readOnly = value;
+                supplied.add("readOnly");
+                return this;
+            }
+
+            /**
+             * Sets {@code given}. Defaults to {@code java.util.Map.of()}.
+             *
+             * @param value The files the task is given to read, file name to text, empty for none;
+             *     fixed when the task is made.
+             * @return This builder.
+             */
+            public Builder given(final java.util.Map<String, String> value) {
+                this.given = java.util.Objects.requireNonNull(value, "given");
+                supplied.add("given");
+                return this;
+            }
+
+            /**
+             * Sets {@code effort}. Defaults to {@code null}.
+             *
+             * @param value Value of {@code --effort}: one of the reasoning efforts the agent's
+             *     definition lists, or {@code null} to pass none and leave it to the agent; fixed
+             *     when the task is made.
+             * @return This builder.
+             */
+            public Builder effort(final @Nullable String value) {
+                this.effort = value;
+                supplied.add("effort");
+                return this;
+            }
+
+            /**
+             * Sets {@code stopOnExit}. Defaults to {@code false}.
+             *
+             * @param value Whether a normal session end stops and keeps the task.
+             * @return This builder.
+             */
+            public Builder stopOnExit(final boolean value) {
+                this.stopOnExit = value;
+                supplied.add("stopOnExit");
+                return this;
+            }
+
+            /**
+             * Sets {@code endWithAgent}. Defaults to {@code false}.
+             *
+             * @param value Whether the agent ending ends the session too; implies stopOnExit.
+             * @return This builder.
+             */
+            public Builder endWithAgent(final boolean value) {
+                this.endWithAgent = value;
+                supplied.add("endWithAgent");
+                return this;
+            }
+
+            /**
+             * Builds the TaskLaunch.Request.
+             *
+             * @return The TaskLaunch.Request.
+             * @throws IllegalStateException When a required component was not given.
+             */
+            public Request build() {
+                final java.util.List<String> missing =
+                        REQUIRED.stream().filter(each -> !supplied.contains(each)).toList();
+                if (!missing.isEmpty()) {
+                    throw new IllegalStateException(
+                            "TaskLaunch.Request is missing: " + String.join(", ", missing));
+                }
+                return new Request(
+                        java.util.Objects.requireNonNull(task, "task"),
+                        java.util.Objects.requireNonNull(projectFile, "projectFile"),
+                        agentName,
+                        providerName,
+                        credentialType,
+                        tokenHours,
+                        upstream,
+                        noGate,
+                        dryRun,
+                        java.util.Objects.requireNonNull(clearance, "clearance"),
+                        keep,
+                        mode,
+                        prompt,
+                        model,
+                        maxTurns,
+                        minutes,
+                        repository,
+                        credentials,
+                        parameters,
+                        branch,
+                        subagents,
+                        base,
+                        parent,
+                        named,
+                        shortName,
+                        allRepositories,
+                        work,
+                        result,
+                        readOnly,
+                        given,
+                        effort,
+                        stopOnExit,
+                        endWithAgent);
+            }
         }
     }
 
@@ -2733,41 +2379,7 @@ public final class TaskLaunch {
         }
         if ("prompt".equals(launchState.request.clearance())
                 || "allow".equals(launchState.request.clearance())) {
-            launchState.request =
-                    new Request(
-                            launchState.request.task(),
-                            launchState.request.projectFile(),
-                            launchState.request.agentName(),
-                            launchState.request.providerName(),
-                            launchState.request.credentialType(),
-                            launchState.request.tokenHours(),
-                            launchState.request.upstream(),
-                            launchState.request.noGate(),
-                            launchState.request.dryRun(),
-                            "deny",
-                            launchState.request.keep(),
-                            launchState.request.mode(),
-                            launchState.request.prompt(),
-                            launchState.request.model(),
-                            launchState.request.maxTurns(),
-                            launchState.request.minutes(),
-                            launchState.request.repository(),
-                            launchState.request.credentials(),
-                            launchState.request.parameters(),
-                            launchState.request.branch(),
-                            launchState.request.subagents(),
-                            launchState.request.base(),
-                            launchState.request.parent(),
-                            launchState.request.named(),
-                            launchState.request.shortName(),
-                            launchState.request.allRepositories(),
-                            launchState.request.work(),
-                            launchState.request.result(),
-                            launchState.request.readOnly(),
-                            launchState.request.given(),
-                            launchState.request.effort(),
-                            launchState.request.stopOnExit(),
-                            launchState.request.endWithAgent());
+            launchState.request = launchState.request.toBuilder().clearance("deny").build();
         }
         return null;
     }
@@ -5130,18 +4742,20 @@ public final class TaskLaunch {
         // starts afterwards, because its log lives in the state directory that start() creates.
         // Starting it first silently failed to spawn at all.
         runner.start(
-                started,
-                at.repository(),
-                launchState.verifiedAt,
-                container,
-                at.layers(),
-                environmentCache,
-                at.domains(),
-                at.taskWiring(),
-                reporter.out(),
-                steps,
-                launchState.request.task(),
-                launchState.request.shortName());
+                StartSpec.builder()
+                        .project(started)
+                        .repository(at.repository())
+                        .commit(launchState.verifiedAt)
+                        .container(container)
+                        .layers(at.layers())
+                        .environment(environmentCache)
+                        .allowedDomains(at.domains())
+                        .wiring(at.taskWiring())
+                        .out(reporter.out())
+                        .progress(steps)
+                        .task(launchState.request.task())
+                        .shortName(launchState.request.shortName())
+                        .build());
         if (launchState.request.reads()) {
             // What it reads cannot be written, so it holds nothing to hand on: said from the
             // start, so a task killed before any stop asked it is still removed without asking.

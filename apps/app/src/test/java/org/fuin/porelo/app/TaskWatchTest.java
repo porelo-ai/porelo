@@ -69,25 +69,26 @@ class TaskWatchTest {
             final String project,
             final String state,
             final TaskInventory.Activity activity) {
-        return new TaskInventory.Task(
-                "porelo-" + project + "-" + within,
-                project,
-                "guarded",
-                state,
-                state.startsWith("Up"),
-                2,
-                null,
-                null,
-                null,
-                null,
-                "2026-11-12T09:58:00Z",
-                activity,
-                null,
-                null,
-                null,
-                0,
-                "RUNNING",
-                "");
+        return TaskInventory.Task.builder()
+                .name("porelo-" + project + "-" + within)
+                .project(project)
+                .securityClass("guarded")
+                .state(state)
+                .running(state.startsWith("Up"))
+                .helpers(2)
+                .agent(null)
+                .mode(null)
+                .prompt(null)
+                .branch(null)
+                .since("2026-11-12T09:58:00Z")
+                .activity(activity)
+                .waitingFor(null)
+                .clearance(null)
+                .label(null)
+                .waiting(0)
+                .startAction("RUNNING")
+                .startDetail("")
+                .build();
     }
 
     private static List<TaskInventory.Task> machine(final String buildState) {

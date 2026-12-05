@@ -20,7 +20,6 @@ import org.fuin.porelo.gate.review.TaskParts;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.wire.Json;
-import org.fuin.porelo.wire.TaskMode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -69,24 +68,21 @@ class StartProgressReviewTest {
     }
 
     private TaskLaunch.Request request(Path project) {
-        return new TaskLaunch.Request(
-                "work",
-                project,
-                null,
-                null,
-                null,
-                8,
-                null,
-                true,
-                false,
-                "deny",
-                true,
-                TaskMode.SHELL,
-                null,
-                null,
-                null,
-                1,
-                "p");
+        return TaskLaunch.Request.builder()
+                .task("work")
+                .projectFile(project)
+                .agentName(null)
+                .providerName(null)
+                .credentialType(null)
+                .tokenHours(8)
+                .upstream(null)
+                .noGate(true)
+                .dryRun(false)
+                .clearance("deny")
+                .keep(true)
+                .minutes(1)
+                .repository("p")
+                .build();
     }
 
     private void installHooks(PoreloContext context) throws Exception {

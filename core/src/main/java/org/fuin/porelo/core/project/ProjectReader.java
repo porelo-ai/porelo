@@ -261,36 +261,37 @@ public final class ProjectReader {
                         Objects.requireNonNull(info.securityClass(), "checked: security_class"));
         final String runFile = image.runFile();
         final BuildSources build = file.build();
-        return new Project(
-                Objects.requireNonNull(info.name(), "checked: name"),
-                text(info.description()),
-                securityClass,
-                Objects.requireNonNull(image.from(), "checked: from"),
-                runFile == null ? image.run() : snippets.read(runFile, origin),
-                blankless(info.upstream()),
-                limits(file.limits()),
-                egress(file.egress()),
-                build == null ? null : build.packageSources(),
-                mail(file.mail()),
-                repositories(file.repositories(), review(info.review())),
-                file.credentials(),
-                builds(file.builds()),
-                null,
-                parameters(file.parameters()),
-                info.nickname(),
-                branch(file.branch()),
-                review(info.review()),
-                image.env(),
-                file.baseBranch(),
-                providers(file, Map.of()),
-                info.shortName(),
-                toolRepositories(file),
-                extensions(file),
-                info.secrets() == null
-                        ? Project.SECRETS_WARN
-                        : Objects.requireNonNull(info.secrets()),
-                instance(file.git()),
-                instance(file.reviews()));
+        return Project.builder()
+                .name(Objects.requireNonNull(info.name(), "checked: name"))
+                .description(text(info.description()))
+                .securityClass(securityClass)
+                .baseImage(Objects.requireNonNull(image.from(), "checked: from"))
+                .imageSnippet(runFile == null ? image.run() : snippets.read(runFile, origin))
+                .upstream(blankless(info.upstream()))
+                .limits(limits(file.limits()))
+                .egress(egress(file.egress()))
+                .packageSources(build == null ? null : build.packageSources())
+                .mail(mail(file.mail()))
+                .repositories(repositories(file.repositories(), review(info.review())))
+                .credentials(file.credentials())
+                .builds(builds(file.builds()))
+                .parameters(parameters(file.parameters()))
+                .nickname(info.nickname())
+                .branch(branch(file.branch()))
+                .review(review(info.review()))
+                .imageEnv(image.env())
+                .baseBranch(file.baseBranch())
+                .providers(providers(file, Map.of()))
+                .shortName(info.shortName())
+                .toolRepositories(toolRepositories(file))
+                .extensions(extensions(file))
+                .secrets(
+                        info.secrets() == null
+                                ? Project.SECRETS_WARN
+                                : Objects.requireNonNull(info.secrets()))
+                .git(instance(file.git()))
+                .reviews(instance(file.reviews()))
+                .build();
     }
 
     private static @Nullable ServiceInstance instance(

@@ -78,91 +78,6 @@ public record Project(
         @org.jspecify.annotations.Nullable ServiceInstance git,
         @org.jspecify.annotations.Nullable ServiceInstance reviews) {
 
-    /**
-     * Constructor for a project that names no instance for git or reviews.
-     *
-     * @param name Short name.
-     * @param description Human-readable description.
-     * @param securityClass Trust level.
-     * @param baseImage Base image.
-     * @param imageSnippet Extra build lines, or {@code null}.
-     * @param upstream Where approved work goes, or {@code null}.
-     * @param limits What a task may consume.
-     * @param egress What the project's own tooling may reach.
-     * @param packageSources Where apt fetches from, or {@code null} for the default.
-     * @param mail The peers its tasks may address.
-     * @param repositories The work repositories it names.
-     * @param credentials Vault entries every task holds, by the destination each is for.
-     * @param builds Where its builds are read, or {@code null}.
-     * @param imageVariant The repository whose own image this is, or {@code null}.
-     * @param parameters What a start may be given.
-     * @param nickname The name its own repository's agent goes by, or {@code null}.
-     * @param branch How a task's branch at its forge is named, or {@code null}.
-     * @param review Whether a merge in its own repository needs approval.
-     * @param imageEnv Variables its own image sets.
-     * @param baseBranch Starting branch, or {@code null}.
-     * @param providers The model each provider's tasks run on, by provider.
-     * @param shortName Optional container spelling, or {@code null}.
-     * @param toolRepositories The repositories its build tools reach.
-     * @param extensions The block the file keeps for each ecosystem adapter.
-     * @param secrets What a start does about a credential found in the workspace.
-     */
-    public Project(
-            String name,
-            String description,
-            SecurityClass securityClass,
-            String baseImage,
-            @org.jspecify.annotations.Nullable String imageSnippet,
-            @org.jspecify.annotations.Nullable String upstream,
-            Limits limits,
-            Egress egress,
-            java.util.@org.jspecify.annotations.Nullable List<String> packageSources,
-            Mail mail,
-            java.util.List<Repository> repositories,
-            java.util.Map<String, String> credentials,
-            @org.jspecify.annotations.Nullable Builds builds,
-            @org.jspecify.annotations.Nullable String imageVariant,
-            Parameters parameters,
-            @org.jspecify.annotations.Nullable String nickname,
-            @org.jspecify.annotations.Nullable BranchScheme branch,
-            String review,
-            java.util.Map<String, String> imageEnv,
-            @org.jspecify.annotations.Nullable String baseBranch,
-            java.util.Map<String, ModelDefault> providers,
-            @org.jspecify.annotations.Nullable String shortName,
-            java.util.List<ToolRepository> toolRepositories,
-            java.util.Map<String, java.util.Map<String, Object>> extensions,
-            String secrets) {
-        this(
-                name,
-                description,
-                securityClass,
-                baseImage,
-                imageSnippet,
-                upstream,
-                limits,
-                egress,
-                packageSources,
-                mail,
-                repositories,
-                credentials,
-                builds,
-                imageVariant,
-                parameters,
-                nickname,
-                branch,
-                review,
-                imageEnv,
-                baseBranch,
-                providers,
-                shortName,
-                toolRepositories,
-                extensions,
-                secrets,
-                null,
-                null);
-    }
-
     /** A credential found in the workspace is said, and the start goes on. */
     public static final String SECRETS_WARN = "warn";
 
@@ -180,784 +95,6 @@ public record Project(
      */
     public boolean refusesSecrets() {
         return SECRETS_REFUSE.equals(secrets);
-    }
-
-    /**
-     * Constructor for a project whose tools reach no repository of their own.
-     *
-     * @param name Short name.
-     * @param description Human-readable description.
-     * @param securityClass Trust level.
-     * @param baseImage Base image.
-     * @param imageSnippet Extra build lines, or {@code null}.
-     * @param upstream Where approved work goes, or {@code null}.
-     * @param limits What a task may consume.
-     * @param egress What the project's own tooling may reach.
-     * @param packageSources Where apt fetches from, or {@code null} for the default.
-     * @param mail The peers its tasks may address.
-     * @param repositories The work repositories it names.
-     * @param credentials Vault entries every task holds, by the destination each is for.
-     * @param builds Where its builds are read, or {@code null}.
-     * @param imageVariant The repository whose own image this is, or {@code null}.
-     * @param parameters What a start may be given.
-     * @param nickname The name its own repository's agent goes by, or {@code null}.
-     * @param branch How a task's branch at its forge is named, or {@code null}.
-     * @param review Whether a merge in its own repository needs approval.
-     * @param imageEnv Variables its own image sets.
-     * @param baseBranch Starting branch, or {@code null}.
-     * @param providers The model each provider's tasks run on, by provider.
-     * @param shortName Optional container spelling, or {@code null}.
-     */
-    public Project(
-            String name,
-            String description,
-            SecurityClass securityClass,
-            String baseImage,
-            @org.jspecify.annotations.Nullable String imageSnippet,
-            @org.jspecify.annotations.Nullable String upstream,
-            Limits limits,
-            Egress egress,
-            java.util.@org.jspecify.annotations.Nullable List<String> packageSources,
-            Mail mail,
-            java.util.List<Repository> repositories,
-            java.util.Map<String, String> credentials,
-            @org.jspecify.annotations.Nullable Builds builds,
-            @org.jspecify.annotations.Nullable String imageVariant,
-            Parameters parameters,
-            @org.jspecify.annotations.Nullable String nickname,
-            @org.jspecify.annotations.Nullable BranchScheme branch,
-            String review,
-            java.util.Map<String, String> imageEnv,
-            @org.jspecify.annotations.Nullable String baseBranch,
-            java.util.Map<String, ModelDefault> providers,
-            @org.jspecify.annotations.Nullable String shortName) {
-        this(
-                name,
-                description,
-                securityClass,
-                baseImage,
-                imageSnippet,
-                upstream,
-                limits,
-                egress,
-                packageSources,
-                mail,
-                repositories,
-                credentials,
-                builds,
-                imageVariant,
-                parameters,
-                nickname,
-                branch,
-                review,
-                imageEnv,
-                baseBranch,
-                providers,
-                shortName,
-                java.util.List.of(),
-                java.util.Map.of(),
-                SECRETS_WARN);
-    }
-
-    /**
-     * Constructor for a project that leaves a credential in the workspace to a warning.
-     *
-     * @param name Short name.
-     * @param description Human-readable description.
-     * @param securityClass Trust level.
-     * @param baseImage Base image.
-     * @param imageSnippet Extra build lines, or {@code null}.
-     * @param upstream Where approved work goes, or {@code null}.
-     * @param limits What a task may consume.
-     * @param egress What the project's own tooling may reach.
-     * @param packageSources Where apt fetches from, or {@code null} for the default.
-     * @param mail The peers its tasks may address.
-     * @param repositories The work repositories it names.
-     * @param credentials Vault entries every task holds, by the destination each is for.
-     * @param builds Where its builds are read, or {@code null}.
-     * @param imageVariant The repository whose own image this is, or {@code null}.
-     * @param parameters What a start may be given.
-     * @param nickname The name its own repository's agent goes by, or {@code null}.
-     * @param branch How a task's branch at its forge is named, or {@code null}.
-     * @param review Whether a merge in its own repository needs approval.
-     * @param imageEnv Variables its own image sets.
-     * @param baseBranch Starting branch, or {@code null}.
-     * @param providers The model each provider's tasks run on, by provider.
-     * @param shortName Optional container spelling, or {@code null}.
-     * @param toolRepositories The repositories its build tools reach.
-     * @param extensions The block the file keeps for each ecosystem adapter.
-     */
-    public Project(
-            String name,
-            String description,
-            SecurityClass securityClass,
-            String baseImage,
-            @org.jspecify.annotations.Nullable String imageSnippet,
-            @org.jspecify.annotations.Nullable String upstream,
-            Limits limits,
-            Egress egress,
-            java.util.@org.jspecify.annotations.Nullable List<String> packageSources,
-            Mail mail,
-            java.util.List<Repository> repositories,
-            java.util.Map<String, String> credentials,
-            @org.jspecify.annotations.Nullable Builds builds,
-            @org.jspecify.annotations.Nullable String imageVariant,
-            Parameters parameters,
-            @org.jspecify.annotations.Nullable String nickname,
-            @org.jspecify.annotations.Nullable BranchScheme branch,
-            String review,
-            java.util.Map<String, String> imageEnv,
-            @org.jspecify.annotations.Nullable String baseBranch,
-            java.util.Map<String, ModelDefault> providers,
-            @org.jspecify.annotations.Nullable String shortName,
-            java.util.List<ToolRepository> toolRepositories,
-            java.util.Map<String, java.util.Map<String, Object>> extensions) {
-        this(
-                name,
-                description,
-                securityClass,
-                baseImage,
-                imageSnippet,
-                upstream,
-                limits,
-                egress,
-                packageSources,
-                mail,
-                repositories,
-                credentials,
-                builds,
-                imageVariant,
-                parameters,
-                nickname,
-                branch,
-                review,
-                imageEnv,
-                baseBranch,
-                providers,
-                shortName,
-                toolRepositories,
-                extensions,
-                SECRETS_WARN);
-    }
-
-    /** Constructor for a project without a short spelling. */
-    public Project(
-            String name,
-            String description,
-            SecurityClass securityClass,
-            String baseImage,
-            @org.jspecify.annotations.Nullable String imageSnippet,
-            @org.jspecify.annotations.Nullable String upstream,
-            Limits limits,
-            Egress egress,
-            java.util.@org.jspecify.annotations.Nullable List<String> packageSources,
-            Mail mail,
-            java.util.List<Repository> repositories,
-            java.util.Map<String, String> credentials,
-            @org.jspecify.annotations.Nullable Builds builds,
-            @org.jspecify.annotations.Nullable String imageVariant,
-            Parameters parameters,
-            @org.jspecify.annotations.Nullable String nickname,
-            @org.jspecify.annotations.Nullable BranchScheme branch,
-            String review,
-            java.util.Map<String, String> imageEnv,
-            @org.jspecify.annotations.Nullable String baseBranch,
-            java.util.Map<String, ModelDefault> providers) {
-        this(
-                name,
-                description,
-                securityClass,
-                baseImage,
-                imageSnippet,
-                upstream,
-                limits,
-                egress,
-                packageSources,
-                mail,
-                repositories,
-                credentials,
-                builds,
-                imageVariant,
-                parameters,
-                nickname,
-                branch,
-                review,
-                imageEnv,
-                baseBranch,
-                providers,
-                null);
-    }
-
-    /**
-     * Constructor for a project that names no provider's model.
-     *
-     * @param name Short name.
-     * @param description Human-readable description.
-     * @param securityClass Trust level.
-     * @param baseImage Base image.
-     * @param imageSnippet Extra build lines, or {@code null}.
-     * @param upstream Where approved work goes, or {@code null}.
-     * @param limits What a task may consume.
-     * @param egress What the project's own tooling may reach.
-     * @param packageSources Where apt fetches from, or {@code null} for the default.
-     * @param mail The peers its tasks may address.
-     * @param repositories The work repositories it names.
-     * @param credentials Vault entries every task holds, by the destination each is for.
-     * @param builds Where its builds are read, or {@code null}.
-     * @param imageVariant The repository whose own image this is, or {@code null}.
-     * @param parameters What a start may be given.
-     * @param nickname The name its own repository's agent goes by, or {@code null}.
-     * @param branch How a task's branch at its forge is named, or {@code null}.
-     * @param review Whether a merge in its own repository needs approval.
-     * @param imageEnv Variables its own image sets.
-     * @param baseBranch Starting branch, or {@code null}.
-     */
-    public Project(
-            String name,
-            String description,
-            SecurityClass securityClass,
-            String baseImage,
-            @org.jspecify.annotations.Nullable String imageSnippet,
-            @org.jspecify.annotations.Nullable String upstream,
-            Limits limits,
-            Egress egress,
-            java.util.@org.jspecify.annotations.Nullable List<String> packageSources,
-            Mail mail,
-            java.util.List<Repository> repositories,
-            java.util.Map<String, String> credentials,
-            @org.jspecify.annotations.Nullable Builds builds,
-            @org.jspecify.annotations.Nullable String imageVariant,
-            Parameters parameters,
-            @org.jspecify.annotations.Nullable String nickname,
-            @org.jspecify.annotations.Nullable BranchScheme branch,
-            String review,
-            java.util.Map<String, String> imageEnv,
-            @org.jspecify.annotations.Nullable String baseBranch) {
-        this(
-                name,
-                description,
-                securityClass,
-                baseImage,
-                imageSnippet,
-                upstream,
-                limits,
-                egress,
-                packageSources,
-                mail,
-                repositories,
-                credentials,
-                builds,
-                imageVariant,
-                parameters,
-                nickname,
-                branch,
-                review,
-                imageEnv,
-                baseBranch,
-                java.util.Map.of());
-    }
-
-    /**
-     * Constructor for a project whose own image sets no variables.
-     *
-     * @param name Short name.
-     * @param description Human-readable description.
-     * @param securityClass Trust level.
-     * @param baseImage Base image.
-     * @param imageSnippet Extra build lines, or {@code null}.
-     * @param upstream Where approved work goes, or {@code null}.
-     * @param limits What a task may consume.
-     * @param egress What the project's own tooling may reach.
-     * @param packageSources Where apt fetches from, or {@code null} for the default.
-     * @param mail The peers its tasks may address.
-     * @param repositories The work repositories it names.
-     * @param credentials Vault entries every task holds, by the destination each is for.
-     * @param builds Where its builds are read, or {@code null}.
-     * @param imageVariant The repository whose own image this is, or {@code null}.
-     * @param parameters What a start may be given.
-     * @param nickname The name its own repository's agent goes by, or {@code null}.
-     * @param branch How a task's branch at its forge is named, or {@code null}.
-     * @param review Whether a merge in its own repository needs approval.
-     */
-    public Project(
-            String name,
-            String description,
-            SecurityClass securityClass,
-            String baseImage,
-            @org.jspecify.annotations.Nullable String imageSnippet,
-            @org.jspecify.annotations.Nullable String upstream,
-            Limits limits,
-            Egress egress,
-            java.util.@org.jspecify.annotations.Nullable List<String> packageSources,
-            Mail mail,
-            java.util.List<Repository> repositories,
-            java.util.Map<String, String> credentials,
-            @org.jspecify.annotations.Nullable Builds builds,
-            @org.jspecify.annotations.Nullable String imageVariant,
-            Parameters parameters,
-            @org.jspecify.annotations.Nullable String nickname,
-            @org.jspecify.annotations.Nullable BranchScheme branch,
-            String review) {
-        this(
-                name,
-                description,
-                securityClass,
-                baseImage,
-                imageSnippet,
-                upstream,
-                limits,
-                egress,
-                packageSources,
-                mail,
-                repositories,
-                credentials,
-                builds,
-                imageVariant,
-                parameters,
-                nickname,
-                branch,
-                review,
-                java.util.Map.of(),
-                null);
-    }
-
-    /**
-     * Constructor for a project that says nothing of a review: one is optional.
-     *
-     * @param name Short name.
-     * @param description Human-readable description.
-     * @param securityClass Trust level.
-     * @param baseImage Base image.
-     * @param imageSnippet Extra build lines, or {@code null}.
-     * @param upstream Where approved work goes, or {@code null}.
-     * @param limits What a task may consume.
-     * @param egress What the project's own tooling may reach.
-     * @param packageSources Where apt fetches from, or {@code null} for the default.
-     * @param mail The peers its tasks may address.
-     * @param repositories The work repositories it names.
-     * @param credentials Vault entries every task holds, by the destination each is for.
-     * @param builds Where its builds are read, or {@code null}.
-     * @param imageVariant The repository whose own image this is, or {@code null}.
-     * @param parameters What a start may be given.
-     * @param nickname The name its own repository's agent goes by, or {@code null}.
-     * @param branch How a task's branch at its forge is named, or {@code null}.
-     */
-    public Project(
-            String name,
-            String description,
-            SecurityClass securityClass,
-            String baseImage,
-            @org.jspecify.annotations.Nullable String imageSnippet,
-            @org.jspecify.annotations.Nullable String upstream,
-            Limits limits,
-            Egress egress,
-            java.util.@org.jspecify.annotations.Nullable List<String> packageSources,
-            Mail mail,
-            java.util.List<Repository> repositories,
-            java.util.Map<String, String> credentials,
-            @org.jspecify.annotations.Nullable Builds builds,
-            @org.jspecify.annotations.Nullable String imageVariant,
-            Parameters parameters,
-            @org.jspecify.annotations.Nullable String nickname,
-            @org.jspecify.annotations.Nullable BranchScheme branch) {
-        this(
-                name,
-                description,
-                securityClass,
-                baseImage,
-                imageSnippet,
-                upstream,
-                limits,
-                egress,
-                packageSources,
-                mail,
-                repositories,
-                credentials,
-                builds,
-                imageVariant,
-                parameters,
-                nickname,
-                branch,
-                Repository.REVIEW_OPTIONAL);
-    }
-
-    /**
-     * Constructor for a project that says nothing of its task's branches: {@code porelo/<task>}.
-     *
-     * @param name Short name.
-     * @param description Human-readable description.
-     * @param securityClass Trust level.
-     * @param baseImage Base image.
-     * @param imageSnippet Extra build lines, or {@code null}.
-     * @param upstream Where approved work goes, or {@code null}.
-     * @param limits What a task may consume.
-     * @param egress What the project's own tooling may reach.
-     * @param packageSources Where apt fetches from, or {@code null} for the default.
-     * @param mail The peers its tasks may address.
-     * @param repositories The work repositories it names.
-     * @param credentials Vault entries every task holds, by the destination each is for.
-     * @param builds Where its builds are read, or {@code null}.
-     * @param imageVariant The repository whose own image this is, or {@code null}.
-     * @param parameters The values a task of it may be started with.
-     * @param nickname The name the agent of its own repository goes by, or {@code null}.
-     */
-    public Project(
-            String name,
-            String description,
-            SecurityClass securityClass,
-            String baseImage,
-            @org.jspecify.annotations.Nullable String imageSnippet,
-            @org.jspecify.annotations.Nullable String upstream,
-            Limits limits,
-            Egress egress,
-            java.util.@org.jspecify.annotations.Nullable List<String> packageSources,
-            Mail mail,
-            java.util.List<Repository> repositories,
-            java.util.Map<String, String> credentials,
-            @org.jspecify.annotations.Nullable Builds builds,
-            @org.jspecify.annotations.Nullable String imageVariant,
-            Parameters parameters,
-            @org.jspecify.annotations.Nullable String nickname) {
-        this(
-                name,
-                description,
-                securityClass,
-                baseImage,
-                imageSnippet,
-                upstream,
-                limits,
-                egress,
-                packageSources,
-                mail,
-                repositories,
-                credentials,
-                builds,
-                imageVariant,
-                parameters,
-                nickname,
-                null);
-    }
-
-    /**
-     * Constructor for a project whose own repository's agent has no nickname.
-     *
-     * @param name Short name.
-     * @param description Human-readable description.
-     * @param securityClass Trust level.
-     * @param baseImage Base image.
-     * @param imageSnippet Extra build lines, or {@code null}.
-     * @param upstream Where approved work goes, or {@code null}.
-     * @param limits What a task may consume.
-     * @param egress What the project's own tooling may reach.
-     * @param packageSources Where apt fetches from, or {@code null} for the default.
-     * @param mail The peers its tasks may address.
-     * @param repositories The work repositories it names.
-     * @param credentials Vault entries every task holds, by the destination each is for.
-     * @param builds Where its builds are read, or {@code null}.
-     * @param imageVariant The repository whose own image this is, or {@code null}.
-     * @param parameters The values a task of it may be started with.
-     */
-    public Project(
-            String name,
-            String description,
-            SecurityClass securityClass,
-            String baseImage,
-            @org.jspecify.annotations.Nullable String imageSnippet,
-            @org.jspecify.annotations.Nullable String upstream,
-            Limits limits,
-            Egress egress,
-            java.util.@org.jspecify.annotations.Nullable List<String> packageSources,
-            Mail mail,
-            java.util.List<Repository> repositories,
-            java.util.Map<String, String> credentials,
-            @org.jspecify.annotations.Nullable Builds builds,
-            @org.jspecify.annotations.Nullable String imageVariant,
-            Parameters parameters) {
-        this(
-                name,
-                description,
-                securityClass,
-                baseImage,
-                imageSnippet,
-                upstream,
-                limits,
-                egress,
-                packageSources,
-                mail,
-                repositories,
-                credentials,
-                builds,
-                imageVariant,
-                parameters,
-                null);
-    }
-
-    /**
-     * Constructor for a project that declares no parameters, as every project did before they
-     * could.
-     *
-     * @param name Project name.
-     * @param description What it is for.
-     * @param securityClass How contained its tasks are.
-     * @param baseImage Image its task image is built from.
-     * @param imageSnippet Extra build fragment, or {@code null}.
-     * @param upstream Where approved work goes, or {@code null}.
-     * @param limits What a task may consume.
-     * @param egress What a task may reach.
-     * @param packageSources Where apt fetches from, or {@code null}.
-     * @param mail The peers its tasks may address.
-     * @param repositories The work repositories it names.
-     * @param credentials Vault entries every task holds, by the destination each is for.
-     * @param builds Where its builds are read, or {@code null}.
-     * @param imageVariant The repository whose own image this is, or {@code null}.
-     */
-    public Project(
-            String name,
-            String description,
-            SecurityClass securityClass,
-            String baseImage,
-            @org.jspecify.annotations.Nullable String imageSnippet,
-            @org.jspecify.annotations.Nullable String upstream,
-            Limits limits,
-            Egress egress,
-            java.util.@org.jspecify.annotations.Nullable List<String> packageSources,
-            Mail mail,
-            java.util.List<Repository> repositories,
-            java.util.Map<String, String> credentials,
-            @org.jspecify.annotations.Nullable Builds builds,
-            @org.jspecify.annotations.Nullable String imageVariant) {
-        this(
-                name,
-                description,
-                securityClass,
-                baseImage,
-                imageSnippet,
-                upstream,
-                limits,
-                egress,
-                packageSources,
-                mail,
-                repositories,
-                credentials,
-                builds,
-                imageVariant,
-                Parameters.none());
-    }
-
-    /**
-     * Constructor for a project built from its own image, as every project was before a repository
-     * could name its own.
-     *
-     * @param name Project name.
-     * @param description What it is for.
-     * @param securityClass How contained its tasks are.
-     * @param baseImage Image its task image is built from.
-     * @param imageSnippet Extra build fragment, or {@code null}.
-     * @param upstream Where approved work goes, or {@code null}.
-     * @param limits What a task may consume.
-     * @param egress What a task may reach.
-     * @param packageSources Where apt fetches from, or {@code null}.
-     * @param mail The peers its tasks may address.
-     * @param repositories The work repositories it names.
-     * @param credentials Vault entries every task holds, by the destination each is for.
-     * @param builds Where its builds are read, or {@code null}.
-     */
-    public Project(
-            String name,
-            String description,
-            SecurityClass securityClass,
-            String baseImage,
-            @org.jspecify.annotations.Nullable String imageSnippet,
-            @org.jspecify.annotations.Nullable String upstream,
-            Limits limits,
-            Egress egress,
-            java.util.@org.jspecify.annotations.Nullable List<String> packageSources,
-            Mail mail,
-            java.util.List<Repository> repositories,
-            java.util.Map<String, String> credentials,
-            @org.jspecify.annotations.Nullable Builds builds) {
-        this(
-                name,
-                description,
-                securityClass,
-                baseImage,
-                imageSnippet,
-                upstream,
-                limits,
-                egress,
-                packageSources,
-                mail,
-                repositories,
-                credentials,
-                builds,
-                null);
-    }
-
-    /**
-     * Constructor for a project whose tasks learn nothing of a build elsewhere - every project
-     * before they could.
-     *
-     * @param name Project name.
-     * @param description What it is for.
-     * @param securityClass How contained its tasks are.
-     * @param baseImage Image its task image is built from.
-     * @param imageSnippet Extra build fragment, or {@code null}.
-     * @param upstream Where approved work goes, or {@code null}.
-     * @param limits What a task may consume.
-     * @param egress What a task may reach.
-     * @param packageSources Where apt fetches from, or {@code null}.
-     * @param mail The peers its tasks may address.
-     * @param repositories The work repositories it names.
-     * @param credentials Vault entries every task holds, by the destination each is for.
-     */
-    public Project(
-            String name,
-            String description,
-            SecurityClass securityClass,
-            String baseImage,
-            @org.jspecify.annotations.Nullable String imageSnippet,
-            @org.jspecify.annotations.Nullable String upstream,
-            Limits limits,
-            Egress egress,
-            java.util.@org.jspecify.annotations.Nullable List<String> packageSources,
-            Mail mail,
-            java.util.List<Repository> repositories,
-            java.util.Map<String, String> credentials) {
-        this(
-                name,
-                description,
-                securityClass,
-                baseImage,
-                imageSnippet,
-                upstream,
-                limits,
-                egress,
-                packageSources,
-                mail,
-                repositories,
-                credentials,
-                null);
-    }
-
-    /**
-     * Constructor for a project that declares no credentials beyond its agent's own - every project
-     * before a task could hold more than one.
-     *
-     * @param name Project name.
-     * @param description What it is for.
-     * @param securityClass How contained its tasks are.
-     * @param baseImage Image a task's image is built from.
-     * @param imageSnippet Extra build lines, or {@code null}.
-     * @param upstream The repository the work belongs to, or {@code null}.
-     * @param limits What a task may consume.
-     * @param egress What a task may reach.
-     * @param packageSources Where apt fetches from, or {@code null}.
-     * @param mail The peers its tasks may address.
-     * @param repositories The work repositories it names.
-     */
-    public Project(
-            String name,
-            String description,
-            SecurityClass securityClass,
-            String baseImage,
-            @org.jspecify.annotations.Nullable String imageSnippet,
-            @org.jspecify.annotations.Nullable String upstream,
-            Limits limits,
-            Egress egress,
-            java.util.@org.jspecify.annotations.Nullable List<String> packageSources,
-            Mail mail,
-            java.util.List<Repository> repositories) {
-        this(
-                name,
-                description,
-                securityClass,
-                baseImage,
-                imageSnippet,
-                upstream,
-                limits,
-                egress,
-                packageSources,
-                mail,
-                repositories,
-                java.util.Map.of());
-    }
-
-    /**
-     * Constructor for a project whose only repository is its own.
-     *
-     * @param name Project name.
-     * @param description What it is for.
-     * @param securityClass How contained its tasks are.
-     * @param baseImage Image its task image is built from.
-     * @param imageSnippet Extra build fragment, or {@code null}.
-     * @param upstream Where approved work goes, or {@code null}.
-     * @param limits What a task may use.
-     * @param egress What a task may reach.
-     * @param packageSources Where apt fetches from.
-     * @param mail The peers its tasks may address.
-     */
-    public Project(
-            String name,
-            String description,
-            SecurityClass securityClass,
-            String baseImage,
-            @org.jspecify.annotations.Nullable String imageSnippet,
-            @org.jspecify.annotations.Nullable String upstream,
-            Limits limits,
-            Egress egress,
-            java.util.@org.jspecify.annotations.Nullable List<String> packageSources,
-            Mail mail) {
-        this(
-                name,
-                description,
-                securityClass,
-                baseImage,
-                imageSnippet,
-                upstream,
-                limits,
-                egress,
-                packageSources,
-                mail,
-                java.util.List.of());
-    }
-
-    /**
-     * Constructor for a project that exchanges no messages.
-     *
-     * <p>Every caller that predates the mail section keeps working through this, and reads as what
-     * it is: a project whose tasks address nobody.
-     *
-     * @param name Project name.
-     * @param description What it is for.
-     * @param securityClass How contained its tasks are.
-     * @param baseImage Image its task image is built from.
-     * @param imageSnippet Extra build fragment, or {@code null}.
-     * @param upstream Where approved work goes, or {@code null}.
-     * @param limits What a task may use.
-     * @param egress What a task may reach.
-     * @param packageSources Where apt fetches from.
-     */
-    public Project(
-            String name,
-            String description,
-            SecurityClass securityClass,
-            String baseImage,
-            @org.jspecify.annotations.Nullable String imageSnippet,
-            @org.jspecify.annotations.Nullable String upstream,
-            Limits limits,
-            Egress egress,
-            java.util.@org.jspecify.annotations.Nullable List<String> packageSources) {
-        this(
-                name,
-                description,
-                securityClass,
-                baseImage,
-                imageSnippet,
-                upstream,
-                limits,
-                egress,
-                packageSources,
-                Mail.none());
     }
 
     /**
@@ -1002,114 +139,6 @@ public record Project(
      */
     public static final java.util.List<String> DEFAULT_PACKAGE_SOURCES =
             java.util.List.of("http://azure.archive.ubuntu.com/ubuntu/");
-
-    /**
-     * Constructor without package sources, which take their default.
-     *
-     * @param name Short name.
-     * @param description Human-readable description.
-     * @param securityClass How much the agent is trusted.
-     * @param baseImage Image the task image is built from.
-     * @param imageSnippet Extra container-build lines, or {@code null}.
-     * @param upstream Repository the work belongs to, or {@code null}.
-     * @param limits What a task may consume.
-     * @param egress What it may reach.
-     */
-    public Project(
-            String name,
-            String description,
-            SecurityClass securityClass,
-            String baseImage,
-            @org.jspecify.annotations.Nullable String imageSnippet,
-            @org.jspecify.annotations.Nullable String upstream,
-            Limits limits,
-            Egress egress) {
-        this(
-                name,
-                description,
-                securityClass,
-                baseImage,
-                imageSnippet,
-                upstream,
-                limits,
-                egress,
-                null);
-    }
-
-    /**
-     * Constructor without a declared egress.
-     *
-     * @param name Short name.
-     * @param description Human-readable description.
-     * @param securityClass How much the agent is trusted.
-     * @param baseImage Image the task image is built from.
-     * @param imageSnippet Extra container-build lines, or {@code null}.
-     * @param upstream Repository the work belongs to, or {@code null}.
-     * @param limits What a task may consume.
-     */
-    public Project(
-            String name,
-            String description,
-            SecurityClass securityClass,
-            String baseImage,
-            @org.jspecify.annotations.Nullable String imageSnippet,
-            @org.jspecify.annotations.Nullable String upstream,
-            Limits limits) {
-        this(
-                name,
-                description,
-                securityClass,
-                baseImage,
-                imageSnippet,
-                upstream,
-                limits,
-                Egress.none());
-    }
-
-    /**
-     * Constructor with the default limits.
-     *
-     * @param name Short name.
-     * @param description Human-readable description.
-     * @param securityClass How much the agent is trusted.
-     * @param baseImage Image the task image is built from.
-     * @param imageSnippet Extra container-build lines, or {@code null}.
-     * @param upstream Repository the work belongs to, or {@code null}.
-     */
-    public Project(
-            String name,
-            String description,
-            SecurityClass securityClass,
-            String baseImage,
-            @org.jspecify.annotations.Nullable String imageSnippet,
-            @org.jspecify.annotations.Nullable String upstream) {
-        this(
-                name,
-                description,
-                securityClass,
-                baseImage,
-                imageSnippet,
-                upstream,
-                Limits.defaults());
-    }
-
-    /**
-     * Constructor for a project with no upstream.
-     *
-     * @param name Short name.
-     * @param description Human-readable description.
-     * @param securityClass How much the agent is trusted.
-     * @param baseImage Image the task image is built from.
-     * @param imageSnippet Extra container-build lines, or {@code null}.
-     */
-    public Project(
-            String name,
-            String description,
-            SecurityClass securityClass,
-            String baseImage,
-            @org.jspecify.annotations.Nullable String imageSnippet) {
-        this(name, description, securityClass, baseImage, imageSnippet, null);
-    }
 
     /**
      * Constructor with all data.
@@ -1400,34 +429,7 @@ public record Project(
      * @return The project.
      */
     public Project withRepositories(final java.util.List<Repository> each) {
-        return new Project(
-                name,
-                description,
-                securityClass,
-                baseImage,
-                imageSnippet,
-                upstream,
-                limits,
-                egress,
-                packageSources,
-                mail,
-                each,
-                credentials,
-                builds,
-                imageVariant,
-                parameters,
-                nickname,
-                branch,
-                review,
-                imageEnv,
-                baseBranch,
-                providers,
-                shortName,
-                toolRepositories,
-                extensions,
-                secrets,
-                git,
-                reviews);
+        return toBuilder().repositories(each).build();
     }
 
     /**
@@ -1437,34 +439,7 @@ public record Project(
      * @return The project.
      */
     public Project withEgress(final Egress each) {
-        return new Project(
-                name,
-                description,
-                securityClass,
-                baseImage,
-                imageSnippet,
-                upstream,
-                limits,
-                each,
-                packageSources,
-                mail,
-                repositories,
-                credentials,
-                builds,
-                imageVariant,
-                parameters,
-                nickname,
-                branch,
-                review,
-                imageEnv,
-                baseBranch,
-                providers,
-                shortName,
-                toolRepositories,
-                extensions,
-                secrets,
-                git,
-                reviews);
+        return toBuilder().egress(each).build();
     }
 
     /**
@@ -1474,34 +449,7 @@ public record Project(
      * @return The project.
      */
     public Project withProviders(final java.util.Map<String, ModelDefault> each) {
-        return new Project(
-                name,
-                description,
-                securityClass,
-                baseImage,
-                imageSnippet,
-                upstream,
-                limits,
-                egress,
-                packageSources,
-                mail,
-                repositories,
-                credentials,
-                builds,
-                imageVariant,
-                parameters,
-                nickname,
-                branch,
-                review,
-                imageEnv,
-                baseBranch,
-                each,
-                shortName,
-                toolRepositories,
-                extensions,
-                secrets,
-                git,
-                reviews);
+        return toBuilder().providers(each).build();
     }
 
     /**
@@ -1624,33 +572,504 @@ public record Project(
             String base,
             @org.jspecify.annotations.Nullable String snippet,
             @org.jspecify.annotations.Nullable String repository) {
-        return new Project(
-                name,
-                description,
-                securityClass,
-                base,
-                snippet,
-                upstream,
-                limits,
-                egress,
-                packageSources,
-                mail,
-                repositories,
-                credentials,
-                builds,
-                repository,
-                parameters,
-                nickname,
-                branch,
-                review,
-                java.util.Map.of(),
-                baseBranch,
-                providers,
-                shortName,
-                toolRepositories,
-                extensions,
-                secrets,
-                git,
-                reviews);
+        return toBuilder()
+                .baseImage(base)
+                .imageSnippet(snippet)
+                .imageVariant(repository)
+                .imageEnv(java.util.Map.of())
+                .build();
+    }
+
+    /**
+     * Returns a builder that demands every component in {@link Builder#REQUIRED} and gives the
+     * others their defaults.
+     *
+     * @return An empty builder.
+     */
+    public static Builder builder() {
+        return new Builder();
+    }
+
+    /**
+     * Returns a builder holding every component of this one, the required ones counted as given.
+     *
+     * @return A builder that builds an equal copy until a setter changes it.
+     */
+    public Builder toBuilder() {
+        final Builder builder = new Builder();
+        builder.name = name;
+        builder.description = description;
+        builder.securityClass = securityClass;
+        builder.baseImage = baseImage;
+        builder.imageSnippet = imageSnippet;
+        builder.upstream = upstream;
+        builder.limits = limits;
+        builder.egress = egress;
+        builder.packageSources = packageSources;
+        builder.mail = mail;
+        builder.repositories = repositories;
+        builder.credentials = credentials;
+        builder.builds = builds;
+        builder.imageVariant = imageVariant;
+        builder.parameters = parameters;
+        builder.nickname = nickname;
+        builder.branch = branch;
+        builder.review = review;
+        builder.imageEnv = imageEnv;
+        builder.baseBranch = baseBranch;
+        builder.providers = providers;
+        builder.shortName = shortName;
+        builder.toolRepositories = toolRepositories;
+        builder.extensions = extensions;
+        builder.secrets = secrets;
+        builder.git = git;
+        builder.reviews = reviews;
+        builder.supplied.addAll(Builder.REQUIRED);
+        return builder;
+    }
+
+    /**
+     * Builds a {@link Project}: the one way one is made apart from its canonical constructor. A
+     * required component left out fails at {@link #build()}, naming it, never later as a value
+     * nobody gave.
+     */
+    public static final class Builder {
+
+        /**
+         * The components a build demands; every other one has the default its field starts with.
+         */
+        static final java.util.List<String> REQUIRED =
+                java.util.List.of(
+                        "name", "description", "securityClass", "baseImage", "imageSnippet");
+
+        private final java.util.Set<String> supplied = new java.util.HashSet<>();
+
+        private @org.jspecify.annotations.Nullable String name;
+        private @org.jspecify.annotations.Nullable String description;
+        private @org.jspecify.annotations.Nullable SecurityClass securityClass;
+        private @org.jspecify.annotations.Nullable String baseImage;
+        private @org.jspecify.annotations.Nullable String imageSnippet;
+        private @org.jspecify.annotations.Nullable String upstream;
+        private Limits limits = Limits.defaults();
+        private Egress egress = Egress.none();
+        private java.util.@org.jspecify.annotations.Nullable List<String> packageSources;
+        private Mail mail = Mail.none();
+        private java.util.List<Repository> repositories = java.util.List.of();
+        private java.util.Map<String, String> credentials = java.util.Map.of();
+        private @org.jspecify.annotations.Nullable Builds builds;
+        private @org.jspecify.annotations.Nullable String imageVariant;
+        private Parameters parameters = Parameters.none();
+        private @org.jspecify.annotations.Nullable String nickname;
+        private @org.jspecify.annotations.Nullable BranchScheme branch;
+        private String review = Repository.REVIEW_OPTIONAL;
+        private java.util.Map<String, String> imageEnv = java.util.Map.of();
+        private @org.jspecify.annotations.Nullable String baseBranch;
+        private java.util.Map<String, ModelDefault> providers = java.util.Map.of();
+        private @org.jspecify.annotations.Nullable String shortName;
+        private java.util.List<ToolRepository> toolRepositories = java.util.List.of();
+        private java.util.Map<String, java.util.Map<String, Object>> extensions =
+                java.util.Map.of();
+        private String secrets = SECRETS_WARN;
+        private @org.jspecify.annotations.Nullable ServiceInstance git;
+        private @org.jspecify.annotations.Nullable ServiceInstance reviews;
+
+        private Builder() {}
+
+        /**
+         * Sets {@code name}.
+         *
+         * @param value Short name, used for container and image names.
+         * @return This builder.
+         */
+        public Builder name(final String value) {
+            this.name = java.util.Objects.requireNonNull(value, "name");
+            supplied.add("name");
+            return this;
+        }
+
+        /**
+         * Sets {@code description}.
+         *
+         * @param value Human-readable description, may be empty.
+         * @return This builder.
+         */
+        public Builder description(final String value) {
+            this.description = java.util.Objects.requireNonNull(value, "description");
+            supplied.add("description");
+            return this;
+        }
+
+        /**
+         * Sets {@code securityClass}.
+         *
+         * @param value How much the agent is trusted with the outside world.
+         * @return This builder.
+         */
+        public Builder securityClass(final SecurityClass value) {
+            this.securityClass = java.util.Objects.requireNonNull(value, "securityClass");
+            supplied.add("securityClass");
+            return this;
+        }
+
+        /**
+         * Sets {@code baseImage}.
+         *
+         * @param value Container image the task image is built from.
+         * @return This builder.
+         */
+        public Builder baseImage(final String value) {
+            this.baseImage = java.util.Objects.requireNonNull(value, "baseImage");
+            supplied.add("baseImage");
+            return this;
+        }
+
+        /**
+         * Sets {@code imageSnippet}.
+         *
+         * @param value Extra container-build lines the operator wants in the image, or {@code
+         *     null}. This is how additional tooling gets into a box.
+         * @return This builder.
+         */
+        public Builder imageSnippet(final @org.jspecify.annotations.Nullable String value) {
+            this.imageSnippet = value;
+            supplied.add("imageSnippet");
+            return this;
+        }
+
+        /**
+         * Sets {@code upstream}. Defaults to {@code null}.
+         *
+         * @param value Repository the work ultimately belongs to, or {@code null}. Required by an
+         *     {@link SecurityClass#ONLINE} project, where the agent pushes to it directly; for the
+         *     other classes it is only where an approved push is forwarded.
+         * @return This builder.
+         */
+        public Builder upstream(final @org.jspecify.annotations.Nullable String value) {
+            this.upstream = value;
+            supplied.add("upstream");
+            return this;
+        }
+
+        /**
+         * Sets {@code limits}. Defaults to {@code Limits.defaults()}.
+         *
+         * @param value What a task may consume.
+         * @return This builder.
+         */
+        public Builder limits(final Limits value) {
+            this.limits = java.util.Objects.requireNonNull(value, "limits");
+            supplied.add("limits");
+            return this;
+        }
+
+        /**
+         * Sets {@code egress}. Defaults to {@code Egress.none()}.
+         *
+         * @param value What the project's own tooling may reach.
+         * @return This builder.
+         */
+        public Builder egress(final Egress value) {
+            this.egress = java.util.Objects.requireNonNull(value, "egress");
+            supplied.add("egress");
+            return this;
+        }
+
+        /**
+         * Sets {@code packageSources}. Defaults to {@code null}.
+         *
+         * @param value The value of {@code packageSources}.
+         * @return This builder.
+         */
+        public Builder packageSources(
+                final java.util.@org.jspecify.annotations.Nullable List<String> value) {
+            this.packageSources = value;
+            supplied.add("packageSources");
+            return this;
+        }
+
+        /**
+         * Sets {@code mail}. Defaults to {@code Mail.none()}.
+         *
+         * @param value The peers its tasks may address.
+         * @return This builder.
+         */
+        public Builder mail(final Mail value) {
+            this.mail = java.util.Objects.requireNonNull(value, "mail");
+            supplied.add("mail");
+            return this;
+        }
+
+        /**
+         * Sets {@code repositories}; {@code null} gives the default, as the constructor reads it.
+         * Defaults to {@code java.util.List.of()}.
+         *
+         * @param value The work repositories it names, in the order the file names them. Empty for
+         *     a project that has only its own, which is what a project still being planned looks
+         *     like. Its own repository is not in here - see {@link #ownRepository()}.
+         * @return This builder.
+         */
+        public Builder repositories(final java.util.List<Repository> value) {
+            this.repositories = value;
+            supplied.add("repositories");
+            return this;
+        }
+
+        /**
+         * Sets {@code credentials}. Defaults to {@code java.util.Map.of()}.
+         *
+         * @param value What every task of the project holds beyond its agent's own credential: a
+         *     vault entry's name to the destination it is for, in the order the file names them. A
+         *     run may add to these and never withdraw one. Anyone who can start a task in the
+         *     project can use them.
+         * @return This builder.
+         */
+        public Builder credentials(final java.util.Map<String, String> value) {
+            this.credentials = java.util.Objects.requireNonNull(value, "credentials");
+            supplied.add("credentials");
+            return this;
+        }
+
+        /**
+         * Sets {@code builds}. Defaults to {@code null}.
+         *
+         * @param value Where the project's builds are read, or {@code null}.
+         * @return This builder.
+         */
+        public Builder builds(final @org.jspecify.annotations.Nullable Builds value) {
+            this.builds = value;
+            supplied.add("builds");
+            return this;
+        }
+
+        /**
+         * Sets {@code imageVariant}. Defaults to {@code null}.
+         *
+         * @param value The repository whose own image this project's copy carries, or {@code null}
+         *     for the project's image; it names the image apart, so two repositories' images never
+         *     replace each other.
+         * @return This builder.
+         */
+        public Builder imageVariant(final @org.jspecify.annotations.Nullable String value) {
+            this.imageVariant = value;
+            supplied.add("imageVariant");
+            return this;
+        }
+
+        /**
+         * Sets {@code parameters}; {@code null} gives the default, as the constructor reads it.
+         * Defaults to {@code Parameters.none()}.
+         *
+         * @param value The values a task of it may be started with.
+         * @return This builder.
+         */
+        public Builder parameters(final Parameters value) {
+            this.parameters = value;
+            supplied.add("parameters");
+            return this;
+        }
+
+        /**
+         * Sets {@code nickname}. Defaults to {@code null}.
+         *
+         * @param value The name the agent of its own repository goes by, or {@code null} for none,
+         *     with the rules of {@link Repository#nickname()}.
+         * @return This builder.
+         */
+        public Builder nickname(final @org.jspecify.annotations.Nullable String value) {
+            this.nickname = value;
+            supplied.add("nickname");
+            return this;
+        }
+
+        /**
+         * Sets {@code branch}. Defaults to {@code null}.
+         *
+         * @param value How a task's branch at the forge is named, for its own repository and every
+         *     repository that names no scheme of its own; {@code null} when the file has no {@code
+         *     branch} block, which names it {@code porelo/<task>}.
+         * @return This builder.
+         */
+        public Builder branch(final @org.jspecify.annotations.Nullable BranchScheme value) {
+            this.branch = value;
+            supplied.add("branch");
+            return this;
+        }
+
+        /**
+         * Sets {@code review}. Defaults to {@code Repository.REVIEW_OPTIONAL}.
+         *
+         * @param value Whether a merge in its own repository needs another person's approval.
+         * @return This builder.
+         */
+        public Builder review(final String value) {
+            this.review = java.util.Objects.requireNonNull(value, "review");
+            supplied.add("review");
+            return this;
+        }
+
+        /**
+         * Sets {@code imageEnv}; {@code null} gives the default, as the constructor reads it.
+         * Defaults to {@code java.util.Map.of()}.
+         *
+         * @param value Variables the project's own image sets, in the order written; empty when it
+         *     sets none. A repository's own file names an image of its own, taken whole instead.
+         * @return This builder.
+         */
+        public Builder imageEnv(final java.util.Map<String, String> value) {
+            this.imageEnv = value;
+            supplied.add("imageEnv");
+            return this;
+        }
+
+        /**
+         * Sets {@code baseBranch}. Defaults to {@code null}.
+         *
+         * @param value Starting branch when no caller checkout or explicit branch is given.
+         * @return This builder.
+         */
+        public Builder baseBranch(final @org.jspecify.annotations.Nullable String value) {
+            this.baseBranch = value;
+            supplied.add("baseBranch");
+            return this;
+        }
+
+        /**
+         * Sets {@code providers}; {@code null} gives the default, as the constructor reads it.
+         * Defaults to {@code java.util.Map.of()}.
+         *
+         * @param value The model each provider's tasks run on unless their start names another, by
+         *     the provider's name; empty when the file names none.
+         * @return This builder.
+         */
+        public Builder providers(final java.util.Map<String, ModelDefault> value) {
+            this.providers = value;
+            supplied.add("providers");
+            return this;
+        }
+
+        /**
+         * Sets {@code shortName}. Defaults to {@code null}.
+         *
+         * @param value Optional container spelling, independent of the project identity.
+         * @return This builder.
+         */
+        public Builder shortName(final @org.jspecify.annotations.Nullable String value) {
+            this.shortName = value;
+            supplied.add("shortName");
+            return this;
+        }
+
+        /**
+         * Sets {@code toolRepositories}; {@code null} gives the default, as the constructor reads
+         * it. Defaults to {@code java.util.List.of()}.
+         *
+         * @param value The repositories its build tools reach, in the order written; empty when the
+         *     file declares none.
+         * @return This builder.
+         */
+        public Builder toolRepositories(final java.util.List<ToolRepository> value) {
+            this.toolRepositories = value;
+            supplied.add("toolRepositories");
+            return this;
+        }
+
+        /**
+         * Sets {@code extensions}; {@code null} gives the default, as the constructor reads it.
+         * Defaults to {@code java.util.Map.of()}.
+         *
+         * @param value The block the file keeps for each ecosystem adapter, by the adapter's name,
+         *     which Porelo passes on and never reads; empty when it keeps none.
+         * @return This builder.
+         */
+        public Builder extensions(
+                final java.util.Map<String, java.util.Map<String, Object>> value) {
+            this.extensions = value;
+            supplied.add("extensions");
+            return this;
+        }
+
+        /**
+         * Sets {@code secrets}; {@code null} gives the default, as the constructor reads it.
+         * Defaults to {@code SECRETS_WARN}.
+         *
+         * @param value What a start does about a credential found in the workspace: {@value
+         *     #SECRETS_WARN}, the default, says it and goes on; {@value #SECRETS_REFUSE} ends the
+         *     start.
+         * @return This builder.
+         */
+        public Builder secrets(final String value) {
+            this.secrets = value;
+            supplied.add("secrets");
+            return this;
+        }
+
+        /**
+         * Sets {@code git}. Defaults to {@code null}.
+         *
+         * @param value The instance its repositories are fetched and pushed at, or {@code null} for
+         *     the one whose adapter hosts git at their upstream.
+         * @return This builder.
+         */
+        public Builder git(final @org.jspecify.annotations.Nullable ServiceInstance value) {
+            this.git = value;
+            supplied.add("git");
+            return this;
+        }
+
+        /**
+         * Sets {@code reviews}. Defaults to {@code null}.
+         *
+         * @param value The instance its pull requests are reviewed at, or {@code null} for the one
+         *     whose adapter hosts git at their upstream.
+         * @return This builder.
+         */
+        public Builder reviews(final @org.jspecify.annotations.Nullable ServiceInstance value) {
+            this.reviews = value;
+            supplied.add("reviews");
+            return this;
+        }
+
+        /**
+         * Builds the Project.
+         *
+         * @return The Project.
+         * @throws IllegalStateException When a required component was not given.
+         */
+        public Project build() {
+            final java.util.List<String> missing =
+                    REQUIRED.stream().filter(each -> !supplied.contains(each)).toList();
+            if (!missing.isEmpty()) {
+                throw new IllegalStateException(
+                        "Project is missing: " + String.join(", ", missing));
+            }
+            return new Project(
+                    java.util.Objects.requireNonNull(name, "name"),
+                    java.util.Objects.requireNonNull(description, "description"),
+                    java.util.Objects.requireNonNull(securityClass, "securityClass"),
+                    java.util.Objects.requireNonNull(baseImage, "baseImage"),
+                    imageSnippet,
+                    upstream,
+                    limits,
+                    egress,
+                    packageSources,
+                    mail,
+                    repositories,
+                    credentials,
+                    builds,
+                    imageVariant,
+                    parameters,
+                    nickname,
+                    branch,
+                    review,
+                    imageEnv,
+                    baseBranch,
+                    providers,
+                    shortName,
+                    toolRepositories,
+                    extensions,
+                    secrets,
+                    git,
+                    reviews);
+        }
     }
 }

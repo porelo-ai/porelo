@@ -698,7 +698,15 @@ class AgentChoiceTest {
         installed(context, "second", SIGNED_IN_BETA);
 
         final Map<String, Object> answer =
-                StartCheck.check(context, (Path) null, null, null, null).asMap();
+                StartCheck.check(
+                                context,
+                                StartCheckRequest.builder()
+                                        .projectFile((Path) null)
+                                        .agentName(null)
+                                        .providerName(null)
+                                        .credentialType(null)
+                                        .build())
+                        .asMap();
 
         assertThat(answer)
                 .containsEntry("agent", "second")
@@ -713,7 +721,16 @@ class AgentChoiceTest {
         final PoreloContext context = withProviders(dir);
         installed(context, "only", SIGNED_IN_BETA);
 
-        assertThat(StartCheck.check(context, (Path) null, null, "alpha", null).provider())
+        assertThat(
+                        StartCheck.check(
+                                        context,
+                                        StartCheckRequest.builder()
+                                                .projectFile((Path) null)
+                                                .agentName(null)
+                                                .providerName("alpha")
+                                                .credentialType(null)
+                                                .build())
+                                .provider())
                 .isEqualTo("alpha");
     }
 
@@ -724,7 +741,15 @@ class AgentChoiceTest {
         installed(context, "first", SIGNED_IN_BETA);
         installed(context, "second", SIGNED_IN_BETA);
 
-        final StartCheck.Result result = StartCheck.check(context, (Path) null, null, null, null);
+        final StartCheck.Result result =
+                StartCheck.check(
+                        context,
+                        StartCheckRequest.builder()
+                                .projectFile((Path) null)
+                                .agentName(null)
+                                .providerName(null)
+                                .credentialType(null)
+                                .build());
 
         assertThat(result.outcome()).isEqualTo(StartCheck.Outcome.SEVERAL_AGENTS);
         assertThat(result.signedIn()).containsExactly("first", "second");

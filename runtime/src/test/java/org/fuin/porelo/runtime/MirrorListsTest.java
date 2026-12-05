@@ -22,7 +22,13 @@ class MirrorListsTest {
     void theRenderedMirrorsAreTheSharedListsInOrder() throws Exception {
         final String rendered =
                 Containerfile.render(
-                        new Project("uc", "", SecurityClass.GUARDED, "ubuntu:24.04", null));
+                        Project.builder()
+                                .name("uc")
+                                .description("")
+                                .securityClass(SecurityClass.GUARDED)
+                                .baseImage("ubuntu:24.04")
+                                .imageSnippet(null)
+                                .build());
         final List<String> mirrors =
                 rendered.substring(
                                 rendered.indexOf("porelo_fetch \\\n"),

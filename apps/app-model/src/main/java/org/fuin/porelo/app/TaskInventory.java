@@ -151,513 +151,6 @@ public final class TaskInventory {
             boolean readOnly,
             @Nullable String effort) {
 
-        /** A snapshot made before a task's reasoning effort was carried. */
-        public Task(
-                String name,
-                @Nullable String project,
-                @Nullable String securityClass,
-                String state,
-                boolean running,
-                long helpers,
-                @Nullable String agent,
-                @Nullable String mode,
-                @Nullable String prompt,
-                @Nullable String branch,
-                String since,
-                Activity activity,
-                @Nullable String waitingFor,
-                @Nullable String clearance,
-                @Nullable String label,
-                int waiting,
-                String startAction,
-                String startDetail,
-                @Nullable String repository,
-                @Nullable String commit,
-                AgentWaiting.Derived derived,
-                Map<String, String> credentials,
-                Map<String, Map<String, String>> grants,
-                @Nullable String provider,
-                AgentEnding.@Nullable Ended agentEnded,
-                HandIns.Summary handIns,
-                TaskBuilds.View builds,
-                Map<String, Map<String, String>> parameters,
-                String phase,
-                String lastWrote,
-                int inboxWaiting,
-                @Nullable String forgeBranch,
-                boolean certified,
-                String certifiedUntil,
-                String model,
-                String modelLabel,
-                String modelFrom,
-                @Nullable String named,
-                @Nullable String logicalTask,
-                @Nullable Ended ended,
-                TaskResult.@Nullable Taken result,
-                boolean readOnly) {
-            this(
-                    name,
-                    project,
-                    securityClass,
-                    state,
-                    running,
-                    helpers,
-                    agent,
-                    mode,
-                    prompt,
-                    branch,
-                    since,
-                    activity,
-                    waitingFor,
-                    clearance,
-                    label,
-                    waiting,
-                    startAction,
-                    startDetail,
-                    repository,
-                    commit,
-                    derived,
-                    credentials,
-                    grants,
-                    provider,
-                    agentEnded,
-                    handIns,
-                    builds,
-                    parameters,
-                    phase,
-                    lastWrote,
-                    inboxWaiting,
-                    forgeBranch,
-                    certified,
-                    certifiedUntil,
-                    model,
-                    modelLabel,
-                    modelFrom,
-                    named,
-                    logicalTask,
-                    ended,
-                    result,
-                    readOnly,
-                    null);
-        }
-
-        /** A snapshot made before a task that only reads was told apart. */
-        public Task(
-                String name,
-                @Nullable String project,
-                @Nullable String securityClass,
-                String state,
-                boolean running,
-                long helpers,
-                @Nullable String agent,
-                @Nullable String mode,
-                @Nullable String prompt,
-                @Nullable String branch,
-                String since,
-                Activity activity,
-                @Nullable String waitingFor,
-                @Nullable String clearance,
-                @Nullable String label,
-                int waiting,
-                String startAction,
-                String startDetail,
-                @Nullable String repository,
-                @Nullable String commit,
-                AgentWaiting.Derived derived,
-                Map<String, String> credentials,
-                Map<String, Map<String, String>> grants,
-                @Nullable String provider,
-                AgentEnding.@Nullable Ended agentEnded,
-                HandIns.Summary handIns,
-                TaskBuilds.View builds,
-                Map<String, Map<String, String>> parameters,
-                String phase,
-                String lastWrote,
-                int inboxWaiting,
-                @Nullable String forgeBranch,
-                boolean certified,
-                String certifiedUntil,
-                String model,
-                String modelLabel,
-                String modelFrom,
-                @Nullable String named,
-                @Nullable String logicalTask,
-                @Nullable Ended ended,
-                TaskResult.@Nullable Taken result) {
-            this(
-                    name,
-                    project,
-                    securityClass,
-                    state,
-                    running,
-                    helpers,
-                    agent,
-                    mode,
-                    prompt,
-                    branch,
-                    since,
-                    activity,
-                    waitingFor,
-                    clearance,
-                    label,
-                    waiting,
-                    startAction,
-                    startDetail,
-                    repository,
-                    commit,
-                    derived,
-                    credentials,
-                    grants,
-                    provider,
-                    agentEnded,
-                    handIns,
-                    builds,
-                    parameters,
-                    phase,
-                    lastWrote,
-                    inboxWaiting,
-                    forgeBranch,
-                    certified,
-                    certifiedUntil,
-                    model,
-                    modelLabel,
-                    modelFrom,
-                    named,
-                    logicalTask,
-                    ended,
-                    result,
-                    false);
-        }
-
-        /** A snapshot made before the file a task hands back was carried. */
-        public Task(
-                String name,
-                @Nullable String project,
-                @Nullable String securityClass,
-                String state,
-                boolean running,
-                long helpers,
-                @Nullable String agent,
-                @Nullable String mode,
-                @Nullable String prompt,
-                @Nullable String branch,
-                String since,
-                Activity activity,
-                @Nullable String waitingFor,
-                @Nullable String clearance,
-                @Nullable String label,
-                int waiting,
-                String startAction,
-                String startDetail,
-                @Nullable String repository,
-                @Nullable String commit,
-                AgentWaiting.Derived derived,
-                Map<String, String> credentials,
-                Map<String, Map<String, String>> grants,
-                @Nullable String provider,
-                AgentEnding.@Nullable Ended agentEnded,
-                HandIns.Summary handIns,
-                TaskBuilds.View builds,
-                Map<String, Map<String, String>> parameters,
-                String phase,
-                String lastWrote,
-                int inboxWaiting,
-                @Nullable String forgeBranch,
-                boolean certified,
-                String certifiedUntil,
-                String model,
-                String modelLabel,
-                String modelFrom,
-                @Nullable String named,
-                @Nullable String logicalTask,
-                @Nullable Ended ended) {
-            this(
-                    name,
-                    project,
-                    securityClass,
-                    state,
-                    running,
-                    helpers,
-                    agent,
-                    mode,
-                    prompt,
-                    branch,
-                    since,
-                    activity,
-                    waitingFor,
-                    clearance,
-                    label,
-                    waiting,
-                    startAction,
-                    startDetail,
-                    repository,
-                    commit,
-                    derived,
-                    credentials,
-                    grants,
-                    provider,
-                    agentEnded,
-                    handIns,
-                    builds,
-                    parameters,
-                    phase,
-                    lastWrote,
-                    inboxWaiting,
-                    forgeBranch,
-                    certified,
-                    certifiedUntil,
-                    model,
-                    modelLabel,
-                    modelFrom,
-                    named,
-                    logicalTask,
-                    ended,
-                    null);
-        }
-
-        /** A snapshot made before declared outcomes were carried. */
-        public Task(
-                String name,
-                @Nullable String project,
-                @Nullable String securityClass,
-                String state,
-                boolean running,
-                long helpers,
-                @Nullable String agent,
-                @Nullable String mode,
-                @Nullable String prompt,
-                @Nullable String branch,
-                String since,
-                Activity activity,
-                @Nullable String waitingFor,
-                @Nullable String clearance,
-                @Nullable String label,
-                int waiting,
-                String startAction,
-                String startDetail,
-                @Nullable String repository,
-                @Nullable String commit,
-                AgentWaiting.Derived derived,
-                Map<String, String> credentials,
-                Map<String, Map<String, String>> grants,
-                @Nullable String provider,
-                AgentEnding.@Nullable Ended agentEnded,
-                HandIns.Summary handIns,
-                TaskBuilds.View builds,
-                Map<String, Map<String, String>> parameters,
-                String phase,
-                String lastWrote,
-                int inboxWaiting,
-                @Nullable String forgeBranch,
-                boolean certified,
-                String certifiedUntil,
-                String model,
-                String modelLabel,
-                String modelFrom,
-                @Nullable String named,
-                @Nullable String logicalTask) {
-            this(
-                    name,
-                    project,
-                    securityClass,
-                    state,
-                    running,
-                    helpers,
-                    agent,
-                    mode,
-                    prompt,
-                    branch,
-                    since,
-                    activity,
-                    waitingFor,
-                    clearance,
-                    label,
-                    waiting,
-                    startAction,
-                    startDetail,
-                    repository,
-                    commit,
-                    derived,
-                    credentials,
-                    grants,
-                    provider,
-                    agentEnded,
-                    handIns,
-                    builds,
-                    parameters,
-                    phase,
-                    lastWrote,
-                    inboxWaiting,
-                    forgeBranch,
-                    certified,
-                    certifiedUntil,
-                    model,
-                    modelLabel,
-                    modelFrom,
-                    named,
-                    logicalTask,
-                    null);
-        }
-
-        /** A snapshot made before a verified logical task was carried explicitly. */
-        public Task(
-                String name,
-                @Nullable String project,
-                @Nullable String securityClass,
-                String state,
-                boolean running,
-                long helpers,
-                @Nullable String agent,
-                @Nullable String mode,
-                @Nullable String prompt,
-                @Nullable String branch,
-                String since,
-                Activity activity,
-                @Nullable String waitingFor,
-                @Nullable String clearance,
-                @Nullable String label,
-                int waiting,
-                String startAction,
-                String startDetail,
-                @Nullable String repository,
-                @Nullable String commit,
-                AgentWaiting.Derived derived,
-                Map<String, String> credentials,
-                Map<String, Map<String, String>> grants,
-                @Nullable String provider,
-                AgentEnding.@Nullable Ended agentEnded,
-                HandIns.Summary handIns,
-                TaskBuilds.View builds,
-                Map<String, Map<String, String>> parameters,
-                String phase,
-                String lastWrote,
-                int inboxWaiting,
-                @Nullable String forgeBranch,
-                boolean certified,
-                String certifiedUntil,
-                String model,
-                String modelLabel,
-                String modelFrom,
-                @Nullable String named) {
-            this(
-                    name,
-                    project,
-                    securityClass,
-                    state,
-                    running,
-                    helpers,
-                    agent,
-                    mode,
-                    prompt,
-                    branch,
-                    since,
-                    activity,
-                    waitingFor,
-                    clearance,
-                    label,
-                    waiting,
-                    startAction,
-                    startDetail,
-                    repository,
-                    commit,
-                    derived,
-                    credentials,
-                    grants,
-                    provider,
-                    agentEnded,
-                    handIns,
-                    builds,
-                    parameters,
-                    phase,
-                    lastWrote,
-                    inboxWaiting,
-                    forgeBranch,
-                    certified,
-                    certifiedUntil,
-                    model,
-                    modelLabel,
-                    modelFrom,
-                    named,
-                    null);
-        }
-
-        /** Creates a task whose model nothing recorded and whose start was given no name. */
-        public Task(
-                String name,
-                @Nullable String project,
-                @Nullable String securityClass,
-                String state,
-                boolean running,
-                long helpers,
-                @Nullable String agent,
-                @Nullable String mode,
-                @Nullable String prompt,
-                @Nullable String branch,
-                String since,
-                Activity activity,
-                @Nullable String waitingFor,
-                @Nullable String clearance,
-                @Nullable String label,
-                int waiting,
-                String startAction,
-                String startDetail,
-                @Nullable String repository,
-                @Nullable String commit,
-                AgentWaiting.Derived derived,
-                Map<String, String> credentials,
-                Map<String, Map<String, String>> grants,
-                @Nullable String provider,
-                AgentEnding.@Nullable Ended agentEnded,
-                HandIns.Summary handIns,
-                TaskBuilds.View builds,
-                Map<String, Map<String, String>> parameters,
-                String phase,
-                String lastWrote,
-                int inboxWaiting,
-                @Nullable String forgeBranch,
-                boolean certified,
-                String certifiedUntil) {
-            this(
-                    name,
-                    project,
-                    securityClass,
-                    state,
-                    running,
-                    helpers,
-                    agent,
-                    mode,
-                    prompt,
-                    branch,
-                    since,
-                    activity,
-                    waitingFor,
-                    clearance,
-                    label,
-                    waiting,
-                    startAction,
-                    startDetail,
-                    repository,
-                    commit,
-                    derived,
-                    credentials,
-                    grants,
-                    provider,
-                    agentEnded,
-                    handIns,
-                    builds,
-                    parameters,
-                    phase,
-                    lastWrote,
-                    inboxWaiting,
-                    forgeBranch,
-                    certified,
-                    certifiedUntil,
-                    "",
-                    "",
-                    "",
-                    null);
-        }
-
         /**
          * Returns the task's name within its project.
          *
@@ -703,663 +196,6 @@ public final class TaskInventory {
          */
         public String mark() {
             return TrustMark.of(certified, verified());
-        }
-
-        /** Creates a task whose commits are not signed by a certified key of its own. */
-        public Task(
-                String name,
-                @Nullable String project,
-                @Nullable String securityClass,
-                String state,
-                boolean running,
-                long helpers,
-                @Nullable String agent,
-                @Nullable String mode,
-                @Nullable String prompt,
-                @Nullable String branch,
-                String since,
-                Activity activity,
-                @Nullable String waitingFor,
-                @Nullable String clearance,
-                @Nullable String label,
-                int waiting,
-                String startAction,
-                String startDetail,
-                @Nullable String repository,
-                @Nullable String commit,
-                AgentWaiting.Derived derived,
-                Map<String, String> credentials,
-                Map<String, Map<String, String>> grants,
-                @Nullable String provider,
-                AgentEnding.@Nullable Ended agentEnded,
-                HandIns.Summary handIns,
-                TaskBuilds.View builds,
-                Map<String, Map<String, String>> parameters,
-                String phase,
-                String lastWrote,
-                int inboxWaiting,
-                @Nullable String forgeBranch) {
-            this(
-                    name,
-                    project,
-                    securityClass,
-                    state,
-                    running,
-                    helpers,
-                    agent,
-                    mode,
-                    prompt,
-                    branch,
-                    since,
-                    activity,
-                    waitingFor,
-                    clearance,
-                    label,
-                    waiting,
-                    startAction,
-                    startDetail,
-                    repository,
-                    commit,
-                    derived,
-                    credentials,
-                    grants,
-                    provider,
-                    agentEnded,
-                    handIns,
-                    builds,
-                    parameters,
-                    phase,
-                    lastWrote,
-                    inboxWaiting,
-                    forgeBranch,
-                    false,
-                    "");
-        }
-
-        /** Creates a task whose branch beyond the gate is today's or unknown. */
-        public Task(
-                String name,
-                @Nullable String project,
-                @Nullable String securityClass,
-                String state,
-                boolean running,
-                long helpers,
-                @Nullable String agent,
-                @Nullable String mode,
-                @Nullable String prompt,
-                @Nullable String branch,
-                String since,
-                Activity activity,
-                @Nullable String waitingFor,
-                @Nullable String clearance,
-                @Nullable String label,
-                int waiting,
-                String startAction,
-                String startDetail,
-                @Nullable String repository,
-                @Nullable String commit,
-                AgentWaiting.Derived derived,
-                Map<String, String> credentials,
-                Map<String, Map<String, String>> grants,
-                @Nullable String provider,
-                AgentEnding.@Nullable Ended agentEnded,
-                HandIns.Summary handIns,
-                TaskBuilds.View builds,
-                Map<String, Map<String, String>> parameters,
-                String phase,
-                String lastWrote,
-                int inboxWaiting) {
-            this(
-                    name,
-                    project,
-                    securityClass,
-                    state,
-                    running,
-                    helpers,
-                    agent,
-                    mode,
-                    prompt,
-                    branch,
-                    since,
-                    activity,
-                    waitingFor,
-                    clearance,
-                    label,
-                    waiting,
-                    startAction,
-                    startDetail,
-                    repository,
-                    commit,
-                    derived,
-                    credentials,
-                    grants,
-                    provider,
-                    agentEnded,
-                    handIns,
-                    builds,
-                    parameters,
-                    phase,
-                    lastWrote,
-                    inboxWaiting,
-                    null);
-        }
-
-        /** Creates a task with no active start phase, as callers before step reporting do. */
-        public Task(
-                String name,
-                @Nullable String project,
-                @Nullable String securityClass,
-                String state,
-                boolean running,
-                long helpers,
-                @Nullable String agent,
-                @Nullable String mode,
-                @Nullable String prompt,
-                @Nullable String branch,
-                String since,
-                Activity activity,
-                @Nullable String waitingFor,
-                @Nullable String clearance,
-                @Nullable String label,
-                int waiting,
-                String startAction,
-                String startDetail,
-                @Nullable String repository,
-                @Nullable String commit,
-                AgentWaiting.Derived derived,
-                Map<String, String> credentials,
-                Map<String, Map<String, String>> grants,
-                @Nullable String provider,
-                AgentEnding.@Nullable Ended agentEnded,
-                HandIns.Summary handIns,
-                TaskBuilds.View builds,
-                Map<String, Map<String, String>> parameters) {
-            this(
-                    name,
-                    project,
-                    securityClass,
-                    state,
-                    running,
-                    helpers,
-                    agent,
-                    mode,
-                    prompt,
-                    branch,
-                    since,
-                    activity,
-                    waitingFor,
-                    clearance,
-                    label,
-                    waiting,
-                    startAction,
-                    startDetail,
-                    repository,
-                    commit,
-                    derived,
-                    credentials,
-                    grants,
-                    provider,
-                    agentEnded,
-                    handIns,
-                    builds,
-                    parameters,
-                    "",
-                    "",
-                    0);
-        }
-
-        /**
-         * Constructor for a task started with no values, as every task was before a project could
-         * declare them.
-         *
-         * @param name Container name.
-         * @param project Project, or {@code null}.
-         * @param securityClass Class, or {@code null}.
-         * @param state Container state.
-         * @param running Whether it is up.
-         * @param helpers How many host processes it has.
-         * @param agent Agent, or {@code null}.
-         * @param mode Mode, or {@code null}.
-         * @param prompt Prompt, or {@code null}.
-         * @param branch Branch, or {@code null}.
-         * @param since When it last changed.
-         * @param activity What it is doing.
-         * @param waitingFor What it waits for, or {@code null}.
-         * @param clearance Clearance, or {@code null}.
-         * @param label Its label, or {@code null}.
-         * @param waiting How much waits.
-         * @param startAction What a start would do.
-         * @param startDetail Why.
-         * @param repository Repository, or {@code null}.
-         * @param commit Commit, or {@code null}.
-         * @param derived What its agent's declaration reads.
-         * @param credentials Credentials beyond the agent's.
-         * @param grants Whom it acts as.
-         * @param provider Provider, or {@code null}.
-         * @param agentEnded How its agent ended, or {@code null}.
-         * @param handIns What was handed in.
-         * @param builds Its builds.
-         */
-        public Task(
-                String name,
-                @Nullable String project,
-                @Nullable String securityClass,
-                String state,
-                boolean running,
-                long helpers,
-                @Nullable String agent,
-                @Nullable String mode,
-                @Nullable String prompt,
-                @Nullable String branch,
-                String since,
-                Activity activity,
-                @Nullable String waitingFor,
-                @Nullable String clearance,
-                @Nullable String label,
-                int waiting,
-                String startAction,
-                String startDetail,
-                @Nullable String repository,
-                @Nullable String commit,
-                AgentWaiting.Derived derived,
-                Map<String, String> credentials,
-                Map<String, Map<String, String>> grants,
-                @Nullable String provider,
-                AgentEnding.@Nullable Ended agentEnded,
-                HandIns.Summary handIns,
-                TaskBuilds.View builds) {
-            this(
-                    name,
-                    project,
-                    securityClass,
-                    state,
-                    running,
-                    helpers,
-                    agent,
-                    mode,
-                    prompt,
-                    branch,
-                    since,
-                    activity,
-                    waitingFor,
-                    clearance,
-                    label,
-                    waiting,
-                    startAction,
-                    startDetail,
-                    repository,
-                    commit,
-                    derived,
-                    credentials,
-                    grants,
-                    provider,
-                    agentEnded,
-                    handIns,
-                    builds,
-                    Map.of());
-        }
-
-        /**
-         * Constructor for a task that names no provider, the shape before it was recorded.
-         *
-         * @param name Container name.
-         * @param project Project, or {@code null}.
-         * @param securityClass Class, or {@code null}.
-         * @param state Container state.
-         * @param running Whether it is up.
-         * @param helpers How many host processes it has.
-         * @param agent Agent, or {@code null}.
-         * @param mode Mode, or {@code null}.
-         * @param prompt Prompt, or {@code null}.
-         * @param branch Branch, or {@code null}.
-         * @param since Since when.
-         * @param activity What its work is doing.
-         * @param waitingFor What it is waiting for, or {@code null}.
-         * @param clearance Its clearance mode, or {@code null}.
-         * @param label Its label, or {@code null}.
-         * @param waiting Whether its work is waiting for review.
-         * @param startAction What starting it would do.
-         * @param startDetail Why.
-         * @param repository Repository, or {@code null}.
-         * @param commit Commit, or {@code null}.
-         * @param derived What its screen and messages say.
-         * @param credentials What it was given beyond its agent's own credential.
-         * @param grants What it acts as.
-         */
-        public Task(
-                String name,
-                @Nullable String project,
-                @Nullable String securityClass,
-                String state,
-                boolean running,
-                long helpers,
-                @Nullable String agent,
-                @Nullable String mode,
-                @Nullable String prompt,
-                @Nullable String branch,
-                String since,
-                Activity activity,
-                @Nullable String waitingFor,
-                @Nullable String clearance,
-                @Nullable String label,
-                int waiting,
-                String startAction,
-                String startDetail,
-                @Nullable String repository,
-                @Nullable String commit,
-                AgentWaiting.Derived derived,
-                Map<String, String> credentials,
-                Map<String, Map<String, String>> grants) {
-            this(
-                    name,
-                    project,
-                    securityClass,
-                    state,
-                    running,
-                    helpers,
-                    agent,
-                    mode,
-                    prompt,
-                    branch,
-                    since,
-                    activity,
-                    waitingFor,
-                    clearance,
-                    label,
-                    waiting,
-                    startAction,
-                    startDetail,
-                    repository,
-                    commit,
-                    derived,
-                    credentials,
-                    grants,
-                    null,
-                    null,
-                    HandIns.Summary.none(),
-                    TaskBuilds.View.none());
-        }
-
-        /**
-         * Constructor for a task that acts as nobody, the shape before grants were recorded.
-         *
-         * @param name Container name.
-         * @param project Project, or {@code null}.
-         * @param securityClass Class, or {@code null}.
-         * @param state Container state.
-         * @param running Whether it is up.
-         * @param helpers How many host processes it has.
-         * @param agent Agent, or {@code null}.
-         * @param mode Mode, or {@code null}.
-         * @param prompt Prompt, or {@code null}.
-         * @param branch Branch, or {@code null}.
-         * @param since Since when.
-         * @param activity What its work is doing.
-         * @param waitingFor What it is waiting for, or {@code null}.
-         * @param clearance Its clearance mode, or {@code null}.
-         * @param label Its label, or {@code null}.
-         * @param waiting Whether its work is waiting for review.
-         * @param startAction What starting it would do.
-         * @param startDetail Why.
-         * @param repository Repository, or {@code null}.
-         * @param commit Commit, or {@code null}.
-         * @param derived What its screen and messages say.
-         * @param credentials What it was given beyond its agent's own credential.
-         */
-        public Task(
-                String name,
-                @Nullable String project,
-                @Nullable String securityClass,
-                String state,
-                boolean running,
-                long helpers,
-                @Nullable String agent,
-                @Nullable String mode,
-                @Nullable String prompt,
-                @Nullable String branch,
-                String since,
-                Activity activity,
-                @Nullable String waitingFor,
-                @Nullable String clearance,
-                @Nullable String label,
-                int waiting,
-                String startAction,
-                String startDetail,
-                @Nullable String repository,
-                @Nullable String commit,
-                AgentWaiting.Derived derived,
-                Map<String, String> credentials) {
-            this(
-                    name,
-                    project,
-                    securityClass,
-                    state,
-                    running,
-                    helpers,
-                    agent,
-                    mode,
-                    prompt,
-                    branch,
-                    since,
-                    activity,
-                    waitingFor,
-                    clearance,
-                    label,
-                    waiting,
-                    startAction,
-                    startDetail,
-                    repository,
-                    commit,
-                    derived,
-                    credentials,
-                    Map.of());
-        }
-
-        /**
-         * Constructor for a task given no credential beyond its agent's own, the shape before a
-         * task held more than one.
-         *
-         * @param name Container name.
-         * @param project Project, or {@code null}.
-         * @param securityClass Class, or {@code null}.
-         * @param state Container state.
-         * @param running Whether it runs.
-         * @param helpers Helper processes.
-         * @param agent Agent, or {@code null}.
-         * @param mode Mode, or {@code null}.
-         * @param prompt Prompt, or {@code null}.
-         * @param branch Branch, or {@code null}.
-         * @param since Since when.
-         * @param activity What its work is doing.
-         * @param waitingFor What it waits for, or {@code null}.
-         * @param clearance Clearance, or {@code null}.
-         * @param label Label, or {@code null}.
-         * @param waiting Pending pushes.
-         * @param startAction What starting it would do.
-         * @param startDetail Why.
-         * @param repository Repository, or {@code null}.
-         * @param commit Commit, or {@code null}.
-         * @param derived What its screen and messages say.
-         */
-        public Task(
-                String name,
-                @Nullable String project,
-                @Nullable String securityClass,
-                String state,
-                boolean running,
-                long helpers,
-                @Nullable String agent,
-                @Nullable String mode,
-                @Nullable String prompt,
-                @Nullable String branch,
-                String since,
-                Activity activity,
-                @Nullable String waitingFor,
-                @Nullable String clearance,
-                @Nullable String label,
-                int waiting,
-                String startAction,
-                String startDetail,
-                @Nullable String repository,
-                @Nullable String commit,
-                AgentWaiting.Derived derived) {
-            this(
-                    name,
-                    project,
-                    securityClass,
-                    state,
-                    running,
-                    helpers,
-                    agent,
-                    mode,
-                    prompt,
-                    branch,
-                    since,
-                    activity,
-                    waitingFor,
-                    clearance,
-                    label,
-                    waiting,
-                    startAction,
-                    startDetail,
-                    repository,
-                    commit,
-                    derived,
-                    Map.of(),
-                    Map.of());
-        }
-
-        /**
-         * Constructor for a task nothing could be derived about.
-         *
-         * @param name Container name.
-         * @param project Project name, or {@code null}.
-         * @param securityClass Security class, or {@code null}.
-         * @param state The runtime's own words.
-         * @param running Whether it is up.
-         * @param helpers How many host processes it has.
-         * @param agent The agent, or {@code null}.
-         * @param mode How somebody is involved, or {@code null}.
-         * @param prompt What it was asked, or {@code null}.
-         * @param branch The ref it pushes to, or {@code null}.
-         * @param since When it entered its state.
-         * @param activity What its work is doing.
-         * @param waitingFor What it is waiting for, or {@code null}.
-         * @param clearance Its clearance mode, or {@code null}.
-         * @param label Its label, or {@code null}.
-         * @param waiting Whether its work is waiting for review.
-         * @param startAction What starting it would do.
-         * @param startDetail Why.
-         * @param repository The repository, or {@code null}.
-         * @param commit The verified commit, or {@code null}.
-         */
-        public Task(
-                String name,
-                @Nullable String project,
-                @Nullable String securityClass,
-                String state,
-                boolean running,
-                long helpers,
-                @Nullable String agent,
-                @Nullable String mode,
-                @Nullable String prompt,
-                @Nullable String branch,
-                String since,
-                Activity activity,
-                @Nullable String waitingFor,
-                @Nullable String clearance,
-                @Nullable String label,
-                int waiting,
-                String startAction,
-                String startDetail,
-                @Nullable String repository,
-                @Nullable String commit) {
-            this(
-                    name,
-                    project,
-                    securityClass,
-                    state,
-                    running,
-                    helpers,
-                    agent,
-                    mode,
-                    prompt,
-                    branch,
-                    since,
-                    activity,
-                    waitingFor,
-                    clearance,
-                    label,
-                    waiting,
-                    startAction,
-                    startDetail,
-                    repository,
-                    commit,
-                    AgentWaiting.Derived.NOTHING);
-        }
-
-        /**
-         * Constructor for a task taken before the repository was known.
-         *
-         * @param name Container name.
-         * @param project Project name, or {@code null}.
-         * @param securityClass Security class, or {@code null}.
-         * @param state The runtime's own words.
-         * @param running Whether it is up.
-         * @param helpers How many host processes it has.
-         * @param agent The agent, or {@code null}.
-         * @param mode How somebody is involved, or {@code null}.
-         * @param prompt What it was asked, or {@code null}.
-         * @param branch The ref it pushes to, or {@code null}.
-         * @param since When it entered its state.
-         * @param activity What its work is doing.
-         * @param waitingFor What it is waiting for, or {@code null}.
-         * @param clearance Its clearance mode, or {@code null}.
-         * @param label Its label, or {@code null}.
-         * @param waiting Whether its work is waiting for review.
-         * @param startAction What starting it would do.
-         * @param startDetail Why.
-         */
-        public Task(
-                String name,
-                @Nullable String project,
-                @Nullable String securityClass,
-                String state,
-                boolean running,
-                long helpers,
-                @Nullable String agent,
-                @Nullable String mode,
-                @Nullable String prompt,
-                @Nullable String branch,
-                String since,
-                Activity activity,
-                @Nullable String waitingFor,
-                @Nullable String clearance,
-                @Nullable String label,
-                int waiting,
-                String startAction,
-                String startDetail) {
-            this(
-                    name,
-                    project,
-                    securityClass,
-                    state,
-                    running,
-                    helpers,
-                    agent,
-                    mode,
-                    prompt,
-                    branch,
-                    since,
-                    activity,
-                    waitingFor,
-                    clearance,
-                    label,
-                    waiting,
-                    startAction,
-                    startDetail,
-                    null,
-                    null);
         }
 
         /**
@@ -1504,6 +340,747 @@ public final class TaskInventory {
 
             map.put("phase", phase);
             return map;
+        }
+
+        /**
+         * Returns a builder that demands every component in {@link Builder#REQUIRED} and gives the
+         * others their defaults.
+         *
+         * @return An empty builder.
+         */
+        public static Builder builder() {
+            return new Builder();
+        }
+
+        /**
+         * Returns a builder holding every component of this one, the required ones counted as
+         * given.
+         *
+         * @return A builder that builds an equal copy until a setter changes it.
+         */
+        public Builder toBuilder() {
+            final Builder builder = new Builder();
+            builder.name = name;
+            builder.project = project;
+            builder.securityClass = securityClass;
+            builder.state = state;
+            builder.running = running;
+            builder.helpers = helpers;
+            builder.agent = agent;
+            builder.mode = mode;
+            builder.prompt = prompt;
+            builder.branch = branch;
+            builder.since = since;
+            builder.activity = activity;
+            builder.waitingFor = waitingFor;
+            builder.clearance = clearance;
+            builder.label = label;
+            builder.waiting = waiting;
+            builder.startAction = startAction;
+            builder.startDetail = startDetail;
+            builder.repository = repository;
+            builder.commit = commit;
+            builder.derived = derived;
+            builder.credentials = credentials;
+            builder.grants = grants;
+            builder.provider = provider;
+            builder.agentEnded = agentEnded;
+            builder.handIns = handIns;
+            builder.builds = builds;
+            builder.parameters = parameters;
+            builder.phase = phase;
+            builder.lastWrote = lastWrote;
+            builder.inboxWaiting = inboxWaiting;
+            builder.forgeBranch = forgeBranch;
+            builder.certified = certified;
+            builder.certifiedUntil = certifiedUntil;
+            builder.model = model;
+            builder.modelLabel = modelLabel;
+            builder.modelFrom = modelFrom;
+            builder.named = named;
+            builder.logicalTask = logicalTask;
+            builder.ended = ended;
+            builder.result = result;
+            builder.readOnly = readOnly;
+            builder.effort = effort;
+            builder.supplied.addAll(Builder.REQUIRED);
+            return builder;
+        }
+
+        /**
+         * Builds a {@link Task}: the one way one is made apart from its canonical constructor. A
+         * required component left out fails at {@link #build()}, naming it, never later as a value
+         * nobody gave.
+         */
+        public static final class Builder {
+
+            /**
+             * The components a build demands; every other one has the default its field starts
+             * with.
+             */
+            static final java.util.List<String> REQUIRED =
+                    java.util.List.of(
+                            "name",
+                            "project",
+                            "securityClass",
+                            "state",
+                            "running",
+                            "helpers",
+                            "agent",
+                            "mode",
+                            "prompt",
+                            "branch",
+                            "since",
+                            "activity",
+                            "waitingFor",
+                            "clearance",
+                            "label",
+                            "waiting",
+                            "startAction",
+                            "startDetail");
+
+            private final java.util.Set<String> supplied = new java.util.HashSet<>();
+
+            private @Nullable String name;
+            private @Nullable String project;
+            private @Nullable String securityClass;
+            private @Nullable String state;
+            private boolean running;
+            private long helpers;
+            private @Nullable String agent;
+            private @Nullable String mode;
+            private @Nullable String prompt;
+            private @Nullable String branch;
+            private @Nullable String since;
+            private @Nullable Activity activity;
+            private @Nullable String waitingFor;
+            private @Nullable String clearance;
+            private @Nullable String label;
+            private int waiting;
+            private @Nullable String startAction;
+            private @Nullable String startDetail;
+            private @Nullable String repository;
+            private @Nullable String commit;
+            private AgentWaiting.Derived derived = AgentWaiting.Derived.NOTHING;
+            private Map<String, String> credentials = Map.of();
+            private Map<String, Map<String, String>> grants = Map.of();
+            private @Nullable String provider;
+            private AgentEnding.@Nullable Ended agentEnded;
+            private HandIns.Summary handIns = HandIns.Summary.none();
+            private TaskBuilds.View builds = TaskBuilds.View.none();
+            private Map<String, Map<String, String>> parameters = Map.of();
+            private String phase = "";
+            private String lastWrote = "";
+            private int inboxWaiting;
+            private @Nullable String forgeBranch;
+            private boolean certified;
+            private String certifiedUntil = "";
+            private String model = "";
+            private String modelLabel = "";
+            private String modelFrom = "";
+            private @Nullable String named;
+            private @Nullable String logicalTask;
+            private @Nullable Ended ended;
+            private TaskResult.@Nullable Taken result;
+            private boolean readOnly;
+            private @Nullable String effort;
+
+            private Builder() {}
+
+            /**
+             * Sets {@code name}.
+             *
+             * @param value Container name, which is what every other command takes.
+             * @return This builder.
+             */
+            public Builder name(final String value) {
+                this.name = java.util.Objects.requireNonNull(value, "name");
+                supplied.add("name");
+                return this;
+            }
+
+            /**
+             * Sets {@code project}.
+             *
+             * @param value Project the task belongs to, or {@code null} when nothing recorded it.
+             * @return This builder.
+             */
+            public Builder project(final @Nullable String value) {
+                this.project = value;
+                supplied.add("project");
+                return this;
+            }
+
+            /**
+             * Sets {@code securityClass}.
+             *
+             * @param value The project's class, or {@code null} when nothing recorded it.
+             * @return This builder.
+             */
+            public Builder securityClass(final @Nullable String value) {
+                this.securityClass = value;
+                supplied.add("securityClass");
+                return this;
+            }
+
+            /**
+             * Sets {@code state}.
+             *
+             * @param value {@code done} for declared completion at rest or stopped; otherwise the
+             *     runtime's words.
+             * @return This builder.
+             */
+            public Builder state(final String value) {
+                this.state = java.util.Objects.requireNonNull(value, "state");
+                supplied.add("state");
+                return this;
+            }
+
+            /**
+             * Sets {@code running}.
+             *
+             * @param value Whether the runtime says it is up.
+             * @return This builder.
+             */
+            public Builder running(final boolean value) {
+                this.running = value;
+                supplied.add("running");
+                return this;
+            }
+
+            /**
+             * Sets {@code helpers}.
+             *
+             * @param value How many recorded helper processes are alive.
+             * @return This builder.
+             */
+            public Builder helpers(final long value) {
+                this.helpers = value;
+                supplied.add("helpers");
+                return this;
+            }
+
+            /**
+             * Sets {@code agent}.
+             *
+             * @param value Agent running in it, or {@code null} when it has none or nothing
+             *     recorded one.
+             * @return This builder.
+             */
+            public Builder agent(final @Nullable String value) {
+                this.agent = value;
+                supplied.add("agent");
+                return this;
+            }
+
+            /**
+             * Sets {@code mode}.
+             *
+             * @param value How somebody is meant to be involved, or {@code null} when nothing
+             *     recorded it.
+             * @return This builder.
+             */
+            public Builder mode(final @Nullable String value) {
+                this.mode = value;
+                supplied.add("mode");
+                return this;
+            }
+
+            /**
+             * Sets {@code prompt}.
+             *
+             * @param value What an unattended task was asked to do, or an attended task's first
+             *     turn, or {@code null}.
+             * @return This builder.
+             */
+            public Builder prompt(final @Nullable String value) {
+                this.prompt = value;
+                supplied.add("prompt");
+                return this;
+            }
+
+            /**
+             * Sets {@code branch}.
+             *
+             * @param value Ref its work goes to, or {@code null} when it has no gate.
+             * @return This builder.
+             */
+            public Builder branch(final @Nullable String value) {
+                this.branch = value;
+                supplied.add("branch");
+                return this;
+            }
+
+            /**
+             * Sets {@code since}.
+             *
+             * @param value When its container's current state began, ISO-8601, or empty when the
+             *     runtime cannot say.
+             * @return This builder.
+             */
+            public Builder since(final String value) {
+                this.since = java.util.Objects.requireNonNull(value, "since");
+                supplied.add("since");
+                return this;
+            }
+
+            /**
+             * Sets {@code activity}.
+             *
+             * @param value What the work is doing, as against what the container is doing.
+             * @return This builder.
+             */
+            public Builder activity(final Activity value) {
+                this.activity = java.util.Objects.requireNonNull(value, "activity");
+                supplied.add("activity");
+                return this;
+            }
+
+            /**
+             * Sets {@code waitingFor}.
+             *
+             * @param value What it is waiting to be told, when it is waiting.
+             * @return This builder.
+             */
+            public Builder waitingFor(final @Nullable String value) {
+                this.waitingFor = value;
+                supplied.add("waitingFor");
+                return this;
+            }
+
+            /**
+             * Sets {@code clearance}.
+             *
+             * @param value What it does with a blocked connection, or {@code null} when nothing
+             *     recorded it. {@code off} means nothing asks and nothing is refused, which is the
+             *     one state that has to be visible wherever the task is listed.
+             * @return This builder.
+             */
+            public Builder clearance(final @Nullable String value) {
+                this.clearance = value;
+                supplied.add("clearance");
+                return this;
+            }
+
+            /**
+             * Sets {@code label}.
+             *
+             * @param value A caption somebody gave it, or {@code null}.
+             * @return This builder.
+             */
+            public Builder label(final @Nullable String value) {
+                this.label = value;
+                supplied.add("label");
+                return this;
+            }
+
+            /**
+             * Sets {@code waiting}.
+             *
+             * @param value 1 when its own work is waiting at the gate, 0 otherwise.
+             * @return This builder.
+             */
+            public Builder waiting(final int value) {
+                this.waiting = value;
+                supplied.add("waiting");
+                return this;
+            }
+
+            /**
+             * Sets {@code startAction}.
+             *
+             * @param value What Start would do to it: RUNNING, RESUME or PREDATES_RESTART.
+             * @return This builder.
+             */
+            public Builder startAction(final String value) {
+                this.startAction = java.util.Objects.requireNonNull(value, "startAction");
+                supplied.add("startAction");
+                return this;
+            }
+
+            /**
+             * Sets {@code startDetail}.
+             *
+             * @param value Why, when startAction is a refusal; empty otherwise.
+             * @return This builder.
+             */
+            public Builder startDetail(final String value) {
+                this.startDetail = java.util.Objects.requireNonNull(value, "startDetail");
+                supplied.add("startDetail");
+                return this;
+            }
+
+            /**
+             * Sets {@code repository}. Defaults to {@code null}.
+             *
+             * @param value The repository it works on, or {@code null}.
+             * @return This builder.
+             */
+            public Builder repository(final @Nullable String value) {
+                this.repository = value;
+                supplied.add("repository");
+                return this;
+            }
+
+            /**
+             * Sets {@code commit}. Defaults to {@code null}.
+             *
+             * @param value What its configuration was verified at, or {@code null}.
+             * @return This builder.
+             */
+            public Builder commit(final @Nullable String value) {
+                this.commit = value;
+                supplied.add("commit");
+                return this;
+            }
+
+            /**
+             * Sets {@code derived}. Defaults to {@code AgentWaiting.Derived.NOTHING}.
+             *
+             * @param value Whether it waits for a person, derived from its agent's own declaration
+             *     - never observed.
+             * @return This builder.
+             */
+            public Builder derived(final AgentWaiting.Derived value) {
+                this.derived = java.util.Objects.requireNonNull(value, "derived");
+                supplied.add("derived");
+                return this;
+            }
+
+            /**
+             * Sets {@code credentials}. Defaults to {@code Map.of()}.
+             *
+             * @param value What it was given beyond its agent's own credential: entry to
+             *     destination.
+             * @return This builder.
+             */
+            public Builder credentials(final Map<String, String> value) {
+                this.credentials = java.util.Objects.requireNonNull(value, "credentials");
+                supplied.add("credentials");
+                return this;
+            }
+
+            /**
+             * Sets {@code grants}. Defaults to {@code Map.of()}.
+             *
+             * @param value For each credential a person granted: {@code grantedBy} and {@code
+             *     grantedAt}.
+             * @return This builder.
+             */
+            public Builder grants(final Map<String, Map<String, String>> value) {
+                this.grants = java.util.Objects.requireNonNull(value, "grants");
+                supplied.add("grants");
+                return this;
+            }
+
+            /**
+             * Sets {@code provider}. Defaults to {@code null}.
+             *
+             * @param value The value of {@code provider}.
+             * @return This builder.
+             */
+            public Builder provider(final @Nullable String value) {
+                this.provider = value;
+                supplied.add("provider");
+                return this;
+            }
+
+            /**
+             * Sets {@code agentEnded}. Defaults to {@code null}.
+             *
+             * @param value The value of {@code agentEnded}.
+             * @return This builder.
+             */
+            public Builder agentEnded(final AgentEnding.@Nullable Ended value) {
+                this.agentEnded = value;
+                supplied.add("agentEnded");
+                return this;
+            }
+
+            /**
+             * Sets {@code handIns}. Defaults to {@code HandIns.Summary.none()}.
+             *
+             * @param value The value of {@code handIns}.
+             * @return This builder.
+             */
+            public Builder handIns(final HandIns.Summary value) {
+                this.handIns = java.util.Objects.requireNonNull(value, "handIns");
+                supplied.add("handIns");
+                return this;
+            }
+
+            /**
+             * Sets {@code builds}. Defaults to {@code TaskBuilds.View.none()}.
+             *
+             * @param value Which reader follows the builds of its pushes, and what they did, the
+             *     newest push first.
+             * @return This builder.
+             */
+            public Builder builds(final TaskBuilds.View value) {
+                this.builds = java.util.Objects.requireNonNull(value, "builds");
+                supplied.add("builds");
+                return this;
+            }
+
+            /**
+             * Sets {@code parameters}. Defaults to {@code Map.of()}.
+             *
+             * @param value The value of {@code parameters}.
+             * @return This builder.
+             */
+            public Builder parameters(final Map<String, Map<String, String>> value) {
+                this.parameters = java.util.Objects.requireNonNull(value, "parameters");
+                supplied.add("parameters");
+                return this;
+            }
+
+            /**
+             * Sets {@code phase}. Defaults to the empty string.
+             *
+             * @param value The current start step's text, or empty when no start is active.
+             * @return This builder.
+             */
+            public Builder phase(final String value) {
+                this.phase = java.util.Objects.requireNonNull(value, "phase");
+                supplied.add("phase");
+                return this;
+            }
+
+            /**
+             * Sets {@code lastWrote}. Defaults to the empty string.
+             *
+             * @param value Last modification time of the agent's log, ISO-8601, or "".
+             * @return This builder.
+             */
+            public Builder lastWrote(final String value) {
+                this.lastWrote = java.util.Objects.requireNonNull(value, "lastWrote");
+                supplied.add("lastWrote");
+                return this;
+            }
+
+            /**
+             * Sets {@code inboxWaiting}. Defaults to {@code 0}.
+             *
+             * @param value New messages waiting in the host-side inbox, including for a stopped
+             *     task.
+             * @return This builder.
+             */
+            public Builder inboxWaiting(final int value) {
+                this.inboxWaiting = value;
+                supplied.add("inboxWaiting");
+                return this;
+            }
+
+            /**
+             * Sets {@code forgeBranch}. Defaults to {@code null}.
+             *
+             * @param value The branch its work carries beyond the gate, as its start settled it, or
+             *     {@code null} when it has no gate.
+             * @return This builder.
+             */
+            public Builder forgeBranch(final @Nullable String value) {
+                this.forgeBranch = value;
+                supplied.add("forgeBranch");
+                return this;
+            }
+
+            /**
+             * Sets {@code certified}. Defaults to {@code false}.
+             *
+             * @param value Whether its commits are signed by its own key, certified at its start,
+             *     and judged at its gate.
+             * @return This builder.
+             */
+            public Builder certified(final boolean value) {
+                this.certified = value;
+                supplied.add("certified");
+                return this;
+            }
+
+            /**
+             * Sets {@code certifiedUntil}. Defaults to the empty string.
+             *
+             * @param value When its current certificate ends, or {@code ""} when it has none.
+             * @return This builder.
+             */
+            public Builder certifiedUntil(final String value) {
+                this.certifiedUntil = java.util.Objects.requireNonNull(value, "certifiedUntil");
+                supplied.add("certifiedUntil");
+                return this;
+            }
+
+            /**
+             * Sets {@code model}. Defaults to the empty string.
+             *
+             * @param value The model its agent runs on, or {@code ""} for the agent's own default.
+             * @return This builder.
+             */
+            public Builder model(final String value) {
+                this.model = java.util.Objects.requireNonNull(value, "model");
+                supplied.add("model");
+                return this;
+            }
+
+            /**
+             * Sets {@code modelLabel}. Defaults to the empty string.
+             *
+             * @param value What a person is shown for it, or {@code ""}.
+             * @return This builder.
+             */
+            public Builder modelLabel(final String value) {
+                this.modelLabel = java.util.Objects.requireNonNull(value, "modelLabel");
+                supplied.add("modelLabel");
+                return this;
+            }
+
+            /**
+             * Sets {@code modelFrom}. Defaults to the empty string.
+             *
+             * @param value Where it was settled from: {@code start}, {@code repository}, {@code
+             *     project} or {@code agent}; {@code ""} when nothing recorded the task.
+             * @return This builder.
+             */
+            public Builder modelFrom(final String value) {
+                this.modelFrom = java.util.Objects.requireNonNull(value, "modelFrom");
+                supplied.add("modelFrom");
+                return this;
+            }
+
+            /**
+             * Sets {@code named}. Defaults to {@code null}.
+             *
+             * @param value The name its start was given, or {@code null} when it took its
+             *     repository's.
+             * @return This builder.
+             */
+            public Builder named(final @Nullable String value) {
+                this.named = value;
+                supplied.add("named");
+                return this;
+            }
+
+            /**
+             * Sets {@code logicalTask}. Defaults to {@code null}.
+             *
+             * @param value Logical task for display, empty when unknown or contradictory, or {@code
+             *     null} for a legacy snapshot.
+             * @return This builder.
+             */
+            public Builder logicalTask(final @Nullable String value) {
+                this.logicalTask = value;
+                supplied.add("logicalTask");
+                return this;
+            }
+
+            /**
+             * Sets {@code ended}. Defaults to {@code null}.
+             *
+             * @param value How the work ended, or {@code null} when nothing declared or derived it.
+             * @return This builder.
+             */
+            public Builder ended(final @Nullable Ended value) {
+                this.ended = value;
+                supplied.add("ended");
+                return this;
+            }
+
+            /**
+             * Sets {@code result}. Defaults to {@code null}.
+             *
+             * @param value What was taken of the file it hands back, or {@code null} when nothing
+             *     was.
+             * @return This builder.
+             */
+            public Builder result(final TaskResult.@Nullable Taken value) {
+                this.result = value;
+                supplied.add("result");
+                return this;
+            }
+
+            /**
+             * Sets {@code readOnly}. Defaults to {@code false}.
+             *
+             * @param value Whether it only reads: made read only on its repository, or to read
+             *     every repository of its project.
+             * @return This builder.
+             */
+            public Builder readOnly(final boolean value) {
+                this.readOnly = value;
+                supplied.add("readOnly");
+                return this;
+            }
+
+            /**
+             * Sets {@code effort}. Defaults to {@code null}.
+             *
+             * @param value The reasoning effort its agent was started with, or {@code null} when
+             *     its start named none.
+             * @return This builder.
+             */
+            public Builder effort(final @Nullable String value) {
+                this.effort = value;
+                supplied.add("effort");
+                return this;
+            }
+
+            /**
+             * Builds the TaskInventory.Task.
+             *
+             * @return The TaskInventory.Task.
+             * @throws IllegalStateException When a required component was not given.
+             */
+            public Task build() {
+                final java.util.List<String> missing =
+                        REQUIRED.stream().filter(each -> !supplied.contains(each)).toList();
+                if (!missing.isEmpty()) {
+                    throw new IllegalStateException(
+                            "TaskInventory.Task is missing: " + String.join(", ", missing));
+                }
+                return new Task(
+                        java.util.Objects.requireNonNull(name, "name"),
+                        project,
+                        securityClass,
+                        java.util.Objects.requireNonNull(state, "state"),
+                        running,
+                        helpers,
+                        agent,
+                        mode,
+                        prompt,
+                        branch,
+                        java.util.Objects.requireNonNull(since, "since"),
+                        java.util.Objects.requireNonNull(activity, "activity"),
+                        waitingFor,
+                        clearance,
+                        label,
+                        waiting,
+                        java.util.Objects.requireNonNull(startAction, "startAction"),
+                        java.util.Objects.requireNonNull(startDetail, "startDetail"),
+                        repository,
+                        commit,
+                        derived,
+                        credentials,
+                        grants,
+                        provider,
+                        agentEnded,
+                        handIns,
+                        builds,
+                        parameters,
+                        phase,
+                        lastWrote,
+                        inboxWaiting,
+                        forgeBranch,
+                        certified,
+                        certifiedUntil,
+                        model,
+                        modelLabel,
+                        modelFrom,
+                        named,
+                        logicalTask,
+                        ended,
+                        result,
+                        readOnly,
+                        effort);
+            }
         }
     }
 
@@ -2202,104 +1779,122 @@ public final class TaskInventory {
                                 && declared.outcome() == TaskDone.Outcome.DONE
                         ? Activity.DONE
                         : observed;
-        return new Task(
-                summary.name(),
+        return Task.builder()
+                .name(summary.name())
                 // The container's own label first: it survives a reboot, and the sidecar does not
                 // - it lives in the runtime directory, which the system destroys when the user's
                 // last session ends. Reported as every surviving task listing "-" for both after
                 // the machine came back. The sidecar is the fallback, for containers a Porelo
                 // without the labels created.
-                project,
-                securityClass,
-                activity == Activity.DONE ? "done" : summary.state(),
-                summary.running(),
-                helpersOf(summary.name()),
-                profile == null ? null : profile.agent(),
+                .project(project)
+                .securityClass(securityClass)
+                .state(activity == Activity.DONE ? "done" : summary.state())
+                .running(summary.running())
+                .helpers(helpersOf(summary.name()))
+                .agent(profile == null ? null : profile.agent())
                 // The enum's own name, like every other enum on the wire. The lower-case form is
                 // the on-disk spelling and stops at the file: a client reading the contract sees
                 // SHELL, AGENT, UNATTENDED and must get those.
-                profile == null ? null : profile.mode().name(),
-                profile == null ? null : profile.prompt(),
-                profile == null ? null : profile.branch(),
-                summary.since(),
-                activity,
-                waitingFor,
-                profile == null ? null : profile.clearance(),
-                profile == null ? null : profile.label(),
-                waitingAtGate ? 1 : 0,
+                .mode(profile == null ? null : profile.mode().name())
+                .prompt(profile == null ? null : profile.prompt())
+                .branch(profile == null ? null : profile.branch())
+                .since(summary.since())
+                .activity(activity)
+                .waitingFor(waitingFor)
+                .clearance(profile == null ? null : profile.clearance())
+                .label(profile == null ? null : profile.label())
+                .waiting(waitingAtGate ? 1 : 0)
                 // The same test resume makes, and a directory check rather than a runtime call: a
                 // stopped task with no state directory was started before this machine restarted,
                 // and Start would refuse it. Said here so nobody learns it by pressing.
-                restartTookIt
-                        ? (needsLockedVault(summary.name()) ? "NEEDS_VAULT" : "RESUME")
-                        : !summary.running() && !Files.isDirectory(state)
-                                ? "PREDATES_RESTART"
-                                : summary.running() ? "RUNNING" : "RESUME",
-                restartTookIt
-                        ? (profile != null
-                                        && profile.mode()
-                                                == org.fuin.porelo.wire.TaskMode.UNATTENDED
-                                ? INTERRUPTED
-                                : RESTARTED)
-                        : !summary.running() && !Files.isDirectory(state)
-                                ? "started before this machine restarted; copy the workspace out with"
-                                        + " 'podman cp "
-                                        + summary.name()
-                                        + ":/workspace ./recovered',"
-                                        + " then 'porelo task remove "
-                                        + summary.name()
-                                        + " --force' - or 'porelo task attach "
-                                        + summary.name()
-                                        + "' at a terminal offers both"
-                                : "",
+                .startAction(
+                        restartTookIt
+                                ? (needsLockedVault(summary.name()) ? "NEEDS_VAULT" : "RESUME")
+                                : !summary.running() && !Files.isDirectory(state)
+                                        ? "PREDATES_RESTART"
+                                        : summary.running() ? "RUNNING" : "RESUME")
+                .startDetail(
+                        restartTookIt
+                                ? (profile != null
+                                                && profile.mode()
+                                                        == org.fuin.porelo.wire.TaskMode.UNATTENDED
+                                        ? INTERRUPTED
+                                        : RESTARTED)
+                                : !summary.running() && !Files.isDirectory(state)
+                                        ? "started before this machine restarted; copy the workspace out with"
+                                                + " 'podman cp "
+                                                + summary.name()
+                                                + ":/workspace ./recovered',"
+                                                + " then 'porelo task remove "
+                                                + summary.name()
+                                                + " --force' - or 'porelo task attach "
+                                                + summary.name()
+                                                + "' at a terminal offers both"
+                                        : "")
                 // From the container's label, like the project and the class above, and for the
                 // same reason: it survives a reboot. There is no sidecar fallback because the
                 // sidecar predates repositories - a task without the label worked on the only
                 // repository its project had.
-                summary.repository(),
+                .repository(summary.repository())
                 // From the container's label, like the three above. The project moves on; this must
                 // not, or a question about a task is answered from a file that has changed.
-                summary.commit(),
-                derived,
-                credentialsGiven(
-                        restartTookIt ? context.paths().tasks().taskRecord(summary.name()) : state),
-                grantsGiven(
-                        restartTookIt ? context.paths().tasks().taskRecord(summary.name()) : state),
-                profile == null ? null : profile.provider(),
-                ended,
-                HandIns.of(context).summary(summary.name()),
-                buildsOf(
-                        summary.name(),
-                        summary.project() != null
-                                ? summary.project()
-                                : sidecar == null ? null : sidecar.project(),
-                        summary.securityClass() != null
-                                ? summary.securityClass()
-                                : sidecar == null ? null : sidecar.securityClass(),
-                        summary.running()),
-                parametersGiven(
-                        restartTookIt ? context.paths().tasks().taskRecord(summary.name()) : state),
-                startSteps.phase(state),
-                lastWrote == null ? "" : lastWrote.toString(),
-                inboxWaiting(summary.name()),
-                profile == null ? null : profile.forgeBranchOrToday(),
-                java.nio.file.Files.isRegularFile(
-                        (restartTookIt ? context.paths().tasks().taskRecord(summary.name()) : state)
-                                .resolve(TaskState.CERTIFIERS)),
-                TaskState.certifiedUntil(
-                        (restartTookIt
-                                ? context.paths().tasks().taskRecord(summary.name())
-                                : state)),
-                profile == null || profile.model() == null ? "" : profile.model(),
-                profile == null || profile.modelLabel() == null ? "" : profile.modelLabel(),
-                profile == null ? "" : profile.modelFrom(),
-                profile == null ? null : profile.named(),
-                logicalTask(summary),
-                ended(declared, ended),
-                resultOf(summary.name(), ended != null || stoppedAfterRunning(summary)),
+                .commit(summary.commit())
+                .derived(derived)
+                .credentials(
+                        credentialsGiven(
+                                restartTookIt
+                                        ? context.paths().tasks().taskRecord(summary.name())
+                                        : state))
+                .grants(
+                        grantsGiven(
+                                restartTookIt
+                                        ? context.paths().tasks().taskRecord(summary.name())
+                                        : state))
+                .provider(profile == null ? null : profile.provider())
+                .agentEnded(ended)
+                .handIns(HandIns.of(context).summary(summary.name()))
+                .builds(
+                        buildsOf(
+                                summary.name(),
+                                summary.project() != null
+                                        ? summary.project()
+                                        : sidecar == null ? null : sidecar.project(),
+                                summary.securityClass() != null
+                                        ? summary.securityClass()
+                                        : sidecar == null ? null : sidecar.securityClass(),
+                                summary.running()))
+                .parameters(
+                        parametersGiven(
+                                restartTookIt
+                                        ? context.paths().tasks().taskRecord(summary.name())
+                                        : state))
+                .phase(startSteps.phase(state))
+                .lastWrote(lastWrote == null ? "" : lastWrote.toString())
+                .inboxWaiting(inboxWaiting(summary.name()))
+                .forgeBranch(profile == null ? null : profile.forgeBranchOrToday())
+                .certified(
+                        java.nio.file.Files.isRegularFile(
+                                (restartTookIt
+                                                ? context.paths().tasks().taskRecord(summary.name())
+                                                : state)
+                                        .resolve(TaskState.CERTIFIERS)))
+                .certifiedUntil(
+                        TaskState.certifiedUntil(
+                                (restartTookIt
+                                        ? context.paths().tasks().taskRecord(summary.name())
+                                        : state)))
+                .model(profile == null || profile.model() == null ? "" : profile.model())
+                .modelLabel(
+                        profile == null || profile.modelLabel() == null ? "" : profile.modelLabel())
+                .modelFrom(profile == null ? "" : profile.modelFrom())
+                .named(profile == null ? null : profile.named())
+                .logicalTask(logicalTask(summary))
+                .ended(ended(declared, ended))
+                .result(resultOf(summary.name(), ended != null || stoppedAfterRunning(summary)))
                 // What it reads is there from before its container until its removal.
-                new TaskRepositories(context.paths(), summary.name()).exists(),
-                profile == null ? null : profile.effort());
+                .readOnly(new TaskRepositories(context.paths(), summary.name()).exists())
+                .effort(profile == null ? null : profile.effort())
+                .build();
     }
 
     /**

@@ -52,7 +52,12 @@ class TaskRepositoriesTest {
         new TaskRunner(commands, paths()) {
             @Override
             public void startScreenWriter(String container) {}
-        }.start(project, TASK, new PrintWriter(new StringWriter()));
+        }.start(
+                StartSpec.builder()
+                        .project(project)
+                        .container(TASK)
+                        .out(new PrintWriter(new StringWriter()))
+                        .build());
     }
 
     @Test

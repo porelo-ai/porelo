@@ -9,7 +9,6 @@ import java.nio.file.attribute.FileTime;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.AgentWaiting;
 import org.fuin.porelo.app.HandIns;
 import org.fuin.porelo.app.Mailbox;
 import org.fuin.porelo.app.PoreloContext;
@@ -25,34 +24,29 @@ class WatchChangeTest {
 
     private static TaskInventory.Task task(
             final String state, final HandIns.Summary handIns, final TaskBuilds.View builds) {
-        return new TaskInventory.Task(
-                "porelo-uc-shell-2",
-                "uc",
-                "online",
-                state,
-                true,
-                1,
-                "example",
-                "AGENT",
-                null,
-                "refs/heads/shell",
-                "2026-10-06T12:00:00Z",
-                TaskInventory.Activity.WORKING,
-                null,
-                "prompt",
-                null,
-                0,
-                "RUNNING",
-                "",
-                "uc",
-                null,
-                AgentWaiting.Derived.NOTHING,
-                Map.of(),
-                Map.of(),
-                null,
-                null,
-                handIns,
-                builds);
+        return TaskInventory.Task.builder()
+                .name("porelo-uc-shell-2")
+                .project("uc")
+                .securityClass("online")
+                .state(state)
+                .running(true)
+                .helpers(1)
+                .agent("example")
+                .mode("AGENT")
+                .prompt(null)
+                .branch("refs/heads/shell")
+                .since("2026-10-06T12:00:00Z")
+                .activity(TaskInventory.Activity.WORKING)
+                .waitingFor(null)
+                .clearance("prompt")
+                .label(null)
+                .waiting(0)
+                .startAction("RUNNING")
+                .startDetail("")
+                .repository("uc")
+                .handIns(handIns)
+                .builds(builds)
+                .build();
     }
 
     private static PoreloContext context(Path dir) {

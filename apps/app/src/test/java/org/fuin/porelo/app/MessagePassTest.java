@@ -7,8 +7,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import org.fuin.porelo.core.project.Egress;
-import org.fuin.porelo.core.project.Limits;
 import org.fuin.porelo.core.project.Mail;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.SecurityClass;
@@ -220,21 +218,20 @@ class MessagePassTest {
 
     /** A project whose file lets every peer it names be written to unwatched. */
     private Project sending() {
-        return new Project(
-                "p",
-                "a project whose agents may talk unwatched",
-                SecurityClass.GUARDED,
-                "ubuntu:24.04",
-                null,
-                null,
-                Limits.defaults(),
-                Egress.none(),
-                Project.DEFAULT_PACKAGE_SOURCES,
-                new Mail(
-                        mail.peers(),
-                        java.util.Map.of(),
-                        false,
-                        new Mail.Rules(null, null, Mail.ALLOW)));
+        return Project.builder()
+                .name("p")
+                .description("a project whose agents may talk unwatched")
+                .securityClass(SecurityClass.GUARDED)
+                .baseImage("ubuntu:24.04")
+                .imageSnippet(null)
+                .packageSources(Project.DEFAULT_PACKAGE_SOURCES)
+                .mail(
+                        new Mail(
+                                mail.peers(),
+                                java.util.Map.of(),
+                                false,
+                                new Mail.Rules(null, null, Mail.ALLOW)))
+                .build();
     }
 
     /** A project nobody has decided anything about. */

@@ -101,8 +101,14 @@ class SignInOrderTest {
         final Path project = dir.resolve("project.yml");
         Files.writeString(project, MINIMAL);
         return StartCheck.check(
-                context, project, null, "only", null, null, null, false, Map.of(), Map.of(), null,
-                null, false);
+                context,
+                StartCheckRequest.builder()
+                        .projectFile(project)
+                        .agentName("only")
+                        .providerName(null)
+                        .credentialType(null)
+                        .needsRepository(false)
+                        .build());
     }
 
     @Test

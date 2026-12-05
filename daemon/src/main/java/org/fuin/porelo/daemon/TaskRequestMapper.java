@@ -76,64 +76,75 @@ final class TaskRequestMapper {
         final Path projectFile = projectFile(parameters, context);
         final String repository = repositoryKey(projectFile, parameters);
         final boolean allRepositories = flag(parameters, "allRepositories");
-        return new TaskLaunch.Request(
-                taskName(parameters, unnamed),
+        return TaskLaunch.Request.builder()
+                .task(taskName(parameters, unnamed))
                 // A name, resolved here rather than taken as a path. The machine prefers the file
                 // it verified; a client has no filesystem here to point at one.
-                projectFile,
-                empty(parameters, "agent"),
-                empty(parameters, "provider"),
-                empty(parameters, "credentialType"),
-                Objects.requireNonNullElse(
-                        org.fuin.porelo.wire.varlink.VarlinkNumbers.intParameter(
-                                parameters, "tokenHours"),
-                        8),
-                address(parameters, "upstream").isEmpty() ? null : address(parameters, "upstream"),
-                flag(parameters, "noGate"),
-                flag(parameters, "dryRun"),
-                text(parameters, "clearance").isEmpty() ? "prompt" : text(parameters, "clearance"),
+                .projectFile(projectFile)
+                .agentName(empty(parameters, "agent"))
+                .providerName(empty(parameters, "provider"))
+                .credentialType(empty(parameters, "credentialType"))
+                .tokenHours(
+                        Objects.requireNonNullElse(
+                                org.fuin.porelo.wire.varlink.VarlinkNumbers.intParameter(
+                                        parameters, "tokenHours"),
+                                8))
+                .upstream(
+                        address(parameters, "upstream").isEmpty()
+                                ? null
+                                : address(parameters, "upstream"))
+                .noGate(flag(parameters, "noGate"))
+                .dryRun(flag(parameters, "dryRun"))
+                .clearance(
+                        text(parameters, "clearance").isEmpty()
+                                ? "prompt"
+                                : text(parameters, "clearance"))
                 // Inverted: the contract asks whether to REMOVE, and the request records whether to
                 // keep. The default flipped with the verb - what a caller reaches for first used to
                 // destroy what it had just made.
-                !flag(parameters, "rm"),
+                .keep(!flag(parameters, "rm"))
                 // The same vocabulary the CLI uses, taken from the caller rather than guessed at: a
                 // task started over the socket is as much a shell, a session or an unattended run
                 // as one started at the machine, and it has to say which afterwards.
-                org.fuin.porelo.wire.TaskMode.parse(
-                        text(parameters, "mode"),
-                        empty(parameters, "prompt") == null
-                                ? org.fuin.porelo.wire.TaskMode.SHELL
-                                : org.fuin.porelo.wire.TaskMode.UNATTENDED),
-                empty(parameters, "prompt"),
-                empty(parameters, "model"),
-                org.fuin.porelo.wire.varlink.VarlinkNumbers.intParameter(parameters, "maxTurns"),
-                minutes(parameters),
+                .mode(
+                        org.fuin.porelo.wire.TaskMode.parse(
+                                text(parameters, "mode"),
+                                empty(parameters, "prompt") == null
+                                        ? org.fuin.porelo.wire.TaskMode.SHELL
+                                        : org.fuin.porelo.wire.TaskMode.UNATTENDED))
+                .prompt(empty(parameters, "prompt"))
+                .model(empty(parameters, "model"))
+                .maxTurns(
+                        org.fuin.porelo.wire.varlink.VarlinkNumbers.intParameter(
+                                parameters, "maxTurns"))
+                .minutes(minutes(parameters))
                 // Not defaulted here. A project is a unit of work over one or more repositories,
                 // and a client that does not say which one the task is for gets the same refusal
                 // the CLI gives, naming what there is to choose from.
-                repository,
-                credentials(parameters),
-                values(parameters),
-                empty(parameters, "branch"),
+                .repository(repository)
+                .credentials(credentials(parameters))
+                .parameters(values(parameters))
+                .branch(empty(parameters, "branch"))
                 // Absent leaves it to the project file, as at the command line.
-                subagents(parameters),
-                org.fuin.porelo.app.TaskBase.named(empty(parameters, "from")),
+                .subagents(subagents(parameters))
+                .base(org.fuin.porelo.app.TaskBase.named(empty(parameters, "from")))
                 // The task whose MCP socket the call came over, never a field of the call.
-                McpTaskSockets.caller(),
+                .parent(McpTaskSockets.caller())
                 // The caller's own word only: a name the MCP endpoint settled for it is none.
-                task.isEmpty() || parameters.get(UNNAMED) instanceof Own ? null : task,
-                shortName(parameters),
-                allRepositories,
-                work(parameters),
+                .named(task.isEmpty() || parameters.get(UNNAMED) instanceof Own ? null : task)
+                .shortName(shortName(parameters))
+                .allRepositories(allRepositories)
+                .work(work(parameters))
                 // Refused by the launch with exitCode 64 when it is no file's name.
-                resultName(parameters),
-                flag(parameters, "readOnly"),
+                .result(resultName(parameters))
+                .readOnly(flag(parameters, "readOnly"))
                 // Refused by the launch with exitCode 64 past its bounds, as the name above.
-                givenFiles(parameters),
+                .given(givenFiles(parameters))
                 // Refused by the launch with exitCode 64 when the agent does not list it.
-                effort(parameters),
-                flag(parameters, "stopOnExit"),
-                flag(parameters, "endWithAgent"));
+                .effort(effort(parameters))
+                .stopOnExit(flag(parameters, "stopOnExit"))
+                .endWithAgent(flag(parameters, "endWithAgent"))
+                .build();
     }
 
     /**

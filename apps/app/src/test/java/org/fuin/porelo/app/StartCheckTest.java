@@ -59,13 +59,106 @@ class StartCheckTest {
                 .isEqualTo("no repository there.");
     }
 
+    /** A request for a project file that is not there: each rule below refuses before it. */
+    private static StartCheckRequest.Builder absent(final Path dir) {
+        return StartCheckRequest.builder()
+                .projectFile(dir.resolve("absent.yml"))
+                .agentName(null)
+                .providerName(null)
+                .credentialType(null);
+    }
+
+    /** Work Start refuses: an empty list of issues and phases. */
+    private static TaskWorkList refusedWork() {
+        return new TaskWorkList(java.util.List.of());
+    }
+
+    @Test
+    void aStartThatReadsOneRepositoryAndEveryOneIsRefusedAsReadOnly(@TempDir Path dir) {
+        final StartCheck.Result result =
+                StartCheck.check(
+                        context(dir), absent(dir).readOnly(true).allRepositories(true).build());
+
+        assertThat(result.outcome()).isEqualTo(StartCheck.Outcome.READ_ONLY_REFUSED);
+    }
+
+    @Test
+    void aStartThatReadsOneRepositoryRefusesItsWorkFirst(@TempDir Path dir) {
+        final StartCheck.Result result =
+                StartCheck.check(
+                        context(dir),
+                        absent(dir)
+                                .readOnly(true)
+                                .allRepositories(true)
+                                .work(refusedWork())
+                                .build());
+
+        assertThat(result.outcome()).isEqualTo(StartCheck.Outcome.WORK_REFUSED);
+    }
+
+    @Test
+    void refusedFilesAreSaidBeforeAStartThatReadsOneRepository(@TempDir Path dir) {
+        final StartCheck.Result result =
+                StartCheck.check(
+                        context(dir),
+                        absent(dir)
+                                .readOnly(true)
+                                .allRepositories(true)
+                                .work(refusedWork())
+                                .given(Map.of("a/b", "text"))
+                                .build());
+
+        assertThat(result.outcome()).isEqualTo(StartCheck.Outcome.GIVEN_REFUSED);
+    }
+
+    @Test
+    void aStartThatReadsEveryRepositoryNamingOneIsRefused(@TempDir Path dir) {
+        final StartCheck.Result result =
+                StartCheck.check(
+                        context(dir), absent(dir).allRepositories(true).repository("uc").build());
+
+        assertThat(result.outcome()).isEqualTo(StartCheck.Outcome.ALL_REPOSITORIES_REFUSED);
+    }
+
+    @Test
+    void refusedWorkIsSaidBeforeABadShortSpellingOfAStartThatReadsEveryRepository(
+            @TempDir Path dir) {
+        final StartCheck.Result result =
+                StartCheck.check(
+                        context(dir),
+                        absent(dir)
+                                .allRepositories(true)
+                                .work(refusedWork())
+                                .shortName("Not_A_Short")
+                                .build());
+
+        assertThat(result.outcome()).isEqualTo(StartCheck.Outcome.WORK_REFUSED);
+        assertThat(
+                        StartCheck.check(
+                                        context(dir),
+                                        absent(dir)
+                                                .allRepositories(true)
+                                                .shortName("Not_A_Short")
+                                                .build())
+                                .outcome())
+                .as("the short spelling alone, re-entered from the rule for every repository")
+                .isEqualTo(StartCheck.Outcome.BAD_TASK_NAME);
+    }
+
     @Test
     void saysSoWhenThereIsNoProjectFile(@TempDir Path dir) {
 
         // Checked first and cheaply: every other answer is about a run against a project, and
         // answering them for a project that is not there would be answering about nothing.
         final StartCheck.Result result =
-                StartCheck.check(context(dir), dir.resolve("absent.yml"), null, null, null);
+                StartCheck.check(
+                        context(dir),
+                        StartCheckRequest.builder()
+                                .projectFile(dir.resolve("absent.yml"))
+                                .agentName(null)
+                                .providerName(null)
+                                .credentialType(null)
+                                .build());
 
         assertThat(result.outcome()).isEqualTo(StartCheck.Outcome.NO_PROJECT_FILE);
         assertThat(result.ready()).isFalse();
@@ -89,18 +182,18 @@ class StartCheckTest {
         final StartCheck.Result result =
                 StartCheck.check(
                         context(dir),
-                        project,
-                        null,
-                        null,
-                        null,
-                        null,
-                        null,
-                        false,
-                        java.util.Map.of(),
-                        java.util.Map.of(
-                                "type",
-                                new org.fuin.porelo.core.project.Parameters.Given(
-                                        "hotfix", "command line")));
+                        StartCheckRequest.builder()
+                                .projectFile(project)
+                                .agentName(null)
+                                .providerName(null)
+                                .credentialType(null)
+                                .needsRepository(false)
+                                .parameters(
+                                        java.util.Map.of(
+                                                "type",
+                                                new org.fuin.porelo.core.project.Parameters.Given(
+                                                        "hotfix", "command line")))
+                                .build());
 
         assertThat(result.outcome()).isEqualTo(StartCheck.Outcome.PARAMETER_REFUSED);
         assertThat(result.detail()).contains("[feature, bugfix]");
@@ -110,18 +203,16 @@ class StartCheckTest {
             PoreloContext context, Path project, String repository, boolean noGate, String branch) {
         return StartCheck.check(
                 context,
-                project,
-                null,
-                null,
-                null,
-                null,
-                repository,
-                !noGate,
-                java.util.Map.of(),
-                java.util.Map.of(),
-                branch,
-                null,
-                true);
+                StartCheckRequest.builder()
+                        .projectFile(project)
+                        .agentName(null)
+                        .providerName(null)
+                        .credentialType(null)
+                        .repository(repository)
+                        .needsRepository(!noGate)
+                        .branch(branch)
+                        .allRepositories(true)
+                        .build());
     }
 
     private static StartCheck.Result readOnly(
@@ -134,23 +225,18 @@ class StartCheckTest {
             java.util.Map<String, String> given) {
         return StartCheck.check(
                 context,
-                project,
-                null,
-                null,
-                null,
-                null,
-                repository,
-                !noGate,
-                java.util.Map.of(),
-                java.util.Map.of(),
-                branch,
-                null,
-                allRepositories,
-                null,
-                true,
-                given,
-                null,
-                null);
+                StartCheckRequest.builder()
+                        .projectFile(project)
+                        .agentName(null)
+                        .providerName(null)
+                        .credentialType(null)
+                        .repository(repository)
+                        .needsRepository(!noGate)
+                        .branch(branch)
+                        .allRepositories(allRepositories)
+                        .readOnly(true)
+                        .given(given)
+                        .build());
     }
 
     @Test
@@ -195,15 +281,12 @@ class StartCheckTest {
                 .isEqualTo(
                         StartCheck.check(
                                         context(dir),
-                                        project,
-                                        null,
-                                        null,
-                                        null,
-                                        null,
-                                        null,
-                                        true,
-                                        java.util.Map.of(),
-                                        java.util.Map.of())
+                                        StartCheckRequest.builder()
+                                                .projectFile(project)
+                                                .agentName(null)
+                                                .providerName(null)
+                                                .credentialType(null)
+                                                .build())
                                 .outcome());
         assertThat(
                         readOnly(
@@ -247,24 +330,17 @@ class StartCheckTest {
             @org.jspecify.annotations.Nullable String upstream) {
         return StartCheck.check(
                 context(dir),
-                dir.resolve("absent.yml"),
-                "analysis",
-                null,
-                null,
-                null,
-                "backend",
-                true,
-                Map.of(),
-                Map.of(),
-                null,
-                null,
-                false,
-                null,
-                true,
-                Map.of(),
-                null,
-                from,
-                upstream);
+                StartCheckRequest.builder()
+                        .projectFile(dir.resolve("absent.yml"))
+                        .taskName("analysis")
+                        .agentName(null)
+                        .providerName(null)
+                        .credentialType(null)
+                        .repository("backend")
+                        .readOnly(true)
+                        .from(from)
+                        .upstream(upstream)
+                        .build());
     }
 
     @Test
@@ -374,15 +450,13 @@ class StartCheckTest {
         final StartCheck.Result result =
                 StartCheck.check(
                         context(dir),
-                        project,
-                        null,
-                        null,
-                        null,
-                        null,
-                        null,
-                        false,
-                        java.util.Map.of(),
-                        java.util.Map.of());
+                        StartCheckRequest.builder()
+                                .projectFile(project)
+                                .agentName(null)
+                                .providerName(null)
+                                .credentialType(null)
+                                .needsRepository(false)
+                                .build());
 
         assertThat(result.outcome())
                 .as("no gate and a host service is refused by name")
@@ -519,7 +593,17 @@ class StartCheckTest {
                                 .outcome())
                 .as("bugfix/porelo/fix, not bugfix/porelo/porelo-uc_fix")
                 .isEqualTo(StartCheck.Outcome.READY);
-        assertThat(StartCheck.check(context, project, "porelo-uc_fix", null, null, null).outcome())
+        assertThat(
+                        StartCheck.check(
+                                        context,
+                                        StartCheckRequest.builder()
+                                                .projectFile(project)
+                                                .taskName("porelo-uc_fix")
+                                                .agentName(null)
+                                                .providerName(null)
+                                                .credentialType(null)
+                                                .build())
+                                .outcome())
                 .as("the task fix, whose name a start takes")
                 .isNotEqualTo(StartCheck.Outcome.BAD_TASK_NAME);
     }
@@ -544,7 +628,14 @@ class StartCheckTest {
 
         final StartCheck.Result result =
                 StartCheck.check(
-                        context(dir), project, null, null, null, null, "backend", true, Map.of());
+                        context(dir),
+                        StartCheckRequest.builder()
+                                .projectFile(project)
+                                .agentName(null)
+                                .providerName(null)
+                                .credentialType(null)
+                                .repository("backend")
+                                .build());
 
         assertThat(result.outcome()).isEqualTo(StartCheck.Outcome.UNKNOWN_AGENT);
         assertThat(result.detail()).contains("'helper'").contains("'backend'");
@@ -555,7 +646,16 @@ class StartCheckTest {
 
         // The start dialog asks before a project is necessarily chosen, so the project is optional
         // and its absence is not the same as a missing file.
-        assertThat(StartCheck.check(context(dir), null, null, null, null).outcome())
+        assertThat(
+                        StartCheck.check(
+                                        context(dir),
+                                        StartCheckRequest.builder()
+                                                .projectFile(null)
+                                                .agentName(null)
+                                                .providerName(null)
+                                                .credentialType(null)
+                                                .build())
+                                .outcome())
                 .isEqualTo(StartCheck.Outcome.NO_AGENT);
     }
 
@@ -568,7 +668,15 @@ class StartCheckTest {
         final Path project = dir.resolve("project/project.yml");
         Files.writeString(project, "project:\n  name: \"uc\"\n  security_class: \"guarded\"\n");
 
-        final StartCheck.Result result = StartCheck.check(context(dir), project, null, null, null);
+        final StartCheck.Result result =
+                StartCheck.check(
+                        context(dir),
+                        StartCheckRequest.builder()
+                                .projectFile(project)
+                                .agentName(null)
+                                .providerName(null)
+                                .credentialType(null)
+                                .build());
 
         assertThat(result.outcome()).isEqualTo(StartCheck.Outcome.NO_AGENT);
         assertThat(result.detail()).contains("shell");
@@ -581,7 +689,14 @@ class StartCheckTest {
         // The name somebody typed, back to them. "No agent is installed" when they asked for one by
         // name sends them looking at the machine rather than at what they typed.
         final StartCheck.Result result =
-                StartCheck.check(context(dir), null, "not-installed", null, null);
+                StartCheck.check(
+                        context(dir),
+                        StartCheckRequest.builder()
+                                .projectFile(null)
+                                .agentName("not-installed")
+                                .providerName(null)
+                                .credentialType(null)
+                                .build());
 
         assertThat(result.outcome()).isEqualTo(StartCheck.Outcome.UNKNOWN_AGENT);
         assertThat(result.detail()).contains("not-installed");
@@ -605,7 +720,16 @@ class StartCheckTest {
 
         // The same rule as the rest of this contract: "" and never the four characters "null",
         // which would render as a credential name somebody could go looking for.
-        assertThat(StartCheck.check(context(dir), null, null, null, null).asMap())
+        assertThat(
+                        StartCheck.check(
+                                        context(dir),
+                                        StartCheckRequest.builder()
+                                                .projectFile(null)
+                                                .agentName(null)
+                                                .providerName(null)
+                                                .credentialType(null)
+                                                .build())
+                                .asMap())
                 .containsEntry("agent", "")
                 .containsEntry("provider", "")
                 .containsEntry("credential", "")
@@ -652,13 +776,12 @@ class StartCheckTest {
         assertThat(
                         StartCheck.check(
                                         context(dir),
-                                        threeRepositories(dir),
-                                        null,
-                                        null,
-                                        null,
-                                        null,
-                                        null,
-                                        true)
+                                        StartCheckRequest.builder()
+                                                .projectFile(threeRepositories(dir))
+                                                .agentName(null)
+                                                .providerName(null)
+                                                .credentialType(null)
+                                                .build())
                                 .outcome())
                 .isEqualTo(StartCheck.Outcome.NO_AGENT);
     }

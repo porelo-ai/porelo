@@ -9,8 +9,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
-import org.fuin.porelo.core.project.Egress;
-import org.fuin.porelo.core.project.Limits;
 import org.fuin.porelo.core.project.Mail;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.SecurityClass;
@@ -68,18 +66,20 @@ class MessageDispatchTest {
 
     /** A project whose file gives every peer it names this mode. */
     private Project sending(final String mode) {
-        return new Project(
-                "p",
-                "a project whose agents may talk unwatched",
-                SecurityClass.GUARDED,
-                "ubuntu:24.04",
-                null,
-                null,
-                Limits.defaults(),
-                Egress.none(),
-                Project.DEFAULT_PACKAGE_SOURCES,
-                new Mail(
-                        mail.peers(), java.util.Map.of(), false, new Mail.Rules(null, null, mode)));
+        return Project.builder()
+                .name("p")
+                .description("a project whose agents may talk unwatched")
+                .securityClass(SecurityClass.GUARDED)
+                .baseImage("ubuntu:24.04")
+                .imageSnippet(null)
+                .packageSources(Project.DEFAULT_PACKAGE_SOURCES)
+                .mail(
+                        new Mail(
+                                mail.peers(),
+                                java.util.Map.of(),
+                                false,
+                                new Mail.Rules(null, null, mode)))
+                .build();
     }
 
     /**

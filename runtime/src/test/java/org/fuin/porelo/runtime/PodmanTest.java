@@ -21,7 +21,13 @@ import org.junit.jupiter.api.io.TempDir;
 class PodmanTest {
 
     private static final Project PROJECT =
-            new Project("uc", "Ultimate Container", SecurityClass.GUARDED, "ubuntu:24.04", null);
+            Project.builder()
+                    .name("uc")
+                    .description("Ultimate Container")
+                    .securityClass(SecurityClass.GUARDED)
+                    .baseImage("ubuntu:24.04")
+                    .imageSnippet(null)
+                    .build();
 
     private final FakeCommandRunner runner = new FakeCommandRunner();
 
@@ -225,18 +231,19 @@ class PodmanTest {
     void usesTheProjectsQuotaAndRoundsTheBuildThreadHintDown(
             String cpus, String quota, int threads, @TempDir Path context) {
         final Project project =
-                new Project(
-                        "bounded",
-                        "Bounded",
-                        SecurityClass.GUARDED,
-                        "ubuntu:24.04",
-                        null,
-                        null,
-                        new org.fuin.porelo.core.project.Limits(
-                                "2g",
-                                cpus,
-                                512,
-                                org.fuin.porelo.core.project.Limits.DEFAULT_HAND_IN));
+                Project.builder()
+                        .name("bounded")
+                        .description("Bounded")
+                        .securityClass(SecurityClass.GUARDED)
+                        .baseImage("ubuntu:24.04")
+                        .imageSnippet(null)
+                        .limits(
+                                new org.fuin.porelo.core.project.Limits(
+                                        "2g",
+                                        cpus,
+                                        512,
+                                        org.fuin.porelo.core.project.Limits.DEFAULT_HAND_IN))
+                        .build();
         assertThat(
                         podman.buildArguments(
                                 project, context, ImageLayers.none(), Podman.Rebuild.CACHED))
@@ -251,18 +258,19 @@ class PodmanTest {
     @Test
     void leavesBuildsUnboundedWhenTheProjectOptsOutOfCpuLimits(@TempDir Path context) {
         final Project project =
-                new Project(
-                        "unbounded",
-                        "Unbounded",
-                        SecurityClass.GUARDED,
-                        "ubuntu:24.04",
-                        null,
-                        null,
-                        new org.fuin.porelo.core.project.Limits(
-                                "2g",
-                                null,
-                                512,
-                                org.fuin.porelo.core.project.Limits.DEFAULT_HAND_IN));
+                Project.builder()
+                        .name("unbounded")
+                        .description("Unbounded")
+                        .securityClass(SecurityClass.GUARDED)
+                        .baseImage("ubuntu:24.04")
+                        .imageSnippet(null)
+                        .limits(
+                                new org.fuin.porelo.core.project.Limits(
+                                        "2g",
+                                        null,
+                                        512,
+                                        org.fuin.porelo.core.project.Limits.DEFAULT_HAND_IN))
+                        .build();
         assertThat(
                         podman.buildArguments(
                                 project, context, ImageLayers.none(), Podman.Rebuild.CACHED))

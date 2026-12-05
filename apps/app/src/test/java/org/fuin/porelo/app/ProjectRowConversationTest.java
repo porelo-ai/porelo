@@ -61,7 +61,16 @@ class ProjectRowConversationTest {
     void aCarriedProjectNotTakenHereListsTheHostsRoomNotReadyYet() throws IOException {
         final Path hostFiles = hostFiles("unix:/run/porelo-matrix/client.sock", "#demo:host");
         final ProjectInventory.Summary carried =
-                new ProjectInventory.Summary("demo", null, null, null, 0, 0, 0).asCarried();
+                ProjectInventory.Summary.builder()
+                        .name("demo")
+                        .securityClass(null)
+                        .file(null)
+                        .mirror(null)
+                        .pending(0)
+                        .tasks(0)
+                        .running(0)
+                        .build()
+                        .asCarried();
 
         final Map<String, Object> messages = Conversations.ofProject(context(), carried, hostFiles);
 
@@ -79,7 +88,16 @@ class ProjectRowConversationTest {
     void aCarriedProjectWhoseHostNamesNoHomeserverHasNoConversation() throws IOException {
         final Path hostFiles = hostFiles(null, "#demo:host");
         final ProjectInventory.Summary carried =
-                new ProjectInventory.Summary("demo", null, null, null, 0, 0, 0).asCarried();
+                ProjectInventory.Summary.builder()
+                        .name("demo")
+                        .securityClass(null)
+                        .file(null)
+                        .mirror(null)
+                        .pending(0)
+                        .tasks(0)
+                        .running(0)
+                        .build()
+                        .asCarried();
 
         assertThat(Conversations.ofProject(context(), carried, hostFiles)).isNull();
     }
@@ -89,7 +107,15 @@ class ProjectRowConversationTest {
         final Path file = dir.resolve("project.yml");
         Files.writeString(file, "project: [not a project\n");
         final ProjectInventory.Summary broken =
-                new ProjectInventory.Summary("demo", null, file.toString(), null, 0, 0, 0);
+                ProjectInventory.Summary.builder()
+                        .name("demo")
+                        .securityClass(null)
+                        .file(file.toString())
+                        .mirror(null)
+                        .pending(0)
+                        .tasks(0)
+                        .running(0)
+                        .build();
 
         final Map<String, Object> messages =
                 Conversations.ofProject(context(), broken, dir.resolve("no-host"));
@@ -111,7 +137,15 @@ class ProjectRowConversationTest {
                         + "builds: {adapter: forge, address: \"https://forge.example.org/\", api:"
                         + " \"http://u:example-password@forge.example.org\"}\n");
         final ProjectInventory.Summary refused =
-                new ProjectInventory.Summary("demo", null, file.toString(), null, 0, 0, 0);
+                ProjectInventory.Summary.builder()
+                        .name("demo")
+                        .securityClass(null)
+                        .file(file.toString())
+                        .mirror(null)
+                        .pending(0)
+                        .tasks(0)
+                        .running(0)
+                        .build();
 
         final Map<String, Object> messages =
                 Conversations.ofProject(context(), refused, dir.resolve("no-host"));
@@ -128,7 +162,15 @@ class ProjectRowConversationTest {
                 "project:\n  name: \"demo\"\n  security_class: \"guarded\"\nimage:\n  from:"
                         + " \"ubuntu:24.04\"\n");
         final ProjectInventory.Summary plain =
-                new ProjectInventory.Summary("demo", null, file.toString(), null, 0, 0, 0);
+                ProjectInventory.Summary.builder()
+                        .name("demo")
+                        .securityClass(null)
+                        .file(file.toString())
+                        .mirror(null)
+                        .pending(0)
+                        .tasks(0)
+                        .running(0)
+                        .build();
 
         assertThat(Conversations.ofProject(context(), plain, dir.resolve("no-host"))).isNull();
     }
