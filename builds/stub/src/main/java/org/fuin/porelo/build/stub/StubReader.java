@@ -22,20 +22,27 @@ import org.fuin.porelo.build.api.BuildMain;
 import org.fuin.porelo.build.api.BuildReader;
 import org.fuin.porelo.build.api.BuildRefused;
 import org.fuin.porelo.build.api.ConversationPage;
+import org.fuin.porelo.build.api.DeployKey;
+import org.fuin.porelo.build.api.DeployKeyAdded;
+import org.fuin.porelo.build.api.DirectoryReader;
 import org.fuin.porelo.build.api.ForgeAccess;
 import org.fuin.porelo.build.api.ForgeAdminRefused;
 import org.fuin.porelo.build.api.ForgeContracts;
 import org.fuin.porelo.build.api.ForgeReviewRefused;
 import org.fuin.porelo.build.api.ForkedRepository;
+import org.fuin.porelo.build.api.OptionalAccess;
+import org.fuin.porelo.build.api.PersonProfile;
 import org.fuin.porelo.build.api.PullRequest;
 import org.fuin.porelo.build.api.PullRequestOpening;
 import org.fuin.porelo.build.api.PullRequestPage;
 import org.fuin.porelo.build.api.PullRequestRow;
 import org.fuin.porelo.build.api.RepositoryCreated;
+import org.fuin.porelo.build.api.RepositoryPage;
 import org.fuin.porelo.build.api.ReviewFacts;
 import org.fuin.porelo.build.api.ReviewProtocol;
 import org.fuin.porelo.build.api.ReviewReader;
 import org.fuin.porelo.build.api.Target;
+import org.fuin.porelo.build.api.TokenReach;
 import org.fuin.porelo.wire.Json;
 import org.fuin.porelo.wire.JsonException;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
@@ -77,7 +84,8 @@ import org.jspecify.annotations.Nullable;
  *               "state": "merged", "approved": true, "mergeCommit": "…", "mergedHead": "main",
  *               "decidedAt": "2026-11-20T10:15:30Z"},
  *     "pages": [{… a profile 2 page …}, …]}},
- *  "accounts": {"sha256:9b1c…": {"porelo/forgeAccountId": "78", "porelo/forgeAccountName": "author"}},
+ *  "accounts": {"sha256:9b1c…": {"porelo/forgeAccountId": "78", "porelo/forgeAccountName": "author"},
+ *              "sha256:4d7e…": {"noAccount": true}},
  *  "signIn": {"https://forge.example/": {"kind": "device", "authorizationUrl": "https://auth.example/device",
  *                                         "tokenUrl": "https://auth.example/token", "clientId": "stub-client",
  *                                         "scopes": "repo"}},
@@ -125,15 +133,19 @@ import org.jspecify.annotations.Nullable;
  * {@link #CALLS} beside the answers - the call, what it named and the account, never the token.
  * {@code SignIn} answers the grant {@code signIn} names for the instance's address, with its {@code
  * clientId} where it names one and else the one the person set, and refuses as unreachable for an
- * instance it does not name. The stub describes both services with every function it serves -
- * review {@code read}, {@code open}, {@code comment}, {@code thread-open}, {@code thread-resolve},
- * {@code account} and {@code sign-in}, build {@code read-status} and {@code read-log}, each taking
- * a {@code token} - but those {@code leaveOut} names, as the answers say at its start; a call to
- * one left out is answered {@code NotSupported} without reaching it. A {@code reviewRefuse} refuses
- * every review call, a reason of {@link ForgeReviewRefused.Reason} with its {@code retryAfter} or
- * {@code field}; the {@code token} holds for the review calls too.
+ * instance it does not name. An {@code accounts} entry {@code {"noAccount": true}} makes {@code
+ * Account} answer {@code NoAccount} for that token; a token it does not name is unreachable. The
+ * stub also answers the directory and the administration contracts, from {@code directory}, {@code
+ * deployKeys} and their refusals, as {@link StubForge} describes. The stub describes the services
+ * with every function it serves - review {@code read}, {@code open}, {@code comment}, {@code
+ * thread-open}, {@code thread-resolve}, {@code account} and {@code sign-in}, build {@code
+ * read-status} and {@code read-log}, each taking a {@code token} - but those {@code leaveOut}
+ * names, as the answers say at its start; a call to one left out is answered {@code NotSupported}
+ * without reaching it. A {@code reviewRefuse} refuses every review call, a reason of {@link
+ * ForgeReviewRefused.Reason} with its {@code retryAfter} or {@code field}; the {@code token} holds
+ * for the review calls too.
  */
-public final class StubReader implements BuildReader, ReviewReader, AdminWriter {
+public final class StubReader implements BuildReader, ReviewReader, DirectoryReader, AdminWriter {
 
     /**
      * The forge a project file names to read builds from this reader, chosen apart from the stub
@@ -256,7 +268,11 @@ public final class StubReader implements BuildReader, ReviewReader, AdminWriter 
                     "fork");
 
     /** The administration functions the stub serves unless its answers leave some out. */
-    static final List<String> ADMIN_FUNCTIONS = List.of("repository-create");
+    static final List<String> ADMIN_FUNCTIONS =
+            java.util.stream.Stream.concat(
+                            java.util.stream.Stream.of("repository-create"),
+                            StubForge.ADMIN_FUNCTIONS.stream())
+                    .toList();
 
     /** The build functions the stub serves unless its answers leave some out. */
     static final List<String> BUILD_FUNCTIONS = List.of("read-status", "read-log");
@@ -290,14 +306,20 @@ public final class StubReader implements BuildReader, ReviewReader, AdminWriter 
         final AdapterDescription.Service build =
                 AdapterDescription.Service.of(
                         ForgeContracts.BUILD, List.of("token"), kept(BUILD_FUNCTIONS, leftOut));
+        final AdapterDescription.Service directory =
+                AdapterDescription.Service.of(
+                        ForgeContracts.DIRECTORY,
+                        List.of("token"),
+                        kept(StubForge.DIRECTORY_FUNCTIONS, leftOut));
         final String[] admin = kept(ADMIN_FUNCTIONS, leftOut);
         return admin.length == 0
-                ? AdapterDescription.of(FORGE, List.of(), review, build)
+                ? AdapterDescription.of(FORGE, List.of(), review, build, directory)
                 : AdapterDescription.of(
                         FORGE,
                         List.of(),
                         review,
                         build,
+                        directory,
                         AdapterDescription.Service.of(
                                 ForgeContracts.ADMIN, List.of("token"), admin));
     }
@@ -339,11 +361,76 @@ public final class StubReader implements BuildReader, ReviewReader, AdminWriter 
     @Override
     public org.fuin.porelo.build.api.ReviewAccount account(final ForgeAccess access) {
         final Object named = accounts(access).get(tokenKey(access.token()));
-        if (!(named instanceof Map<?, ?> account))
+        if (!(named instanceof Map<?, ?> account)) {
             throw new ForgeReviewRefused(ForgeReviewRefused.Reason.UNREACHABLE);
+        }
+        if (Boolean.TRUE.equals(account.get("noAccount"))) {
+            // The forge took the token and shows no account for it, as for an app's installation.
+            throw new ForgeReviewRefused(ForgeReviewRefused.Reason.NO_ACCOUNT);
+        }
         return new org.fuin.porelo.build.api.ReviewAccount(
                 text(account.get("porelo/forgeAccountId")),
                 text(account.get("porelo/forgeAccountName")));
+    }
+
+    @Override
+    public PersonProfile profile(final OptionalAccess access, final String login) {
+        return new StubForge(answers).profile(access, login);
+    }
+
+    @Override
+    public List<String> keys(
+            final OptionalAccess access, final String login, final DirectoryReader.KeyKind kind) {
+        return new StubForge(answers).keys(access, login, kind);
+    }
+
+    @Override
+    public DirectoryReader.Role membership(
+            final ForgeAccess access, final String organization, final @Nullable String login) {
+        return new StubForge(answers).membership(access, organization, login);
+    }
+
+    @Override
+    public List<TokenReach> reach(
+            final ForgeAccess access, final String organization, final String repository) {
+        return new StubForge(answers).reach(access, organization, repository);
+    }
+
+    @Override
+    public RepositoryPage repositories(
+            final ForgeAccess access, final String organization, final @Nullable String cursor) {
+        return new StubForge(answers).repositories(access, organization, cursor);
+    }
+
+    @Override
+    public boolean installation(final ForgeAccess access) {
+        return new StubForge(answers).installation(access);
+    }
+
+    @Override
+    public @Nullable String revision(final ForgeAccess access, final String repository) {
+        return new StubForge(answers).revision(access, repository);
+    }
+
+    @Override
+    public List<DeployKey> deployKeys(final ForgeAccess access, final String repository) {
+        return new StubForge(answers).deployKeys(access, repository);
+    }
+
+    @Override
+    public DeployKeyAdded addDeployKey(
+            final ForgeAccess access,
+            final String repository,
+            final String title,
+            final String key,
+            final boolean readOnly) {
+        return new StubForge(answers).addDeployKey(access, repository, title, key, readOnly);
+    }
+
+    @Override
+    public void removeDeployKey(
+            final ForgeAccess access, final String repository, final String id) {
+        new StubForge(answers).removeDeployKey(access, repository, id);
     }
 
     @Override

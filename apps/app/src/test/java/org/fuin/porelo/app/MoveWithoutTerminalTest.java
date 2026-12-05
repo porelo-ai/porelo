@@ -12,10 +12,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.organization.ForgeDirectory;
+import org.fuin.porelo.organization.ForgeDirectory.TokenAccount;
+import org.fuin.porelo.organization.ForgeDirectory.TokenState;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
-import org.fuin.porelo.organization.gittree.HttpForgeDirectory;
-import org.fuin.porelo.organization.gittree.HttpForgeDirectory.TokenAccount;
-import org.fuin.porelo.organization.gittree.HttpForgeDirectory.TokenState;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.vault.VaultFile;
@@ -307,7 +307,7 @@ class MoveWithoutTerminalTest {
                             }
 
                             @Override
-                            public List<HttpForgeDirectory.Reach> tokenReach() {
+                            public List<ForgeDirectory.Reach> tokenReach() {
                                 return List.of();
                             }
 

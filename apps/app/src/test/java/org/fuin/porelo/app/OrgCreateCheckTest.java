@@ -11,12 +11,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
+import org.fuin.porelo.build.api.DirectoryProtocol;
+import org.fuin.porelo.build.api.RawForgeAdapter;
+import org.fuin.porelo.organization.ForgeDirectory;
+import org.fuin.porelo.organization.ForgeDirectory.TokenAccount;
+import org.fuin.porelo.organization.ForgeDirectory.TokenState;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.OrganizationUnreachable;
+import org.fuin.porelo.organization.forge.AdapterForgeDirectory;
+import org.fuin.porelo.organization.forge.InstalledForgeAdapter;
 import org.fuin.porelo.organization.gittree.GitTreeWrites;
-import org.fuin.porelo.organization.gittree.HttpForgeDirectory;
-import org.fuin.porelo.organization.gittree.HttpForgeDirectory.TokenAccount;
-import org.fuin.porelo.organization.gittree.HttpForgeDirectory.TokenState;
+import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -51,16 +56,16 @@ class OrgCreateCheckTest {
 
     private Optional<Boolean> owns = Optional.of(true);
 
-    private List<HttpForgeDirectory.Reach> reach =
+    private List<ForgeDirectory.Reach> reach =
             List.of(
-                    reach("members", "read:org", HttpForgeDirectory.ReachState.READY),
-                    reach("administration", "repo", HttpForgeDirectory.ReachState.READY),
-                    reach("contents", "repo", HttpForgeDirectory.ReachState.READY),
-                    reach("workflows", "workflow", HttpForgeDirectory.ReachState.READY));
+                    reach("members", "read:org", ForgeDirectory.ReachState.READY),
+                    reach("administration", "repo", ForgeDirectory.ReachState.READY),
+                    reach("contents", "repo", ForgeDirectory.ReachState.READY),
+                    reach("workflows", "workflow", ForgeDirectory.ReachState.READY));
 
-    private static HttpForgeDirectory.Reach reach(
-            final String need, final String permission, final HttpForgeDirectory.ReachState state) {
-        return new HttpForgeDirectory.Reach(need, permission, state);
+    private static ForgeDirectory.Reach reach(
+            final String need, final String permission, final ForgeDirectory.ReachState state) {
+        return new ForgeDirectory.Reach(need, permission, state);
     }
 
     private Optional<List<String>> authentication = Optional.empty();
@@ -84,12 +89,12 @@ class OrgCreateCheckTest {
         }
 
         @Override
-        public HttpForgeDirectory.TokenAccount token() {
+        public ForgeDirectory.TokenAccount token() {
             return token;
         }
 
         @Override
-        public List<HttpForgeDirectory.Reach> tokenReach() {
+        public List<ForgeDirectory.Reach> tokenReach() {
             return reach;
         }
 
@@ -431,10 +436,10 @@ class OrgCreateCheckTest {
         // Found only at a project's opening, a missing administration write costs a rented server.
         reach =
                 List.of(
-                        reach("members", "read:org", HttpForgeDirectory.ReachState.READY),
-                        reach("administration", "repo", HttpForgeDirectory.ReachState.MISSING),
-                        reach("contents", "repo", HttpForgeDirectory.ReachState.MISSING),
-                        reach("workflows", "workflow", HttpForgeDirectory.ReachState.MISSING));
+                        reach("members", "read:org", ForgeDirectory.ReachState.READY),
+                        reach("administration", "repo", ForgeDirectory.ReachState.MISSING),
+                        reach("contents", "repo", ForgeDirectory.ReachState.MISSING),
+                        reach("workflows", "workflow", ForgeDirectory.ReachState.MISSING));
 
         says("token-reach", "missing", "token page");
         assertThat(need("token-reach").get("words"))
@@ -450,17 +455,74 @@ class OrgCreateCheckTest {
     void aPermissionTheForgeDoesNotSayCannotTellAndNamesTheStepThatWouldShowIt() {
         reach =
                 List.of(
-                        reach("members", "Members: Read", HttpForgeDirectory.ReachState.READY),
+                        reach("members", "Members: Read", ForgeDirectory.ReachState.READY),
                         reach(
                                 "workflows",
                                 "Workflows: Read and write",
-                                HttpForgeDirectory.ReachState.CANNOT_TELL));
+                                ForgeDirectory.ReachState.CANNOT_TELL));
 
         says("token-reach", "cannot-tell", "token page");
         assertThat(need("token-reach").get("words"))
                 .asString()
                 .contains("Workflows: Read and write")
                 .contains("the first push of a workflow change");
+    }
+
+    /** What an adapter writing its frames by hand answers, as a real directory reads it. */
+    private List<ForgeDirectory.Reach> reachedAs(final String lent, final List<Object> entries)
+            throws IOException {
+        final Path folder = Files.createDirectories(dir.resolve("raw"));
+        final Map<String, List<Object>> answers =
+                Map.of(
+                        DirectoryProtocol.REACH,
+                        List.of(Map.of("parameters", Map.of("reach", entries))));
+        return new AdapterForgeDirectory(
+                        new InstalledForgeAdapter(
+                                RawForgeAdapter.install(folder, answers),
+                                RawForgeAdapter.NAME,
+                                Files.createDirectories(folder.resolve("sockets")),
+                                LimitFactors.DEFAULT),
+                        "https://github.com/",
+                        lent)
+                .tokenReach("acme", "organization");
+    }
+
+    private static Map<String, Object> entry(
+            final String need, final String permission, final String state) {
+        return Map.of("need", need, "permission", permission, "state", state);
+    }
+
+    @Test
+    void aPermissionHoldingTheLentTokenIsNeverInTheCheckInTextOrJson() throws Exception {
+        final String lent = "ghp_sentinel123";
+        reach =
+                reachedAs(
+                        lent,
+                        List.of(
+                                entry("members", "read:org", "ready"),
+                                entry("administration", "repo", "ready"),
+                                entry("contents", "repo", "ready"),
+                                entry("workflows", "workflow " + lent, "missing")));
+
+        assertThat(check(SSH)).isZero();
+        final String text = registry.out.toString() + registry.err;
+        assertThat(check(SSH, "--json")).isZero();
+        assertThat(text + registry.out + registry.err)
+                .as("the check says the token nowhere")
+                .doesNotContain(lent);
+        assertThat(need("token-reach").get("state")).isEqualTo("cannot-tell");
+    }
+
+    @Test
+    void aReachAnswerOfOneNeedIsNeverReadyForTheCheck() throws Exception {
+        reach = reachedAs("ghp_sentinel123", List.of(entry("members", "read:org", "ready")));
+
+        assertThat(check(SSH, "--json")).isZero();
+
+        assertThat(need("token-reach").get("state"))
+                .as("what it said: %s", registry.answer())
+                .isEqualTo("cannot-tell");
+        assertThat(registry.answer().get("ready")).isEqualTo(true);
     }
 
     @Test
@@ -477,7 +539,7 @@ class OrgCreateCheckTest {
     void aTokenThatWillNotSayWhoseItIsIsStillAskedWhatItReaches() {
         // An app's installation token says no owner, yet its permissions decide a move as much.
         token = new TokenAccount(TokenState.CANNOT_SAY, null);
-        reach = List.of(reach("contents", "Contents", HttpForgeDirectory.ReachState.MISSING));
+        reach = List.of(reach("contents", "Contents", ForgeDirectory.ReachState.MISSING));
 
         says("token-reach", "missing", "token page");
     }
@@ -529,7 +591,7 @@ class OrgCreateCheckTest {
                     }
 
                     @Override
-                    public HttpForgeDirectory.TokenAccount token() {
+                    public ForgeDirectory.TokenAccount token() {
                         asked.add("token");
                         return super.token();
                     }

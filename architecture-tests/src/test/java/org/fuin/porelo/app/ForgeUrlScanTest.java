@@ -48,19 +48,8 @@ class ForgeUrlScanTest {
                     forgeCall(
                             "organization/git-tree"
                                     + MAIN
-                                    + "org/fuin/porelo/organization/gittree/ForgeReadKey.java",
-                            "api.github.com"),
-                    forgeCall(
-                            "organization/git-tree"
-                                    + MAIN
                                     + "org/fuin/porelo/organization/gittree/HttpForgeAdmin.java",
                             "api.github.com"),
-                    forgeCall(
-                            "organization/git-tree"
-                                    + MAIN
-                                    + "org/fuin/porelo/organization/gittree/HttpForgeDirectory.java",
-                            "api.github.com",
-                            "/api/v1/"),
                     entry(
                             "host" + MAIN + "org/fuin/porelo/host/ProjectCentralCheck.java",
                             "a forge call through HttpForgeAdmin (the organization's repositories"

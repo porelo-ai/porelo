@@ -340,6 +340,12 @@
 
             <dependency>
                 <groupId>org.fuin.porelo</groupId>
+                <artifactId>porelo-organization-forge</artifactId>
+                <version>${porelo.version}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>org.fuin.porelo</groupId>
                 <artifactId>porelo-gate</artifactId>
                 <version>${porelo.version}</version>
             </dependency>

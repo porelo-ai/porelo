@@ -2,11 +2,8 @@ package org.fuin.porelo.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.sun.net.httpserver.HttpServer;
 import java.io.PrintWriter;
-import java.net.InetSocketAddress;
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -24,7 +21,6 @@ import org.junit.jupiter.api.io.TempDir;
 class IdentityProposeCommandTest {
     @TempDir Path dir;
     private RegistryCheckout registry;
-    private HttpServer server;
     private URI forge = URI.create("http://127.0.0.1:1");
     private final Map<String, String> replies = new HashMap<>();
     private final Map<String, String> config = new HashMap<>();
@@ -44,35 +40,102 @@ class IdentityProposeCommandTest {
         registry = new RegistryCheckout(dir);
     }
 
-    private void startForge() throws Exception {
-        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext(
-                "/",
-                exchange -> {
-                    final String path = exchange.getRequestURI().getPath();
-                    requests.add(path);
-                    if (path.equals("/api/v1/user")) {
-                        authorized = exchange.getRequestHeaders().getFirst("Authorization") != null;
-                    }
-                    final String reply = replies.get(path);
-                    final byte[] body =
-                            (reply == null ? "unavailable" : reply)
-                                    .getBytes(StandardCharsets.UTF_8);
-                    try (exchange) {
-                        exchange.sendResponseHeaders(reply == null ? 503 : 200, body.length);
-                        exchange.getResponseBody().write(body);
-                    }
-                });
-        server.start();
-        forge = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
+    /** A forge the test serves: its address is never called, its answers are the replies given. */
+    private void startForge() {
+        forge = URI.create("http://127.0.0.1:18080");
         replies.put(
                 "/api/v1/users/alice",
                 "{\"full_name\":\"Forge Alice\",\"email\":\"forge@example.org\"}");
     }
 
+    /** The directory an adapter would give: each question is read from the replies given. */
+    private org.fuin.porelo.organization.ForgeDirectory directory(final String token) {
+        return new org.fuin.porelo.organization.ForgeDirectory() {
+            private java.util.Optional<String> reply(final String path) {
+                requests.add(path);
+                return java.util.Optional.ofNullable(replies.get(path));
+            }
+
+            private Map<?, ?> map(final String path) {
+                return reply(path)
+                        .map(text -> (Map<?, ?>) org.fuin.porelo.wire.Json.parse(text))
+                        .orElse(null);
+            }
+
+            @Override
+            public java.util.Optional<Profile> account() {
+                if (token == null) return java.util.Optional.empty();
+                authorized = true;
+                final Map<?, ?> found = map("/api/v1/user");
+                return found == null
+                        ? java.util.Optional.empty()
+                        : java.util.Optional.of(
+                                new Profile((String) found.get("login"), null, null));
+            }
+
+            @Override
+            public TokenAccount tokenAccount() {
+                throw new AssertionError("a proposal never asks about the token");
+            }
+
+            @Override
+            public List<Reach> tokenReach(final String organisation, final String repository) {
+                throw new AssertionError("a proposal never asks about the token");
+            }
+
+            @Override
+            public java.util.Optional<Profile> profile(final String login) {
+                final Map<?, ?> found = map("/api/v1/users/" + login);
+                if (found == null) return java.util.Optional.empty();
+                final Object name = found.get("full_name");
+                final Object email = found.get("email");
+                return java.util.Optional.of(
+                        new Profile(
+                                login,
+                                name instanceof String text && !text.isBlank() ? text : null,
+                                email instanceof String text && !text.isBlank() ? text : null));
+            }
+
+            @Override
+            public java.util.Optional<List<String>> signingKeys(final String login) {
+                return reply("/api/v1/users/" + login + "/ssh_signing_keys")
+                        .map(
+                                text ->
+                                        ((List<?>) org.fuin.porelo.wire.Json.parse(text))
+                                                .stream()
+                                                        .map(
+                                                                row ->
+                                                                        (String)
+                                                                                ((Map<?, ?>) row)
+                                                                                        .get("key"))
+                                                        .toList());
+            }
+
+            @Override
+            public java.util.Optional<List<String>> foundingSigningKeys(final String login) {
+                return signingKeys(login);
+            }
+
+            @Override
+            public java.util.Optional<List<String>> authenticationKeys(final String login) {
+                return reply("/" + login + ".keys")
+                        .map(text -> text.lines().filter(line -> !line.isBlank()).toList());
+            }
+
+            @Override
+            public java.util.Optional<Keys> keys(final String login) {
+                throw new AssertionError("a proposal asks the key kinds apart");
+            }
+
+            @Override
+            public java.util.Optional<Boolean> owns(final String owner, final String login) {
+                return java.util.Optional.empty();
+            }
+        };
+    }
+
     @AfterEach
     void close() throws Exception {
-        if (server != null) server.stop(0);
         if (registry != null) registry.close();
     }
 
@@ -104,6 +167,14 @@ class IdentityProposeCommandTest {
         cli.setOut(new PrintWriter(registry.out));
         cli.setErr(new PrintWriter(registry.err));
         IdentityRun.wire(cli, opener, null);
+        ((IdentityProposeCommand)
+                                cli.getSubcommands()
+                                        .get("identity")
+                                        .getSubcommands()
+                                        .get("propose")
+                                        .getCommand())
+                        .directories =
+                (machine, origin, token) -> directory(token);
         final List<String> args = new ArrayList<>(List.of("identity", "propose", "--json"));
         if (!defaultForge) args.addAll(List.of("--forge", forge.toString()));
         args.addAll(List.of(options));
@@ -254,9 +325,7 @@ class IdentityProposeCommandTest {
         final String login = (String) field("login").get("value");
         final String name = (String) field("name").get("value");
         final TestOrganization organization = new TestOrganization(registry);
-        final var directory =
-                new org.fuin.porelo.organization.gittree.HttpForgeDirectory(
-                        forge, null, OrganizationAccess.http(registry.context()));
+        final var directory = directory(null);
         organization.identities =
                 new org.fuin.porelo.organization.IdentitySource() {
                     @Override

@@ -95,6 +95,21 @@
             <version>${porelo.version}</version>
             <scope>test</scope>
         </dependency>
+        <!-- test: the adapter that writes its frames by hand, from the build API's tests. -->
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-build-api</artifactId>
+            <version>${project.version}</version>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
+        <!-- The stub adapter answers the forge's directory and deploy keys in the command tests. -->
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-build-stub</artifactId>
+            <version>${porelo.version}</version>
+            <scope>test</scope>
+        </dependency>
 
         <!-- provided: picocli's processor checks the command annotations; the metadata is reachability-metadata.json. -->
 

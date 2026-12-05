@@ -32,6 +32,7 @@ method SignIn(api: string, clientId: ?string)
     -> (kind: (device, browser), authorizationUrl: string, tokenUrl: string, clientId: ?string, scopes: string)
 
 # The account the lent token stands for at the instance. Optional function account, called only when described.
+# A token the forge takes but shows no account for, such as an app's installation token, is answered NoAccount.
 method Account(api: string, token: string) -> (id: string, login: string)
 
 # A pull request's facts, by its https address. head is the commit reviewed, for a merged one the head that merged;
@@ -140,6 +141,9 @@ error RateLimited(retryAfter: int)
 
 # The forge refused the token: expired, revoked, wrong, or without the scope it needs.
 error CredentialRefused()
+
+# The forge took the token but shows no account for it.
+error NoAccount()
 
 # The forge knows no pull request at that address, or the token may not see it.
 error NoSuchPullRequest()

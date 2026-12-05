@@ -2,32 +2,31 @@ package org.fuin.porelo.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpServer;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
-import java.net.InetSocketAddress;
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.build.api.AdminProtocol;
+import org.fuin.porelo.build.api.RawForgeAdapter;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
-import org.fuin.porelo.organization.gittree.ForgeReadKey;
+import org.fuin.porelo.organization.OrganizationQuestions.Refused;
+import org.fuin.porelo.organization.forge.AdapterForgeReadKeys;
+import org.fuin.porelo.organization.forge.InstalledForgeAdapter;
 import org.fuin.porelo.wire.Json;
-import org.junit.jupiter.api.AfterEach;
+import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import picocli.CommandLine;
 
-/** Guards against deleting another host's key and leaking a token through a forge refusal. */
+/** What the command does with a forge adapter's answers; the token never leaves the lent call. */
 class OrgRemoveReadKeyCommandTest {
 
     private static final String TOKEN = "invented-admin-token-3f9a";
@@ -35,13 +34,8 @@ class OrgRemoveReadKeyCommandTest {
     private static final String KEY = "ssh-ed25519 " + base64();
 
     @TempDir private Path dir;
-    private HttpServer server;
-    private final List<String> deleted = new ArrayList<>();
-    private final List<String> tokens = new ArrayList<>();
-    private List<String> pages = List.of();
-    private int listStatus = 200;
-    private int deleteStatus = 204;
-    private String refusal = "{}";
+    private final FakeReadKeys keys = new FakeReadKeys();
+    private @org.jspecify.annotations.Nullable Map<String, List<Object>> raw;
     private final StringWriter out = new StringWriter();
     private final StringWriter err = new StringWriter();
 
@@ -55,50 +49,11 @@ class OrgRemoveReadKeyCommandTest {
 
     @BeforeEach
     void forge() throws IOException {
-        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/repos/example-team/organization/keys", this::keys);
-        server.createContext(
-                "/repos/example-team/organization/commits",
-                exchange -> send(exchange, 200, "[{\"sha\":\"" + REVISION + "\"}]"));
-        server.start();
+        keys.revision = REVISION;
         Files.writeString(
                 dir.resolve("settings.yml"),
                 "adapter: git\nsettings:\n  repository: git@forge.example.org:example-team/organization.git\n");
         Files.writeString(dir.resolve("key.pub"), KEY + " root@example-host\n");
-    }
-
-    @AfterEach
-    void stop() {
-        if (server != null) {
-            server.stop(0);
-        }
-    }
-
-    private void keys(final HttpExchange exchange) throws IOException {
-        tokens.add(String.valueOf(exchange.getRequestHeaders().getFirst("Authorization")));
-        if ("DELETE".equals(exchange.getRequestMethod())) {
-            deleted.add(exchange.getRequestURI().getPath());
-            send(exchange, deleteStatus, refusal);
-        } else {
-            final String query = exchange.getRequestURI().getQuery();
-            final int page = Integer.parseInt(query.replaceAll(".*[?&]?page=([0-9]+).*", "$1"));
-            send(
-                    exchange,
-                    listStatus,
-                    listStatus == 200
-                            ? page <= pages.size() ? pages.get(page - 1) : "[]"
-                            : refusal);
-        }
-    }
-
-    private static void send(final HttpExchange exchange, final int status, final String body)
-            throws IOException {
-        final byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
-        exchange.sendResponseHeaders(status, status == 204 ? -1 : bytes.length);
-        if (status != 204) {
-            exchange.getResponseBody().write(bytes);
-        }
-        exchange.close();
     }
 
     private int run(final String input) throws Exception {
@@ -126,9 +81,24 @@ class OrgRemoveReadKeyCommandTest {
         final CommandLine command =
                 line.getSubcommands().get("org").getSubcommands().get("remove-read-key");
         assertThat(command).as("org registers remove-read-key").isNotNull();
-        final URI api = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
         ((OrgRemoveReadKeyCommand) command.getCommand()).forge =
-                (address, token, client) -> new ForgeReadKey(api, address, token, client);
+                (machine, address, token) -> {
+                    if (raw == null) {
+                        return keys.askedWith(token);
+                    }
+                    try {
+                        return AdapterForgeReadKeys.ofAddress(
+                                new InstalledForgeAdapter(
+                                        RawForgeAdapter.install(dir, raw),
+                                        RawForgeAdapter.NAME,
+                                        Files.createDirectories(dir.resolve("sockets")),
+                                        LimitFactors.DEFAULT),
+                                address,
+                                token);
+                    } catch (IOException ex) {
+                        throw new AssertionError(ex);
+                    }
+                };
         line.setOut(new PrintWriter(out));
         line.setErr(new PrintWriter(err));
         return line.execute(
@@ -146,103 +116,56 @@ class OrgRemoveReadKeyCommandTest {
     }
 
     @Test
-    void removesOnlyTheMatchingKeyIgnoringItsCommentEvenOnALaterPage() throws Exception {
-        pages =
-                List.of(
-                        "[{\"id\":11,\"key\":\"ssh-ed25519 AAAAother\",\"read_only\":true}]",
-                        "[{\"id\":33,\"key\":\"ssh-rsa "
-                                + base64()
-                                + "\",\"read_only\":true},"
-                                + "{\"id\":22,\"key\":\""
-                                + KEY
-                                + " another-comment\",\"read_only\":true}]");
+    void removesTheKeyTheKeyFileNamesAndAnswersTheRevision() throws Exception {
+        keys.held.add(new String[] {"ssh-ed25519 AAAAother", "t"});
+        keys.held.add(new String[] {KEY, "t"});
 
         assertThat(run(TOKEN + "\n")).as("what it said: %s", err).isZero();
 
         assertThat(answer()).isEqualTo(Map.of("revision", REVISION, "removed", true));
-        assertThat(deleted).containsExactly("/repos/example-team/organization/keys/22");
-        assertThat(tokens).isNotEmpty().allMatch(("token " + TOKEN)::equals);
+        assertThat(keys.removed).containsExactly(KEY);
+        assertThat(keys.tokens).isNotEmpty().allMatch(TOKEN::equals);
         assertThat(out + err.toString()).doesNotContain(TOKEN);
     }
 
     @Test
-    void aKeyNotThereAnswersFalseAndDeletesNothing() throws Exception {
-        pages = List.of("[{\"id\":11,\"key\":\"ssh-ed25519 AAAAother\",\"read_only\":true}]");
-
+    void aKeyNotThereAnswersFalse() throws Exception {
         assertThat(run(TOKEN)).as("what it said: %s", err).isZero();
 
         assertThat(answer().get("removed")).isEqualTo(false);
-        assertThat(deleted).isEmpty();
+        assertThat(keys.removed).isEmpty();
     }
 
     @Test
-    void aForgeRefusingDeletionNamesItsStatusWithoutEchoingTheToken() throws Exception {
-        pages = List.of("[{\"id\":22,\"key\":\"" + KEY + "\",\"read_only\":true}]");
-        deleteStatus = 500;
-        refusal = "{\"message\":\"cannot delete " + TOKEN + "\"}";
-
-        assertThat(run(TOKEN)).isEqualTo(69);
-
-        assertThat(answer().get("reason")).isEqualTo("cannot-say");
-        assertThat(err.toString()).contains("did not remove the key", "answering 500");
-        assertThat(out + err.toString()).doesNotContain(TOKEN);
-    }
-
-    @Test
-    void aForgeRefusingTheTokenDeletesNothingAndNamesTheStatus() throws Exception {
-        listStatus = 403;
-        refusal = "{\"message\":\"refused " + TOKEN + "\"}";
+    void aRefusalIsAnsweredWithItsReasonAndItsExitCode() throws Exception {
+        keys.refuse = new Refused(Refused.NOT_ALLOWED, "the forge refuses this token", null);
 
         assertThat(run(TOKEN)).isEqualTo(65);
 
         assertThat(answer().get("reason")).isEqualTo("not-allowed");
-        assertThat(err.toString()).contains("answering 403");
+        assertThat(err.toString()).contains("the forge refuses this token");
         assertThat(out + err.toString()).doesNotContain(TOKEN);
-        assertThat(deleted).isEmpty();
     }
 
     @Test
-    void anEmptyTokenIsRefusedBeforeAnyRequest() throws Exception {
+    void anAnswerTheAdapterCannotGiveIsCannotSay() throws Exception {
+        keys.refuse = new Refused(Refused.CANNOT_SAY, "the forge cannot be reached", null);
+
+        assertThat(run(TOKEN)).isEqualTo(69);
+
+        assertThat(answer().get("reason")).isEqualTo("cannot-say");
+    }
+
+    @Test
+    void anEmptyTokenIsRefusedBeforeAnyCall() throws Exception {
         assertThat(run(" \n")).isEqualTo(64);
-        assertThat(tokens).isEmpty();
-        assertThat(deleted).isEmpty();
+        assertThat(keys.tokens).isEmpty();
     }
 
     @Test
-    void anOversizedTokenIsRefusedBeforeAnyRequest() throws Exception {
+    void anOversizedTokenIsRefusedBeforeAnyCall() throws Exception {
         assertThat(run("x".repeat(8 * 1024 + 1))).isEqualTo(64);
-        assertThat(tokens).isEmpty();
-        assertThat(deleted).isEmpty();
-    }
-
-    @Test
-    void anOversizedKeyListIsRefusedRatherThanCalledAbsent() throws Exception {
-        pages = List.of("[" + " ".repeat(4 * 1024 * 1024) + "]");
-
-        assertThat(run(TOKEN)).isEqualTo(69);
-
-        assertThat(answer().get("reason")).isEqualTo("cannot-say");
-        assertThat(deleted).isEmpty();
-    }
-
-    @Test
-    void aMatchingKeyWithoutAnIntegerIdDeletesNothing() throws Exception {
-        pages = List.of("[{\"id\":22.5,\"key\":\"" + KEY + "\",\"read_only\":true}]");
-
-        assertThat(run(TOKEN)).isEqualTo(69);
-
-        assertThat(answer().get("reason")).isEqualTo("cannot-say");
-        assertThat(deleted).isEmpty();
-    }
-
-    @Test
-    void anIncompleteKeyListIsRefusedRatherThanCalledAbsent() throws Exception {
-        pages = List.of("[{\"id\":22}]");
-
-        assertThat(run(TOKEN)).isEqualTo(69);
-
-        assertThat(answer().get("reason")).isEqualTo("cannot-say");
-        assertThat(deleted).isEmpty();
+        assertThat(keys.tokens).isEmpty();
     }
 
     @Test
@@ -254,7 +177,33 @@ class OrgRemoveReadKeyCommandTest {
         assertThat(run(TOKEN)).isEqualTo(64);
 
         assertThat(out + err.toString()).doesNotContain("private-bytes");
-        assertThat(tokens).isEmpty();
-        assertThat(deleted).isEmpty();
+        assertThat(keys.tokens).isEmpty();
+    }
+
+    private void listedAs(final Map<String, Object> row) {
+        raw =
+                Map.of(
+                        AdminProtocol.DEPLOY_KEYS,
+                        List.of(Map.of("parameters", Map.of("keys", List.of(row)))),
+                        AdminProtocol.REMOVE_DEPLOY_KEY,
+                        List.of(Map.of("parameters", Map.of())));
+    }
+
+    @Test
+    void aMatchingKeyWithoutAnIdIsAMalformedListAndDeletesNothing() throws Exception {
+        listedAs(Map.of("title", "t", "key", KEY + " c", "readOnly", true));
+
+        assertThat(run(TOKEN)).isEqualTo(69);
+
+        assertThat(answer().get("reason")).isEqualTo("cannot-say");
+    }
+
+    @Test
+    void aMatchingKeyWithAFractionalIdDeletesNothing() throws Exception {
+        listedAs(Map.of("id", 7.5, "title", "t", "key", KEY + " c", "readOnly", true));
+
+        assertThat(run(TOKEN)).isEqualTo(69);
+
+        assertThat(answer().get("reason")).isEqualTo("cannot-say");
     }
 }

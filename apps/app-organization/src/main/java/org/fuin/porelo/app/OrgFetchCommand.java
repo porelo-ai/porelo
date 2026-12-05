@@ -19,7 +19,6 @@ import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.OrganizationUnreachable;
 import org.fuin.porelo.organization.access.FetchAccess;
 import org.fuin.porelo.organization.access.OrganizationKeeping;
-import org.fuin.porelo.organization.gittree.HttpForgeDirectory;
 import org.fuin.porelo.vault.CardException;
 import org.fuin.porelo.vault.PersonCard;
 import org.jspecify.annotations.Nullable;
@@ -111,10 +110,7 @@ public class OrgFetchCommand extends OrgReading {
                                         address,
                                         access,
                                         context.paths().xdg().state().resolve("organization-host")),
-                        new HttpForgeDirectory(
-                                ForgeAddress.of(address).forge(),
-                                null,
-                                OrganizationAccess.http(context)));
+                        ForgeServices.directory(context, ForgeAddress.of(address), null));
     }
 
     private static Refused usage(final String words) {

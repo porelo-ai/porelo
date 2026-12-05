@@ -139,6 +139,7 @@ passes every document as bytes without parsing here. An adapter never logs the t
 | `RateLimited` | the forge's rate limit is exhausted |
 | `CredentialRefused` | the forge rejected the token or it lacks scope |
 | `NoSuchPullRequest` | the pull request does not exist |
+| `NoAccount` | `account`: the forge took the token but shows no account for it |
 | `NoSuchThread` | the thread does not exist |
 | `Unreachable` | the forge could not be reached |
 | `NotInProfile` | a general or file comment, or anything profile 2 cannot carry, naming the field |

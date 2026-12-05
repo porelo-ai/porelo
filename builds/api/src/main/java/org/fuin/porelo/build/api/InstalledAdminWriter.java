@@ -1,80 +1,148 @@
 package org.fuin.porelo.build.api;
 
 import java.nio.file.Path;
-import java.time.Duration;
-import java.util.LinkedHashMap;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.wire.LimitFactors;
-import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkTimeoutException;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Porelo's side of {@link AdminProtocol#INTERFACE}: one forge adapter executable, found as {@link
- * InstalledBuildReader#find} finds it, started on an owner-only socket, handshaken for its
- * administration service, and asked.
+ * Porelo's side of {@link AdminProtocol#INTERFACE}: one forge adapter executable, started on an
+ * owner-only socket, handshaken, and asked to read a repository's deploy keys, to write them and to
+ * create repositories.
  *
- * <p>An adapter that will not start, serves no administration, or writes for another forge than the
- * one asked for is refused here before anything is asked of it. A write whose answer never came is
- * {@link ForgeAdminRefused.Reason#WRITE_OUTCOME_UNKNOWN}, never sent again here.
- *
- * <p>One caller at a time: a question and its answer share one connection.
+ * <p>Every write is sent once. A write whose answer never came, or whose connection broke with the
+ * request out, is {@link ForgeAdminRefused.Reason#WRITE_OUTCOME_UNKNOWN}: the caller reads the
+ * deploy keys before it decides, and never sends the write again blindly. The token is lent in a
+ * call's parameters alone and is in no message.
  */
-public final class InstalledAdminWriter implements AutoCloseable {
+public final class InstalledAdminWriter extends InstalledForgeService {
 
     private static final String SERVICE = ForgeContracts.ADMIN.name();
 
-    private final Path executable;
-
-    private final String forge;
-
-    private final AdapterProcess process;
-
-    private volatile @Nullable AdapterDescription description;
+    /**
+     * Starts an adapter and completes its handshake, every time limit at its default.
+     *
+     * @param executable The adapter.
+     * @param forge The forge it must write to.
+     * @param socket Where it creates its socket; owner-only.
+     * @throws BuildReaderException When it does not start, serves no administration, or reads
+     *     another forge.
+     */
+    public InstalledAdminWriter(final Path executable, final String forge, final Path socket) {
+        this(executable, forge, socket, LimitFactors.DEFAULT);
+    }
 
     /**
      * Starts an adapter and completes its handshake.
      *
      * @param executable The adapter.
      * @param forge The forge it must write to.
-     * @param socket Where it creates its socket; owner-only, since every call carries the token.
+     * @param socket Where it creates its socket; owner-only.
      * @param limits The factors its time limits follow.
-     * @throws BuildReaderException When it does not start, serves no administration, speaks another
-     *     version of it, or writes for another forge.
+     * @throws BuildReaderException When it does not start, serves no administration, or reads
+     *     another forge.
      */
     public InstalledAdminWriter(
             final Path executable,
             final String forge,
             final Path socket,
             final LimitFactors limits) {
-        this.executable = executable;
-        this.forge = forge;
-        final Duration ready = InstalledBuildReader.readyLimit(limits);
-        this.process =
-                new AdapterProcess(
-                        executable,
-                        socket,
-                        limits,
-                        client ->
-                                this.description =
-                                        AdapterHandshake.describe(
-                                                client, executable, forge, SERVICE, ready));
+        super(executable, forge, SERVICE, socket, limits);
     }
 
     /**
-     * Returns the adapter's describe, as it answered at its last start.
+     * Reads a repository's deploy keys, every page.
      *
-     * @return The checked describe.
+     * @param access The instance and the token.
+     * @param repository The repository's address.
+     * @return Its deploy keys.
+     * @throws FunctionNotSupported When the adapter does not serve {@code deploy-keys}.
+     * @throws ForgeAdminRefused When the forge would not answer.
      */
-    public AdapterDescription description() {
-        return java.util.Objects.requireNonNull(description, "described at its start");
+    public List<DeployKey> deployKeys(final ForgeAccess access, final String repository) {
+        requireServes("deploy-keys");
+        final Map<String, Object> parameters = parameters(access.api(), access.token());
+        parameters.put("repository", repository);
+        final Map<String, Object> answer =
+                call(AdminProtocol.DEPLOY_KEYS, parameters, access.token(), false);
+        if (!(answer.get("keys") instanceof List<?> rows)) {
+            throw new BuildReaderException(forge() + " answered no deploy keys");
+        }
+        final List<DeployKey> keys = new ArrayList<>();
+        try {
+            for (final Object row : rows) {
+                if (!(row instanceof Map<?, ?> fields)) {
+                    throw new IllegalArgumentException("a deploy key is none");
+                }
+                keys.add(
+                        new DeployKey(
+                                text(fields.get("id")),
+                                text(fields.get("title")),
+                                text(fields.get("key")),
+                                Boolean.TRUE.equals(fields.get("readOnly"))));
+            }
+        } catch (IllegalArgumentException | NullPointerException ex) {
+            throw new BuildReaderException(forge() + " answered a deploy key that is none", ex);
+        }
+        return List.copyOf(keys);
+    }
+
+    /**
+     * Adds a deploy key, or answers the same key already there; sent once.
+     *
+     * @param access The instance and the token.
+     * @param repository The repository's address.
+     * @param title The key's title.
+     * @param key The public key.
+     * @param readOnly Whether it may only read.
+     * @return Its id, and whether this call added it.
+     * @throws ForgeAdminRefused When the forge would not add it, or the outcome is unknown.
+     */
+    public DeployKeyAdded addDeployKey(
+            final ForgeAccess access,
+            final String repository,
+            final String title,
+            final String key,
+            final boolean readOnly) {
+        requireServes("deploy-keys");
+        final Map<String, Object> parameters = parameters(access.api(), access.token());
+        parameters.put("repository", repository);
+        parameters.put("title", title);
+        parameters.put("key", key);
+        parameters.put("readOnly", Boolean.valueOf(readOnly));
+        final Map<String, Object> answer =
+                call(AdminProtocol.ADD_DEPLOY_KEY, parameters, access.token(), true);
+        try {
+            return new DeployKeyAdded(
+                    text(answer.get("id")), Boolean.TRUE.equals(answer.get("added")));
+        } catch (IllegalArgumentException | NullPointerException ex) {
+            throw new BuildReaderException(forge() + " answered an added key that is none", ex);
+        }
+    }
+
+    /**
+     * Removes a deploy key by id; one already gone is done. Sent once.
+     *
+     * @param access The instance and the token.
+     * @param repository The repository's address.
+     * @param id The key's id, as {@link #deployKeys} gives it.
+     * @throws ForgeAdminRefused When the forge would not remove it, or the outcome is unknown.
+     */
+    public void removeDeployKey(
+            final ForgeAccess access, final String repository, final String id) {
+        requireServes("deploy-keys");
+        final Map<String, Object> parameters = parameters(access.api(), access.token());
+        parameters.put("repository", repository);
+        parameters.put("id", id);
+        call(AdminProtocol.REMOVE_DEPLOY_KEY, parameters, access.token(), true);
     }
 
     /**
      * Creates a repository in an organization, empty and private as asked, or answers the one
-     * already there.
+     * already there. Sent once.
      *
      * @param access The forge's API and the token, lent for this call.
      * @param organization The organization's name.
@@ -91,64 +159,44 @@ public final class InstalledAdminWriter implements AutoCloseable {
             final String organization,
             final String name,
             final boolean isPrivate) {
-        description().requireServes(SERVICE, "repository-create");
-        final Map<String, Object> parameters = new LinkedHashMap<>();
-        parameters.put("api", access.api());
-        parameters.put("token", access.token());
+        requireServes("repository-create");
+        final Map<String, Object> parameters = parameters(access.api(), access.token());
         parameters.put("organization", organization);
         parameters.put("name", name);
         parameters.put("private", Boolean.valueOf(isPrivate));
-        final Map<String, Object> answer;
-        try {
-            answer = process.call(AdminProtocol.CREATE_REPOSITORY, parameters);
-        } catch (VarlinkTimeoutException ex) {
-            throw new ForgeAdminRefused(ForgeAdminRefused.Reason.WRITE_OUTCOME_UNKNOWN);
-        } catch (VarlinkException ex) {
-            if (ex.getErrorName() == null) {
-                // The connection broke with the request out: whether it was made is unknown.
-                throw new ForgeAdminRefused(ForgeAdminRefused.Reason.WRITE_OUTCOME_UNKNOWN);
-            }
-            throw refusal(ex, access.token());
-        }
+        final Map<String, Object> answer =
+                call(AdminProtocol.CREATE_REPOSITORY, parameters, access.token(), true);
         if (!(answer.get("url") instanceof String url)
                 || !AdapterText.isRepository(url)
                 || !(answer.get("created") instanceof Boolean created)) {
-            throw new BuildReaderException(
-                    executable + " answered a repository without its address");
+            throw new BuildReaderException(forge() + " answered a repository without its address");
         }
         return new RepositoryCreated(url, created.booleanValue());
     }
 
-    @Override
-    public void close() {
-        process.close();
+    /** A member that must be a text: a number, a missing member or any other shape is none. */
+    private static String text(final @Nullable Object member) {
+        if (!(member instanceof String text)) {
+            throw new IllegalArgumentException("a member is no text");
+        }
+        return text;
     }
 
-    /**
-     * A contract error as the refusal it names; anything else is the adapter's own fault, its text
-     * scrubbed of the lent token and bounded, and the error not chained.
-     */
-    private RuntimeException refusal(final VarlinkException ex, final String token) {
-        final Map<String, Object> said = ex.getParameters() == null ? Map.of() : ex.getParameters();
-        if (AdminProtocol.NOT_SUPPORTED.equals(ex.getErrorName())) {
-            return new FunctionNotSupported(
-                    forge, SERVICE, AdapterText.shown(said.get("function"), token));
-        }
-        final ForgeAdminRefused.Reason reason = ForgeAdminRefused.Reason.of(ex.getErrorName());
-        if (reason == ForgeAdminRefused.Reason.RATE_LIMITED) {
-            try {
-                return ForgeAdminRefused.rateLimited(InstalledBuildReader.retryAfter(said));
-            } catch (BuildReaderException malformed) {
-                return new BuildReaderException(
-                        executable + " answered RateLimited out of its shape");
+    @Override
+    RuntimeException outcomeUnknown() {
+        return new ForgeAdminRefused(ForgeAdminRefused.Reason.WRITE_OUTCOME_UNKNOWN);
+    }
+
+    @Override
+    @Nullable RuntimeException contractRefusal(
+            final String errorName, final Map<String, Object> said) {
+        for (final ForgeAdminRefused.Reason reason : ForgeAdminRefused.Reason.values()) {
+            if (AdminProtocol.error(reason).equals(errorName)) {
+                return reason == ForgeAdminRefused.Reason.RATE_LIMITED
+                        ? ForgeAdminRefused.rateLimited(InstalledBuildReader.retryAfter(said))
+                        : new ForgeAdminRefused(reason);
             }
         }
-        if (reason != null) {
-            return new ForgeAdminRefused(reason);
-        }
-        return new BuildReaderException(
-                executable
-                        + " failed: "
-                        + AdapterText.shown(ex.getErrorName() + " " + said, token));
+        return null;
     }
 }

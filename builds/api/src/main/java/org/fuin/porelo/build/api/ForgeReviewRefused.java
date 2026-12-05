@@ -21,6 +21,9 @@ public final class ForgeReviewRefused extends RuntimeException {
         /** The forge refused the token: expired, revoked, wrong, or without the scope it needs. */
         CREDENTIAL_REFUSED("CredentialRefused"),
 
+        /** The forge took the token but shows no account for it. */
+        NO_ACCOUNT("NoAccount"),
+
         /** The forge knows no pull request at that address, or the token may not see it. */
         NO_SUCH_PULL_REQUEST("NoSuchPullRequest"),
 

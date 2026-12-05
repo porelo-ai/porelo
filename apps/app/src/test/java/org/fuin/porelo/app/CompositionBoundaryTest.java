@@ -28,21 +28,11 @@ class CompositionBoundaryTest {
     /** The modules that compose the program and so put the Git adapter on its class path. */
     private static final Set<String> COMPOSITION = Set.of("apps/app", "host");
 
-    /**
-     * The areas that still declare the Git adapter, each for the forge clients named below alone,
-     * until the forge directory moves behind the API.
-     */
-    private static final Set<String> STILL_DECLARING =
-            Set.of("apps/app-vault", "apps/app-organization");
+    /** The areas that still declare the Git adapter: none; only composition does. */
+    private static final Set<String> STILL_DECLARING = Set.of();
 
-    /**
-     * The Git adapter's classes an area may still name, each for its forge calls alone, until the
-     * forge directory moves behind the API. Every entry is still used: the list only shrinks.
-     */
-    private static final Map<String, Set<String>> STILL_NAMED =
-            Map.of(
-                    "apps/app-vault", Set.of("HttpForgeDirectory"),
-                    "apps/app-organization", Set.of("HttpForgeDirectory", "ForgeReadKey"));
+    /** The Git adapter's classes an area may still name: none. */
+    private static final Map<String, Set<String>> STILL_NAMED = Map.of();
 
     /** A name of the Git adapter's package, imported or written out. */
     private static final Pattern NAMES_THE_ADAPTER =
@@ -133,7 +123,7 @@ class CompositionBoundaryTest {
     }
 
     @Test
-    void no_area_names_the_git_adapter_but_its_forge_clients_for_now() throws IOException {
+    void no_area_names_the_git_adapter() throws IOException {
         final Map<String, Set<String>> found = new TreeMap<>();
         final List<String> reaching = new ArrayList<>();
         final List<Path> areas;

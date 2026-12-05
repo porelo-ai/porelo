@@ -24,7 +24,6 @@ import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.OrganizationUnreachable;
 import org.fuin.porelo.organization.access.KeptStore;
 import org.fuin.porelo.organization.access.OrganizationKeeping;
-import org.fuin.porelo.organization.gittree.HttpForgeDirectory;
 import org.fuin.porelo.vault.CardException;
 import org.fuin.porelo.vault.PersonCard;
 import org.jspecify.annotations.Nullable;
@@ -324,10 +323,10 @@ final class OrgAccess {
                                 state(context)),
                 lazy(
                         () ->
-                                new HttpForgeDirectory(
-                                        origin.forge(),
-                                        OrganizationAccess.forgeToken(context, origin),
-                                        OrganizationAccess.http(context))));
+                                ForgeServices.directory(
+                                        context,
+                                        origin,
+                                        OrganizationAccess.forgeToken(context, origin))));
     }
 
     /**

@@ -15,7 +15,7 @@ import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.organization.ForgeAddress;
-import org.fuin.porelo.organization.gittree.HttpForgeDirectory;
+import org.fuin.porelo.organization.ForgeDirectory;
 import org.fuin.porelo.vault.AgentKey;
 import org.fuin.porelo.vault.PersonCard;
 import org.fuin.porelo.wire.Json;
@@ -42,6 +42,14 @@ public class IdentityProposeCommand implements Callable<Integer>, PoreloFactory.
     @Spec private CommandSpec spec;
     private @Nullable PoreloContext context;
     IdentityOrganization.Opener opener = IdentityOrganization::real;
+
+    /** Asks the forge's directory; replaced by a test, which has no adapter. */
+    @FunctionalInterface
+    interface Directories {
+        ForgeDirectory at(PoreloContext machine, ForgeAddress origin, @Nullable String token);
+    }
+
+    Directories directories = ForgeServices::directory;
 
     @Override
     public void setContext(final PoreloContext context) {
@@ -99,15 +107,13 @@ public class IdentityProposeCommand implements Callable<Integer>, PoreloFactory.
                                 address,
                                 "identity",
                                 address.getPort());
-        final HttpForgeDirectory directory =
-                new HttpForgeDirectory(
-                        address,
-                        OrganizationAccess.forgeToken(machine, origin),
-                        OrganizationAccess.http(machine));
+        ForgeServices.requireSecure(origin.forge());
+        final ForgeDirectory directory =
+                directories.at(machine, origin, OrganizationAccess.forgeToken(machine, origin));
         final List<String> notes = new ArrayList<>();
         final List<String> missing = new ArrayList<>();
         final List<Map<String, Object>> ambiguous = new ArrayList<>();
-        String login = directory.account().map(HttpForgeDirectory.Profile::login).orElse(null);
+        String login = directory.account().map(ForgeDirectory.Profile::login).orElse(null);
         String loginSource = "token";
         if (login != null && !PersonCard.isLogin(login)) {
             notes.add("The token's login is not a card login.");
@@ -172,7 +178,7 @@ public class IdentityProposeCommand implements Callable<Integer>, PoreloFactory.
         }
         final String gitName = config(machine, "user.name");
         final String gitEmail = config(machine, "user.email");
-        final HttpForgeDirectory.Profile profile =
+        final ForgeDirectory.Profile profile =
                 login == null || gitName != null && gitEmail != null && !noreply(gitEmail)
                         ? null
                         : directory.profile(login).orElse(null);

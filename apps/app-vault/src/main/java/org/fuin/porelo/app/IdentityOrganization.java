@@ -20,7 +20,6 @@ import org.fuin.porelo.organization.access.CommitSigning;
 import org.fuin.porelo.organization.access.FetchAccess;
 import org.fuin.porelo.organization.access.KeptStore;
 import org.fuin.porelo.organization.access.OrganizationKeeping;
-import org.fuin.porelo.organization.gittree.HttpForgeDirectory;
 import org.jspecify.annotations.Nullable;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
@@ -356,10 +355,8 @@ final class IdentityOrganization {
         }
         final FetchAccess access = OrganizationAccess.lent(context);
         final IdentitySource identities =
-                new HttpForgeDirectory(
-                        origin.forge(),
-                        OrganizationAccess.forgeToken(context, origin),
-                        OrganizationAccess.http(context));
+                ForgeServices.directory(
+                        context, origin, OrganizationAccess.forgeToken(context, origin));
         return new Opened(
                 OrganizationKeeping.found()
                         .open(

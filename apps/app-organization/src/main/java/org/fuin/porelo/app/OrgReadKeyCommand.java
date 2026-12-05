@@ -1,16 +1,14 @@
 package org.fuin.porelo.app;
 
 import java.io.IOException;
-import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Base64;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import org.fuin.porelo.organization.ForgeAddress;
+import org.fuin.porelo.organization.ForgeReadKeys;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
-import org.fuin.porelo.organization.gittree.ForgeReadKey;
 import picocli.CommandLine.Option;
 
 /** Reads a deploy key and its forge token without printing either file's contents. */
@@ -19,7 +17,7 @@ abstract class OrgReadKeyCommand extends OrgReading {
     /** Asks the forge; replaced by a test, which has none. */
     @FunctionalInterface
     interface Forge {
-        ForgeReadKey at(String address, String token, HttpClient client);
+        ForgeReadKeys at(PoreloContext machine, String address, String token);
     }
 
     private static final int MOST_KEY_BYTES = 16 * 1024;
@@ -37,26 +35,20 @@ abstract class OrgReadKeyCommand extends OrgReading {
     @Option(names = "--key", required = true, description = "The public half of the host's key.")
     private Path key = Path.of("");
 
-    Forge forge =
-            (address, token, client) ->
-                    new ForgeReadKey(
-                            ForgeReadKey.api(ForgeAddress.of(address).forge()),
-                            address,
-                            token,
-                            client);
+    Forge forge = (machine, address, token) -> ForgeServices.readKeys(machine, address, token);
 
     final Read read(final PoreloContext machine) throws IOException {
         final String token = token(machine);
         final String publicKey = publicKey();
         final String address = OrgFetchCommand.address(settings);
         try {
-            return new Read(forge.at(address, token, OrganizationAccess.http(machine)), publicKey);
+            return new Read(forge.at(machine, address, token), publicKey);
         } catch (IllegalArgumentException ex) {
             throw new Refused(Refused.USAGE, "--settings names no repository's ssh address", null);
         }
     }
 
-    record Read(ForgeReadKey forge, String key) {}
+    record Read(ForgeReadKeys forge, String key) {}
 
     private static String token(final PoreloContext machine) throws IOException {
         final byte[] read = machine.input().stream().readNBytes(MOST_TOKEN_BYTES + 1);

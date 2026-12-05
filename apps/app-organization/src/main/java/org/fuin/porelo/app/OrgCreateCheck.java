@@ -7,11 +7,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.fuin.porelo.organization.ForgeAddress;
+import org.fuin.porelo.organization.ForgeDirectory;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.OrganizationUnreachable;
 import org.fuin.porelo.organization.access.OrganizationKeeping;
 import org.fuin.porelo.organization.access.RepositoryState;
-import org.fuin.porelo.organization.gittree.HttpForgeDirectory;
 import org.fuin.porelo.vault.PersonCard;
 import org.jspecify.annotations.Nullable;
 
@@ -59,14 +59,14 @@ final class OrgCreateCheck {
          *
          * @return The answer.
          */
-        HttpForgeDirectory.TokenAccount token();
+        ForgeDirectory.TokenAccount token();
 
         /**
          * Reports how far the token reaches in the organization, for what a move asks of it.
          *
          * @return One reach per need, none without a token.
          */
-        List<HttpForgeDirectory.Reach> tokenReach();
+        List<ForgeDirectory.Reach> tokenReach();
 
         /**
          * Reports whether a login owns the organization.
@@ -105,16 +105,16 @@ final class OrgCreateCheck {
     static Forge real(final PoreloContext machine, final String address) {
         final ForgeAddress origin = ForgeAddress.of(address);
         return new Forge() {
-            private @Nullable HttpForgeDirectory asked;
+            private @Nullable ForgeDirectory asked;
 
             /** Made once the repository was read: that opens a shut vault at a terminal. */
-            private HttpForgeDirectory directory() {
+            private ForgeDirectory directory() {
                 if (asked == null) {
                     asked =
-                            new HttpForgeDirectory(
-                                    origin.forge(),
-                                    OrganizationAccess.adminToken(machine, origin),
-                                    OrganizationAccess.http(machine));
+                            ForgeServices.directory(
+                                    machine,
+                                    origin,
+                                    OrganizationAccess.adminToken(machine, origin));
                 }
                 return asked;
             }
@@ -135,12 +135,12 @@ final class OrgCreateCheck {
             }
 
             @Override
-            public HttpForgeDirectory.TokenAccount token() {
+            public ForgeDirectory.TokenAccount token() {
                 return directory().tokenAccount();
             }
 
             @Override
-            public List<HttpForgeDirectory.Reach> tokenReach() {
+            public List<ForgeDirectory.Reach> tokenReach() {
                 try {
                     return directory().tokenReach(origin.organization(), origin.repository());
                 } catch (IllegalArgumentException ex) {
@@ -285,7 +285,7 @@ final class OrgCreateCheck {
                 "porelo credentials declare --id ID --instance git@"
                         + origin.forge()
                         + "/ --holder PERSON --kind token, the token on standard input";
-        final HttpForgeDirectory.TokenAccount account = forge.token();
+        final ForgeDirectory.TokenAccount account = forge.token();
         switch (account.state()) {
             case NONE ->
                     needs.add(
@@ -335,8 +335,8 @@ final class OrgCreateCheck {
                                 ""));
             }
         }
-        if (account.state() == HttpForgeDirectory.TokenState.ACCEPTED
-                || account.state() == HttpForgeDirectory.TokenState.CANNOT_SAY) {
+        if (account.state() == ForgeDirectory.TokenState.ACCEPTED
+                || account.state() == ForgeDirectory.TokenState.CANNOT_SAY) {
             reach(forge.tokenReach(), needs);
         }
         if (card != null) {
@@ -350,10 +350,10 @@ final class OrgCreateCheck {
      * rented; one the forge does not say is untold, with the step that would show it.
      */
     private static void reach(
-            final List<HttpForgeDirectory.Reach> reaches, final List<Map<String, String>> needs) {
+            final List<ForgeDirectory.Reach> reaches, final List<Map<String, String>> needs) {
         final List<String> missing = new ArrayList<>();
         final List<String> untold = new ArrayList<>();
-        for (final HttpForgeDirectory.Reach reach : reaches) {
+        for (final ForgeDirectory.Reach reach : reaches) {
             final String named = reach.permission() + " (" + reach.need() + ")";
             switch (reach.state()) {
                 case MISSING -> missing.add(named);

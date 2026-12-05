@@ -1,0 +1,314 @@
+package org.fuin.porelo.build.api;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.fuin.porelo.wire.LimitFactors;
+import org.fuin.porelo.wire.adapter.FunctionNotSupported;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Porelo's side of {@link DirectoryProtocol#INTERFACE}: one forge adapter executable, found as
+ * {@link InstalledBuildReader#find} finds it, started on an owner-only socket, handshaken, and
+ * asked about a forge instance's accounts, keys, organizations and repositories; nothing is
+ * changed.
+ *
+ * <p>An adapter that will not start, serves no directory, speaks another directory version, or
+ * reads another forge than the one asked for is refused here, with its own name in the message,
+ * before anything is asked of it. A function the describe leaves out is never sent. The token is
+ * lent in a call's parameters alone and is in no message.
+ */
+public final class InstalledDirectoryReader extends InstalledForgeService {
+
+    private static final String SERVICE = ForgeContracts.DIRECTORY.name();
+
+    /**
+     * Starts an adapter and completes its handshake, every time limit at its default.
+     *
+     * @param executable The adapter.
+     * @param forge The forge it must read.
+     * @param socket Where it creates its socket; owner-only, since every call may carry the token.
+     * @throws BuildReaderException When it does not start, serves no directory, or reads another
+     *     forge.
+     */
+    public InstalledDirectoryReader(final Path executable, final String forge, final Path socket) {
+        this(executable, forge, socket, LimitFactors.DEFAULT);
+    }
+
+    /**
+     * Starts an adapter and completes its handshake.
+     *
+     * @param executable The adapter.
+     * @param forge The forge it must read.
+     * @param socket Where it creates its socket; owner-only.
+     * @param limits The factors its time limits follow.
+     * @throws BuildReaderException When it does not start, serves no directory, or reads another
+     *     forge.
+     */
+    public InstalledDirectoryReader(
+            final Path executable,
+            final String forge,
+            final Path socket,
+            final LimitFactors limits) {
+        super(executable, forge, SERVICE, socket, limits);
+    }
+
+    /**
+     * Asks a person's public profile.
+     *
+     * @param access The instance and the token, if any.
+     * @param login The login.
+     * @return The profile.
+     * @throws FunctionNotSupported When the adapter does not serve {@code profile}; nothing is
+     *     sent.
+     * @throws ForgeDirectoryRefused When the forge would not answer.
+     * @throws BuildReaderException When the adapter failed or answered no profile.
+     */
+    public PersonProfile profile(final OptionalAccess access, final String login) {
+        requireServes("profile");
+        final Map<String, Object> parameters = parameters(access.api(), access.token());
+        parameters.put("login", login);
+        final Map<String, Object> answer =
+                call(DirectoryProtocol.PROFILE, parameters, access.token(), false);
+        try {
+            return new PersonProfile(
+                    String.valueOf(answer.getOrDefault("login", "")),
+                    text(answer.get("name")),
+                    text(answer.get("email")));
+        } catch (IllegalArgumentException ex) {
+            throw new BuildReaderException(forge() + " answered no profile", ex);
+        }
+    }
+
+    /**
+     * Asks a person's public Ed25519 keys of one kind.
+     *
+     * @param access The instance and the token, if any.
+     * @param login The login.
+     * @param kind Which keys.
+     * @return Each as {@code ssh-ed25519 <base64>}.
+     * @throws FunctionNotSupported When the adapter does not serve {@code keys}; for {@link
+     *     DirectoryReader.KeyKind#SIGNING} on a forge that lists none, naming {@code keys:signing}.
+     * @throws ForgeDirectoryRefused When the forge would not answer.
+     */
+    public List<String> keys(
+            final OptionalAccess access, final String login, final DirectoryReader.KeyKind kind) {
+        requireServes("keys");
+        final Map<String, Object> parameters = parameters(access.api(), access.token());
+        parameters.put("login", login);
+        parameters.put("kind", kind.wire());
+        return strings(call(DirectoryProtocol.KEYS, parameters, access.token(), false), "keys");
+    }
+
+    /**
+     * Asks how a person stands in an organization.
+     *
+     * @param access The instance and the token.
+     * @param organization The organization.
+     * @param login The person; {@code null} for the account the token stands for.
+     * @return Their role.
+     * @throws ForgeDirectoryRefused When the forge would not answer.
+     */
+    public DirectoryReader.Role membership(
+            final ForgeAccess access, final String organization, final @Nullable String login) {
+        requireServes("membership");
+        final Map<String, Object> parameters = parameters(access.api(), access.token());
+        parameters.put("organization", organization);
+        if (login != null) {
+            parameters.put("login", login);
+        }
+        final Object role =
+                call(DirectoryProtocol.MEMBERSHIP, parameters, access.token(), false).get("role");
+        for (final DirectoryReader.Role each : DirectoryReader.Role.values()) {
+            if (each.wire().equals(role)) {
+                return each;
+            }
+        }
+        throw new BuildReaderException(forge() + " answered a role that is none");
+    }
+
+    /**
+     * Asks how far the token reaches for each thing a move asks of it.
+     *
+     * @param access The instance and the token.
+     * @param organization The organization.
+     * @param repository The repository in it.
+     * @return One entry per need, in the contract's order.
+     * @throws ForgeDirectoryRefused When the forge would not answer.
+     */
+    public List<TokenReach> reach(
+            final ForgeAccess access, final String organization, final String repository) {
+        requireServes("reach");
+        final Map<String, Object> parameters = parameters(access.api(), access.token());
+        parameters.put("organization", organization);
+        parameters.put("repository", repository);
+        final Object answered =
+                call(DirectoryProtocol.REACH, parameters, access.token(), false).get("reach");
+        if (!(answered instanceof List<?> entries)) {
+            throw new BuildReaderException(forge() + " answered no reach");
+        }
+        final java.util.EnumMap<TokenReach.Need, TokenReach> byNeed =
+                new java.util.EnumMap<>(TokenReach.Need.class);
+        for (final Object entry : entries) {
+            if (!(entry instanceof Map<?, ?> fields)) {
+                throw new BuildReaderException(forge() + " answered a reach entry that is none");
+            }
+            final TokenReach.Need need = named(TokenReach.Need.class, fields.get("need"));
+            final TokenReach one =
+                    new TokenReach(
+                            need,
+                            permission(fields.get("permission"), access.token()),
+                            named(TokenReach.State.class, fields.get("state")));
+            if (byNeed.put(need, one) != null) {
+                throw new BuildReaderException(
+                        forge() + " answered the need " + need.wire() + " twice");
+            }
+        }
+        if (byNeed.size() != TokenReach.Need.values().length) {
+            throw new BuildReaderException(forge() + " answered no reach for every need");
+        }
+        // The contract's order, whatever order the adapter wrote them in.
+        final List<TokenReach> reach = new ArrayList<>(byNeed.values());
+        return List.copyOf(reach);
+    }
+
+    /**
+     * Reads a permission's name as it may be shown: text of one plain line that does not hold the
+     * lent token. An adapter's words are never passed on as they came.
+     */
+    private String permission(final @Nullable Object name, final @Nullable String token) {
+        if (!(name instanceof String text)
+                || !AdapterText.isPlain(text, AdapterText.MOST_FIELD)
+                || !AdapterText.scrubbed(text, token).equals(text)) {
+            throw new BuildReaderException(forge() + " answered a permission that is none");
+        }
+        return text;
+    }
+
+    /**
+     * Asks one page of an organization's repositories.
+     *
+     * @param access The instance and the token.
+     * @param organization The organization.
+     * @param cursor Where the page starts; {@code null} for the first.
+     * @return The page.
+     * @throws ForgeDirectoryRefused When the forge would not answer.
+     */
+    public RepositoryPage repositories(
+            final ForgeAccess access, final String organization, final @Nullable String cursor) {
+        requireServes("repositories");
+        final Map<String, Object> parameters = parameters(access.api(), access.token());
+        parameters.put("organization", organization);
+        if (cursor != null) {
+            parameters.put("cursor", cursor);
+        }
+        final Map<String, Object> answer =
+                call(DirectoryProtocol.REPOSITORIES, parameters, access.token(), false);
+        if (!(answer.get("repositories") instanceof List<?> rows)) {
+            throw new BuildReaderException(forge() + " answered no repositories");
+        }
+        final List<Repository> repositories = new ArrayList<>();
+        try {
+            for (final Object row : rows) {
+                if (!(row instanceof Map<?, ?> fields)) {
+                    throw new IllegalArgumentException("a repository is none");
+                }
+                repositories.add(
+                        new Repository(
+                                String.valueOf(fields.get("name")),
+                                text(fields.get("originalUrl"))));
+            }
+            return new RepositoryPage(repositories, text(answer.get("cursor")));
+        } catch (IllegalArgumentException ex) {
+            throw new BuildReaderException(
+                    forge() + " answered a repository page that is none", ex);
+        }
+    }
+
+    /**
+     * Asks whether an installation token sees at least one repository.
+     *
+     * @param access The instance and the installation token.
+     * @return Whether it sees one.
+     * @throws ForgeDirectoryRefused When the forge would not answer.
+     */
+    public boolean installation(final ForgeAccess access) {
+        requireServes("installation");
+        final Map<String, Object> parameters = parameters(access.api(), access.token());
+        return Boolean.TRUE.equals(
+                call(DirectoryProtocol.INSTALLATION, parameters, access.token(), false)
+                        .get("seesRepositories"));
+    }
+
+    /**
+     * Asks the newest commit of a repository's default branch.
+     *
+     * @param access The instance and the token.
+     * @param repository The repository's https or ssh address.
+     * @return A full commit id; {@code null} for an empty repository only.
+     * @throws ForgeDirectoryRefused When the forge would not answer, the repository included when
+     *     it cannot be read.
+     */
+    public @Nullable String revision(final ForgeAccess access, final String repository) {
+        requireServes("revision");
+        final Map<String, Object> parameters = parameters(access.api(), access.token());
+        parameters.put("repository", repository);
+        final Object commit =
+                call(DirectoryProtocol.REVISION, parameters, access.token(), false).get("commit");
+        if (commit == null) {
+            return null;
+        }
+        if (!(commit instanceof String text) || !text.matches("[0-9a-f]{40}|[0-9a-f]{64}")) {
+            throw new BuildReaderException(forge() + " answered a commit that is none");
+        }
+        return text;
+    }
+
+    @Override
+    RuntimeException outcomeUnknown() {
+        throw new IllegalStateException("A directory call writes nothing");
+    }
+
+    @Override
+    @Nullable RuntimeException contractRefusal(
+            final String errorName, final Map<String, Object> said) {
+        for (final ForgeDirectoryRefused.Reason reason : ForgeDirectoryRefused.Reason.values()) {
+            if (DirectoryProtocol.error(reason).equals(errorName)) {
+                return reason == ForgeDirectoryRefused.Reason.RATE_LIMITED
+                        ? ForgeDirectoryRefused.rateLimited(InstalledBuildReader.retryAfter(said))
+                        : new ForgeDirectoryRefused(reason);
+            }
+        }
+        return null;
+    }
+
+    private List<String> strings(final Map<String, Object> answer, final String field) {
+        if (!(answer.get(field) instanceof List<?> items)) {
+            throw new BuildReaderException(forge() + " answered no " + field);
+        }
+        final List<String> texts = new ArrayList<>();
+        for (final Object item : items) {
+            if (!(item instanceof String text)) {
+                throw new BuildReaderException(
+                        forge() + " answered a " + field + " entry that is none");
+            }
+            texts.add(text);
+        }
+        return List.copyOf(texts);
+    }
+
+    private <E extends Enum<E>> E named(final Class<E> type, final @Nullable Object wire) {
+        for (final E constant : type.getEnumConstants()) {
+            if (constant.name().equalsIgnoreCase(String.valueOf(wire))) {
+                return constant;
+            }
+        }
+        throw new BuildReaderException(
+                forge() + " answered a " + type.getSimpleName() + " that is none");
+    }
+
+    private static @Nullable String text(final @Nullable Object value) {
+        return value instanceof String text ? text : null;
+    }
+}

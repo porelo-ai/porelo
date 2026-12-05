@@ -599,6 +599,29 @@ class StubReviewTest {
     }
 
     @Test
+    void aTokenTheForgeTakesWithoutShowingAnAccountForItIsNoAccount() throws IOException {
+        final Path answers = answers();
+        Files.writeString(
+                answers,
+                Files.readString(answers, StandardCharsets.UTF_8)
+                        .replaceFirst(
+                                "\\{",
+                                "{\"accounts\": {\""
+                                        + StubReader.tokenKey(TOKEN)
+                                        + "\": {\"noAccount\": true}},"),
+                StandardCharsets.UTF_8);
+        try (InstalledReviewReader reader =
+                new InstalledReviewReader(stub(answers), StubReader.FORGE, socket())) {
+            assertThatThrownBy(() -> reader.account(ACCESS))
+                    .isInstanceOfSatisfying(
+                            ForgeReviewRefused.class,
+                            refused ->
+                                    assertThat(refused.reason())
+                                            .isEqualTo(ForgeReviewRefused.Reason.NO_ACCOUNT));
+        }
+    }
+
+    @Test
     void aDescribeLeavingOutAccountIsNeverAskedWhoseATokenIs() throws IOException {
         final Path answers = leavingOut(answers(), "account");
         assertThat(new StubReader(answers).describe().service("review").orElseThrow().functions())

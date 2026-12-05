@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 import org.fuin.porelo.core.project.AddressForm;
+import org.fuin.porelo.organization.ForgeDirectory;
 import org.fuin.porelo.organization.Organization;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.vault.CardException;
@@ -296,7 +297,7 @@ record TreeRecord(
         final String words = string(step.get("words"), "waiting");
         require(WAITS.contains(words), "waiting");
         final Object kind = step.get("kind");
-        require(kind == null || HttpForgeDirectory.KINDS.contains(kind), "waiting");
+        require(kind == null || ForgeDirectory.KINDS.contains(kind), "waiting");
         return new OrganizationQuestions.Waiting(commit, words, (String) kind);
     }
 

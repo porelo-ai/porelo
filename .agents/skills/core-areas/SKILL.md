@@ -22,15 +22,17 @@ The command line and the daemon's logic are modules by area, `app-<area>`, submo
 | the organization's commands: `org`, `project member\|repository\|address\|create-repository\|show`, `setup --organization` | `app-organization` | - | - | - |
 | the command line, `doctor`, `setup` | `app` | `MachineMethods` | `50-machine` | - |
 
-- **The modules' dependencies are the boundaries**: `base` depends on no area, `model` on `base`, `organization/api` and
-  `organization/access`, `agents` on `base`; `vault`, `messaging` and `egress` on `base` and `model` and not on each other
+- **The modules' dependencies are the boundaries**: `base` depends on no area, `model` on `base`, `organization/api`,
+  `organization/access` and `organization/forge`, `agents` on `base`; `vault`, `messaging` and `egress` on `base` and `model` and not on each other
   (`egress` also on `agents`); `task` on all of those and `organization/access`; `project` on `task` and `messaging`;
   `gate` on `messaging`; `organization` on `base`, `model`, `organization/api` and `organization/access`.
 - **Only `app` and `host` declare `organization/git-tree`**: they compose the program, and every area reaches the
   organization's adapter through `organization/access` (`OrganizationKeeping.found()`, exactly one adapter, checked at
-  start). `vault` and `organization` still declare it for the forge directory's clients alone (`HttpForgeDirectory`,
-  `ForgeReadKey`) until the forge directory moves behind the API; `CompositionBoundaryTest` holds both lists, which only
-  shrink.
+  start). `CompositionBoundaryTest` holds that list and the classes of the adapter no area names.
+- **The central forge's directory and a host's read keys are asked through `organization/forge`**: it implements
+  `ForgeDirectory` and `ForgeReadKeys` (in `organization/api`) over the forge adapter's Directory, Review and Admin
+  interfaces, and `model`'s `ForgeServices` finds the installed adapter that covers a forge's address. No area builds
+  an HTTP request for a forge's directory or keys.
 - **A test that reads more than one module lives in `architecture-tests`, and one that reads a page in `docs-check`**,
   each one level below the root; a scan there finds the root with `RepositoryFiles.root()`, which refuses a folder
   without `architecture-tests/pom.xml` below it, since a scan of the wrong folder finds nothing and passes. `porelo-release check-readmes` holds every

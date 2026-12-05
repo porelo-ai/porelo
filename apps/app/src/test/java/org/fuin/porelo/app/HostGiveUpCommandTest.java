@@ -2,14 +2,10 @@ package org.fuin.porelo.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpServer;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
-import java.net.InetSocketAddress;
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -19,13 +15,17 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.build.api.AdminProtocol;
+import org.fuin.porelo.build.api.RawForgeAdapter;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
-import org.fuin.porelo.organization.gittree.ForgeReadKey;
+import org.fuin.porelo.organization.ForgeReadKeys;
+import org.fuin.porelo.organization.OrganizationQuestions.Refused;
+import org.fuin.porelo.organization.forge.InstalledForgeAdapter;
 import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -45,7 +45,6 @@ class HostGiveUpCommandTest {
     private static final String TITLE = "porelo host build project shop";
 
     @TempDir private Path dir;
-    private HttpServer server;
     private final byte[] share = new byte[32];
     private boolean open = true;
     private PoreloContext context;
@@ -58,7 +57,11 @@ class HostGiveUpCommandTest {
     private final List<String> tokens = new ArrayList<>();
     private final List<String> asked = new ArrayList<>();
     private @Nullable Runnable onDelete;
-    private boolean samePageAlways;
+    private final java.util.Set<String> repeating = new java.util.HashSet<>();
+
+    /** What an adapter that writes its answers by hand says for the app repository, if set. */
+    private @Nullable Map<String, List<Object>> raw;
+
     private final StringWriter out = new StringWriter();
     private final StringWriter err = new StringWriter();
 
@@ -85,9 +88,6 @@ class HostGiveUpCommandTest {
 
     @BeforeEach
     void machine() throws Exception {
-        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/repos/", this::forge);
-        server.start();
         context =
                 new PoreloContext(
                                 new ProcessCommandRunner(),
@@ -126,11 +126,6 @@ class HostGiveUpCommandTest {
                 "/repos/acme/organization/keys",
                 List.of(row(7, ORG_KEY, "porelo host read key " + fingerprint(ORG_KEY), true)));
         listed.put("/repos/acme/app/keys", List.of(row(8, APP_KEY, TITLE, true)));
-    }
-
-    @AfterEach
-    void stop() {
-        server.stop(0);
     }
 
     private static String fingerprint(final String key) {
@@ -185,37 +180,63 @@ class HostGiveUpCommandTest {
         context.vault().write(entries, share);
     }
 
-    private void forge(final HttpExchange exchange) throws IOException {
-        tokens.add(String.valueOf(exchange.getRequestHeaders().getFirst("Authorization")));
-        final String path = exchange.getRequestURI().getPath();
+    /** The forge's keys of one repository, as an installed adapter would answer for them. */
+    private ForgeReadKeys forgeOf(final String owner, final String name, final String token) {
+        final String path = "/repos/" + owner + "/" + name + "/keys";
         asked.add(path);
-        if ("DELETE".equals(exchange.getRequestMethod())) {
-            deleted.add(path);
-            if (onDelete != null) {
-                onDelete.run();
+        tokens.add("token " + token);
+        return new ForgeReadKeys() {
+            @Override
+            public boolean add(final String key, final String title) {
+                throw new AssertionError("a give-up adds nothing");
             }
-            send(exchange, 204, "");
-            return;
-        }
-        final Integer status = listStatus.get(path);
-        if (status != null) {
-            send(exchange, status, "{\"message\":\"" + TOKEN + "\"}");
-            return;
-        }
-        final String query = exchange.getRequestURI().getQuery();
-        final int page = Integer.parseInt(query.replaceAll(".*[?&]?page=([0-9]+).*", "$1"));
-        final List<Map<String, Object>> rows = listed.getOrDefault(path, List.of());
-        send(exchange, 200, page == 1 || samePageAlways ? Json.write(rows) : "[]");
-    }
 
-    private static void send(final HttpExchange exchange, final int status, final String body)
-            throws IOException {
-        final byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
-        exchange.sendResponseHeaders(status, status == 204 ? -1 : bytes.length);
-        if (status != 204) {
-            exchange.getResponseBody().write(bytes);
-        }
-        exchange.close();
+            @Override
+            public boolean remove(final String key) {
+                throw new AssertionError("a give-up removes only this host's key");
+            }
+
+            @Override
+            public boolean removeHosts(final String key, final String title) {
+                final Integer status = listStatus.get(path);
+                if (status != null) {
+                    throw new Refused(
+                            status == 404 ? Refused.NOT_ALLOWED : Refused.CANNOT_SAY,
+                            status == 404
+                                    ? "the forge refuses this token for the repository"
+                                    : "the forge did not say",
+                            null);
+                }
+                if (repeating.contains(path)) {
+                    throw new Refused(
+                            Refused.CANNOT_SAY, "the forge lists the same keys on two pages", null);
+                }
+                for (final Map<String, Object> row : listed.getOrDefault(path, List.of())) {
+                    if (!String.valueOf(row.get("key")).startsWith(key)) {
+                        continue;
+                    }
+                    if (!title.equals(row.get("title"))
+                            || !Boolean.TRUE.equals(row.get("read_only"))) {
+                        throw new Refused(
+                                Refused.NOT_ALLOWED,
+                                "the repository holds this key under another title or with write"
+                                        + " access; it is left as it is",
+                                null);
+                    }
+                    deleted.add(path + "/" + row.get("id"));
+                    if (onDelete != null) {
+                        onDelete.run();
+                    }
+                    return true;
+                }
+                return false;
+            }
+
+            @Override
+            public String revision() {
+                return null;
+            }
+        };
     }
 
     private int run(final String input, final String... options) {
@@ -229,10 +250,30 @@ class HostGiveUpCommandTest {
         final CommandLine command =
                 line.getSubcommands().get("host").getSubcommands().get("give-up");
         assertThat(command).as("host registers give-up").isNotNull();
-        final URI api = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
         ((HostGiveUpCommand) command.getCommand()).forge =
-                (forge, owner, name, token, client) ->
-                        ForgeReadKey.of(api, owner, name, token, client);
+                (host, forge, owner, name, token) -> {
+                    if (raw != null && "app".equals(name)) {
+                        asked.add("/repos/" + owner + "/" + name + "/keys");
+                        try {
+                            return org.fuin.porelo.organization.forge.AdapterForgeReadKeys.of(
+                                    new InstalledForgeAdapter(
+                                            RawForgeAdapter.install(dir, raw),
+                                            RawForgeAdapter.NAME,
+                                            Files.createDirectories(dir.resolve("sockets")),
+                                            LimitFactors.DEFAULT),
+                                    forge,
+                                    owner,
+                                    name,
+                                    token);
+                        } catch (IOException ex) {
+                            throw new AssertionError(ex);
+                        }
+                    }
+                    // The adapter's own checks of the names, with no adapter behind them.
+                    org.fuin.porelo.organization.forge.AdapterForgeReadKeys.of(
+                            new NoAdapter(), forge, owner, name, token);
+                    return forgeOf(owner, name, token);
+                };
         line.setOut(new PrintWriter(out));
         line.setErr(new PrintWriter(err));
         final List<String> args = new ArrayList<>(List.of("host", "give-up", HOST));
@@ -287,7 +328,7 @@ class HostGiveUpCommandTest {
                             assertThat(kept.get("title")).isEqualTo(TITLE);
                             assertThat(kept.get("link"))
                                     .isEqualTo("https://forge.example.org/acme/app/settings/keys");
-                            assertThat((String) kept.get("why")).contains("404");
+                            assertThat((String) kept.get("why")).contains("refuses this token");
                         });
         assertThat(out + err.toString())
                 .as("a forge's words never reach the person")
@@ -313,7 +354,7 @@ class HostGiveUpCommandTest {
     @Test
     void aForgeRepeatingItsPageIsNotReadAsTheEndOfTheList() {
         listed.put("/repos/acme/app/keys", List.of(row(9, LIB_KEY, "another key", true)));
-        samePageAlways = true;
+        repeating.add("/repos/acme/app/keys");
 
         assertThat(run("")).isEqualTo(65);
 
@@ -425,5 +466,92 @@ class HostGiveUpCommandTest {
 
         assertThat(tokens).isEmpty();
         assertThat(kept()).isTrue();
+    }
+
+    private static Map<String, Object> frame(final Object parameters) {
+        return Map.of("parameters", parameters);
+    }
+
+    @Test
+    void aDeployKeyRowWithoutItsKeyIsAMalformedAnswerAndTheIdentityStays() {
+        raw =
+                Map.of(
+                        AdminProtocol.DEPLOY_KEYS,
+                        List.of(
+                                frame(
+                                        Map.of(
+                                                "keys",
+                                                List.of(
+                                                        Map.of(
+                                                                "id",
+                                                                "8",
+                                                                "title",
+                                                                TITLE,
+                                                                "readOnly",
+                                                                true))))),
+                        AdminProtocol.REMOVE_DEPLOY_KEY,
+                        List.of(frame(Map.of())));
+
+        assertThat(run("", "--json")).isEqualTo(65);
+
+        assertThat(kept())
+                .as("a list that does not read is no proof that the key is gone")
+                .isTrue();
+        assertThat(deleted).containsExactly("/repos/acme/organization/keys/7");
+    }
+
+    @Test
+    void aKeyListedAfterTwoHundredOthersIsFoundAndRemovedAndTheIdentityGoes() {
+        final List<Object> rows = new ArrayList<>();
+        for (int i = 0; i < 250; i++) {
+            rows.add(
+                    Map.of(
+                            "id",
+                            String.valueOf(1000 + i),
+                            "title",
+                            "another " + i,
+                            "key",
+                            key("other" + i),
+                            "readOnly",
+                            true));
+        }
+        rows.add(Map.of("id", "8", "title", TITLE, "key", APP_KEY, "readOnly", true));
+        raw =
+                Map.of(
+                        AdminProtocol.DEPLOY_KEYS,
+                        List.of(frame(Map.of("keys", rows)), frame(Map.of("keys", List.of()))),
+                        AdminProtocol.REMOVE_DEPLOY_KEY,
+                        List.of(frame(Map.of())));
+
+        assertThat(run("", "--json")).as(err.toString()).isZero();
+
+        assertThat(kept()).as("the key past the first page was found and removed").isFalse();
+    }
+
+    /** An adapter nothing may reach: only what is checked before any call is wanted of it. */
+    private static final class NoAdapter
+            implements org.fuin.porelo.organization.forge.ForgeAdapter {
+        @Override
+        public <T> T directory(
+                final java.util.function.Function<
+                                org.fuin.porelo.build.api.InstalledDirectoryReader, T>
+                        ask) {
+            throw new AssertionError("no call");
+        }
+
+        @Override
+        public <T> T review(
+                final java.util.function.Function<
+                                org.fuin.porelo.build.api.InstalledReviewReader, T>
+                        ask) {
+            throw new AssertionError("no call");
+        }
+
+        @Override
+        public <T> T admin(
+                final java.util.function.Function<org.fuin.porelo.build.api.InstalledAdminWriter, T>
+                        ask) {
+            throw new AssertionError("no call");
+        }
     }
 }

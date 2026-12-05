@@ -20,6 +20,7 @@
         <module>api</module>
         <module>access</module>
         <module>contract</module>
+        <module>forge</module>
         <module>git-tree</module>
     </modules>
 

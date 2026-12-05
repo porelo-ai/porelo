@@ -3,7 +3,6 @@ package org.fuin.porelo.app;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -13,8 +12,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.organization.ForgeAddress;
+import org.fuin.porelo.organization.ForgeReadKeys;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
-import org.fuin.porelo.organization.gittree.ForgeReadKey;
 import org.fuin.porelo.vault.RegistryText;
 import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.vault.VaultException;
@@ -59,12 +58,12 @@ public class HostGiveUpCommand implements Callable<Integer>, PoreloFactory.Conte
     /** How one repository at the forge is asked; a test points it at its own server. */
     @FunctionalInterface
     interface Forge {
-        ForgeReadKey at(URI forge, String owner, String name, String token, HttpClient client);
+        ForgeReadKeys at(PoreloContext machine, URI forge, String owner, String name, String token);
     }
 
     Forge forge =
-            (forge, owner, name, token, client) ->
-                    ForgeReadKey.of(ForgeReadKey.api(forge), owner, name, token, client);
+            (machine, forge, owner, name, token) ->
+                    ForgeServices.readKeys(machine, forge, owner, name, token);
 
     /**
      * A key the identity carries, public half only, with why it is never sent to the forge when it
@@ -146,7 +145,6 @@ public class HostGiveUpCommand implements Callable<Integer>, PoreloFactory.Conte
             final String read,
             final List<Key> keys,
             final String token) {
-        final HttpClient client = OrganizationAccess.http(machine);
         final List<Map<String, @Nullable Object>> removed = new ArrayList<>();
         final List<Map<String, @Nullable Object>> kept = new ArrayList<>();
         for (final Key key : keys) {
@@ -165,7 +163,7 @@ public class HostGiveUpCommand implements Callable<Integer>, PoreloFactory.Conte
             final String link =
                     at.forge() + "/" + at.organization() + "/" + at.repository() + "/settings/keys";
             try {
-                forge.at(at.forge(), at.organization(), at.repository(), token, client)
+                forge.at(machine, at.forge(), at.organization(), at.repository(), token)
                         .removeHosts(key.key(), key.title());
                 removed.add(row);
             } catch (Refused refused) {
