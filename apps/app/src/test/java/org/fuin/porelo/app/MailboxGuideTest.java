@@ -10,7 +10,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.fuin.porelo.core.project.Mail;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -172,16 +171,6 @@ class MailboxGuideTest {
     }
 
     @Test
-    @Tag("documents")
-    void anUnmatchedRoomMessageIsSilentBeforeSignatureChecks() throws IOException {
-        // A false refusal promise leaves a person waiting for an answer that never comes.
-        assertThat(Files.readString(Path.of("..", "..", "doc", "messages.md")))
-                .as("unmatched task messages are dropped silently before delivery checks")
-                .contains("A task's message naming no task here reaches none, silently")
-                .doesNotContain("project's tasks; anything else is held");
-    }
-
-    @Test
     void isTheSameForEveryTaskSoAProvidersCacheOfThePromptHolds() {
 
         // 2026-10-04: the text ends the system prompt, and a prompt is cached by its beginning.
@@ -328,20 +317,6 @@ class MailboxGuideTest {
             assertThat(left.map(path -> path.getFileName().toString()))
                     .as("nothing staged is left in the mailbox's root")
                     .noneMatch(name -> name.startsWith(".guide"));
-        }
-    }
-
-    @Test
-    @Tag("documents")
-    void theUserDocumentationShowsTheTextAgentsAreGivenWordForWord() throws IOException {
-
-        // What a person reads about it is what the agent is told, so the two cannot drift apart.
-        final String documented = Files.readString(Path.of("..", "..", "doc", "messages.md"));
-
-        for (final String line : MailboxGuide.text().split("\n")) {
-            assertThat(documented)
-                    .as("doc/messages.md")
-                    .contains(line.startsWith("#") ? "#" + line : line);
         }
     }
 }

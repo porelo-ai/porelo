@@ -150,6 +150,8 @@
         <module>hooks</module>
         <module>acceptance</module>
         <module>dist</module>
+        <module>architecture-tests</module>
+        <module>docs-check</module>
     </modules>
 
     <dependencyManagement>
@@ -1060,10 +1062,12 @@
             </build>
         </profile>
         <profile>
-            <!-- A change to documents: only the tests that read them, tagged so. -->
+            <!-- A change to documents: only the tests that read them, which all live in docs-check. Skips every
+                 module's tests; docs-check alone sets the property back. The shared rules workflow runs
+                 '-Pdocuments,tools test', which is this profile's only caller. -->
             <id>documents</id>
             <properties>
-                <groups>documents</groups>
+                <skipTests>true</skipTests>
             </properties>
         </profile>
     </profiles>

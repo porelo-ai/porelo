@@ -2,7 +2,7 @@
 
 Fixtures shared by the modules' tests. Not published.
 
-`src/keyring-test/java` is compiled as test code by `vault` and `apps/app`, which register the
+`src/keyring-test/java` is compiled as test code by `vault`, `apps/app` and `host`, which register the
 keyring leak guard through JUnit autodetection. Keeping the source here avoids a dependency from
 this module back to `vault`, whose tests already depend on this module.
 

@@ -14,8 +14,12 @@ description: porelo (core) build and publishing rules. Use when building, packag
 - **The tests tagged `slow` run only under `-Pwhole`**, which the whole suite before a hand-over and CI turn on; a run
   of the touched modules (`-pl <changed> -amd`) leaves them out, so **a change in `organization/` names `-Pwhole`**,
   as do the native and package builds above when their tests are to count. Only Organization Git Tree's three store
-  classes carry the tag. `WholeSuiteProfileTest` fails when the profile no longer runs them, another class is
-  tagged, or a module chooses tests by tag of its own.
+  classes carry the tag. `WholeSuiteProfileTest` in `ci-check` fails when the profile no longer runs them, another
+  class is tagged, or a module chooses tests by tag of its own. **The local full run is `-Pwhole,tools`**, as the
+  Build's: without `-Ptools` the build helpers and `ci-check`'s tests are left out.
+- **A test lives where what it guards lives**: `apps/app` holds the tests of the command line and its areas; a rule
+  over more than one module is in `architecture-tests`, a test that reads a page in `docs-check`, a test of the CI
+  files or of the reactor's profiles in `ci-check`, and helpers the areas' tests share in `apps/app-test-support`.
 - **No test reads the text of a workflow**: a workflow is proven by its run on GitHub, and code worth testing lives
   in a script the workflow calls, tested on real input.
 - **Packaging binds to `verify`**, after native-image binds to `package`: `-Pnative,dist package` produces no package,
@@ -40,7 +44,8 @@ description: porelo (core) build and publishing rules. Use when building, packag
   `./mvnw -q -s settings.xml -N exec:exec@machines -Dmachines.args=musl`.
 - **A new native image goes into its module's `porelo.cpu.images`**, or `porelo-cpu-check` never sees it.
 - **FFM and static linking exclude each other** (`Linker.defaultLookup()` loads `libc.so.6`), so `porelo` and `porelod`
-  link dynamically and the hooks, with no FFM, statically against musl; `NoForeignFunctionMemoryTest` holds them so.
+  link dynamically and the hooks, with no FFM, statically against musl; `NoForeignFunctionMemoryTest` in
+  `architecture-tests` holds `wire` and the hooks so, not their own `test`.
 - **A CI job compiles with the pinned GraalVM**, through `.github/actions/pinned-jdk`, never `setup-graalvm` with
   `'25'`.
 - **`porelo-release` is a set of commands**, called through `exec-maven-plugin`; a pin beside the CLI is a

@@ -317,8 +317,8 @@ them), not hooks or test kits. **A class that is not one of the forge clients' o
 `org.fuin.porelo.forge..` nor calls over `java.net.http`, no class depends on one of the classes that carry a forge
 call beyond today's dependents, and no source file or resource of a module's `src/main` carries a forge's API
 address** (`api.github.com`, `/api/v1/`, `graphql`). The classes that break the first three rules now are a frozen
-baseline, one line each, in `daemon/src/test/resources/archunit-store`; a run never writes it, so a new class fails,
-and a class made clean fails until its line is taken out. The classes that use `java.net.http` for something other
+baseline, one line each, in `architecture-tests/src/test/resources/archunit-store`; a run never writes it, so a new
+class fails, and a class made clean fails until its line is taken out. The classes that use `java.net.http` for something other
 than a named forge call are listed in the test one by one, since every class of the apps shares one package and no
 package list could approve them: a model list, a task's repository proxy, the supervisor's grants, the trust store's
 builder, and the credential sign-in and renewal, the vault's removal and a task's token purchase, which are generic

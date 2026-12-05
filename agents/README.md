@@ -590,10 +590,10 @@ says which.
 
 ## Enforcement
 
-`AgentIsolationTest` in `porelo-app` runs three checks:
+`AgentIsolationTest` in `architecture-tests` runs three checks:
 
 1. No class outside `org.fuin.porelo.agent..` depends on an agent implementation.
-2. `porelo-app` sees the agent API package and nothing else agent-shaped.
+2. The command line and its areas see the agent API package and nothing else agent-shaped.
 3. **No agent name appears as a string literal outside `agents/`.** ArchUnit
    reads types and members, not constant-pool literals, so this one is a source
    scan. It takes the list of names from the `agent/*.yaml` files themselves, so

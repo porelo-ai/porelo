@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.fuin.porelo</groupId>
+        <artifactId>porelo</artifactId>
+        <version>0.5.1-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>porelo-architecture-tests</artifactId>
+    <name>Porelo Architecture Tests</name>
+    <description>Porelo - The rules that hold across the repository's modules, checked on their classes and sources (ARCHITECTURE-TESTS)</description>
+
+    <!-- Tests only, in every build: each rule here reads more than one module, so it lives in none of them. The class
+         path holds the daemon, which takes in the apps, their areas and everything below them, the host and the hooks.
+         No test helper module of another area is on it. Not published. -->
+
+    <dependencies>
+
+        <!-- test -->
+
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelod</artifactId>
+            <version>${porelo.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-host</artifactId>
+            <version>${porelo.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-hooks</artifactId>
+            <version>${porelo.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-wire</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-testing</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- Orders bom before this module, and into any '-am' run naming it, so PublishedBomTest finds the pom bom's
+             flatten writes. Its flattened pom carries no dependencies. -->
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-bom</artifactId>
+            <version>${porelo.version}</version>
+            <type>pom</type>
+            <scope>test</scope>
+        </dependency>
+
+    </dependencies>
+
+</project>

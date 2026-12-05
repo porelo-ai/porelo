@@ -894,7 +894,10 @@ public final class PoreloDaemon {
         // nothing in a test should walk a machine's mailboxes by existing.
         final java.time.Duration messages =
                 org.fuin.porelo.app.MessageWatch.interval(System::getenv);
-        final PoreloContext context = checkedContext();
+        // Each opening of a vault by this daemon moves what an older Porelo kept in it, before any
+        // credential is answered.
+        PoreloContext.onOpening(org.fuin.porelo.app.OldForgeEntries.hook());
+        final PoreloContext context = checkedContext(PoreloContext.real());
         try (Watches watches = watches(context, every, messages)) {
             serve(watches, every, messages);
         } catch (RuntimeException ex) {
@@ -910,11 +913,7 @@ public final class PoreloDaemon {
     }
 
     /** The machine's context, its settings read before anything starts. */
-    private static PoreloContext checkedContext() {
-        // Each opening of a vault by this daemon moves what an older Porelo kept in it, before any
-        // credential is answered.
-        PoreloContext.onOpening(org.fuin.porelo.app.OldForgeEntries.hook());
-        final PoreloContext context = PoreloContext.real();
+    private static PoreloContext checkedContext(final PoreloContext context) {
         // Before anything starts: a misspelt or bad setting stops here, named, rather than leaving
         // a limit at a value the person did not choose.
         try {

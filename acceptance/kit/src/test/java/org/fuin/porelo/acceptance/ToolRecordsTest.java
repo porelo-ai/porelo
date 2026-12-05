@@ -114,36 +114,6 @@ class ToolRecordsTest {
     }
 
     @org.junit.jupiter.api.Test
-    @org.junit.jupiter.api.Tag("documents")
-    void theReadmesExampleHandsTheKitTheBackslashesTheRecordHolds() throws Exception {
-
-        // Copied from the kit's README into a feature: a step that lost the backslashes would
-        // declare a text the record never holds, and the bare call would go uncounted again.
-        final String example =
-                Files.readAllLines(Path.of("README.md"), StandardCharsets.UTF_8).stream()
-                        .map(String::strip)
-                        .filter(line -> line.startsWith("And an empty tool call in its records"))
-                        .findFirst()
-                        .orElseThrow(() -> new AssertionError("the README shows no such step"))
-                        .substring("And ".length());
-        final var expression =
-                new io.cucumber.cucumberexpressions.ExpressionFactory(
-                                new io.cucumber.cucumberexpressions.ParameterTypeRegistry(
-                                        java.util.Locale.ENGLISH))
-                        .createExpression(
-                                TerminalSteps.class
-                                        .getMethod("anEmptyToolCallLooksLike", String.class)
-                                        .getAnnotation(io.cucumber.java.en.Given.class)
-                                        .value());
-        final var match = expression.match(example);
-
-        assertThat(match).as("the README's line must be the step the kit declares").isNotNull();
-        assertThat(match.getFirst().getValue())
-                .as("the step must receive what the record writes")
-                .isEqualTo(EMPTY);
-    }
-
-    @org.junit.jupiter.api.Test
     void anEmptyCallMustEndBeforeTheNextMarkerToCount(@TempDir Path home) throws Exception {
 
         // Taken across the next marker, the empty call swallowed it and a third try went uncounted.

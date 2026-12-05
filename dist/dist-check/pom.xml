@@ -13,7 +13,7 @@
 
     <artifactId>porelo-dist-check</artifactId>
     <name>Porelo Package Checks</name>
-    <description>Reads the packages this build wrote and holds them to the version they must carry</description>
+    <description>Reads the packages this build wrote and holds them to the version they must carry, and the setup script to the channel and key it keeps</description>
 
     <!-- After both packages and the stub agent's, in the reactor: what it reads must be written first. -->
     <dependencies>
@@ -47,8 +47,13 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
-                    <!-- Only where packages are built: -Pdist turns it on below. -->
-                    <skipTests>true</skipTests>
+                    <!-- The checks of built packages only where packages are built: -Pdist takes them in below. The
+                         checks of the setup script and of what the packages declare read the tree alone and run in
+                         every build. -->
+                    <excludes>
+                        <exclude>**/NativeProjectFileTest.java</exclude>
+                        <exclude>**/PackageVersionTest.java</exclude>
+                    </excludes>
                 </configuration>
             </plugin>
         </plugins>
@@ -63,7 +68,9 @@
                         <groupId>org.apache.maven.plugins</groupId>
                         <artifactId>maven-surefire-plugin</artifactId>
                         <configuration>
-                            <skipTests>false</skipTests>
+                            <excludes combine.self="override">
+                                <exclude>**/*$*</exclude>
+                            </excludes>
                             <systemPropertyVariables>
                                 <!-- The raw parts, not porelo.package.version: the check maps them itself, so a
                                      mistake in the mapping is not the answer it is held to. -->

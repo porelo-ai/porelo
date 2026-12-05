@@ -27,6 +27,13 @@
             <version>${porelo.buildtools.version}</version>
         </dependency>
 
+        <!-- test: the poms' executions, read alike here and by the document checks -->
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-testing</artifactId>
+            <scope>test</scope>
+        </dependency>
+
     </dependencies>
 
     <build>

@@ -3,21 +3,18 @@ package org.fuin.porelo.vault;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import org.bouncycastle.crypto.digests.SHA256Digest;
 import org.bouncycastle.crypto.generators.HKDFBytesGenerator;
 import org.bouncycastle.crypto.params.HKDFParameters;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
- * The written rule for a host vault's opening share, pinned by the test vector {@code
- * doc/credentials.md} states, so another client that derives the same 32 bytes is checked without
- * an agent.
+ * The written rule for a host vault's opening share, pinned by a test vector, so another client
+ * that derives the same 32 bytes is checked without an agent. The docs-check module holds {@code
+ * doc/credentials.md} to the same vector.
  *
  * <p>The key exists for this vector alone: an Ed25519 seed of the bytes 0x00 to 0x1f, never a
  * person's key. Ed25519 signs deterministically, so each step's bytes are fixed.
@@ -113,23 +110,6 @@ class HostVaultShareVectorTest {
         assertThat(HEX.formatHex(expected.toByteArray()))
                 .as("the rule, written out, gives the vector's signed data")
                 .isEqualTo(SIGNED_DATA);
-    }
-
-    @Test
-    @Tag("documents")
-    void theDocsStateTheVectorThisTestPins() throws Exception {
-        final String page = Files.readString(Path.of("..", "doc", "credentials.md"));
-
-        assertThat(page)
-                .as("the vector in doc/credentials.md")
-                .contains(
-                        "key seed       " + SEED,
-                        "public blob    " + PUBLIC_BLOB,
-                        "host           " + HOST,
-                        "login          " + LOGIN,
-                        "signed data    " + SIGNED_DATA,
-                        "signature blob " + SIGNATURE_BLOB,
-                        "share          " + SHARE);
     }
 
     private static byte[] hkdf(byte[] blob) {

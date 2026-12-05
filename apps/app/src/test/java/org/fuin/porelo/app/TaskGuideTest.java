@@ -12,7 +12,6 @@ import org.fuin.porelo.agent.api.AgentDefinition;
 import org.fuin.porelo.agent.api.AgentDefinitionReader;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.project.Mail;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -337,58 +336,5 @@ class TaskGuideTest {
         assertThat(new TaskGuide(paths, TASK).instructing(CLAUDE, List.of("claude")))
                 .as("its container has no mount for the guide")
                 .containsExactly("claude", "--append-system-prompt-file", Mailbox.GUIDE);
-    }
-
-    @Test
-    @Tag("documents")
-    void theUserDocumentationShowsTheTextAgentsAreGivenWordForWord() throws IOException {
-        final String documented = Files.readString(Path.of("..", "..", "doc", "running.md"));
-
-        for (final String line : TaskGuideText.text(false).split("\n")) {
-            assertThat(documented)
-                    .as("doc/running.md")
-                    .contains(line.startsWith("#") ? "#" + line : line);
-        }
-    }
-
-    @Test
-    @Tag("documents")
-    void theUserDocumentationShowsTheReadOnlyAndGivenPartsWordForWord() throws IOException {
-        final String documented = Files.readString(Path.of("..", "..", "doc", "running.md"));
-        final String part =
-                TaskGuideText.text(
-                                false,
-                                java.util.Map.of(),
-                                new TaskGuideText.Reading(List.of("REPOSITORY"), true),
-                                "NAME",
-                                List.of("FILE"),
-                                null)
-                        .substring(TaskGuideText.text(false).length());
-
-        for (final String line : part.split("\n")) {
-            assertThat(documented).as("doc/running.md").contains(line);
-        }
-    }
-
-    @Test
-    @Tag("documents")
-    void theUserDocumentationShowsTheEndpointsPartWordForWord() throws IOException {
-        final String documented = Files.readString(Path.of("..", "..", "doc", "running.md"));
-        final String before = TaskGuideText.text(false);
-        final String part =
-                TaskGuideText.text(
-                                false,
-                                java.util.Map.of(),
-                                null,
-                                null,
-                                new TaskGuideText.Endpoint(
-                                        "porelo-shop-fix", List.of("List", "Done", "Report"), 2))
-                        .substring(before.length());
-
-        for (final String line : part.split("\n")) {
-            assertThat(documented)
-                    .as("doc/running.md")
-                    .contains(line.startsWith("#") ? "##" + line : line);
-        }
     }
 }

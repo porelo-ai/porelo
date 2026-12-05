@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.fuin.porelo</groupId>
+        <artifactId>porelo-apps</artifactId>
+        <version>0.5.1-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>porelo-app-test-support</artifactId>
+    <name>Porelo App - Test support</name>
+    <description>Porelo - Helpers the tests of the command line, its areas and what checks them share: an ordinary jar, taken in test scope (TESTING)</description>
+
+    <!-- The tests' helpers of the areas' package, which their own package-private classes reach. Taken in test scope
+         only, so no main code depends on it, and never by architecture-tests, whose import it would join. The JUnit
+         extension WatcherLeakGuard registers itself through META-INF/services wherever this jar is on a test class
+         path with extension autodetection on. Not published. -->
+
+    <dependencies>
+
+        <!-- compile: what the helpers reach -->
+
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-app-organization</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-testing</artifactId>
+            <scope>compile</scope>
+        </dependency>
+
+        <!-- compile: the helpers are JUnit extensions and assertions themselves -->
+
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>compile</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.assertj</groupId>
+            <artifactId>assertj-core</artifactId>
+            <scope>compile</scope>
+        </dependency>
+
+        <!-- test: TransportLogin is shown to give the login a transport takes -->
+
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-app-messaging</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+    </dependencies>
+
+</project>

@@ -7,3 +7,7 @@ methods of the machine itself (`MachineMethods`, contract part `50-machine`). Th
 modules.
 
 - Built natively into `target/porelo`, which the packages ship.
+- Its tests are those of the command line and its areas; the helpers they share are in
+  [app-test-support](../app-test-support/README.md), a rule over more than one module is in
+  [architecture-tests](../../architecture-tests/README.md), and a test that reads a page in
+  [docs-check](../../docs-check/README.md).

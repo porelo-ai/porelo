@@ -8,5 +8,6 @@ assembles them into the `porelo` executable. A module of packaging `pom` that on
   [app-egress](app-egress/README.md), [app-task](app-task/README.md), [app-project](app-project/README.md),
   [app-gate](app-gate/README.md) - one area each.
 - [app](app/README.md) - the executable.
+- [app-test-support](app-test-support/README.md) - helpers the areas' tests share, taken in test scope only.
 
 Which area depends on which is the table in [AGENTS.md](../AGENTS.md#areas-and-who-works-in-which).

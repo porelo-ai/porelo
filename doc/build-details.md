@@ -26,7 +26,11 @@ hands them at container-create time.
 ## Build profiles and dependencies
 
 `-Ptools` adds `acceptance/legs`, `dist/package-check` and `ci-check` to the reactor. Ordinary product builds leave all three out.
-CI uses `-Pwhole,tools` to test the product and these helpers together.
+CI uses `-Pwhole,tools` to test the product and these helpers together, and so does the local full run before a
+hand-over.
+
+`-Pdocuments` skips every module's tests but those of `docs-check`, where every test that reads a page lives; the
+shared rules workflow runs `-Pdocuments,tools test` after the document checks of the root's `validate`.
 
 `-Pwhole` runs the tests tagged `slow` as well, which a build without it leaves out: the whole suite before a
 hand-over and CI turn it on, and a run of only the touched modules (`-pl <changed> -amd`) leaves it off. A change in

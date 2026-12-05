@@ -18,6 +18,8 @@ description: porelo's documentation and changelog: changelog YAML entries, docum
 - **Every page of `doc/` is in `mkdocs.yml`'s navigation exactly once, and a link out of `doc/` is absolute**, to the
   repository on the forge, since a relative one cannot work on the site; `check-doc-site` holds both, in the root's `validate`.
 - **One subject has one page**, so somebody adding a setting knows where it goes; an example that can be executed is
-  executed by a test, as `FileExamplesTest` reads and writes the project file page's YAML with its model.
-- **The tests tagged `documents` run alone with `./mvnw -B -s settings.xml -Pdocuments,tools test`**;
-  `DocumentTestsTaggedTest` fails when a test reads a document without the tag.
+  executed by a test, as `FileExamplesTest` in `docs-check` reads and writes the project file page's YAML with its model.
+- **Every test that reads a page lives in `docs-check`**, which `./mvnw -B -s settings.xml -pl docs-check -am test`
+  runs alone; `PagesReadHereTest` fails when a test elsewhere names a page and is not listed there with its reason.
+  The profile `documents` (`-Pdocuments,tools test`, which the shared rules workflow runs) skips every other module's
+  tests.

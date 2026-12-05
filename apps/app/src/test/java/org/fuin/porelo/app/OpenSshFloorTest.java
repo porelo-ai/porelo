@@ -2,8 +2,6 @@ package org.fuin.porelo.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
@@ -15,8 +13,6 @@ import org.junit.jupiter.api.io.TempDir;
  * needs, and a version it cannot read refuses nothing.
  */
 class OpenSshFloorTest {
-
-    private static final Path ROOT = Path.of("").toAbsolutePath().getParent().getParent();
 
     /** {@code ssh -V} writes to standard error, not to standard output. */
     private static FakeCommandRunner saying(final String banner) {
@@ -132,12 +128,6 @@ class OpenSshFloorTest {
                                     .contains("not refused");
                             assertThat(probe.action()).contains("ssh -V");
                         });
-    }
-
-    @Test
-    void theDocumentsStateTheFloor() throws IOException {
-        assertThat(Files.readString(ROOT.resolve("doc/getting-started.md")))
-                .contains("OpenSSH " + OpenSshFloor.MINIMUM + " or newer");
     }
 
     private static Probe probe(final Path dir, final FakeCommandRunner runner) {

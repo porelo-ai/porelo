@@ -178,7 +178,9 @@ What each Maven module is, in a few sentences of its own:
 - [host](host/README.md) - the host's own privileged `porelo-host` program
 - [acceptance](acceptance/README.md) - scenarios at a real terminal; [legs](acceptance/legs/README.md) builds and runs them on a rented machine (with `-Ptools`)
 - [dist](dist/README.md) - the packages; [package-check](dist/package-check/README.md) checks them (with `-Ptools`)
-- [ci-check](ci-check/README.md) - tests of the CI helper scripts (with `-Ptools`)
+- [ci-check](ci-check/README.md) - tests of the CI helper scripts and the reactor's profiles (with `-Ptools`)
+- [architecture-tests](architecture-tests/README.md) - the rules that hold across the modules
+- [docs-check](docs-check/README.md) - the tests that read the pages
 
 ## License
 GNU General Public License v3.0 or later — see [LICENSE](LICENSE). [wire](wire/README.md) and

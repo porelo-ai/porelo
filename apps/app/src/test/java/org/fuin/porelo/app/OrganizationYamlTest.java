@@ -5,27 +5,18 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.io.StringReader;
-import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Pattern;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.yaml.snakeyaml.DumperOptions;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
-import org.yaml.snakeyaml.comments.CommentType;
-import org.yaml.snakeyaml.events.CommentEvent;
-import org.yaml.snakeyaml.events.Event;
-import org.yaml.snakeyaml.nodes.Node;
 
 /** Guards against losing a person's comments or settings when an organization is settled. */
 class OrganizationYamlTest {
@@ -118,7 +109,7 @@ class OrganizationYamlTest {
 
     @Test
     void separatedCommentGroupsAfterABlockScalarSurvive() {
-        roundTrip(
+        YamlRoundTrip.assertKept(
                 """
                 a:
                   s: |
@@ -187,7 +178,7 @@ class OrganizationYamlTest {
 
     @Test
     void theBuildFileKeepsItsComments() throws Exception {
-        roundTrip(Files.readString(Path.of("src/test/resources/yaml/build.yml")));
+        YamlRoundTrip.assertKept(Files.readString(Path.of("src/test/resources/yaml/build.yml")));
     }
 
     @Test
@@ -209,7 +200,7 @@ class OrganizationYamlTest {
 
     @Test
     void trailingSeparatedCommentGroupsSurvive() {
-        roundTrip("a:\n  s: |\n    x\n\n  # end1\n\n  # end2\n");
+        YamlRoundTrip.assertKept("a:\n  s: |\n    x\n\n  # end1\n\n  # end2\n");
     }
 
     @Test
@@ -238,55 +229,6 @@ class OrganizationYamlTest {
                 .as("Plain SnakeYAML now composes build.yml with comments: the workaround can go")
                 .isInstanceOf(ClassCastException.class)
                 .hasMessageContaining("CommentEvent");
-    }
-
-    @Test
-    @Tag("documents")
-    void validDocumentedYamlKeepsItsComments() throws Exception {
-        final String page = Files.readString(Path.of("..", "..", "doc", "project-file.md"));
-        final var blocks = Pattern.compile("```yaml\\n(.*?)```", Pattern.DOTALL).matcher(page);
-        int valid = 0;
-        while (blocks.find()) {
-            final String example = blocks.group(1);
-            try {
-                new Yaml().load(example);
-            } catch (org.yaml.snakeyaml.error.YAMLException invalid) {
-                continue;
-            }
-            roundTrip(example);
-            valid++;
-        }
-        assertThat(valid)
-                .as(
-                        "the page's complete project, repository image and repository settings examples")
-                .isEqualTo(3);
-    }
-
-    private static void roundTrip(String text) {
-        final Node node = TolerantComposer.compose(text);
-        final DumperOptions output = new DumperOptions();
-        output.setProcessComments(true);
-        final StringWriter written = new StringWriter();
-        new Yaml(output).serialize(node, written);
-        assertThat(new Yaml().<Object>load(written.toString()))
-                .as("serialization preserves YAML values")
-                .isEqualTo(new Yaml().load(text));
-        assertThat(comments(written.toString()))
-                .as("every whole-line and inline comment survives in order")
-                .containsExactlyElementsOf(comments(text));
-    }
-
-    private static List<String> comments(String text) {
-        final LoaderOptions options = new LoaderOptions();
-        options.setProcessComments(true);
-        final List<String> comments = new ArrayList<>();
-        for (Event event : new Yaml(options).parse(new StringReader(text))) {
-            if (event instanceof CommentEvent comment
-                    && comment.getCommentType() != CommentType.BLANK_LINE) {
-                comments.add(comment.getValue());
-            }
-        }
-        return comments;
     }
 
     private PoreloContext context() {

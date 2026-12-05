@@ -1,0 +1,2 @@
+title: The repository-wide architecture rules run in `architecture-tests` and every test that reads a page in `docs-check`, so `-Pdocuments` runs only `docs-check`'s tests
+type: changed

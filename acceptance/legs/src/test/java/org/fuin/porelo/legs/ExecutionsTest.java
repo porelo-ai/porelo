@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
+import org.fuin.porelo.testing.PomExecutions;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -25,17 +25,14 @@ import org.junit.jupiter.api.Test;
 class ExecutionsTest {
 
     /** This tree's root, two levels up from the module. */
-    static final Path ROOT = Path.of("../..").toAbsolutePath().normalize();
-
-    static final Pattern EXECUTION =
-            Pattern.compile("<execution>\\s*<id>([^<]+)</id>(.*?)</execution>", Pattern.DOTALL);
+    private static final Path ROOT = Path.of("../..").toAbsolutePath().normalize();
 
     @Test
     void everyFixedCommandAnExecutionGivesTheMachineToolingIsOneItKnows() throws Exception {
         final List<String> unknown = new ArrayList<>();
-        for (final Path pom : poms()) {
+        for (final Path pom : PomExecutions.poms(ROOT)) {
             final Matcher execution =
-                    EXECUTION.matcher(Files.readString(pom, StandardCharsets.UTF_8));
+                    PomExecutions.EXECUTION.matcher(Files.readString(pom, StandardCharsets.UTF_8));
             while (execution.find()) {
                 final String body = execution.group(2);
                 if (!body.contains("<mainClass>org.fuin.porelo.machines.Main</mainClass>")) {
@@ -80,14 +77,5 @@ class ExecutionsTest {
             process.destroyForcibly();
         }
         return output.contains("unknown command '" + command + "'");
-    }
-
-    static List<Path> poms() throws IOException {
-        try (Stream<Path> files = Files.walk(ROOT)) {
-            return files.filter(path -> path.endsWith("pom.xml"))
-                    .filter(path -> !ROOT.relativize(path).toString().contains("target/"))
-                    .filter(path -> !ROOT.relativize(path).toString().contains("node_modules/"))
-                    .toList();
-        }
     }
 }

@@ -31,10 +31,9 @@ The command line and the daemon's logic are modules by area, `app-<area>`, submo
   start). `vault` and `organization` still declare it for the forge directory's clients alone (`HttpForgeDirectory`,
   `ForgeReadKey`) until the forge directory moves behind the API; `CompositionBoundaryTest` holds both lists, which only
   shrink.
-- **A test that finds the repository's root from its module goes up two levels from `apps/app`** -
-  `Path.of("").toAbsolutePath().getParent().getParent()`, or `Path.of("..", "..")`. Moved under `apps/`, a test that
-  went up one level searched `apps/` alone: `NullMarkedPackagesTest` and `RealAccountTest` still passed that way
-  (measured), and only `AgentIsolationTest` failed. `porelo-release check-readmes` holds every
+- **A test that reads more than one module lives in `architecture-tests`, and one that reads a page in `docs-check`**,
+  each one level below the root; a scan there finds the root with `RepositoryFiles.root()`, which refuses a folder
+  without `architecture-tests/pom.xml` below it, since a scan of the wrong folder finds nothing and passes. `porelo-release check-readmes` holds every
   module's `README.md`; the documentation site shows `doc/` only, so a README is read in the repository.
 - **Each area registers its daemon methods in its `<Area>Methods` and describes them in its own contract file** under
   `wire/src/main/resources/varlink/org.fuin.porelo.Tasks1/`; `InterfaceDescriptionTest` holds each to its part.
@@ -47,7 +46,7 @@ The command line and the daemon's logic are modules by area, `app-<area>`, submo
   organization, core; not hooks or test kits) no new class depends on `org.fuin.porelo.forge..`, uses `java.net.http`
   for a forge, or depends on a class that carries a forge call, and no new source file or resource holds
   `api.github.com`, `/api/v1/` or `graphql`; the existing ones are the frozen baseline of `ForgeLayeringTest`
-  (`daemon/src/test/resources/archunit-store`) and the list of `ForgeUrlScanTest`, both of which only shrink. The build
+  (`architecture-tests/src/test/resources/archunit-store`) and the list of `ForgeUrlScanTest`, both of which only shrink. The build
   tools, the planner, the ecosystem adapters and the frontend's `forge.dart` are the exceptions.
 - **`host push` and `host pull` belong to the `host` command group but live in the project area's module**, added where
   the command line is assembled, because they run Git against the central forge and the vault's area starts no Git

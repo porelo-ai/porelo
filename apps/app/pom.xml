@@ -22,13 +22,6 @@
     </properties>
 
     <dependencies>
-        <dependency>
-            <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-host</artifactId>
-            <version>${porelo.version}</version>
-            <scope>test</scope>
-        </dependency>
-
         <!-- compile -->
 
         <!-- The organization's adapter: the program is composed here, and the areas find it
@@ -96,14 +89,10 @@
             <artifactId>porelo-testing</artifactId>
             <scope>test</scope>
         </dependency>
-
-        <!-- Orders bom before this module, and into any '-am' run naming it, so PublishedBomTest
-             finds the pom bom's flatten writes. Its flattened pom carries no dependencies. -->
         <dependency>
             <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-bom</artifactId>
+            <artifactId>porelo-app-test-support</artifactId>
             <version>${porelo.version}</version>
-            <type>pom</type>
             <scope>test</scope>
         </dependency>
 
