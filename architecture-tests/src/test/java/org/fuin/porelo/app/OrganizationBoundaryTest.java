@@ -92,7 +92,7 @@ class OrganizationBoundaryTest {
     void the_import_holds_the_adapter_and_the_code_around_it() {
         final JavaClasses porelo = porelo();
         assertThat(porelo.contain(OF_THE_ADAPTER)).as("the adapter's state is imported").isTrue();
-        assertThat(porelo.contain("org.fuin.porelo.app.ForgeRepositoryMaker"))
+        assertThat(porelo.contain("org.fuin.porelo.app.organization.ForgeRepositoryMaker"))
                 .as("a command around the organization is imported")
                 .isTrue();
     }

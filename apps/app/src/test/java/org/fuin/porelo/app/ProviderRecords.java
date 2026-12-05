@@ -5,6 +5,8 @@ import java.io.UncheckedIOException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.fuin.porelo.agent.api.ProviderDefinition;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.model.ProviderCredentials;
 import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.vault.VaultFile;
 
@@ -13,7 +15,7 @@ import org.fuin.porelo.vault.VaultFile;
  * declared model provider becomes that provider's credential record, found by its kind, and
  * anything else stays a plain entry.
  */
-final class ProviderRecords {
+public final class ProviderRecords {
 
     private ProviderRecords() {
         throw new UnsupportedOperationException("Utility class");
@@ -26,7 +28,7 @@ final class ProviderRecords {
      * @param entries What the vault is to hold.
      * @param passphrase What opens the vault.
      */
-    static void write(
+    public static void write(
             final PoreloContext context,
             final Map<String, VaultEntry> entries,
             final char[] passphrase) {

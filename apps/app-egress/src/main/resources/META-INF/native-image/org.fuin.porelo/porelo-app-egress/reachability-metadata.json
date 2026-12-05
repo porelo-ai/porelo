@@ -1,7 +1,7 @@
 {
   "reflection": [
     {
-      "type": "org.fuin.porelo.app.ShieldCommand",
+      "type": "org.fuin.porelo.app.egress.ShieldCommand",
       "methods": [
         {
           "name": "<init>",
@@ -10,7 +10,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.ShieldDnsCommand",
+      "type": "org.fuin.porelo.app.egress.ShieldDnsCommand",
       "fields": [
         {
           "name": "allowed"
@@ -39,7 +39,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.ShieldEgressCommand",
+      "type": "org.fuin.porelo.app.egress.ShieldEgressCommand",
       "fields": [
         {
           "name": "addDomains"
@@ -83,7 +83,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.ShieldReadCommand",
+      "type": "org.fuin.porelo.app.egress.ShieldReadCommand",
       "fields": [
         {
           "name": "all"
@@ -109,7 +109,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.ShieldSetsCommand",
+      "type": "org.fuin.porelo.app.egress.ShieldSetsCommand",
       "fields": [
         {
           "name": "spec"
@@ -126,7 +126,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.ShieldSubscribeCommand",
+      "type": "org.fuin.porelo.app.egress.ShieldSubscribeCommand",
       "fields": [
         {
           "name": "count"
@@ -146,7 +146,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.ShieldWatchCommand",
+      "type": "org.fuin.porelo.app.egress.ShieldWatchCommand",
       "fields": [
         {
           "name": "allowAll"

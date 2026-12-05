@@ -8,9 +8,9 @@ import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
-import org.fuin.porelo.app.Conversations;
-import org.fuin.porelo.app.PoreloContext;
-import org.fuin.porelo.app.PoreloPaths;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.messaging.Conversations;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.project.ProjectReader;
 import org.fuin.porelo.testing.FakeCommandRunner;
@@ -90,29 +90,29 @@ class MessagingMethodsTest {
     void aPersonsRefusalOfAnUnsignedMessageReachesTheLiveStreamWithItsVerdict(
             @TempDir final Path mail) throws Exception {
         // The stream reads each line alone: the refusal's own line must carry what intake found.
-        final org.fuin.porelo.app.Mailbox mailbox =
-                new org.fuin.porelo.app.Mailbox(mail.resolve("porelo-p-t"));
+        final org.fuin.porelo.app.base.Mailbox mailbox =
+                new org.fuin.porelo.app.base.Mailbox(mail.resolve("porelo-p-t"));
         mailbox.create();
         Files.writeString(
                 mailbox.hold().resolve("m-1.json"),
                 "{\"messageId\":\"m-1\",\"role\":\"ROLE_AGENT\"}");
-        new org.fuin.porelo.app.MessageRecord(mailbox)
+        new org.fuin.porelo.app.messaging.MessageRecord(mailbox)
                 .append(
-                        org.fuin.porelo.app.MessageRecord.HELD,
+                        org.fuin.porelo.app.messaging.MessageRecord.HELD,
                         "m-1.json",
                         "",
                         "",
                         "it was not sent: no key of its own",
-                        org.fuin.porelo.app.MessageRecord.OUT,
-                        org.fuin.porelo.app.TrustMark.UNSIGNED);
+                        org.fuin.porelo.app.messaging.MessageRecord.OUT,
+                        org.fuin.porelo.app.model.TrustMark.UNSIGNED);
 
-        new org.fuin.porelo.app.MessageRelease().decide(mailbox, "m-1", true);
+        new org.fuin.porelo.app.messaging.MessageRelease().decide(mailbox, "m-1", true);
 
         final java.util.List<Map<String, Object>> lines =
-                new org.fuin.porelo.app.MessageRecord(mailbox).entries();
+                new org.fuin.porelo.app.messaging.MessageRecord(mailbox).entries();
         assertThat(MessagingMethods.talkEvent("porelo-p-t", lines.getLast()))
-                .containsEntry("event", org.fuin.porelo.app.MessageRecord.REFUSED)
-                .containsEntry("mark", org.fuin.porelo.app.TrustMark.UNSIGNED);
+                .containsEntry("event", org.fuin.porelo.app.messaging.MessageRecord.REFUSED)
+                .containsEntry("mark", org.fuin.porelo.app.model.TrustMark.UNSIGNED);
     }
 
     @Test
@@ -452,7 +452,7 @@ class MessagingMethodsTest {
         final PoreloContext context = context();
         final java.util.List<String> took = new java.util.ArrayList<>();
         final var projects =
-                new org.fuin.porelo.app.OrganizationProjects(
+                new org.fuin.porelo.app.model.OrganizationProjects(
                         context.paths().projects().organizationProjects(), hostFiles());
 
         assertThatThrownBy(
@@ -480,7 +480,7 @@ class MessagingMethodsTest {
                 context.paths().projects().projectRegistry().resolve("demo"), local + "\n");
         final java.util.List<String> took = new java.util.ArrayList<>();
         final var projects =
-                new org.fuin.porelo.app.OrganizationProjects(
+                new org.fuin.porelo.app.model.OrganizationProjects(
                         context.paths().projects().organizationProjects(), hostFiles());
 
         assertThatThrownBy(
@@ -499,7 +499,7 @@ class MessagingMethodsTest {
         final PoreloContext context = context();
         final java.util.List<String> took = new java.util.ArrayList<>();
         final var projects =
-                new org.fuin.porelo.app.OrganizationProjects(
+                new org.fuin.porelo.app.model.OrganizationProjects(
                         context.paths().projects().organizationProjects(),
                         Files.createDirectories(dir.resolve("no-host")));
 

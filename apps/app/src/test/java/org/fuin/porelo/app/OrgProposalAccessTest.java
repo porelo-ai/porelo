@@ -4,7 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
+import org.fuin.porelo.app.base.PoreloBinary;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.model.OrganizationAccess;
+import org.fuin.porelo.app.organization.OrgProposalAccess;
 import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.organization.ForgeAddress;
 import org.junit.jupiter.api.Test;
@@ -63,6 +70,80 @@ class OrgProposalAccessTest {
                     .as("a different forge receives no organization token")
                     .doesNotContainKey("FORGE_TOKEN");
         }
+    }
+
+    @Test
+    void theOrganizationTokenReachesNoForkOnAnotherForge() throws Exception {
+        assertNotLent(context(), "https://other.example.org/alice/organization.git");
+    }
+
+    @Test
+    void theOrganizationTokenReachesNoOtherRepositoryOfTheSameForge() throws Exception {
+        assertNotLent(context(), "https://forge.example.org/alice/other.git");
+    }
+
+    @Test
+    void aForkWithACredentialOfItsOwnIsLentItsOwn() throws Exception {
+        final PoreloContext machine =
+                registry(
+                        Map.of("FORGE_TOKEN", "lent-token", "OWN_TOKEN", "own-token"),
+                        TestCredentials.of(
+                                "FORGE_TOKEN",
+                                "token",
+                                "https://forge.example.org/acme/",
+                                null,
+                                "any",
+                                Credential.Source.ENVIRONMENT),
+                        TestCredentials.of(
+                                "OWN_TOKEN",
+                                "token",
+                                "https://forge.example.org/alice/",
+                                null,
+                                "any",
+                                Credential.Source.ENVIRONMENT));
+        assertNotLent(machine, "https://forge.example.org/alice/organization.git");
+    }
+
+    /** The organization's token reaches the target under no name and in no form. */
+    private void assertNotLent(final PoreloContext machine, final String target) throws Exception {
+        final String previous = System.getProperty(PoreloBinary.NAMED);
+        System.setProperty(PoreloBinary.NAMED, dir.resolve("porelo").toString());
+        final ForgeAddress origin =
+                ForgeAddress.of("https://forge.example.org/acme/organization.git");
+        try (var lease = OrgProposalAccess.lent(machine, origin).lend(target)) {
+            assertThat(lease.environment())
+                    .as("the organization's token in the environment for %s", target)
+                    .doesNotContainValue("lent-token");
+            assertThat(lease.lent())
+                    .as("the organization's token among what is lent for %s", target)
+                    .doesNotContain("lent-token");
+        } finally {
+            if (previous == null) System.clearProperty(PoreloBinary.NAMED);
+            else System.setProperty(PoreloBinary.NAMED, previous);
+        }
+    }
+
+    /** A machine whose registry holds the records given, their variables set as given. */
+    private PoreloContext registry(final Map<String, String> variables, final Credential... records)
+            throws Exception {
+        final PoreloContext machine =
+                new PoreloContext(
+                        new ProcessCommandRunner(),
+                        new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),
+                        args -> 0,
+                        variables::get);
+        final Path declarations = machine.paths().xdg().config().resolve("credentials.yml");
+        Files.createDirectories(declarations.getParent());
+        Files.writeString(
+                declarations,
+                org.fuin.porelo.wire.Json.write(
+                                Map.of(
+                                        "credentials",
+                                        java.util.Arrays.stream(records)
+                                                .map(Credential::asMap)
+                                                .toList()))
+                        + "\n");
+        return machine;
     }
 
     @Test

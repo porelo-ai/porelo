@@ -6,7 +6,7 @@ import static org.fuin.porelo.daemon.VarlinkParameters.text;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import org.fuin.porelo.app.PoreloContext;
+import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.runtime.ContainerName;
 import org.jspecify.annotations.Nullable;
 
@@ -37,7 +37,7 @@ final class LogFiles {
         // The same rule the listing uses, so a client is never offered a file this refuses.
         if (!ContainerName.isTask(task)
                 || log.isEmpty()
-                || !org.fuin.porelo.app.TaskInventory.isLog(log)
+                || !org.fuin.porelo.app.model.TaskInventory.isLog(log)
                 || log.contains("/")
                 || log.contains("..")) {
             return null;

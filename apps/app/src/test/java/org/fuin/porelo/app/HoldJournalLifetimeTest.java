@@ -4,6 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.task.TaskControl;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.gate.review.Body;
 import org.fuin.porelo.gate.review.Direction;

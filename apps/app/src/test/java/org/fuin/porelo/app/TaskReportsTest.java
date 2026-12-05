@@ -14,6 +14,8 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.base.TaskReports;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.wire.Json;
 import org.junit.jupiter.api.Test;

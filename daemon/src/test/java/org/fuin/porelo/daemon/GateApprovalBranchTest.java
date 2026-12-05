@@ -6,8 +6,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
-import org.fuin.porelo.app.PoreloContext;
-import org.fuin.porelo.app.PoreloPaths;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.varlink.VarlinkException;
@@ -40,7 +40,7 @@ class GateApprovalBranchTest {
                         dir.resolve("project.yml"));
         assertThat(result.outcome())
                 .as("existing tasks keep their original spelling")
-                .isEqualTo(org.fuin.porelo.app.StartCheck.Outcome.BAD_TASK_NAME);
+                .isEqualTo(org.fuin.porelo.app.task.StartCheck.Outcome.BAD_TASK_NAME);
         assertThat(result.detail()).as("a new task is the available remedy").contains("new task");
     }
 
@@ -55,7 +55,7 @@ class GateApprovalBranchTest {
                         dir.resolve("project.yml"));
         assertThat(result.outcome())
                 .as("the shared rule refuses the spelling")
-                .isEqualTo(org.fuin.porelo.app.StartCheck.Outcome.BAD_TASK_NAME);
+                .isEqualTo(org.fuin.porelo.app.task.StartCheck.Outcome.BAD_TASK_NAME);
         assertThat(result.detail())
                 .as("the answer identifies the field and remedy")
                 .contains("short", "lowercase");
@@ -128,7 +128,7 @@ class GateApprovalBranchTest {
                         context(""));
         assertThat(request.base())
                 .as("the daemon forwards the person's starting branch")
-                .isEqualTo(new org.fuin.porelo.app.TaskBase("develop", "FROM"));
+                .isEqualTo(new org.fuin.porelo.app.model.TaskBase("develop", "FROM"));
         assertThat(request.branch()).as("the forge branch remains separate").isEqualTo("porelo/t");
     }
 
@@ -148,7 +148,8 @@ class GateApprovalBranchTest {
                 .isEqualTo("api");
         assertThat(request.task())
                 .as("an unnamed task is named after the key, as CanStart names it")
-                .isEqualTo(org.fuin.porelo.app.TaskNames.fromRepository(context, "uc", "api"));
+                .isEqualTo(
+                        org.fuin.porelo.app.model.TaskNames.fromRepository(context, "uc", "api"));
     }
 
     @Test

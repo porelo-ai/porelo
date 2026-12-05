@@ -1,7 +1,7 @@
 {
   "reflection": [
     {
-      "type": "org.fuin.porelo.app.TalkAdmitCommand",
+      "type": "org.fuin.porelo.app.messaging.TalkAdmitCommand",
       "fields": [
         {
           "name": "into"
@@ -24,7 +24,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TalkCommand",
+      "type": "org.fuin.porelo.app.messaging.TalkCommand",
       "methods": [
         {
           "name": "<init>",
@@ -33,7 +33,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TalkDismissCommand",
+      "type": "org.fuin.porelo.app.messaging.TalkDismissCommand",
       "fields": [
         {
           "name": "machine"
@@ -53,7 +53,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TalkHeldCommand",
+      "type": "org.fuin.porelo.app.messaging.TalkHeldCommand",
       "fields": [
         {
           "name": "container"
@@ -70,7 +70,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TalkHoldCommand",
+      "type": "org.fuin.porelo.app.messaging.TalkHoldCommand",
       "fields": [
         {
           "name": "container"
@@ -99,7 +99,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TalkJoinCommand",
+      "type": "org.fuin.porelo.app.messaging.TalkJoinCommand",
       "fields": [
         {
           "name": "display"
@@ -128,7 +128,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TalkLogCommand",
+      "type": "org.fuin.porelo.app.messaging.TalkLogCommand",
       "fields": [
         {
           "name": "container"
@@ -148,7 +148,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TalkMachineCommand",
+      "type": "org.fuin.porelo.app.messaging.TalkMachineCommand",
       "fields": [
         {
           "name": "spec"
@@ -162,7 +162,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TalkMembersCommand",
+      "type": "org.fuin.porelo.app.messaging.TalkMembersCommand",
       "fields": [
         {
           "name": "projectName"
@@ -179,7 +179,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TalkPassCommand",
+      "type": "org.fuin.porelo.app.messaging.TalkPassCommand",
       "fields": [
         {
           "name": "container"
@@ -193,7 +193,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TalkPeersCommand",
+      "type": "org.fuin.porelo.app.messaging.TalkPeersCommand",
       "fields": [
         {
           "name": "projectName"
@@ -210,7 +210,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TalkReadCommand",
+      "type": "org.fuin.porelo.app.messaging.TalkReadCommand",
       "fields": [
         {
           "name": "container"
@@ -230,7 +230,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TalkReleaseCommand",
+      "type": "org.fuin.porelo.app.messaging.TalkReleaseCommand",
       "fields": [
         {
           "name": "container"
@@ -256,7 +256,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TalkRemoveCommand",
+      "type": "org.fuin.porelo.app.messaging.TalkRemoveCommand",
       "fields": [
         {
           "name": "person"
@@ -276,7 +276,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TalkSayCommand",
+      "type": "org.fuin.porelo.app.messaging.TalkSayCommand",
       "fields": [
         {
           "name": "container"
@@ -302,7 +302,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TalkTellCommand",
+      "type": "org.fuin.porelo.app.messaging.TalkTellCommand",
       "fields": [
         {
           "name": "container"
@@ -319,7 +319,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TalkVerifyCommand",
+      "type": "org.fuin.porelo.app.messaging.TalkVerifyCommand",
       "fields": [
         {
           "name": "container"

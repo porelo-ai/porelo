@@ -3,7 +3,7 @@ package org.fuin.porelo.daemon;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Map;
-import org.fuin.porelo.app.CredentialDeclarations;
+import org.fuin.porelo.app.model.CredentialDeclarations;
 import org.fuin.porelo.core.credential.Credential;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;

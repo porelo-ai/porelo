@@ -5,10 +5,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.model.OrganizationProjects;
 import org.fuin.porelo.wire.Directories;
 
 /** An organization's project as a start would have placed it, for a test with no forge. */
-final class PlacedFixture {
+public final class PlacedFixture {
 
     private PlacedFixture() {}
 
@@ -19,7 +21,7 @@ final class PlacedFixture {
      * @param key The key.
      * @return The row.
      */
-    static OrganizationProjects.Key key(final String login, final String key) {
+    public static OrganizationProjects.Key key(final String login, final String key) {
         return new OrganizationProjects.Key(
                 login, "member", key, LocalDate.of(2000, 1, 1), LocalDate.of(2999, 1, 1), null);
     }
@@ -32,7 +34,7 @@ final class PlacedFixture {
      * @param keys Its members' keys.
      * @throws IOException If it cannot be written.
      */
-    static void record(
+    public static void record(
             final PoreloContext context, final String name, final OrganizationProjects.Key... keys)
             throws IOException {
         OrganizationProjects.of(context)
@@ -58,7 +60,7 @@ final class PlacedFixture {
      * @return The file.
      * @throws IOException If it cannot be written.
      */
-    static Path place(
+    public static Path place(
             final PoreloContext context,
             final String name,
             final String file,

@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.model.DeliveredOrigins;
+import org.fuin.porelo.app.model.HandIns;
 import org.fuin.porelo.gate.GitGate;
 import org.junit.jupiter.api.Test;
 

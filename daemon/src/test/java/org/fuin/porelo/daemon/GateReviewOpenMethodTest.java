@@ -9,7 +9,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.ReviewOpen;
+import org.fuin.porelo.app.gate.ReviewOpen;
 import org.fuin.porelo.gate.review.Body;
 import org.fuin.porelo.gate.review.LineAnchor;
 import org.fuin.porelo.gate.review.Origin;

@@ -1,1 +1,1 @@
-Class <org.fuin.porelo.app.OrganizationAccess> depends on java.net.http..
+Class <org.fuin.porelo.app.model.OrganizationAccess> depends on java.net.http..

@@ -2,13 +2,18 @@ package org.fuin.porelo.app;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.base.TaskReservations;
 import org.fuin.porelo.wire.Sidecar;
 
 /** Ownership records written by a real start, without a container runtime. */
-final class TaskIdentityFixture {
+public final class TaskIdentityFixture {
     private TaskIdentityFixture() {}
 
-    static void record(PoreloPaths paths, String container, String project, String task, String id)
+    /** Public for the tests that use it, which live in another package. */
+    public static void record(
+            PoreloPaths paths, String container, String project, String task, String id)
             throws IOException {
         final Path state = paths.tasks().taskRecord(container);
         Sidecar.recordId(state, id);
@@ -33,7 +38,8 @@ final class TaskIdentityFixture {
      * The records of a task whose container was started: a start writes its recorded id and its
      * sidecar into the runtime directory too, which a stop saves over the durable copies.
      */
-    static void running(PoreloPaths paths, String container, String project, String task, String id)
+    public static void running(
+            PoreloPaths paths, String container, String project, String task, String id)
             throws IOException {
         record(paths, container, project, task, id);
         final Path durable = paths.tasks().taskRecord(container);
@@ -47,7 +53,7 @@ final class TaskIdentityFixture {
      * A name whose ownership cannot be verified: its reservation names the task and its id, and its
      * task-record folder survives while its identity record is gone, as a late wake leaves it.
      */
-    static void unverifiable(
+    public static void unverifiable(
             PoreloContext context, String container, String project, String task, String id)
             throws IOException {
         try (var claim = new TaskReservations(context).reserve(project, task, container, "first")) {

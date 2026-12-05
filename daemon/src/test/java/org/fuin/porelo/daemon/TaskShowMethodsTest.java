@@ -13,8 +13,8 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.PoreloContext;
-import org.fuin.porelo.app.PoreloPaths;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.runtime.Podman;
 import org.fuin.porelo.testing.FakeCommandRunner;
@@ -109,7 +109,7 @@ class TaskShowMethodsTest {
                         "/porelo",
                         context.paths().tasks().containerState(task).toString())
                 .writeTo(state.resolve("sidecar.json"));
-        new org.fuin.porelo.app.RunPlace(
+        new org.fuin.porelo.app.model.RunPlace(
                         new org.fuin.porelo.gate.review.TaskParts(
                                 org.fuin.porelo.gate.review.TaskParts.Workspace.OWN,
                                 List.of(),

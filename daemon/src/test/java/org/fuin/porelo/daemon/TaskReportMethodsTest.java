@@ -12,9 +12,9 @@ import java.util.Map;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
-import org.fuin.porelo.app.PoreloContext;
-import org.fuin.porelo.app.PoreloPaths;
-import org.fuin.porelo.app.TaskInventory;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.Sidecar;
@@ -75,7 +75,7 @@ class TaskReportMethodsTest {
                         context.paths().tasks().containerState(task).toString())
                 .writeTo(state.resolve("sidecar.json"));
         // As a start naming done and report records it: its own work, its endpoint carrying both.
-        new org.fuin.porelo.app.RunPlace(
+        new org.fuin.porelo.app.model.RunPlace(
                         new org.fuin.porelo.gate.review.TaskParts(
                                 org.fuin.porelo.gate.review.TaskParts.Workspace.OWN,
                                 List.of(),
@@ -329,7 +329,10 @@ class TaskReportMethodsTest {
         project("limits:\n  reports: 2\n", "Report");
         asTheTask(context, TASK, client -> client.call(REPORT, report(TASK, "done", "Shipped.")));
         runner.failing("inspect", 125, "Error: no such container");
-        assertThat(new org.fuin.porelo.app.TaskControl(context).remove(TASK, false, true).removed())
+        assertThat(
+                        new org.fuin.porelo.app.task.TaskControl(context)
+                                .remove(TASK, false, true)
+                                .removed())
                 .as("the removal went through")
                 .isTrue();
         asThePerson(

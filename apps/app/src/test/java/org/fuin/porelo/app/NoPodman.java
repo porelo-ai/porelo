@@ -19,7 +19,7 @@ import org.junit.jupiter.api.extension.ExtensionContext;
  * a container that does not exist, and failed to start anything in a Porelo task, which has no
  * podman. The stand-in answers as {@link NoTasks} does: a listing empty, anything else 125.
  */
-final class NoPodman implements BeforeAllCallback, AfterAllCallback {
+public final class NoPodman implements BeforeAllCallback, AfterAllCallback {
 
     private @Nullable Path directory;
 

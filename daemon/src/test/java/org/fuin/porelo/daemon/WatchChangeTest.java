@@ -9,12 +9,12 @@ import java.nio.file.attribute.FileTime;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.HandIns;
-import org.fuin.porelo.app.Mailbox;
-import org.fuin.porelo.app.PoreloContext;
-import org.fuin.porelo.app.PoreloPaths;
-import org.fuin.porelo.app.TaskBuilds;
-import org.fuin.porelo.app.TaskInventory;
+import org.fuin.porelo.app.base.Mailbox;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.model.HandIns;
+import org.fuin.porelo.app.model.TaskBuilds;
+import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.junit.jupiter.api.Test;
@@ -194,7 +194,7 @@ class WatchChangeTest {
         final var inventory = new TaskInventory(context);
         final var task = inventory.tasks().getFirst();
         assertThat(inventory.row(task)).as("no record").doesNotContainKey("recordUpdatedAt");
-        final var records = new org.fuin.porelo.app.TaskWorkRecords(context);
+        final var records = new org.fuin.porelo.app.task.TaskWorkRecords(context);
         records.started("porelo-uc-shell-2", "uc", null, null, null, null, "agent");
         final var before = inventory.row(task);
         assertThat(before.get("recordUpdatedAt"))
@@ -216,8 +216,8 @@ class WatchChangeTest {
                 .doesNotContainKey("recordUpdatedAt");
     }
 
-    private static Map<String, Object> stored(final org.fuin.porelo.app.TaskWorkRecords records)
-            throws IOException {
+    private static Map<String, Object> stored(
+            final org.fuin.porelo.app.task.TaskWorkRecords records) throws IOException {
         return records.since("uc", Instant.EPOCH).getFirst();
     }
 }

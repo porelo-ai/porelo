@@ -10,9 +10,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import org.fuin.porelo.app.Mailbox;
-import org.fuin.porelo.app.PoreloContext;
-import org.fuin.porelo.app.PoreloPaths;
+import org.fuin.porelo.app.base.Mailbox;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
@@ -306,12 +306,12 @@ class GateRejectThreadsTest {
 
         Push push() {
             return java.util.Objects.requireNonNull(
-                    org.fuin.porelo.app.PersonNote.Rejected.waitingIn(
+                    org.fuin.porelo.app.messaging.PersonNote.Rejected.waitingIn(
                                     context,
                                     project,
                                     java.util.Objects.requireNonNull(
                                             project.repository("backend"), "backend"),
-                                    org.fuin.porelo.app.GateSupport.gate(
+                                    org.fuin.porelo.app.model.GateSupport.gate(
                                             context,
                                             project,
                                             java.util.Objects.requireNonNull(
@@ -344,9 +344,9 @@ class GateRejectThreadsTest {
         Files.createDirectories(dir.resolve("data/porelo/projects"));
         Files.writeString(dir.resolve("data/porelo/projects/uc"), file + "\n");
         final PoreloContext context = context();
-        final Project project = org.fuin.porelo.app.GateSupport.project(file);
+        final Project project = org.fuin.porelo.app.model.GateSupport.project(file);
         final Path mirror =
-                org.fuin.porelo.app.GateSupport.gate(
+                org.fuin.porelo.app.model.GateSupport.gate(
                                 context,
                                 project,
                                 java.util.Objects.requireNonNull(

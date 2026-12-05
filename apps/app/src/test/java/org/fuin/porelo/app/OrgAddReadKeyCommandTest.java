@@ -11,6 +11,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Base64;
 import java.util.Map;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.base.StandardInput;
+import org.fuin.porelo.app.organization.OrgReadKeySeams;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
@@ -88,8 +92,8 @@ class OrgAddReadKeyCommandTest {
         final CommandLine line = PoreloCli.commandLine(context);
         final CommandLine command =
                 line.getSubcommands().get("org").getSubcommands().get("add-read-key");
-        ((OrgAddReadKeyCommand) command.getCommand()).forge =
-                (machine, address, token) -> keys.askedWith(token);
+        OrgReadKeySeams.answering(
+                command.getCommand(), (machine, address, token) -> keys.askedWith(token));
         line.setOut(new PrintWriter(out));
         line.setErr(new PrintWriter(err));
         return line.execute(

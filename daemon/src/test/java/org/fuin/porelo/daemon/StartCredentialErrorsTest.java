@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.util.Map;
-import org.fuin.porelo.app.TaskLaunch;
+import org.fuin.porelo.app.task.TaskLaunch;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.junit.jupiter.api.Test;
 

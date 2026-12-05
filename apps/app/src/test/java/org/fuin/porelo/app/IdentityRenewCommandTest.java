@@ -6,6 +6,9 @@ import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.Map;
+import org.fuin.porelo.app.base.AccountConfig;
+import org.fuin.porelo.app.vault.IdentityRun;
+import org.fuin.porelo.app.vault.IdentityStore;
 import org.fuin.porelo.vault.PersonCard;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -82,11 +85,11 @@ class IdentityRenewCommandTest {
     @Test
     void aRenewalAndTheDueDayFollowTheAccountsSettings() throws Exception {
         filed();
-        registry.account =
+        registry.account(
                 AccountConfig.read(
                         new java.io.StringReader(
                                 "identity:\n  card_days: 90\n  renew_notice_days: 120\n"),
-                        "t");
+                        "t"));
 
         assertThat(renew("r1")).as(registry.err::toString).isZero();
 
@@ -99,7 +102,7 @@ class IdentityRenewCommandTest {
         assertThat(((Number) shown.get("days_left")).intValue()).isEqualTo(90);
         assertThat(shown.get("renew_due")).as("90 days left, due 120 days before").isEqualTo(true);
 
-        registry.account = AccountConfig.DEFAULT;
+        registry.account(AccountConfig.DEFAULT);
         assertThat(IdentityRun.identity(organization, "show", "--json")).isZero();
         assertThat(registry.answer().get("renew_due"))
                 .as("without the setting, due 7 days before")

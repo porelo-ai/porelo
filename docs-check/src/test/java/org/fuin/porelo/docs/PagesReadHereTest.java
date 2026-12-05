@@ -51,33 +51,39 @@ class PagesReadHereTest {
     /** The test sources outside this module that may name a page, each with why. */
     private static final Map<String, Allowed> MAY =
             Map.ofEntries(
-                    fixture(3, "apps/app/src/test/java/org/fuin/porelo/app/StartCheckTest.java"),
+                    fixture(
+                            3,
+                            "apps/app/src/test/java/org/fuin/porelo/app/task/StartCheckTest.java"),
                     fixture(
                             2,
                             "apps/app/src/test/java/org/fuin/porelo/app/GateReviewCommandTest.java"),
                     Map.entry(
-                            "apps/app/src/test/java/org/fuin/porelo/app/BuildStatusCommandTest.java",
+                            "apps/app/src/test/java/org/fuin/porelo/app/model/BuildStatusCommandTest.java",
                             new Allowed(
                                     1,
                                     "a page Porelo's own refusal names, read from the command's"
                                             + " output")),
-                    fixture(6, "apps/app/src/test/java/org/fuin/porelo/app/UnhandedWorkTest.java"),
+                    fixture(
+                            6,
+                            "apps/app/src/test/java/org/fuin/porelo/app/model/UnhandedWorkTest.java"),
                     fixture(
                             14,
-                            "apps/app/src/test/java/org/fuin/porelo/app/TaskWorkspaceTest.java"),
+                            "apps/app/src/test/java/org/fuin/porelo/app/task/TaskWorkspaceTest.java"),
                     fixture(
                             10,
-                            "apps/app/src/test/java/org/fuin/porelo/app/TaskRunCommandTest.java"),
+                            "apps/app/src/test/java/org/fuin/porelo/app/task/TaskRunCommandTest.java"),
                     fixture(2, "apps/app/src/test/java/org/fuin/porelo/app/LooseFilesTest.java"),
                     fixture(
                             2,
-                            "apps/app/src/test/java/org/fuin/porelo/app/GateRejectCommandTest.java"),
+                            "apps/app/src/test/java/org/fuin/porelo/app/model/GateRejectCommandTest.java"),
                     fixture(26, "apps/app/src/test/java/org/fuin/porelo/app/TaskGivenTest.java"),
                     fixture(1, "apps/app/src/test/java/org/fuin/porelo/app/TaskRefreshTest.java"),
-                    fixture(1, "apps/app/src/test/java/org/fuin/porelo/app/TaskGuideTest.java"),
+                    fixture(
+                            1,
+                            "apps/app/src/test/java/org/fuin/porelo/app/task/TaskGuideTest.java"),
                     fixture(
                             2,
-                            "apps/app/src/test/java/org/fuin/porelo/app/CheckoutApprovalTest.java"),
+                            "apps/app/src/test/java/org/fuin/porelo/app/gate/CheckoutApprovalTest.java"),
                     fixture(
                             3,
                             "daemon/src/test/java/org/fuin/porelo/daemon/McpTaskSocketsTest.java"),
@@ -195,7 +201,7 @@ class PagesReadHereTest {
                 .isNotEmpty()
                 .contains(
                         root.resolve(
-                                "apps/app/src/test/java/org/fuin/porelo/app/BuildStatusCommandTest.java"))
+                                "apps/app/src/test/java/org/fuin/porelo/app/model/BuildStatusCommandTest.java"))
                 .noneMatch(path -> root.relativize(path).startsWith("docs-check"));
     }
 

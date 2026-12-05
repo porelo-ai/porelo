@@ -16,11 +16,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
-import org.fuin.porelo.app.EgressControl;
-import org.fuin.porelo.app.PoreloContext;
-import org.fuin.porelo.app.RunningEgress;
-import org.fuin.porelo.app.TaskControl;
-import org.fuin.porelo.app.TaskInventory;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.egress.EgressControl;
+import org.fuin.porelo.app.egress.RunningEgress;
+import org.fuin.porelo.app.model.TaskInventory;
+import org.fuin.porelo.app.task.TaskControl;
 import org.fuin.porelo.clearance.ClearanceService;
 import org.fuin.porelo.wire.varlink.VarlinkClient;
 import org.fuin.porelo.wire.varlink.VarlinkException;
@@ -47,7 +47,7 @@ final class EgressMethods {
      * @param row The row.
      * @return Its fields.
      */
-    private static Map<String, Object> row(org.fuin.porelo.app.Reach.Row row) {
+    private static Map<String, Object> row(org.fuin.porelo.app.egress.Reach.Row row) {
         final Map<String, Object> fields = new LinkedHashMap<>();
         fields.put("part", row.part().name());
         fields.put("subject", row.subject());
@@ -282,10 +282,11 @@ final class EgressMethods {
             throws java.io.IOException {
 
         final String task = text(parameters, "task");
-        final org.fuin.porelo.app.Reach reach = new org.fuin.porelo.app.Reach(context);
+        final org.fuin.porelo.app.egress.Reach reach =
+                new org.fuin.porelo.app.egress.Reach(context);
         // A task that is not there is refused: answering the machine's rows for it
         // would claim it holds nothing beyond them.
-        final List<org.fuin.porelo.app.Reach.Row> rows =
+        final List<org.fuin.porelo.app.egress.Reach.Row> rows =
                 task.isEmpty()
                         ? reach.machine()
                         : reach.of(task)
@@ -305,8 +306,8 @@ final class EgressMethods {
             throws java.io.IOException {
 
         final java.io.StringWriter said = new java.io.StringWriter();
-        final org.fuin.porelo.app.RunningClearance.Result result =
-                org.fuin.porelo.app.RunningClearance.set(
+        final org.fuin.porelo.app.task.RunningClearance.Result result =
+                org.fuin.porelo.app.task.RunningClearance.set(
                         context,
                         text(parameters, "task"),
                         text(parameters, "mode"),

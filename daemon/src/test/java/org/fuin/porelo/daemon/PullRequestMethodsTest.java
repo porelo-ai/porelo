@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.HostPullRequestReader;
+import org.fuin.porelo.app.model.HostPullRequestReader;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.junit.jupiter.api.Test;
 
@@ -206,16 +206,16 @@ class PullRequestMethodsTest {
                                 },
                         dir);
         final var context =
-                new org.fuin.porelo.app.PoreloContext(
+                new org.fuin.porelo.app.base.PoreloContext(
                         new org.fuin.porelo.testing.FakeCommandRunner(),
-                        new org.fuin.porelo.app.PoreloPaths(xdg, dir.resolve("bin")),
+                        new org.fuin.porelo.app.base.PoreloPaths(xdg, dir.resolve("bin")),
                         args -> 0);
         final var record =
                 context.paths().hostDirectory().resolve("organization/projects/demo.json");
         java.nio.file.Files.createDirectories(record.getParent());
         java.nio.file.Files.writeString(record, "{not JSON");
         final GateMethods.ProjectQuestion take =
-                () -> org.fuin.porelo.app.ProjectTaking.takeToAsk(context, "demo");
+                () -> org.fuin.porelo.app.task.ProjectTaking.takeToAsk(context, "demo");
         final java.util.function.Supplier<HostPullRequestReader.Round> read =
                 () -> {
                     throw new AssertionError("a refused take must never read");
@@ -310,7 +310,7 @@ class PullRequestMethodsTest {
                                     .isEqualTo(
                                             Map.of(
                                                     "need",
-                                                    org.fuin.porelo.app.NeedMaps.asMap(need),
+                                                    org.fuin.porelo.app.model.NeedMaps.asMap(need),
                                                     "credential",
                                                     "host-forge-example-person",
                                                     "storeCommand",

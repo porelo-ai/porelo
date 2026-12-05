@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import org.fuin.porelo.app.base.Probe;
 import org.fuin.porelo.gate.review.Body;
 import org.fuin.porelo.gate.review.Direction;
 import org.fuin.porelo.gate.review.HoldJournal;

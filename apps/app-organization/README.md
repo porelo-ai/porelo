@@ -1,6 +1,6 @@
 # app-organization
 
-The command line's area for the organization of the new structure, in the package `org.fuin.porelo.app` like every area:
+The command line's area for the organization of the new structure, in its own package `org.fuin.porelo.app.organization`:
 `porelo org` and a project's new verbs. It is a layer of the `porelo` executable, which [app](../app/README.md) assembles; it is
 not a program of its own.
 

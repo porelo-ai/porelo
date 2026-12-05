@@ -30,8 +30,8 @@ class GatePushToCentralTest {
                         () ->
                                 GateMethods.pushToCentral(
                                         (progress, open) -> {
-                                            throw new org.fuin.porelo.app.HostGatherRefusal(
-                                                    org.fuin.porelo.app.HostGatherRefusal.Kind
+                                            throw new org.fuin.porelo.app.vault.HostGatherRefusal(
+                                                    org.fuin.porelo.app.vault.HostGatherRefusal.Kind
                                                             .CENTRAL_TOKEN_REFUSED,
                                                     1,
                                                     "fatal: could not read Username secret-fixture",
@@ -70,13 +70,14 @@ class GatePushToCentralTest {
         // A refusal that names no Need would reach the window as "", which it cannot read.
         for (final var kind :
                 List.of(
-                        org.fuin.porelo.app.HostGatherRefusal.Kind.CENTRAL_TOKEN_REFUSED,
-                        org.fuin.porelo.app.HostGatherRefusal.Kind.MISSING_CENTRAL_TOKEN)) {
+                        org.fuin.porelo.app.vault.HostGatherRefusal.Kind.CENTRAL_TOKEN_REFUSED,
+                        org.fuin.porelo.app.vault.HostGatherRefusal.Kind.MISSING_CENTRAL_TOKEN)) {
             org.assertj.core.api.Assertions.assertThatThrownBy(
                             () ->
                                     GateMethods.pushToCentral(
                                             (progress, open) -> {
-                                                throw new org.fuin.porelo.app.HostGatherRefusal(
+                                                throw new org.fuin.porelo.app.vault
+                                                        .HostGatherRefusal(
                                                         kind,
                                                         69,
                                                         "refused",
@@ -96,8 +97,8 @@ class GatePushToCentralTest {
                         () ->
                                 GateMethods.pushToCentral(
                                         (progress, open) -> {
-                                            throw new org.fuin.porelo.app.HostGatherRefusal(
-                                                    org.fuin.porelo.app.HostGatherRefusal.Kind
+                                            throw new org.fuin.porelo.app.vault.HostGatherRefusal(
+                                                    org.fuin.porelo.app.vault.HostGatherRefusal.Kind
                                                             .MISSING_CENTRAL_TOKEN,
                                                     69,
                                                     "missing",
@@ -126,8 +127,8 @@ class GatePushToCentralTest {
                         () ->
                                 GateMethods.pushToCentral(
                                         (progress, open) -> {
-                                            throw new org.fuin.porelo.app.HostGatherRefusal(
-                                                    org.fuin.porelo.app.HostGatherRefusal.Kind
+                                            throw new org.fuin.porelo.app.vault.HostGatherRefusal(
+                                                    org.fuin.porelo.app.vault.HostGatherRefusal.Kind
                                                             .HOST_TOKEN,
                                                     69,
                                                     "issuer refused",
@@ -177,7 +178,7 @@ class GatePushToCentralTest {
         GateMethods.pushToCentral(
                 (progress, open) -> {
                     progress.stage("first", "pushing");
-                    return new org.fuin.porelo.app.HostGatherPush.Result(
+                    return new org.fuin.porelo.app.project.HostGatherPush.Result(
                             List.of("first"), List.of("second"));
                 },
                 replies);
@@ -197,7 +198,7 @@ class GatePushToCentralTest {
         GateMethods.pushToCentral(
                 (progress, open) -> {
                     progress.stage("first", "pushing");
-                    return new org.fuin.porelo.app.HostGatherPush.Result(
+                    return new org.fuin.porelo.app.project.HostGatherPush.Result(
                             List.of("first"), List.of());
                 },
                 replies);
@@ -216,7 +217,7 @@ class GatePushToCentralTest {
                 (progress, open) -> {
                     assertThat(open.getAsBoolean()).isTrue();
                     assertThat(open.getAsBoolean()).isTrue();
-                    return new org.fuin.porelo.app.HostGatherPush.Result(
+                    return new org.fuin.porelo.app.project.HostGatherPush.Result(
                             List.of("first"), List.of());
                 },
                 replies);

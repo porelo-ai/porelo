@@ -2,6 +2,7 @@ package org.fuin.porelo.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import org.fuin.porelo.app.base.InstallablePackages;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.junit.jupiter.api.Test;
 

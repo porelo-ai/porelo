@@ -6,6 +6,8 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.Map;
+import org.fuin.porelo.app.model.HostForgeSettings;
+import org.fuin.porelo.app.model.NeedCredentials;
 import org.fuin.porelo.wire.RootOwnedFile;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

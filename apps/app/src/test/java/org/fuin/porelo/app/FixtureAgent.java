@@ -12,7 +12,7 @@ import org.fuin.porelo.agent.api.AgentDefinitionReader;
  * The repository's agent fixture, found from its definition under {@code agents/} rather than named
  * in code, so a test can start a real agent without writing an agent's name as a literal.
  */
-final class FixtureAgent {
+public final class FixtureAgent {
 
     private static final Path AGENTS = Path.of("..", "..", "agents");
 
@@ -37,7 +37,7 @@ final class FixtureAgent {
     }
 
     /** The fixture's name as its definition declares it. */
-    static String name() {
+    public static String name() {
         final Path file = definition();
         try (var reader = Files.newBufferedReader(file)) {
             return AgentDefinitionReader.read(reader, file.toString()).name();

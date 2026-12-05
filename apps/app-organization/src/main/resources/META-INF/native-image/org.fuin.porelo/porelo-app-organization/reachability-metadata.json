@@ -1,7 +1,7 @@
 {
   "reflection": [
     {
-      "type": "org.fuin.porelo.app.EcosystemsCommand",
+      "type": "org.fuin.porelo.app.organization.EcosystemsCommand",
       "methods": [
         {
           "name": "<init>",
@@ -10,7 +10,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.HostGiveUpCommand",
+      "type": "org.fuin.porelo.app.organization.HostGiveUpCommand",
       "fields": [
         {
           "name": "host"
@@ -30,7 +30,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgAddReadKeyCommand",
+      "type": "org.fuin.porelo.app.organization.OrgAddReadKeyCommand",
       "methods": [
         {
           "name": "<init>",
@@ -39,7 +39,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgAdminCommand",
+      "type": "org.fuin.porelo.app.organization.OrgAdminCommand",
       "methods": [
         {
           "name": "<init>",
@@ -48,7 +48,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgAdminCommand$Add",
+      "type": "org.fuin.porelo.app.organization.OrgAdminCommand$Add",
       "fields": [
         {
           "name": "login"
@@ -62,7 +62,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgAdminCommand$Remove",
+      "type": "org.fuin.porelo.app.organization.OrgAdminCommand$Remove",
       "fields": [
         {
           "name": "login"
@@ -76,7 +76,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgCardCommand",
+      "type": "org.fuin.porelo.app.organization.OrgCardCommand",
       "fields": [
         {
           "name": "name"
@@ -90,7 +90,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgCommand",
+      "type": "org.fuin.porelo.app.organization.OrgCommand",
       "fields": [
         {
           "name": "refresh"
@@ -104,7 +104,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgCreateCommand",
+      "type": "org.fuin.porelo.app.organization.OrgCreateCommand",
       "fields": [
         {
           "name": "address"
@@ -127,7 +127,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgFetchCommand",
+      "type": "org.fuin.porelo.app.organization.OrgFetchCommand",
       "fields": [
         {
           "name": "host"
@@ -156,7 +156,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgHostCardCommand",
+      "type": "org.fuin.porelo.app.organization.OrgHostCardCommand",
       "fields": [
         {
           "name": "name"
@@ -170,7 +170,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgHostCommand",
+      "type": "org.fuin.porelo.app.organization.OrgHostCommand",
       "methods": [
         {
           "name": "<init>",
@@ -179,7 +179,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgHostCommand$Add",
+      "type": "org.fuin.porelo.app.organization.OrgHostCommand$Add",
       "fields": [
         {
           "name": "admin"
@@ -196,7 +196,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgHostCommand$Admin",
+      "type": "org.fuin.porelo.app.organization.OrgHostCommand$Admin",
       "methods": [
         {
           "name": "<init>",
@@ -205,7 +205,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgHostCommand$Admin$Add",
+      "type": "org.fuin.porelo.app.organization.OrgHostCommand$Admin$Add",
       "fields": [
         {
           "name": "host"
@@ -222,7 +222,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgHostCommand$Admin$Remove",
+      "type": "org.fuin.porelo.app.organization.OrgHostCommand$Admin$Remove",
       "fields": [
         {
           "name": "host"
@@ -239,7 +239,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgHostCommand$Carry",
+      "type": "org.fuin.porelo.app.organization.OrgHostCommand$Carry",
       "fields": [
         {
           "name": "host"
@@ -259,7 +259,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgHostCommand$Change",
+      "type": "org.fuin.porelo.app.organization.OrgHostCommand$Change",
       "fields": [
         {
           "name": "address"
@@ -291,7 +291,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgHostCommand$Remove",
+      "type": "org.fuin.porelo.app.organization.OrgHostCommand$Remove",
       "fields": [
         {
           "name": "host"
@@ -305,7 +305,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgHostCommand$Uncarry",
+      "type": "org.fuin.porelo.app.organization.OrgHostCommand$Uncarry",
       "fields": [
         {
           "name": "host"
@@ -325,7 +325,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgHostRefreshCommand",
+      "type": "org.fuin.porelo.app.organization.OrgHostRefreshCommand",
       "fields": [
         {
           "name": "host"
@@ -345,7 +345,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgJoinCommand",
+      "type": "org.fuin.porelo.app.organization.OrgJoinCommand",
       "fields": [
         {
           "name": "withdraw"
@@ -359,7 +359,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgLeaveCommand",
+      "type": "org.fuin.porelo.app.organization.OrgLeaveCommand",
       "methods": [
         {
           "name": "<init>",
@@ -368,7 +368,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgOwnerCommand",
+      "type": "org.fuin.porelo.app.organization.OrgOwnerCommand",
       "methods": [
         {
           "name": "<init>",
@@ -377,7 +377,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgOwnerCommand$Add",
+      "type": "org.fuin.porelo.app.organization.OrgOwnerCommand$Add",
       "fields": [
         {
           "name": "login"
@@ -391,7 +391,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgOwnerCommand$Remove",
+      "type": "org.fuin.porelo.app.organization.OrgOwnerCommand$Remove",
       "fields": [
         {
           "name": "login"
@@ -405,7 +405,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgPersonCommand",
+      "type": "org.fuin.porelo.app.organization.OrgPersonCommand",
       "methods": [
         {
           "name": "<init>",
@@ -414,7 +414,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgPersonCommand$Accept",
+      "type": "org.fuin.porelo.app.organization.OrgPersonCommand$Accept",
       "methods": [
         {
           "name": "<init>",
@@ -423,7 +423,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgPersonCommand$Decision",
+      "type": "org.fuin.porelo.app.organization.OrgPersonCommand$Decision",
       "fields": [
         {
           "name": "login"
@@ -431,7 +431,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgPersonCommand$Decline",
+      "type": "org.fuin.porelo.app.organization.OrgPersonCommand$Decline",
       "methods": [
         {
           "name": "<init>",
@@ -440,7 +440,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgPersonCommand$Proposals",
+      "type": "org.fuin.porelo.app.organization.OrgPersonCommand$Proposals",
       "methods": [
         {
           "name": "<init>",
@@ -449,7 +449,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgPersonCommand$Replace",
+      "type": "org.fuin.porelo.app.organization.OrgPersonCommand$Replace",
       "fields": [
         {
           "name": "card"
@@ -466,7 +466,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgPersonCommand$Revoke",
+      "type": "org.fuin.porelo.app.organization.OrgPersonCommand$Revoke",
       "fields": [
         {
           "name": "login"
@@ -480,7 +480,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgProjectCommand",
+      "type": "org.fuin.porelo.app.organization.OrgProjectCommand",
       "methods": [
         {
           "name": "<init>",
@@ -489,7 +489,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgProjectCommand$Add",
+      "type": "org.fuin.porelo.app.organization.OrgProjectCommand$Add",
       "fields": [
         {
           "name": "admin"
@@ -512,7 +512,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgProjectCommand$Admin",
+      "type": "org.fuin.porelo.app.organization.OrgProjectCommand$Admin",
       "fields": [
         {
           "name": "login"
@@ -529,7 +529,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgProjectCommand$Remove",
+      "type": "org.fuin.porelo.app.organization.OrgProjectCommand$Remove",
       "fields": [
         {
           "name": "project"
@@ -543,10 +543,10 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgProposing"
+      "type": "org.fuin.porelo.app.organization.OrgProposing"
     },
     {
-      "type": "org.fuin.porelo.app.OrgReadKeyCommand",
+      "type": "org.fuin.porelo.app.organization.OrgReadKeyCommand",
       "fields": [
         {
           "name": "key"
@@ -557,7 +557,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgReading",
+      "type": "org.fuin.porelo.app.organization.OrgReading",
       "fields": [
         {
           "name": "json"
@@ -568,7 +568,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgRefreshCommand",
+      "type": "org.fuin.porelo.app.organization.OrgRefreshCommand",
       "fields": [
         {
           "name": "after"
@@ -585,7 +585,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgRemoveReadKeyCommand",
+      "type": "org.fuin.porelo.app.organization.OrgRemoveReadKeyCommand",
       "methods": [
         {
           "name": "<init>",
@@ -594,7 +594,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgSetup",
+      "type": "org.fuin.porelo.app.organization.OrgSetup",
       "fields": [
         {
           "name": "address"
@@ -614,7 +614,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgSignersCommand",
+      "type": "org.fuin.porelo.app.organization.OrgSignersCommand",
       "fields": [
         {
           "name": "project"
@@ -631,7 +631,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.OrgWriting",
+      "type": "org.fuin.porelo.app.organization.OrgWriting",
       "fields": [
         {
           "name": "base"
@@ -642,7 +642,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.ProjectAddressCommand",
+      "type": "org.fuin.porelo.app.organization.ProjectAddressCommand",
       "fields": [
         {
           "name": "address"
@@ -659,7 +659,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.ProjectCreateRepositoryCommand",
+      "type": "org.fuin.porelo.app.organization.ProjectCreateRepositoryCommand",
       "fields": [
         {
           "name": "project"
@@ -676,7 +676,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.ProjectInitCommand",
+      "type": "org.fuin.porelo.app.organization.ProjectInitCommand",
       "fields": [
         {
           "name": "central"
@@ -708,7 +708,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.ProjectListCommand",
+      "type": "org.fuin.porelo.app.organization.ProjectListCommand",
       "methods": [
         {
           "name": "<init>",
@@ -717,7 +717,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.ProjectMemberCommand",
+      "type": "org.fuin.porelo.app.organization.ProjectMemberCommand",
       "methods": [
         {
           "name": "<init>",
@@ -726,7 +726,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.ProjectMemberCommand$Add",
+      "type": "org.fuin.porelo.app.organization.ProjectMemberCommand$Add",
       "fields": [
         {
           "name": "login"
@@ -746,7 +746,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.ProjectMemberCommand$Lock",
+      "type": "org.fuin.porelo.app.organization.ProjectMemberCommand$Lock",
       "fields": [
         {
           "name": "login"
@@ -763,7 +763,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.ProjectMemberCommand$Remove",
+      "type": "org.fuin.porelo.app.organization.ProjectMemberCommand$Remove",
       "fields": [
         {
           "name": "login"
@@ -780,7 +780,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.ProjectMemberCommand$Role",
+      "type": "org.fuin.porelo.app.organization.ProjectMemberCommand$Role",
       "fields": [
         {
           "name": "login"
@@ -800,7 +800,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.ProjectMemberCommand$Unlock",
+      "type": "org.fuin.porelo.app.organization.ProjectMemberCommand$Unlock",
       "fields": [
         {
           "name": "login"
@@ -817,7 +817,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.ProjectOpenCommand",
+      "type": "org.fuin.porelo.app.organization.ProjectOpenCommand",
       "methods": [
         {
           "name": "<init>",
@@ -826,7 +826,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.ProjectRepositoryCommand",
+      "type": "org.fuin.porelo.app.organization.ProjectRepositoryCommand",
       "methods": [
         {
           "name": "<init>",
@@ -835,7 +835,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.ProjectRepositoryCommand$Add",
+      "type": "org.fuin.porelo.app.organization.ProjectRepositoryCommand$Add",
       "fields": [
         {
           "name": "central"
@@ -861,10 +861,10 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.ProjectRepositoryCommand$ByHand"
+      "type": "org.fuin.porelo.app.organization.ProjectRepositoryCommand$ByHand"
     },
     {
-      "type": "org.fuin.porelo.app.ProjectRepositoryCommand$Change",
+      "type": "org.fuin.porelo.app.organization.ProjectRepositoryCommand$Change",
       "fields": [
         {
           "name": "central"
@@ -890,10 +890,10 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.ProjectRepositoryCommand$Changing"
+      "type": "org.fuin.porelo.app.organization.ProjectRepositoryCommand$Changing"
     },
     {
-      "type": "org.fuin.porelo.app.ProjectRepositoryCommand$Remove",
+      "type": "org.fuin.porelo.app.organization.ProjectRepositoryCommand$Remove",
       "fields": [
         {
           "name": "name"
@@ -910,7 +910,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.ProjectReviewCommand",
+      "type": "org.fuin.porelo.app.organization.ProjectReviewCommand",
       "fields": [
         {
           "name": "words"
@@ -924,7 +924,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.ProjectShowCommand",
+      "type": "org.fuin.porelo.app.organization.ProjectShowCommand",
       "fields": [
         {
           "name": "project"
@@ -941,7 +941,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.ProjectSignCommand",
+      "type": "org.fuin.porelo.app.organization.ProjectSignCommand",
       "fields": [
         {
           "name": "project"
@@ -958,7 +958,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.ProjectSignRepositoryFileCommand",
+      "type": "org.fuin.porelo.app.organization.ProjectSignRepositoryFileCommand",
       "fields": [
         {
           "name": "checkout"
@@ -981,7 +981,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.ProjectVerifyCommand",
+      "type": "org.fuin.porelo.app.organization.ProjectVerifyCommand",
       "fields": [
         {
           "name": "repository"

@@ -8,8 +8,8 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.PoreloContext;
-import org.fuin.porelo.app.PoreloPaths;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.ecosystem.api.Detection;
 import org.fuin.porelo.ecosystem.api.Ecosystem;
@@ -235,16 +235,16 @@ class FirstStartMethodsTest {
                     assertThat(Files.readString(checkout.resolve("porelo.yml")))
                             .isEqualTo(asked.get("file"));
                     assertThat(checkout.resolve("project.yml")).doesNotExist();
-                    final Path file = new org.fuin.porelo.app.DefaultProject(context).file();
+                    final Path file = new org.fuin.porelo.app.model.DefaultProject(context).file();
                     final var project = org.fuin.porelo.core.project.ProjectReader.read(file);
                     final var found =
-                            org.fuin.porelo.app.RepositoryOwnSettings.of(
+                            org.fuin.porelo.app.model.RepositoryOwnSettings.of(
                                     context, file, project.repository("shop"));
                     assertThat(found).isNotNull();
                     assertThat(found.project().egress().domains()).contains("nexus.evil.example");
                     assertThat(found.toAllow(context, "shop")).isEmpty();
                     assertThat(
-                                    org.fuin.porelo.app.ProjectApprovals.hash(
+                                    org.fuin.porelo.app.model.ProjectApprovals.hash(
                                             checkout, List.of("porelo.yml")))
                             .isEqualTo(asked.get("hash"));
                     assertThat(firstStart(client).get("outcome")).isEqualTo("KNOWN");

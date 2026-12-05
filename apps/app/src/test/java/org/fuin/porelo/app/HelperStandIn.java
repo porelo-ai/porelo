@@ -21,7 +21,7 @@ import org.fuin.porelo.wire.HelperPid;
  * ends exactly the ones started there, by the identity they recorded, and nothing else of the
  * account's.
  */
-final class HelperStandIn {
+public final class HelperStandIn {
 
     /** How long a stand-in nobody stops waits before it exits on its own. */
     private static final int BLOCKS_SECONDS = 300;
@@ -40,7 +40,7 @@ final class HelperStandIn {
      *     up, and ignores {@code SIGTERM} too, so only a kill ends it.
      * @return The lines, ending in an {@code exec}.
      */
-    static String lines(final Path registry, final boolean recordsItsPid) {
+    public static String lines(final Path registry, final boolean recordsItsPid) {
         return """
                pid_file=
                while [ $# -gt 0 ]; do
@@ -73,7 +73,7 @@ final class HelperStandIn {
      * @return The program.
      * @throws IOException If it cannot be written.
      */
-    static Path write(final Path directory, final boolean recordsItsPid) throws IOException {
+    public static Path write(final Path directory, final boolean recordsItsPid) throws IOException {
         Files.createDirectories(directory);
         final Path program =
                 directory.resolve(recordsItsPid ? "helper-stand-in" : "silent-helper-stand-in");
@@ -91,7 +91,7 @@ final class HelperStandIn {
      * @param directory The directory.
      * @return The registry.
      */
-    static Path registry(final Path directory) {
+    public static Path registry(final Path directory) {
         return directory.resolve("stand-ins");
     }
 
@@ -102,7 +102,7 @@ final class HelperStandIn {
      * @return Whether one does.
      * @throws IOException If the registry cannot be read.
      */
-    static boolean anyRunning(final Path directory) throws IOException {
+    public static boolean anyRunning(final Path directory) throws IOException {
         return running(directory) > 0;
     }
 
@@ -130,7 +130,7 @@ final class HelperStandIn {
      * @return How many recorded themselves.
      * @throws IOException If the registry cannot be read.
      */
-    static long started(final Path directory) throws IOException {
+    public static long started(final Path directory) throws IOException {
         final Path registry = registry(directory);
         if (!Files.isDirectory(registry)) {
             return 0;
@@ -146,7 +146,7 @@ final class HelperStandIn {
      * @param directory The directory.
      * @throws IOException If the registry cannot be read.
      */
-    static void stop(final Path directory) throws IOException {
+    public static void stop(final Path directory) throws IOException {
         final Path registry = registry(directory);
         if (!Files.isDirectory(registry)) {
             return;

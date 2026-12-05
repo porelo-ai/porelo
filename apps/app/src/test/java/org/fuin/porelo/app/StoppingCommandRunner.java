@@ -7,33 +7,35 @@ import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.testing.FakeCommandRunner;
 
 /** Models successful stops and removals in the runtime inventory. */
-final class StoppingCommandRunner extends FakeCommandRunner {
+public final class StoppingCommandRunner extends FakeCommandRunner {
     private String initialState;
     private String afterStop;
     private boolean attemptedStop;
     private String scriptedTasks = "";
 
-    void afterStop(String state) {
+    /** Public for the tests that use it, which live in another package. */
+    public void afterStop(String state) {
         afterStop = state;
     }
 
     private final java.util.Map<String, String> initialStates = new java.util.HashMap<>();
 
-    void initially(String state) {
+    /** Public for the tests that use it, which live in another package. */
+    public void initially(String state) {
         initialState = state;
     }
 
     private java.util.function.Consumer<Command> beforeStart = command -> {};
 
     /** Runs {@code seeing} as each container start is asked, before it is answered. */
-    void beforeStart(java.util.function.Consumer<Command> seeing) {
+    public void beforeStart(java.util.function.Consumer<Command> seeing) {
         beforeStart = seeing;
     }
 
     private java.util.function.Consumer<Command> beforeCreate = command -> {};
 
     /** Runs {@code seeing} as each container create is asked, before it is answered. */
-    void beforeCreate(java.util.function.Consumer<Command> seeing) {
+    public void beforeCreate(java.util.function.Consumer<Command> seeing) {
         beforeCreate = seeing;
     }
 
@@ -60,7 +62,7 @@ final class StoppingCommandRunner extends FakeCommandRunner {
     private final java.util.Map<String, String> refusedIds = new java.util.HashMap<>();
 
     /** Answers every removal of the container with this id as the runtime refuses one. */
-    void refusesRemovalOf(String id, String reason) {
+    public void refusesRemovalOf(String id, String reason) {
         refusedIds.put(id, reason);
     }
 
@@ -91,7 +93,8 @@ final class StoppingCommandRunner extends FakeCommandRunner {
         return super.answering(match, output);
     }
 
-    String listedTasks() {
+    /** Public for the tests that use it, which live in another package. */
+    public String listedTasks() {
         return scriptedTasks
                 .lines()
                 .filter(row -> !removed.contains(id(row)))

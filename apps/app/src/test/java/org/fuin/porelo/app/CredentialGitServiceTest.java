@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.base.CredentialAdapters;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.core.credential.CredentialRefusal;
 import org.fuin.porelo.wire.adapter.AdapterDescription;

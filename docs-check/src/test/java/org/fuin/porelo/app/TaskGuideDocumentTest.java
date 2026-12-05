@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import org.fuin.porelo.app.messaging.TaskGuideText;
 import org.junit.jupiter.api.Test;
 
 /** The user documentation shows the text a task's agent is given, word for word. */

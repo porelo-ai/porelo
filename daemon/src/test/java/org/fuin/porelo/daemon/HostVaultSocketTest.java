@@ -7,9 +7,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Base64;
 import java.util.Map;
-import org.fuin.porelo.app.HostVaultOwner;
-import org.fuin.porelo.app.PoreloContext;
-import org.fuin.porelo.app.PoreloPaths;
+import org.fuin.porelo.app.base.HostVaultOwner;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.varlink.VarlinkClient;
@@ -86,10 +86,10 @@ class HostVaultSocketTest {
                                     ex ->
                                             assertThat(ex.getErrorName())
                                                     .isEqualTo(API + "NotAHostVault"));
-                    assertThat(org.fuin.porelo.app.VaultShare.held(context.paths())).isEmpty();
+                    assertThat(org.fuin.porelo.app.base.VaultShare.held(context.paths())).isEmpty();
                     assertThat(Files.readAllBytes(context.vault().path())).isEqualTo(before);
                 } finally {
-                    org.fuin.porelo.app.VaultShare.forget(context.paths());
+                    org.fuin.porelo.app.base.VaultShare.forget(context.paths());
                 }
             } finally {
                 server.close();
@@ -105,7 +105,7 @@ class HostVaultSocketTest {
         makeDeviceVault(base);
         if (kind.equals("mixed")) addLegacyHostSlot(base.vault());
         final var access =
-                new org.fuin.porelo.app.HostVaultAccess() {
+                new org.fuin.porelo.app.base.HostVaultAccess() {
                     public void keep(byte[] share) {
                         throw new AssertionError("not a host vault");
                     }
@@ -146,7 +146,7 @@ class HostVaultSocketTest {
         makeDeviceVault(context);
         if (kind.equals("mixed")) addLegacyHostSlot(context.vault());
         try {
-            org.fuin.porelo.app.VaultShare.keep(
+            org.fuin.porelo.app.base.VaultShare.keep(
                     context.paths(), new byte[32], java.time.Duration.ofMinutes(1));
             try (VarlinkServer server =
                     PoreloDaemon.serving(context, context.paths().daemonSocket())) {
@@ -178,7 +178,7 @@ class HostVaultSocketTest {
                 }
             }
         } finally {
-            org.fuin.porelo.app.VaultShare.forget(context.paths());
+            org.fuin.porelo.app.base.VaultShare.forget(context.paths());
         }
     }
 
@@ -270,7 +270,7 @@ class HostVaultSocketTest {
                 final var cli =
                         org.fuin.porelo.app.PoreloCli.commandLine(
                                 context.reading(
-                                        new org.fuin.porelo.app.StandardInput(
+                                        new org.fuin.porelo.app.base.StandardInput(
                                                 new java.io.ByteArrayInputStream(new byte[32]),
                                                 false)));
                 final var out = new java.io.StringWriter();
@@ -369,7 +369,7 @@ class HostVaultSocketTest {
         final PoreloContext base = context(dir);
         base.vault().write(Map.of(), new byte[32]);
         final var access =
-                new org.fuin.porelo.app.HostVaultAccess() {
+                new org.fuin.porelo.app.base.HostVaultAccess() {
                     public void keep(byte[] share) {}
 
                     public boolean isOpen() {
@@ -497,7 +497,7 @@ class HostVaultSocketTest {
                 final var cli =
                         org.fuin.porelo.app.PoreloCli.commandLine(
                                 context.reading(
-                                        new org.fuin.porelo.app.StandardInput(
+                                        new org.fuin.porelo.app.base.StandardInput(
                                                 new java.io.ByteArrayInputStream(wrong), false)));
                 final var out = new java.io.StringWriter();
                 cli.setOut(new java.io.PrintWriter(out));
@@ -640,7 +640,7 @@ class HostVaultSocketTest {
                         .as("each watch opens through the shared owner with no socket")
                         .isEmpty();
             }
-            final Class<?> cache = Class.forName("org.fuin.porelo.app.VaultCache");
+            final Class<?> cache = Class.forName("org.fuin.porelo.app.messaging.VaultCache");
             final var hold = cache.getDeclaredMethod("hold");
             final var stop = cache.getDeclaredMethod("stop");
             final var read =

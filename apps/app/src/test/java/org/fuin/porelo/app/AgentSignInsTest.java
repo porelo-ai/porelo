@@ -10,6 +10,7 @@ import org.fuin.porelo.agent.api.AgentDefinition;
 import org.fuin.porelo.agent.api.AgentDefinitionReader;
 import org.fuin.porelo.agent.api.ProviderDefinition;
 import org.fuin.porelo.agent.api.ProviderDirectory;
+import org.fuin.porelo.app.agents.AgentSignIns;
 import org.fuin.porelo.vault.VaultEntry;
 import org.junit.jupiter.api.Test;
 

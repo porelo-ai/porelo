@@ -13,6 +13,8 @@ import java.util.AbstractMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.base.TaskGiven;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.wire.Json;
 import org.fuin.porelo.wire.varlink.VarlinkConnection;

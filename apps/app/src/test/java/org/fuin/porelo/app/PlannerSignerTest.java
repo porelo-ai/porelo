@@ -10,6 +10,8 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import org.fuin.porelo.app.model.TaskSecrets;
+import org.fuin.porelo.app.task.PlannerSigner;
 import org.fuin.porelo.vault.OpenSshPrivateKey;
 import org.fuin.porelo.vault.SshCertificate;
 import org.junit.jupiter.api.Test;

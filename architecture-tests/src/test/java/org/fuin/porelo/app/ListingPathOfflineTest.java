@@ -39,10 +39,10 @@ class ListingPathOfflineTest {
     @Test
     void theImportHoldsBothListings() {
         final JavaClasses apps = apps();
-        assertThat(apps.contain("org.fuin.porelo.app.ProjectInventory"))
+        assertThat(apps.contain("org.fuin.porelo.app.model.ProjectInventory"))
                 .as("ProjectInventory is imported")
                 .isTrue();
-        assertThat(apps.contain("org.fuin.porelo.app.TaskInventory"))
+        assertThat(apps.contain("org.fuin.porelo.app.model.TaskInventory"))
                 .as("TaskInventory is imported")
                 .isTrue();
     }

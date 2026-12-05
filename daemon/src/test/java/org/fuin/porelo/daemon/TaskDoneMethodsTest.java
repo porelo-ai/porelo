@@ -7,8 +7,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.PoreloContext;
-import org.fuin.porelo.app.PoreloPaths;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.varlink.VarlinkClient;
@@ -55,7 +55,7 @@ class TaskDoneMethodsTest {
                             context.paths().tasks().containerState(TASK).toString())
                     .writeTo(state.resolve("sidecar.json"));
             // As a start naming done records it: its own work, its endpoint carrying Done.
-            new org.fuin.porelo.app.RunPlace(
+            new org.fuin.porelo.app.model.RunPlace(
                             new org.fuin.porelo.gate.review.TaskParts(
                                     org.fuin.porelo.gate.review.TaskParts.Workspace.OWN,
                                     java.util.List.of(),
@@ -109,7 +109,7 @@ class TaskDoneMethodsTest {
                         throw new java.io.UncheckedIOException(ex);
                     }
                 });
-        assertThat(new org.fuin.porelo.app.TaskDone(context.paths()).read(actual)).isNotNull();
+        assertThat(new org.fuin.porelo.app.base.TaskDone(context.paths()).read(actual)).isNotNull();
         assertThat(context.paths().tasks().taskRecord(TASK).resolve("done")).doesNotExist();
     }
 
@@ -124,7 +124,7 @@ class TaskDoneMethodsTest {
                 (Map<?, ?>)
                         ((List<?>)
                                         TaskLifecycleMethods.list(
-                                                        new org.fuin.porelo.app.TaskInventory(
+                                                        new org.fuin.porelo.app.model.TaskInventory(
                                                                 context))
                                                 .get("tasks"))
                                 .getFirst();
@@ -137,7 +137,7 @@ class TaskDoneMethodsTest {
     void theTaskEndpointMayCarryDone() {
         // Completion must be offered only as a permitted writing tool, never as a read.
         assertThat(TaskRightsPolicy.refusals(List.of("Done"))).isEmpty();
-        assertThat(org.fuin.porelo.app.EndpointRights.writing()).contains("Done");
+        assertThat(org.fuin.porelo.app.model.EndpointRights.writing()).contains("Done");
     }
 
     @Test
@@ -238,7 +238,7 @@ class TaskDoneMethodsTest {
                 (Map<?, ?>)
                         ((List<?>)
                                         TaskLifecycleMethods.list(
-                                                        new org.fuin.porelo.app.TaskInventory(
+                                                        new org.fuin.porelo.app.model.TaskInventory(
                                                                 context))
                                                 .get("tasks"))
                                 .getFirst();

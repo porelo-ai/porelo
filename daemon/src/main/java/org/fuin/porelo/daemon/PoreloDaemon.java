@@ -9,10 +9,10 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.GateSupport;
-import org.fuin.porelo.app.PoreloContext;
-import org.fuin.porelo.app.TaskControl;
-import org.fuin.porelo.app.TaskInventory;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.model.GateSupport;
+import org.fuin.porelo.app.model.TaskInventory;
+import org.fuin.porelo.app.task.TaskControl;
 import org.fuin.porelo.clearance.ClearanceService;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.gate.GitGate;
@@ -164,7 +164,7 @@ public final class PoreloDaemon {
             PoreloContext supplied,
             Path socket,
             VarlinkServer.PeerReader peers,
-            org.fuin.porelo.app.@Nullable AgentSignInRuns suppliedSignIns) {
+            org.fuin.porelo.app.vault.@Nullable AgentSignInRuns suppliedSignIns) {
         return serving(
                 supplied,
                 socket,
@@ -188,7 +188,7 @@ public final class PoreloDaemon {
             PoreloContext supplied,
             Path socket,
             VarlinkServer.PeerReader peers,
-            org.fuin.porelo.app.@Nullable AgentSignInRuns suppliedSignIns,
+            org.fuin.porelo.app.vault.@Nullable AgentSignInRuns suppliedSignIns,
             ReadingSweep sweep) {
         return serving(supplied, socket, peers, suppliedSignIns, sweep, null);
     }
@@ -208,7 +208,7 @@ public final class PoreloDaemon {
             PoreloContext supplied,
             Path socket,
             VarlinkServer.PeerReader peers,
-            org.fuin.porelo.app.@Nullable AgentSignInRuns suppliedSignIns,
+            org.fuin.porelo.app.vault.@Nullable AgentSignInRuns suppliedSignIns,
             ReadingSweep sweep,
             @Nullable ReviewParts reviews) {
         // A server that cannot be made, its socket taken or a method that fails to register,
@@ -230,15 +230,15 @@ public final class PoreloDaemon {
             PoreloContext supplied,
             Path socket,
             VarlinkServer.PeerReader peers,
-            org.fuin.porelo.app.@Nullable AgentSignInRuns suppliedSignIns,
+            org.fuin.porelo.app.vault.@Nullable AgentSignInRuns suppliedSignIns,
             ReadingSweep sweep,
             @Nullable ReviewParts reviews) {
         final PoreloContext context =
-                supplied.hostVault() instanceof org.fuin.porelo.app.HostVaultOwner
+                supplied.hostVault() instanceof org.fuin.porelo.app.base.HostVaultOwner
                         ? supplied
                         : ownedContext(supplied);
-        final org.fuin.porelo.app.HostVaultOwner owner =
-                (org.fuin.porelo.app.HostVaultOwner) context.hostVault();
+        final org.fuin.porelo.app.base.HostVaultOwner owner =
+                (org.fuin.porelo.app.base.HostVaultOwner) context.hostVault();
         // Where a log's file store is probed for a birth time: directories of the daemon's own, on
         // the stores of the logs, which no task mounts.
         LogIdentity.probingIn(
@@ -259,7 +259,7 @@ public final class PoreloDaemon {
                         }
                     }
                 }.describedBy(ownDescription())
-                        .reporting(org.fuin.porelo.app.PoreloVersion.version());
+                        .reporting(org.fuin.porelo.app.base.PoreloVersion.version());
         // One for the daemon's life: what it derives about waiting for a person is read at a pace
         // that is cheap only when the same instance is asked again.
         final TaskInventory inventory = TaskInventory.deriving(context);
@@ -280,11 +280,11 @@ public final class PoreloDaemon {
                 inventory,
                 control,
                 suppliedSignIns == null
-                        ? org.fuin.porelo.app.AgentSignInRuns.of(context)
+                        ? org.fuin.porelo.app.vault.AgentSignInRuns.of(context)
                         : suppliedSignIns,
                 sweep,
                 reviews == null
-                        ? ReviewParts.of(context, new org.fuin.porelo.app.HeldRuns())
+                        ? ReviewParts.of(context, new org.fuin.porelo.app.gate.HeldRuns())
                         : reviews);
         return server;
     }
@@ -306,7 +306,7 @@ public final class PoreloDaemon {
             PoreloContext context,
             TaskInventory inventory,
             TaskControl control,
-            org.fuin.porelo.app.AgentSignInRuns signIns,
+            org.fuin.porelo.app.vault.AgentSignInRuns signIns,
             ReadingSweep sweep,
             ReviewParts reviews) {
         // Each area registers its own methods, from its own file.
@@ -321,7 +321,7 @@ public final class PoreloDaemon {
                 inventory,
                 control,
                 sweep,
-                org.fuin.porelo.app.CommentIntake.Parts.of(context),
+                org.fuin.porelo.app.gate.CommentIntake.Parts.of(context),
                 reviews);
         AgentMethods.register(server, context, inventory, control, signIns);
         MessagingMethods.register(server, context, inventory, control, sweep);
@@ -331,14 +331,14 @@ public final class PoreloDaemon {
 
     static PoreloContext ownedContext(PoreloContext context) {
         return context.withHostVault(
-                new org.fuin.porelo.app.HostVaultOwner(
-                        org.fuin.porelo.app.MessageWatch::dropVaultCache));
+                new org.fuin.porelo.app.base.HostVaultOwner(
+                        org.fuin.porelo.app.messaging.MessageWatch::dropVaultCache));
     }
 
     record Watches(
             PoreloContext context,
-            org.fuin.porelo.app.UpstreamWatch upstream,
-            org.fuin.porelo.app.MessageWatch mail,
+            org.fuin.porelo.app.project.UpstreamWatch upstream,
+            org.fuin.porelo.app.messaging.MessageWatch mail,
             ReviewParts reviews)
             implements AutoCloseable {
         @Override
@@ -347,7 +347,7 @@ public final class PoreloDaemon {
                 mail.close();
                 upstream.close();
             } finally {
-                ((org.fuin.porelo.app.HostVaultOwner) context.hostVault()).close();
+                ((org.fuin.porelo.app.base.HostVaultOwner) context.hostVault()).close();
             }
         }
     }
@@ -357,14 +357,15 @@ public final class PoreloDaemon {
         final PoreloContext context = ownedContext(supplied);
         // The daemon's one run record: the message pass, every socket's Start, Stop and Remove
         // and every release read and change the same runs.
-        final ReviewParts reviews = ReviewParts.of(context, new org.fuin.porelo.app.HeldRuns());
+        final ReviewParts reviews =
+                ReviewParts.of(context, new org.fuin.porelo.app.gate.HeldRuns());
         return new Watches(
                 context,
-                new org.fuin.porelo.app.UpstreamWatch(context, every),
-                new org.fuin.porelo.app.MessageWatch(
+                new org.fuin.porelo.app.project.UpstreamWatch(context, every),
+                new org.fuin.porelo.app.messaging.MessageWatch(
                         context,
                         messages,
-                        org.fuin.porelo.app.TaskReviewReplies.of(context),
+                        org.fuin.porelo.app.gate.TaskReviewReplies.of(context),
                         reviews.intake()),
                 reviews);
     }
@@ -398,7 +399,7 @@ public final class PoreloDaemon {
         final List<String> lines;
         try {
             lines =
-                    new org.fuin.porelo.app.TaskControl(taskSockets.context())
+                    new org.fuin.porelo.app.task.TaskControl(taskSockets.context())
                             .reopenMcpSockets(taskSockets);
         } catch (RuntimeException ex) {
             log.println(
@@ -461,7 +462,7 @@ public final class PoreloDaemon {
             throw new VarlinkException(INTERFACE + ".ProjectRequired", Map.of());
         }
         try {
-            return org.fuin.porelo.app.ProjectSource.require(context, name);
+            return org.fuin.porelo.app.model.ProjectSource.require(context, name);
         } catch (final org.fuin.porelo.core.project.ProjectException ex) {
             throw new VarlinkException(
                     INTERFACE + ".Failed", Map.of("message", String.valueOf(ex.getMessage())));
@@ -676,7 +677,7 @@ public final class PoreloDaemon {
     /** How often the talk stream looks for new record lines. */
     static final java.time.Duration TALK_INTERVAL = java.time.Duration.ofSeconds(2);
 
-    static org.fuin.porelo.app.Mailbox mailboxOf(
+    static org.fuin.porelo.app.base.Mailbox mailboxOf(
             PoreloContext context, Map<String, Object> parameters) {
         final String task = text(parameters, "task");
         if (!org.fuin.porelo.runtime.ContainerName.isTask(task)) {
@@ -684,8 +685,8 @@ public final class PoreloDaemon {
             // as one.
             throw new VarlinkException(INTERFACE + ".NoSuchTask", Map.of("task", task));
         }
-        final org.fuin.porelo.app.Mailbox mailbox =
-                new org.fuin.porelo.app.Mailbox(context.paths().messaging().mailbox(task));
+        final org.fuin.porelo.app.base.Mailbox mailbox =
+                new org.fuin.porelo.app.base.Mailbox(context.paths().messaging().mailbox(task));
         if (!mailbox.exists()) {
             throw new VarlinkException(INTERFACE + ".NoSuchTask", Map.of("task", task));
         }
@@ -755,7 +756,7 @@ public final class PoreloDaemon {
     static org.fuin.porelo.core.project.Project conversational(PoreloContext context, String name) {
         final org.fuin.porelo.core.project.Project project;
         try {
-            project = org.fuin.porelo.app.GateSupport.byName(context, name);
+            project = org.fuin.porelo.app.model.GateSupport.byName(context, name);
         } catch (RuntimeException ex) {
             throw new VarlinkException(INTERFACE + ".NoSuchProject", Map.of("project", name));
         }
@@ -775,11 +776,11 @@ public final class PoreloDaemon {
         final String principal = "porelo@" + hostName();
         try {
             final org.fuin.porelo.vault.SigningKey key =
-                    org.fuin.porelo.app.HostKey.loadOrCreate(
+                    org.fuin.porelo.app.base.HostKey.loadOrCreate(
                             context.paths().messaging().messageKey(), principal);
-            final String line = org.fuin.porelo.app.HostKey.allowedSignersLine(key, principal);
+            final String line = org.fuin.porelo.app.base.HostKey.allowedSignersLine(key, principal);
             final String publicKey = line.substring(line.indexOf(' ') + 1);
-            final String fingerprint = org.fuin.porelo.app.SignedBy.fingerprintOf(publicKey);
+            final String fingerprint = org.fuin.porelo.app.base.SignedBy.fingerprintOf(publicKey);
             return Map.of(
                     "principal",
                     principal,
@@ -857,7 +858,7 @@ public final class PoreloDaemon {
             out.flush();
             return 0;
         }
-        out.println("porelod " + org.fuin.porelo.app.PoreloVersion.version());
+        out.println("porelod " + org.fuin.porelo.app.base.PoreloVersion.version());
         out.flush();
         return 0;
     }
@@ -873,7 +874,7 @@ public final class PoreloDaemon {
         } catch (final RuntimeException ex) {
             exitWith(70, ex);
         }
-        org.fuin.porelo.app.HostForgeAddress.install();
+        org.fuin.porelo.app.model.HostForgeAddress.install();
         final Integer answered = answer(args, System.out, System.err);
         if (answered != null) {
             System.exit(answered);
@@ -888,15 +889,16 @@ public final class PoreloDaemon {
         }
         // Started here and not in serving(): this is the one thing the daemon does that reaches the
         // network on its own, and nothing in a test should do that by existing.
-        final java.time.Duration every = org.fuin.porelo.app.UpstreamWatch.interval(System::getenv);
+        final java.time.Duration every =
+                org.fuin.porelo.app.project.UpstreamWatch.interval(System::getenv);
         // Messages move because this goes and looks: the daemon binds no network interface, so
         // nothing can be pushed to it. Started here for the same reason as the upstream watch -
         // nothing in a test should walk a machine's mailboxes by existing.
         final java.time.Duration messages =
-                org.fuin.porelo.app.MessageWatch.interval(System::getenv);
+                org.fuin.porelo.app.messaging.MessageWatch.interval(System::getenv);
         // Each opening of a vault by this daemon moves what an older Porelo kept in it, before any
         // credential is answered.
-        PoreloContext.onOpening(org.fuin.porelo.app.OldForgeEntries.hook());
+        PoreloContext.onOpening(org.fuin.porelo.app.model.OldForgeEntries.hook());
         final PoreloContext context = checkedContext(PoreloContext.real());
         try (Watches watches = watches(context, every, messages)) {
             serve(watches, every, messages);
@@ -923,7 +925,7 @@ public final class PoreloDaemon {
         }
         // A daemon that ended in the middle of deriving a host key's public half left a copy of
         // that key behind: gone before anything else runs.
-        org.fuin.porelo.app.HostIdentity.clearDerivations(context.paths());
+        org.fuin.porelo.app.vault.HostIdentity.clearDerivations(context.paths());
         return context;
     }
 
@@ -934,8 +936,8 @@ public final class PoreloDaemon {
             final java.time.Duration messages) {
         final PoreloContext owned = watches.context();
         final Path socket = owned.paths().daemonSocket();
-        final org.fuin.porelo.app.AgentSignInRuns signIns =
-                org.fuin.porelo.app.AgentSignInRuns.of(owned);
+        final org.fuin.porelo.app.vault.AgentSignInRuns signIns =
+                org.fuin.porelo.app.vault.AgentSignInRuns.of(owned);
         try (VarlinkServer server =
                         serving(
                                 owned,
@@ -947,7 +949,7 @@ public final class PoreloDaemon {
                 McpTaskSockets taskSockets =
                         new McpTaskSockets(owned, signIns, watches.reviews())) {
             // A task's start asks for its MCP socket through this; nothing else installs one.
-            org.fuin.porelo.app.McpDaemonSockets.install(taskSockets);
+            org.fuin.porelo.app.base.McpDaemonSockets.install(taskSockets);
             // On this thread, before anything that could call podman beside it is started.
             firstPodmanCall(owned, System.out);
             // A task still running keeps its porelo-mcp, pointed at a socket the daemon before
@@ -997,10 +999,10 @@ public final class PoreloDaemon {
         // start and once a minute, a run that ended while nothing waited on it is settled, and one
         // whose limit passed is ended as its own wait would have ended it. Settled before anything
         // reads which tasks a restart interrupted.
-        final org.fuin.porelo.app.RunLimitWatch runs =
-                new org.fuin.porelo.app.RunLimitWatch(
+        final org.fuin.porelo.app.task.RunLimitWatch runs =
+                new org.fuin.porelo.app.task.RunLimitWatch(
                         owned,
-                        owned.limits().polling(org.fuin.porelo.app.RunLimitWatch.INTERVAL),
+                        owned.limits().polling(org.fuin.porelo.app.task.RunLimitWatch.INTERVAL),
                         PoreloDaemon::said);
         runs.settleOnce();
         watches.upstream().start();
@@ -1009,8 +1011,10 @@ public final class PoreloDaemon {
         // this start, which covers a machine that was off, once a minute, and when the vault
         // opens. Started here for the same reason as the watches: nothing in a test should ask a
         // transport by existing.
-        new org.fuin.porelo.app.TaskRoomSweep(
-                        owned, org.fuin.porelo.app.TaskRoomSweep.INTERVAL, PoreloDaemon::said)
+        new org.fuin.porelo.app.messaging.TaskRoomSweep(
+                        owned,
+                        org.fuin.porelo.app.messaging.TaskRoomSweep.INTERVAL,
+                        PoreloDaemon::said)
                 .start();
         runs.start();
         // Both: the watch answers at once where a message is already on this machine, and the
@@ -1033,7 +1037,7 @@ public final class PoreloDaemon {
         System.out.println(
                 messages.isZero() || messages.isNegative()
                         ? "not moving messages ("
-                                + org.fuin.porelo.app.MessageWatch.INTERVAL_VARIABLE
+                                + org.fuin.porelo.app.messaging.MessageWatch.INTERVAL_VARIABLE
                                 + "=0)"
                         : "moving every mailbox along every "
                                 + messages.toSeconds()
@@ -1044,7 +1048,7 @@ public final class PoreloDaemon {
         System.out.println(
                 every.isZero() || every.isNegative()
                         ? "not measuring how far projects are behind upstream ("
-                                + org.fuin.porelo.app.UpstreamWatch.INTERVAL_VARIABLE
+                                + org.fuin.porelo.app.project.UpstreamWatch.INTERVAL_VARIABLE
                                 + "=0)"
                         : "measuring how far projects are behind upstream every "
                                 + every.toMinutes()

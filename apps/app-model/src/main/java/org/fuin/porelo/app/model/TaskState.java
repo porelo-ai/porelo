@@ -1,0 +1,281 @@
+package org.fuin.porelo.app.model;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.TaskCertificates;
+import org.fuin.porelo.app.base.TaskDone;
+import org.fuin.porelo.app.base.TaskHelpers;
+import org.fuin.porelo.app.base.TaskIdentities;
+import org.fuin.porelo.app.base.TaskReservations;
+import org.fuin.porelo.app.base.TaskRunner;
+import org.fuin.porelo.wire.Directories;
+import org.fuin.porelo.wire.Json;
+
+/**
+ * The part of a task's state that is knowledge about the task, kept where a reboot does not reach
+ * it.
+ *
+ * <p><strong>One rule for where a file lives</strong>: what describes something live - a socket, a
+ * pid file, a log - is volatile and stays in the runtime directory; what is knowledge about the
+ * task is durable. The runtime directory is still where everything is used from: the container's
+ * annotation and mounts name its paths, fixed when the container was created. So the durable files
+ * are <em>copies</em>, saved whenever they change and put back when a reboot left the runtime
+ * directory empty. The host's completion declaration ({@link TaskDone}) stays only in the durable
+ * record, outside every task mount; it is neither copied from nor restored into runtime state.
+ *
+ * <p><strong>Nothing secret is saved here.</strong> The resume record is saved without the gate
+ * token, and the phantom provider token's file is not saved at all; both are in the vault ({@link
+ * TaskSecrets}).
+ */
+public final class TaskState {
+
+    /**
+     * The durable files: what the task is, how its helpers are started, the work it held when it
+     * stopped, and the egress it was given - the resolver's files, the firewall ruleset, the hooks'
+     * description and the run-scope grants - which cannot be rebuilt exactly from anything else.
+     */
+    /** The keys a certified task's gate accepts its certificate from, as allowed signers. */
+    public static final String CERTIFIERS = "certifiers";
+
+    /** When a certified task's current certificate ends, an instant; read with no vault open. */
+    public static final String CERTIFIED_UNTIL = "certified-until";
+
+    static final List<String> DURABLE =
+            List.of(
+                    org.fuin.porelo.wire.Sidecar.RECORDED_ID,
+                    "task.json",
+                    TaskBase.FILE,
+                    TaskInventory.CREDENTIALS_FILE,
+                    TaskInventory.PARAMETERS_FILE,
+                    TaskInventory.CALLER_KEY_FILE,
+                    RunPlace.FILE,
+                    TaskInventory.GRANTS_FILE,
+                    TaskHelpers.FILE,
+                    TaskBuilds.READER_FILE,
+                    UnhandedWork.FILE,
+                    "dns.conf",
+                    TaskRunner.HAND_IN_LIMIT_FILE,
+                    TaskRunner.HOST_ADDRESS_FILE,
+                    TaskCertificates.FILE,
+                    CERTIFIERS,
+                    CERTIFIED_UNTIL,
+                    "dnsmasq.servers",
+                    "ruleset.nft",
+                    "sidecar.json",
+                    "granted",
+                    "granted-addresses");
+
+    /**
+     * The environment entry of the gate helper that is a secret, and is kept in the vault instead.
+     */
+    public static final String GATE_TOKEN = "PORELO_GATE_TOKEN";
+
+    private final PoreloContext context;
+
+    /**
+     * Constructor.
+     *
+     * @param context Where the paths come from.
+     */
+    public TaskState(PoreloContext context) {
+        this.context = context;
+    }
+
+    /**
+     * Notes when a task's current certificate ends.
+     *
+     * @param state The task's state directory.
+     * @param until When it ends.
+     * @throws IOException If it cannot be written.
+     */
+    public static void certifiedUntil(final Path state, final java.time.Instant until)
+            throws IOException {
+        Files.writeString(state.resolve(CERTIFIED_UNTIL), until.toString());
+    }
+
+    /**
+     * Notes a renewed certificate's end wherever the task's state is: after a reboot only its saved
+     * copy is, which a list reads and a resume restores.
+     *
+     * @param container The task's container.
+     * @param until When it ends.
+     * @throws IOException If it cannot be written.
+     */
+    public void certified(final String container, final java.time.Instant until)
+            throws IOException {
+        for (final Path state :
+                List.of(
+                        context.paths().tasks().containerState(container),
+                        context.paths().tasks().taskRecord(container))) {
+            if (Files.isDirectory(state)) {
+                certifiedUntil(state, until);
+            }
+        }
+    }
+
+    /**
+     * Reads when a task's current certificate ends.
+     *
+     * @param state The task's state directory.
+     * @return When, or {@code ""} when it has none or the note does not read.
+     */
+    public static String certifiedUntil(final Path state) {
+        try {
+            return java.time.Instant.parse(Files.readString(state.resolve(CERTIFIED_UNTIL)).strip())
+                    .toString();
+        } catch (IOException | java.time.format.DateTimeParseException ex) {
+            return "";
+        }
+    }
+
+    /**
+     * Saves a task's durable files as they are now. Never fails the caller: a task whose state
+     * could not be saved runs, and only its return after a reboot is lost.
+     *
+     * @param container The task's container.
+     */
+    public void save(String container) {
+        final Path runtime = context.paths().tasks().containerState(container);
+        if (!Files.isDirectory(runtime)) {
+            return;
+        }
+        final Path durable = context.paths().tasks().taskRecord(container);
+        try {
+            createPrivate(durable);
+            for (final String name : DURABLE) {
+                final Path from = runtime.resolve(name);
+                final Path to = durable.resolve(name);
+                if (!Files.isRegularFile(from)) {
+                    Files.deleteIfExists(to);
+                    continue;
+                }
+                final Path written = to.resolveSibling(name + ".new");
+                if (TaskHelpers.FILE.equals(name)) {
+                    Files.writeString(
+                            written,
+                            withoutSecrets(Files.readString(from, StandardCharsets.UTF_8)),
+                            StandardCharsets.UTF_8);
+                } else {
+                    Files.copy(from, written, StandardCopyOption.REPLACE_EXISTING);
+                }
+                Files.setPosixFilePermissions(
+                        written, PosixFilePermissions.fromString("rw-------"));
+                Files.move(
+                        written,
+                        to,
+                        StandardCopyOption.REPLACE_EXISTING,
+                        StandardCopyOption.ATOMIC_MOVE);
+            }
+        } catch (IOException | RuntimeException ex) {
+            // Reported by the start after a reboot that finds nothing to bring back, not by the
+            // run.
+        }
+    }
+
+    /**
+     * Whether a task's state was saved.
+     *
+     * @param container The task's container.
+     * @return true when there is a description or a resume record to bring it back from
+     */
+    public boolean saved(String container) {
+        final Path durable = context.paths().tasks().taskRecord(container);
+        return Files.isRegularFile(durable.resolve("task.json"))
+                || Files.isRegularFile(durable.resolve(TaskHelpers.FILE));
+    }
+
+    /**
+     * Puts a task's saved files back into its runtime directory, which a reboot emptied.
+     *
+     * @param container The task's container.
+     * @return The runtime directory, filled.
+     * @throws IOException If it cannot be made or filled.
+     */
+    public Path restore(String container) throws IOException {
+        if (!(TaskIdentities.retained(context.paths(), container)
+                        instanceof TaskIdentities.Found found)
+                || !TaskReservations.matches(context.paths(), found.identity())) {
+            throw new IOException(
+                    "The task's identity cannot be verified; no runtime files were restored");
+        }
+        final Path runtime = context.paths().tasks().containerState(container);
+        final Path durable = context.paths().tasks().taskRecord(container);
+        createPrivate(runtime);
+        for (final String name : DURABLE) {
+            final Path from = durable.resolve(name);
+            if (Files.isRegularFile(from)) {
+                final Path to = runtime.resolve(name);
+                Files.copy(from, to, StandardCopyOption.REPLACE_EXISTING);
+                Files.setPosixFilePermissions(
+                        to,
+                        PosixFilePermissions.fromString(
+                                TaskCertificates.FILE.equals(name) ? "rw-r--r--" : "rw-------"));
+            }
+        }
+        return runtime;
+    }
+
+    /**
+     * Forgets a task's saved state, as removing the task does.
+     *
+     * @param container The task's container.
+     */
+    public void forget(String container) {
+        final Path durable = context.paths().tasks().taskRecord(container);
+        if (!Files.isDirectory(durable)) {
+            return;
+        }
+        try (var walk = Files.walk(durable)) {
+            for (final Path path : walk.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                Files.deleteIfExists(path);
+            }
+        } catch (IOException ex) {
+            throw new UncheckedIOException("could not forget the saved state of " + container, ex);
+        }
+    }
+
+    /**
+     * Removes the gate token from a resume record's text.
+     *
+     * @param resume The record as written.
+     * @return The same record without the secret.
+     */
+    static String withoutSecrets(String resume) {
+        if (!(Json.parse(resume) instanceof Map<?, ?> document)
+                || !(document.get("helpers") instanceof List<?> helpers)) {
+            return resume;
+        }
+        final List<Object> stripped = new java.util.ArrayList<>();
+        for (final Object each : helpers) {
+            if (each instanceof Map<?, ?> helper
+                    && helper.get("environment") instanceof Map<?, ?> environment) {
+                final Map<Object, Object> copy = new LinkedHashMap<>(helper);
+                final Map<Object, Object> kept = new LinkedHashMap<>(environment);
+                kept.remove(GATE_TOKEN);
+                copy.put("environment", kept);
+                stripped.add(copy);
+            } else {
+                stripped.add(each);
+            }
+        }
+        final Map<Object, Object> copy = new LinkedHashMap<>(document);
+        copy.put("helpers", stripped);
+        return Json.write(copy);
+    }
+
+    private static void createPrivate(Path directory) throws IOException {
+        if (!Files.isDirectory(directory)) {
+            Directories.create(directory);
+            Files.setPosixFilePermissions(directory, PosixFilePermissions.fromString("rwx------"));
+        }
+    }
+}

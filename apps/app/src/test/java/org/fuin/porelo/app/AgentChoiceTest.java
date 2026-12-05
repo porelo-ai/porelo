@@ -18,6 +18,12 @@ import org.fuin.porelo.agent.api.AgentServer;
 import org.fuin.porelo.agent.api.Finder;
 import org.fuin.porelo.agent.api.Finding;
 import org.fuin.porelo.agent.api.InstalledAgents;
+import org.fuin.porelo.app.agents.AgentChoice;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.task.StartCheck;
+import org.fuin.porelo.app.task.StartCheckRequest;
+import org.fuin.porelo.app.testsupport.SocketPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.testing.FakeCommandRunner;
@@ -30,7 +36,7 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * Which agent a start on a repository works with: {@code --agent}, the repository's, the machine's.
  */
-class AgentChoiceTest {
+public class AgentChoiceTest {
 
     private static Repository workedWith(final String agent) {
         return new Repository("backend", null, "", List.of(), agent, null);
@@ -221,7 +227,9 @@ class AgentChoiceTest {
         }
     }
 
-    static void provider(final PoreloContext context, final String name, final String dialect)
+    /** Public for the tests that use it, which live in another package. */
+    public static void provider(
+            final PoreloContext context, final String name, final String dialect)
             throws IOException {
         final Path providers =
                 Files.createDirectories(context.paths().xdg().data().resolve("providers"));
@@ -237,7 +245,8 @@ class AgentChoiceTest {
                         .formatted(name, name, dialect));
     }
 
-    static void installed(final PoreloContext context, final String name, final String finds)
+    /** Public for the tests that use it, which live in another package. */
+    public static void installed(final PoreloContext context, final String name, final String finds)
             throws IOException {
         final Path agents =
                 Files.createDirectories(context.paths().xdg().data().resolve("adapters"));
@@ -286,9 +295,9 @@ class AgentChoiceTest {
     private static final String SIGNED_IN_ALPHA =
             "SIGNED_IN,true,alpha,API_KEY,/home/x/.tool/first";
 
-    static final String SIGNED_IN_BETA = "SIGNED_IN,true,beta,SUBSCRIPTION,/home/x/.tool/in";
+    public static final String SIGNED_IN_BETA = "SIGNED_IN,true,beta,SUBSCRIPTION,/home/x/.tool/in";
 
-    static final String NOT_SIGNED_IN = "NOT_SIGNED_IN,,,,/home/x/.tool/empty";
+    public static final String NOT_SIGNED_IN = "NOT_SIGNED_IN,,,,/home/x/.tool/empty";
 
     private static final String CANNOT_SAY = "CANNOT_SAY,,,,";
 
@@ -344,7 +353,7 @@ class AgentChoiceTest {
     }
 
     /** Writes a vault holding these entries and opens it through the keyring, which is returned. */
-    static KernelKeyring openVault(
+    public static KernelKeyring openVault(
             final PoreloContext context, final Map<String, VaultEntry> entries) throws IOException {
         final char[] passphrase = "made-up-passphrase".toCharArray();
         Files.createDirectories(context.vault().path().getParent());

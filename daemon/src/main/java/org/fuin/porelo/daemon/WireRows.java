@@ -3,9 +3,9 @@ package org.fuin.porelo.daemon;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.PoreloContext;
-import org.fuin.porelo.app.ProjectInventory;
-import org.fuin.porelo.app.TaskInventory;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.model.ProjectInventory;
+import org.fuin.porelo.app.model.TaskInventory;
 
 /**
  * Builds the rows the daemon answers with: providers, artifacts, vault slots, destinations,
@@ -87,7 +87,7 @@ final class WireRows {
     static Map<String, Object> provider(
             org.fuin.porelo.agent.api.ProviderDefinition provider,
             Map<String, org.fuin.porelo.vault.VaultEntry> stored) {
-        return org.fuin.porelo.app.ProviderInventory.row(provider, stored);
+        return org.fuin.porelo.app.agents.ProviderInventory.row(provider, stored);
     }
 
     static Map<String, Object> artifact(org.fuin.porelo.agent.api.InstallArtifact artifact) {
@@ -117,7 +117,7 @@ final class WireRows {
         final java.util.Optional<byte[]> held =
                 context.vault().isHostVault()
                         ? context.hostVault().held()
-                        : org.fuin.porelo.app.VaultShare.held(context.paths());
+                        : org.fuin.porelo.app.base.VaultShare.held(context.paths());
         final boolean self;
         try {
             self =
@@ -146,7 +146,7 @@ final class WireRows {
 
     static List<Map<String, Object>> destinations(PoreloContext context) {
         final java.util.Set<String> seen = new java.util.HashSet<>();
-        return org.fuin.porelo.app.Destination.declared(context.paths().xdg().data()).stream()
+        return org.fuin.porelo.app.base.Destination.declared(context.paths().xdg().data()).stream()
                 .map(
                         declared ->
                                 destinationRow(
@@ -158,7 +158,7 @@ final class WireRows {
     }
 
     static Map<String, Object> destinationRow(
-            org.fuin.porelo.app.Destination destination,
+            org.fuin.porelo.app.base.Destination destination,
             java.nio.file.Path file,
             boolean packaged,
             boolean inForce) {
@@ -196,7 +196,7 @@ final class WireRows {
     static Map<String, Object> projectRow(
             PoreloContext context,
             ProjectInventory.Summary summary,
-            org.fuin.porelo.app.ProjectHosts hosts) {
+            org.fuin.porelo.app.organization.ProjectHosts hosts) {
         final Map<String, Object> row = summary.asMap();
         // Left out where this machine cannot say, never "" for unknown.
         final String host = hosts.of(summary.name());
@@ -205,8 +205,10 @@ final class WireRows {
         }
         // A carried project not taken here has the host's room; a file that does not read says so.
         final Map<String, Object> messages =
-                org.fuin.porelo.app.Conversations.ofProject(
-                        context, summary, org.fuin.porelo.app.OrganizationProjects.HOST_FILES);
+                org.fuin.porelo.app.messaging.Conversations.ofProject(
+                        context,
+                        summary,
+                        org.fuin.porelo.app.model.OrganizationProjects.HOST_FILES);
         if (messages == null) {
             return row;
         }

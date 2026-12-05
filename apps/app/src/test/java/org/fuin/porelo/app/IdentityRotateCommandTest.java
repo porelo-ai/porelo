@@ -10,6 +10,12 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.vault.IdentityChange;
+import org.fuin.porelo.app.vault.IdentityOperation;
+import org.fuin.porelo.app.vault.IdentityOrganization;
+import org.fuin.porelo.app.vault.IdentityRun;
+import org.fuin.porelo.app.vault.IdentityStore;
+import org.fuin.porelo.app.vault.KeePassXcStandIn;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.organization.OrganizationWrites;
 import org.fuin.porelo.vault.PersonCard;
@@ -63,7 +69,7 @@ class IdentityRotateCommandTest {
 
     /** The stand-in KeePassXC the verbs run, on a terminal, giving keys to the test's agent. */
     private KeePassXcStandIn keepass(final KeePassXcStandIn.Mode mode) throws Exception {
-        registry.terminal = true;
+        registry.terminal(true);
         standIn = new KeePassXcStandIn(dir, mode, registry.environment().apply("SSH_AUTH_SOCK"));
         return standIn;
     }
@@ -272,14 +278,14 @@ class IdentityRotateCommandTest {
     void a_store_lost_while_filing_keeps_the_id_and_the_same_id_goes_on() throws Exception {
         registry.agent("alice", "alice-new");
         final String card = filed();
-        organization.unreachableForChanges = true;
+        organization.unreachableForChanges(true);
 
         assertThat(rotate("c1")).isEqualTo(69);
         assertThat(answer().get("reason")).isEqualTo("cannot-say");
         assertThat(keptText()).as("not taken yet").isEqualTo(card);
         final String made = IdentityOperation.read(registry.context(), "c1").card();
 
-        organization.unreachableForChanges = false;
+        organization.unreachableForChanges(false);
         assertThat(rotate("c1")).as(err()).isZero();
         assertThat(answer().get("again")).isEqualTo(false);
         assertThat(organization.card("alice")).isEqualTo(made);
@@ -292,9 +298,9 @@ class IdentityRotateCommandTest {
         registry.agent("alice", "alice-new", "bob");
         filed();
         organization.listed("alice", "bob");
-        organization.unreachableForChanges = true;
+        organization.unreachableForChanges(true);
         assertThat(rotate("c1")).isEqualTo(69);
-        organization.unreachableForChanges = false;
+        organization.unreachableForChanges(false);
 
         assertThat(identity("rotate", "--key", registry.pin("bob"), "--id", "c2", "--json"))
                 .as(err())
@@ -336,7 +342,7 @@ class IdentityRotateCommandTest {
         registry.agent("alice", "alice-new", "bob");
         filed();
         final String before = organization.tip();
-        organization.afterPush = new java.io.IOException("the connection went away");
+        organization.afterPush(new java.io.IOException("the connection went away"));
 
         assertThat(rotate("c1")).isEqualTo(70);
         assertThat(answer().get("reason")).isEqualTo("failed");
@@ -360,7 +366,7 @@ class IdentityRotateCommandTest {
         registry.agent("alice", "alice-new", "bob");
         filed();
         final String before = organization.tip();
-        organization.afterPush = new IllegalStateException("the run ends here");
+        organization.afterPush(new IllegalStateException("the run ends here"));
 
         assertThat(rotate("c1")).isNotZero();
         organization.servesAgain(before);
@@ -402,7 +408,7 @@ class IdentityRotateCommandTest {
         registry.agent("alice", "alice-new");
         filed();
         final String before = organization.tip();
-        organization.afterPush = new java.io.IOException("the connection went away");
+        organization.afterPush(new java.io.IOException("the connection went away"));
         assertThat(rotate("c1")).isEqualTo(70);
         organization.servesAgain(before);
         organization.filed("hank");
@@ -432,7 +438,7 @@ class IdentityRotateCommandTest {
         registry.agent("alice", "alice-new", "bob");
         filed();
         final String before = organization.tip();
-        organization.afterPush = new java.io.IOException("the connection went away");
+        organization.afterPush(new java.io.IOException("the connection went away"));
         assertThat(rotate("c1")).isEqualTo(70);
         organization.servesAgain(before);
 
@@ -627,7 +633,7 @@ class IdentityRotateCommandTest {
     void keepassxc_not_running_says_so_and_not_that_the_old_key_is_not_served() throws Exception {
         filed();
         final KeePassXcStandIn keepass = keepass(KeePassXcStandIn.Mode.SERVES);
-        keepass.running = false;
+        keepass.reportsRunning(false);
         // Its keys are served only while it runs.
         registry.agent("bob");
 
@@ -779,7 +785,7 @@ class IdentityRotateCommandTest {
         registry.agent("alice");
         filed();
         final KeePassXcStandIn keepass = keepass(KeePassXcStandIn.Mode.SERVES);
-        registry.terminal = false;
+        registry.terminal(false);
 
         assertThat(identity("rotate", "--keepassxc", keepass.database.toString(), "--json"))
                 .isEqualTo(64);
@@ -1030,9 +1036,9 @@ class IdentityRotateCommandTest {
         registry.agent("alice", "alice-new", "bob");
         filed();
         organization.listed("alice", "bob");
-        organization.unreachableForChanges = true;
+        organization.unreachableForChanges(true);
         assertThat(rotate("c1")).isEqualTo(69);
-        organization.unreachableForChanges = false;
+        organization.unreachableForChanges(false);
 
         assertThat(
                         identity(
@@ -1059,9 +1065,9 @@ class IdentityRotateCommandTest {
         registry.agent("alice", "alice-new", "bob");
         filed();
         organization.listed("alice", "bob");
-        organization.unreachableForChanges = true;
+        organization.unreachableForChanges(true);
         assertThat(rotate("c1")).isEqualTo(69);
-        organization.unreachableForChanges = false;
+        organization.unreachableForChanges(false);
         final Path row = ops().resolve("c1.json");
         final Map<String, Object> tried =
                 new LinkedHashMap<>((Map<String, Object>) Json.parse(Files.readString(row)));

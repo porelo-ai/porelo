@@ -1,7 +1,7 @@
 {
   "reflection": [
     {
-      "type": "org.fuin.porelo.app.CardCommand",
+      "type": "org.fuin.porelo.app.vault.CardCommand",
       "methods": [
         {
           "name": "<init>",
@@ -10,7 +10,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.CardMakeHostCommand",
+      "type": "org.fuin.porelo.app.vault.CardMakeHostCommand",
       "fields": [
         {
           "name": "address"
@@ -51,7 +51,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.CardVerifyCommand",
+      "type": "org.fuin.porelo.app.vault.CardVerifyCommand",
       "fields": [
         {
           "name": "card"
@@ -80,7 +80,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.CardVerifyHostCommand",
+      "type": "org.fuin.porelo.app.vault.CardVerifyHostCommand",
       "fields": [
         {
           "name": "card"
@@ -103,7 +103,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.CredentialsCheckCommand",
+      "type": "org.fuin.porelo.app.vault.CredentialsCheckCommand",
       "fields": [
         {
           "name": "noConnect"
@@ -126,7 +126,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.CredentialsCommand",
+      "type": "org.fuin.porelo.app.vault.CredentialsCommand",
       "fields": [
         {
           "name": "spec"
@@ -140,7 +140,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.CredentialsDeclareCommand",
+      "type": "org.fuin.porelo.app.vault.CredentialsDeclareCommand",
       "fields": [
         {
           "name": "account"
@@ -190,7 +190,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.CredentialsForgetCommand",
+      "type": "org.fuin.porelo.app.vault.CredentialsForgetCommand",
       "fields": [
         {
           "name": "id"
@@ -207,7 +207,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.CredentialsKeysCommand",
+      "type": "org.fuin.porelo.app.vault.CredentialsKeysCommand",
       "fields": [
         {
           "name": "spec"
@@ -221,7 +221,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.CredentialsListCommand",
+      "type": "org.fuin.porelo.app.vault.CredentialsListCommand",
       "fields": [
         {
           "name": "spec"
@@ -235,7 +235,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.CredentialsSignInCommand",
+      "type": "org.fuin.porelo.app.vault.CredentialsSignInCommand",
       "fields": [
         {
           "name": "account"
@@ -258,7 +258,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.CredentialsTrustHostCommand",
+      "type": "org.fuin.porelo.app.vault.CredentialsTrustHostCommand",
       "fields": [
         {
           "name": "fingerprint"
@@ -281,7 +281,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.CredentialsTryPushCommand",
+      "type": "org.fuin.porelo.app.vault.CredentialsTryPushCommand",
       "fields": [
         {
           "name": "agent"
@@ -313,7 +313,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.HostCommand",
+      "type": "org.fuin.porelo.app.vault.HostCommand",
       "methods": [
         {
           "name": "<init>",
@@ -322,7 +322,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.HostFollowCommand",
+      "type": "org.fuin.porelo.app.vault.HostFollowCommand",
       "fields": [
         {
           "name": "spec"
@@ -336,7 +336,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.HostForgeTokenCommand",
+      "type": "org.fuin.porelo.app.vault.HostForgeTokenCommand",
       "fields": [
         {
           "name": "ifForge"
@@ -353,7 +353,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.HostStopSecretsCommand",
+      "type": "org.fuin.porelo.app.vault.HostStopSecretsCommand",
       "fields": [
         {
           "name": "needs"
@@ -373,7 +373,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.HostUnlockCommand",
+      "type": "org.fuin.porelo.app.vault.HostUnlockCommand",
       "fields": [
         {
           "name": "host"
@@ -411,7 +411,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.IdentityBackupKeyCommand",
+      "type": "org.fuin.porelo.app.vault.IdentityBackupKeyCommand",
       "fields": [
         {
           "name": "base"
@@ -446,7 +446,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.IdentityBackupKeyCommand$Scope",
+      "type": "org.fuin.porelo.app.vault.IdentityBackupKeyCommand$Scope",
       "fields": [
         {
           "name": "host"
@@ -463,7 +463,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.IdentityCommand",
+      "type": "org.fuin.porelo.app.vault.IdentityCommand",
       "methods": [
         {
           "name": "<init>",
@@ -472,7 +472,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.IdentityCreateCommand",
+      "type": "org.fuin.porelo.app.vault.IdentityCreateCommand",
       "fields": [
         {
           "name": "base"
@@ -513,7 +513,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.IdentityKeysCommand",
+      "type": "org.fuin.porelo.app.vault.IdentityKeysCommand",
       "fields": [
         {
           "name": "json"
@@ -530,7 +530,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.IdentityProposeCommand",
+      "type": "org.fuin.porelo.app.vault.IdentityProposeCommand",
       "fields": [
         {
           "name": "forge"
@@ -550,7 +550,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.IdentityRenewCommand",
+      "type": "org.fuin.porelo.app.vault.IdentityRenewCommand",
       "fields": [
         {
           "name": "base"
@@ -573,7 +573,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.IdentityRevokeCommand",
+      "type": "org.fuin.porelo.app.vault.IdentityRevokeCommand",
       "fields": [
         {
           "name": "dryRun"
@@ -608,7 +608,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.IdentityRotateCommand",
+      "type": "org.fuin.porelo.app.vault.IdentityRotateCommand",
       "fields": [
         {
           "name": "base"
@@ -640,7 +640,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.IdentityShowCommand",
+      "type": "org.fuin.porelo.app.vault.IdentityShowCommand",
       "fields": [
         {
           "name": "json"
@@ -657,7 +657,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.VaultAgentCommand",
+      "type": "org.fuin.porelo.app.vault.VaultAgentCommand",
       "fields": [
         {
           "name": "address"
@@ -695,7 +695,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.VaultAuthorizeCommand",
+      "type": "org.fuin.porelo.app.vault.VaultAuthorizeCommand",
       "fields": [
         {
           "name": "agentName"
@@ -715,7 +715,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.VaultCommand",
+      "type": "org.fuin.porelo.app.vault.VaultCommand",
       "methods": [
         {
           "name": "<init>",
@@ -724,7 +724,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.VaultCredentialCommand",
+      "type": "org.fuin.porelo.app.vault.VaultCredentialCommand",
       "fields": [
         {
           "name": "address"
@@ -756,7 +756,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.VaultDevicesCommand",
+      "type": "org.fuin.porelo.app.vault.VaultDevicesCommand",
       "fields": [
         {
           "name": "spec"
@@ -770,7 +770,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.VaultImportCommand",
+      "type": "org.fuin.porelo.app.vault.VaultImportCommand",
       "fields": [
         {
           "name": "agentName"
@@ -793,7 +793,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.VaultInitCommand",
+      "type": "org.fuin.porelo.app.vault.VaultInitCommand",
       "fields": [
         {
           "name": "json"
@@ -819,7 +819,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.VaultListCommand",
+      "type": "org.fuin.porelo.app.vault.VaultListCommand",
       "fields": [
         {
           "name": "spec"
@@ -833,7 +833,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.VaultLockCommand",
+      "type": "org.fuin.porelo.app.vault.VaultLockCommand",
       "fields": [
         {
           "name": "spec"
@@ -847,7 +847,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.VaultLoginCommand",
+      "type": "org.fuin.porelo.app.vault.VaultLoginCommand",
       "fields": [
         {
           "name": "agentName"
@@ -876,7 +876,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.VaultPassphraseCommand",
+      "type": "org.fuin.porelo.app.vault.VaultPassphraseCommand",
       "fields": [
         {
           "name": "newPassphraseCommand"
@@ -896,7 +896,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.VaultPutCommand",
+      "type": "org.fuin.porelo.app.vault.VaultPutCommand",
       "fields": [
         {
           "name": "fromFile"
@@ -925,7 +925,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.VaultRekeyCommand",
+      "type": "org.fuin.porelo.app.vault.VaultRekeyCommand",
       "fields": [
         {
           "name": "json"
@@ -945,7 +945,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.VaultRelayCommand",
+      "type": "org.fuin.porelo.app.vault.VaultRelayCommand",
       "fields": [
         {
           "name": "at"
@@ -974,7 +974,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.VaultRemoveCommand",
+      "type": "org.fuin.porelo.app.vault.VaultRemoveCommand",
       "fields": [
         {
           "name": "name"
@@ -994,7 +994,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.VaultRenewCommand",
+      "type": "org.fuin.porelo.app.vault.VaultRenewCommand",
       "fields": [
         {
           "name": "name"
@@ -1011,7 +1011,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.VaultRepositoriesCommand",
+      "type": "org.fuin.porelo.app.vault.VaultRepositoriesCommand",
       "fields": [
         {
           "name": "pidFile"
@@ -1037,7 +1037,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.VaultRevokeCommand",
+      "type": "org.fuin.porelo.app.vault.VaultRevokeCommand",
       "fields": [
         {
           "name": "id"
@@ -1054,7 +1054,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.VaultServeCommand",
+      "type": "org.fuin.porelo.app.vault.VaultServeCommand",
       "fields": [
         {
           "name": "agent"
@@ -1128,7 +1128,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.VaultStatusCommand",
+      "type": "org.fuin.porelo.app.vault.VaultStatusCommand",
       "fields": [
         {
           "name": "json"
@@ -1145,7 +1145,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.VaultUnlockCommand",
+      "type": "org.fuin.porelo.app.vault.VaultUnlockCommand",
       "fields": [
         {
           "name": "forget"

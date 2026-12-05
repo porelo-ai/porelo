@@ -8,7 +8,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import org.fuin.porelo.app.CommentIntake;
+import org.fuin.porelo.app.gate.CommentIntake;
 import org.fuin.porelo.gate.review.Body;
 import org.fuin.porelo.gate.review.CommentCheck;
 import org.fuin.porelo.gate.review.LineAnchor;

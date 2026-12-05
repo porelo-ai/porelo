@@ -4,14 +4,16 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.stream.Collectors;
+import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.runtime.ContainerName;
 import org.fuin.porelo.wire.Sidecar;
 
 /** The id and sidecar a legacy start writes, independent of a task's spelling. */
-final class LegacyTaskFixture {
+public final class LegacyTaskFixture {
     private LegacyTaskFixture() {}
 
-    static void record(PoreloContext context, String container, String project, String id)
+    /** Public for the tests that use it, which live in another package. */
+    public static void record(PoreloContext context, String container, String project, String id)
             throws IOException {
         final Path runtime = context.paths().tasks().containerState(container);
         final Path durable = context.paths().tasks().taskRecord(container);
@@ -28,7 +30,8 @@ final class LegacyTaskFixture {
                 .writeTo(durable.resolve("sidecar.json"));
     }
 
-    static String listed(String rows, String id) {
+    /** Public for the tests that use it, which live in another package. */
+    public static String listed(String rows, String id) {
         return rows.lines()
                 .map(
                         row -> {

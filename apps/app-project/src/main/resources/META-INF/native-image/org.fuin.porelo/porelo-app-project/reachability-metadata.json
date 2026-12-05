@@ -1,7 +1,7 @@
 {
   "reflection": [
     {
-      "type": "org.fuin.porelo.app.ClearCommand",
+      "type": "org.fuin.porelo.app.project.ClearCommand",
       "fields": [
         {
           "name": "dryRun"
@@ -27,7 +27,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.HostGatherCommand",
+      "type": "org.fuin.porelo.app.project.HostGatherCommand",
       "fields": [
         {
           "name": "project"
@@ -41,7 +41,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.HostGatherPullCommand",
+      "type": "org.fuin.porelo.app.project.HostGatherPullCommand",
       "methods": [
         {
           "name": "<init>",
@@ -50,7 +50,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.HostGatherPushCommand",
+      "type": "org.fuin.porelo.app.project.HostGatherPushCommand",
       "methods": [
         {
           "name": "<init>",
@@ -59,7 +59,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.ProjectClearCommand",
+      "type": "org.fuin.porelo.app.project.ProjectClearCommand",
       "fields": [
         {
           "name": "dryRun"
@@ -85,7 +85,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.ProjectDefaultCommand",
+      "type": "org.fuin.porelo.app.project.ProjectDefaultCommand",
       "fields": [
         {
           "name": "action"
@@ -108,7 +108,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.ProjectRemoveCommand",
+      "type": "org.fuin.porelo.app.project.ProjectRemoveCommand",
       "fields": [
         {
           "name": "dryRun"
@@ -137,7 +137,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.ProjectSecretKnownCommand",
+      "type": "org.fuin.porelo.app.project.ProjectSecretKnownCommand",
       "fields": [
         {
           "name": "from"
@@ -163,7 +163,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.ProjectsCommand",
+      "type": "org.fuin.porelo.app.project.ProjectsCommand",
       "fields": [
         {
           "name": "spec"
@@ -177,7 +177,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.PruneCommand",
+      "type": "org.fuin.porelo.app.project.PruneCommand",
       "fields": [
         {
           "name": "includingWork"
@@ -200,7 +200,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.VaultClearCommand",
+      "type": "org.fuin.porelo.app.project.VaultClearCommand",
       "fields": [
         {
           "name": "dryRun"

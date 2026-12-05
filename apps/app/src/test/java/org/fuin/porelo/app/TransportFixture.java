@@ -1,10 +1,10 @@
 package org.fuin.porelo.app;
 
 /** The common members a transport stand-in's describe carries: every function of the contract. */
-final class TransportFixture {
+public final class TransportFixture {
 
     /** A describe's common members, to be followed by the transport's own members. */
-    static final String SERVICES =
+    public static final String SERVICES =
             "\"adapter\":\"example\",\"services\":[{\"name\":\"transport\",\"contract\":\"Transport\","
                     + "\"version\":1,\"functions\":[\"send\",\"poll\",\"receipt\",\"read\",\"setup\",\"enroll\",\"retire\",\"join\",\"part\",\"members\",\"clear\",\"settings\",\"admit\",\"dismiss\"],\"credentialKinds\":[\"token\"]}],";
 
@@ -21,7 +21,7 @@ final class TransportFixture {
      * @param adapter The stand-in's file, in the directory its name is.
      * @return The first lines of the script.
      */
-    static String standIn(final java.nio.file.Path adapter) {
+    public static String standIn(final java.nio.file.Path adapter) {
         final String name = String.valueOf(adapter.getParent().getFileName());
         return "#!/bin/sh\ncase \" $* \" in *\" describe \"*) cat <<'EOF'\n{"
                 + SERVICES.replace("\"adapter\":\"example\"", "\"adapter\":\"" + name + "\"")
@@ -37,7 +37,7 @@ final class TransportFixture {
      * @param name The adapter's name.
      * @return The adapter's file.
      */
-    static java.nio.file.Path standInFile(final java.nio.file.Path root, final String name)
+    public static java.nio.file.Path standInFile(final java.nio.file.Path root, final String name)
             throws java.io.IOException {
         final java.nio.file.Path file = org.fuin.porelo.testing.Adapters.file(root, name);
         java.nio.file.Files.writeString(file, standIn(file));
@@ -49,7 +49,7 @@ final class TransportFixture {
      * The common members for a stand-in runner that answers a transport's describe: named for the
      * program the command runs, as a real transport names itself after its file.
      */
-    static String named(final org.fuin.porelo.core.process.Command command) {
+    public static String named(final org.fuin.porelo.core.process.Command command) {
         for (final String argument : command.arguments()) {
             final java.nio.file.Path path = java.nio.file.Path.of(argument);
             if (path.getParent() != null && path.getFileName().toString().equals("adapter")) {

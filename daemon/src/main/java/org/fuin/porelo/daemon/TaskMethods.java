@@ -1,8 +1,8 @@
 package org.fuin.porelo.daemon;
 
-import org.fuin.porelo.app.PoreloContext;
-import org.fuin.porelo.app.TaskControl;
-import org.fuin.porelo.app.TaskInventory;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.model.TaskInventory;
+import org.fuin.porelo.app.task.TaskControl;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 
 /**
@@ -30,7 +30,7 @@ final class TaskMethods {
             PoreloContext context,
             TaskInventory inventory,
             TaskControl control,
-            org.fuin.porelo.app.AgentSignInRuns signIns,
+            org.fuin.porelo.app.vault.AgentSignInRuns signIns,
             ReadingSweep sweep) {
         register(
                 server,
@@ -39,7 +39,7 @@ final class TaskMethods {
                 control,
                 signIns,
                 sweep,
-                ReviewParts.of(context, new org.fuin.porelo.app.HeldRuns()));
+                ReviewParts.of(context, new org.fuin.porelo.app.gate.HeldRuns()));
     }
 
     /**
@@ -59,7 +59,7 @@ final class TaskMethods {
             PoreloContext context,
             TaskInventory inventory,
             TaskControl control,
-            org.fuin.porelo.app.AgentSignInRuns signIns,
+            org.fuin.porelo.app.vault.AgentSignInRuns signIns,
             ReadingSweep sweep,
             ReviewParts reviews) {
         TaskLifecycleMethods.register(server, context, inventory, control, sweep, reviews);

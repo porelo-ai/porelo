@@ -15,8 +15,8 @@ import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-import org.fuin.porelo.app.PoreloContext;
-import org.fuin.porelo.app.PoreloPaths;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
@@ -182,9 +182,9 @@ class GateReviewCallerGoneTest {
                 new PoreloContext(command -> answer(command, real, pid), paths, arguments -> 0);
         // The gate reads only a mirror this machine holds.
         final org.fuin.porelo.core.project.Project project =
-                org.fuin.porelo.app.GateSupport.byName(context, "uc");
+                org.fuin.porelo.app.model.GateSupport.byName(context, "uc");
         Files.createDirectories(
-                org.fuin.porelo.app.GateSupport.gate(context, project, null)
+                org.fuin.porelo.app.model.GateSupport.gate(context, project, null)
                         .mirror()
                         .resolve("objects"));
         return context;

@@ -11,6 +11,7 @@ import java.util.stream.Stream;
 import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamReader;
+import org.fuin.porelo.app.base.ShownSvg;
 import org.junit.jupiter.api.Test;
 
 /**

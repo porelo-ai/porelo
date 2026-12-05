@@ -1,6 +1,6 @@
 # app-egress
 
-The command line's and the daemon's area for egress, the shield and clearance, in the package `org.fuin.porelo.app` like every area. It is one
+The command line's and the daemon's area for egress, the shield and clearance, in its own package `org.fuin.porelo.app.egress`. It is one
 layer of the `porelo` executable, which [app](../app/README.md) assembles; it is not a program of its own.
 
 - Daemon methods: `EgressMethods`; their contract is `25-egress` in

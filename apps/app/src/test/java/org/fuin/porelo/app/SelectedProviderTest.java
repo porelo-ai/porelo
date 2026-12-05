@@ -11,6 +11,8 @@ import org.fuin.porelo.agent.api.AgentDefinitionReader;
 import org.fuin.porelo.agent.api.AgentException;
 import org.fuin.porelo.agent.api.ProviderDefinition;
 import org.fuin.porelo.agent.api.ProviderDirectory;
+import org.fuin.porelo.app.base.Offer;
+import org.fuin.porelo.app.base.SelectedProvider;
 import org.junit.jupiter.api.Test;
 
 /** Tests for {@link SelectedProvider}, and for the declarations actually shipped. */

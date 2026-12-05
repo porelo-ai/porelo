@@ -7,7 +7,8 @@ description: porelo's areas: the app-* modules, their dependency boundaries, dae
 
 ## Areas, and who works in which
 
-The command line and the daemon's logic are modules by area, `app-<area>`, submodules of `apps/` beside `app`, each in the package `org.fuin.porelo.app`.
+The command line and the daemon's logic are modules by area, `app-<area>`, submodules of `apps/` beside `app`, each in its own package `org.fuin.porelo.app.<area>` (`app-test-support` in
+`org.fuin.porelo.app.testsupport`); `app` keeps `org.fuin.porelo.app`.
 
 | Area | Module | Daemon methods | Contract part | File locations |
 |---|---|---|---|---|
@@ -22,10 +23,27 @@ The command line and the daemon's logic are modules by area, `app-<area>`, submo
 | the organization's commands: `org`, `project member\|repository\|address\|create-repository\|show`, `setup --organization` | `app-organization` | - | - | - |
 | the command line, `doctor`, `setup` | `app` | `MachineMethods` | `50-machine` | - |
 
-- **The modules' dependencies are the boundaries**: `base` depends on no area, `model` on `base`, `organization/api`,
-  `organization/access` and `organization/forge`, `agents` on `base`; `vault`, `messaging` and `egress` on `base` and `model` and not on each other
-  (`egress` also on `agents`); `task` on all of those and `organization/access`; `project` on `task` and `messaging`;
-  `gate` on `messaging`; `organization` on `base`, `model`, `organization/api` and `organization/access`.
+- **The modules' dependencies are the boundaries**, each declared in the module's `pom.xml`: `base` depends on no area;
+  `model` on `base`, `organization/api`, `organization/access` and
+  `organization/forge`; `agents` on `base`; `vault` on `base`, `model` and
+  `organization/access`; `messaging` on `base` and `model`; `egress` on `base`, `model` and `agents`; `task` on `base`,
+  `model`, `agents`, `vault`, `messaging`, `egress` and `organization/access`; `project` on `base`, `model`, `agents`,
+  `vault`, `messaging` and `task`; `gate` on `base`, `model` and `messaging`; `organization` on `base`, `model`,
+  `organization/api` and `organization/access`; `test-support` on `base` and `organization`; `app` on every one.
+  `vault`, `messaging` and `egress` do not depend on each other. Each module also names Porelo modules outside `apps/`
+  (`core`, `wire`, `runtime`, `shield`, the vault, the gate, the supervisor, the agent API), which are no area.
+  `AreaLayersTest` holds these as layers, with no exception, and every class under `org.fuin.porelo.app` sits in one.
+- **No area class has a public instance field that is not final** (`MutableFieldsTest`): a seam a test replaces stays
+  package-private, set from a test in the class's own package or through a constructor parameter or a factory.
+- **A member that replaces a check stays package-private** (`SealedSeamsTest` lists them): one that takes a reader of
+  file owners, a program check, a receiver of a secret, the adapters' descriptions or an offered credential, or that
+  is there for tests. A test that needs one lives in its class's package or calls a test helper there; main code of
+  another area gets an entry that runs the real checks and takes no seam (`HostForgeTokenCommand.forGathering`,
+  `HostCentral.published`, `FollowCredential.openForOrganization`).
+- **A package-private method of a class that can be subclassed becomes public only when main code of another area
+  calls it**; a test that calls or overrides it lives in its class's package.
+- **`app-test-support` is held by its own `TestSupportBoundariesTest`** to `base` and `organization` and to no public
+  mutable field, since `architecture-tests` cannot load its classes.
 - **Only `app` and `host` declare `organization/git-tree`**: they compose the program, and every area reaches the
   organization's adapter through `organization/access` (`OrganizationKeeping.found()`, exactly one adapter, checked at
   start). `CompositionBoundaryTest` holds that list and the classes of the adapter no area names.
@@ -40,7 +58,8 @@ The command line and the daemon's logic are modules by area, `app-<area>`, submo
 - **Each area registers its daemon methods in its `<Area>Methods` and describes them in its own contract file** under
   `wire/src/main/resources/varlink/org.fuin.porelo.Tasks1/`; `InterfaceDescriptionTest` holds each to its part.
 - **File locations are per area** (`context.paths().messaging().mailbox(...)`); `PoreloPaths` keeps the roots.
-- **The tests stay in `app`**, which shares the package with every area.
+- **The tests stay in `app`, each in the package of the area whose code it reaches most**; a test that sets a seam takes
+  its class's package, and what a test reaches in another package becomes public with a Javadoc saying so.
 - **`vault clear` belongs to the `vault` command group but lives in the clearing area's module**, added where the
   command line is assembled, because it reaches transports and tasks, which the vault's area does not depend on;
   `ClearedItem` and `MachineDeployKey` sit in the common part of the contract, since project and vault both answer them.

@@ -2,6 +2,12 @@ package org.fuin.porelo.app;
 
 import java.io.PrintWriter;
 import java.util.concurrent.Callable;
+import org.fuin.porelo.app.base.ForgeAdapters;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.app.base.PoreloVersion;
+import org.fuin.porelo.app.base.Probe;
+import org.fuin.porelo.app.model.ProjectInventory;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.hardening.ProcessHardening;
 import picocli.CommandLine.Command;
@@ -109,7 +115,8 @@ public class DoctorCommand implements Callable<Integer>, PoreloFactory.ContextAw
         return MachineReadiness.answersAt(reach);
     }
 
-    static String repositories(final ProjectInventory.Summary project) {
+    /** Public for the tests that use it, which live in another package. */
+    public static String repositories(final ProjectInventory.Summary project) {
         return MachineReadiness.repositories(project);
     }
 
@@ -179,7 +186,8 @@ public class DoctorCommand implements Callable<Integer>, PoreloFactory.ContextAw
         return new MachineReadiness(context).reported();
     }
 
-    static java.util.List<Probe> within(
+    /** Public for the tests that use it, which live in another package. */
+    public static java.util.List<Probe> within(
             final java.util.concurrent.Callable<java.util.List<Probe>> question,
             final java.time.Duration limit) {
         return MachineReadiness.within(question, limit);

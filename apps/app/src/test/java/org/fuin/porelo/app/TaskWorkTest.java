@@ -3,6 +3,8 @@ package org.fuin.porelo.app;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Map;
+import org.fuin.porelo.app.task.TaskWork;
+import org.fuin.porelo.app.task.TaskWorkList;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;

@@ -12,6 +12,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.UnaryOperator;
+import org.fuin.porelo.app.base.AccountConfig;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.base.StandardInput;
+import org.fuin.porelo.app.base.VaultPrompt;
+import org.fuin.porelo.app.testsupport.TestSshAgent;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
@@ -27,19 +33,19 @@ import org.jspecify.annotations.Nullable;
  * repository with an origin, throwaway Ed25519 keys, SSH-signed commits, a forge that answers what
  * a test sets, and a real ssh-agent when a test starts one.
  */
-final class RegistryCheckout implements AutoCloseable {
+public final class RegistryCheckout implements AutoCloseable {
 
-    static final String ORIGIN = "https://forge.example.org/acme/registry.git";
+    public static final String ORIGIN = "https://forge.example.org/acme/registry.git";
 
     final Path dir;
-    final Path repo;
-    final ProcessCommandRunner runner = new ProcessCommandRunner();
-    final Map<String, Path> keyFiles = new HashMap<>();
-    final Map<String, SigningKey> keys = new HashMap<>();
-    final Forge forge = new Forge();
-    final StringWriter out = new StringWriter();
-    final StringWriter err = new StringWriter();
-    final PoreloPaths paths;
+    public final Path repo;
+    public final ProcessCommandRunner runner = new ProcessCommandRunner();
+    public final Map<String, Path> keyFiles = new HashMap<>();
+    public final Map<String, SigningKey> keys = new HashMap<>();
+    public final Forge forge = new Forge();
+    public final StringWriter out = new StringWriter();
+    public final StringWriter err = new StringWriter();
+    public final PoreloPaths paths;
     private final TestSshAgent agents = new TestSshAgent();
 
     private @Nullable Path socket;
@@ -47,10 +53,10 @@ final class RegistryCheckout implements AutoCloseable {
     /**
      * A forge that answers what a test sets, "could not be asked" otherwise, and notes the asks.
      */
-    static final class Forge implements IdentitySource {
-        final Map<String, List<String>> keys = new HashMap<>();
-        final Map<String, Boolean> owners = new HashMap<>();
-        final List<String> asked = new ArrayList<>();
+    public static final class Forge implements IdentitySource {
+        public final Map<String, List<String>> keys = new HashMap<>();
+        public final Map<String, Boolean> owners = new HashMap<>();
+        public final List<String> asked = new ArrayList<>();
 
         /** What each opening of the forge was given: its address and token. */
         final List<String> opened = new ArrayList<>();
@@ -68,7 +74,8 @@ final class RegistryCheckout implements AutoCloseable {
         }
     }
 
-    RegistryCheckout(Path dir) throws IOException {
+    /** Public for the tests that use it, which live in another package. */
+    public RegistryCheckout(Path dir) throws IOException {
         this.dir = dir;
         repo = Files.createDirectory(dir.resolve("registry"));
         for (String login : List.of("michael", "alice", "alice-new", "bob", "hank")) {
@@ -106,7 +113,8 @@ final class RegistryCheckout implements AutoCloseable {
                         dir.resolve("bin"));
     }
 
-    String git(String... args) {
+    /** Public for the tests that use it, which live in another package. */
+    public String git(String... args) {
         final List<String> all = new ArrayList<>(List.of("git"));
         all.addAll(List.of(args));
         return runner.runOrFail(
@@ -121,14 +129,15 @@ final class RegistryCheckout implements AutoCloseable {
                 .trimmedOutput();
     }
 
-    void write(String path, String text) throws IOException {
+    /** Public for the tests that use it, which live in another package. */
+    public void write(String path, String text) throws IOException {
         final Path file = repo.resolve(path);
         Files.createDirectories(file.getParent());
         Files.writeString(file, text);
     }
 
     /** Commits everything, signed by this login's key file. */
-    String commit(String signer) {
+    public String commit(String signer) {
         git("add", "-A");
         git(
                 "-c",
@@ -160,11 +169,13 @@ final class RegistryCheckout implements AutoCloseable {
         return git("rev-parse", "HEAD");
     }
 
-    String key(String login) {
+    /** Public for the tests that use it, which live in another package. */
+    public String key(String login) {
         return PersonCard.keyLine(keys.get(login));
     }
 
-    String pin(String login) {
+    /** Public for the tests that use it, which live in another package. */
+    public String pin(String login) {
         return PersonCard.fingerprint(key(login));
     }
 
@@ -177,12 +188,13 @@ final class RegistryCheckout implements AutoCloseable {
                 + "\"\n";
     }
 
-    String card(String login, String own) {
+    /** Public for the tests that use it, which live in another package. */
+    public String card(String login, String own) {
         return card(login, own, null);
     }
 
     /** A card of this login with this key, handed on from the predecessor's key when given. */
-    String card(String login, String own, @Nullable String predecessor) {
+    public String card(String login, String own, @Nullable String predecessor) {
         return PersonCard.write(
                 login,
                 "Alice",
@@ -194,7 +206,7 @@ final class RegistryCheckout implements AutoCloseable {
     }
 
     /** Starts a real ssh-agent holding these logins' keys. */
-    void agent(String... logins) throws Exception {
+    public void agent(String... logins) throws Exception {
         final Path where = dir.resolve("agent.sock");
         agents.close();
         // An agent stopped before leaves its socket behind.
@@ -209,12 +221,12 @@ final class RegistryCheckout implements AutoCloseable {
     }
 
     /** Variables a test sets for the command, beside the agent. */
-    final Map<String, String> variables = new java.util.HashMap<>();
+    public final Map<String, String> variables = new java.util.HashMap<>();
 
     /**
      * What the command reads from the environment: the agent the test started and the variables.
      */
-    UnaryOperator<String> environment() {
+    public UnaryOperator<String> environment() {
         final Path held = socket;
         return name ->
                 name.equals("SSH_AUTH_SOCK") && held != null
@@ -223,12 +235,31 @@ final class RegistryCheckout implements AutoCloseable {
     }
 
     /** Whether the context's standard input is a terminal a person types into. */
-    boolean terminal;
+    private boolean terminal;
 
     /** The account's settings, as its {@code config.yml} would give them. */
-    AccountConfig account = AccountConfig.DEFAULT;
+    private AccountConfig account = AccountConfig.DEFAULT;
 
-    PoreloContext context() {
+    /**
+     * Sets whether the context's standard input is a terminal a person types into.
+     *
+     * @param terminal Whether it is.
+     */
+    public void terminal(final boolean terminal) {
+        this.terminal = terminal;
+    }
+
+    /**
+     * Sets the account's settings, as its {@code config.yml} would give them.
+     *
+     * @param account The settings.
+     */
+    public void account(final AccountConfig account) {
+        this.account = account;
+    }
+
+    /** Public for the tests that use it, which live in another package. */
+    public PoreloContext context() {
         return new PoreloContext(
                         runner,
                         paths,
@@ -245,7 +276,8 @@ final class RegistryCheckout implements AutoCloseable {
         return new PoreloContext(runner, paths, terminal, environment());
     }
 
-    Map<?, ?> answer() {
+    /** Public for the tests that use it, which live in another package. */
+    public Map<?, ?> answer() {
         return (Map<?, ?>) Json.parse(out.toString());
     }
 

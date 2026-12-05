@@ -5,7 +5,7 @@ import org.fuin.porelo.core.credential.Credential;
 import org.jspecify.annotations.Nullable;
 
 /** Builds credential records for tests from the few things a test is about. */
-final class TestCredentials {
+public final class TestCredentials {
 
     private TestCredentials() {}
 
@@ -21,7 +21,7 @@ final class TestCredentials {
      * @param source Where its value lives.
      * @return The record.
      */
-    static Credential of(
+    public static Credential of(
             final String id,
             final String kind,
             final String match,
@@ -45,7 +45,8 @@ final class TestCredentials {
                 false);
     }
 
-    static Credential of(
+    /** Public for the tests that use it, which live in another package. */
+    public static Credential of(
             final String id,
             final String kind,
             final String match,
@@ -81,7 +82,7 @@ final class TestCredentials {
      * @param value The variable, the path or the fingerprint; for the vault the record's id.
      * @return The file's text.
      */
-    static String yaml(
+    public static String yaml(
             final String match, final String kind, final String source, final String value) {
         final boolean vault = "vault".equals(source);
         final Credential record =
@@ -124,7 +125,7 @@ final class TestCredentials {
      * admin function, as an organization owner's admin token is.
      */
     @SuppressWarnings("unchecked")
-    static String adminYaml(
+    public static String adminYaml(
             final String match, final String kind, final String source, final String value) {
         final Map<String, Object> root =
                 (Map<String, Object>)

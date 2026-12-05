@@ -1,0 +1,216 @@
+package org.fuin.porelo.app.organization;
+
+import java.io.IOException;
+import java.util.Optional;
+import java.util.UUID;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.model.OrganizationAccess;
+import org.fuin.porelo.organization.ForgeAddress;
+import org.fuin.porelo.organization.OrganizationQuestions.Refused;
+import org.fuin.porelo.organization.OrganizationUnreachable;
+import org.fuin.porelo.organization.OrganizationWrites;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Founds an organization from this machine: refuses to put one in the place of another unasked,
+ * fills the empty repository, and settles the address in this machine's settings. It knows nothing
+ * of a command line or of how the answer is shown.
+ */
+final class OrgCreating {
+
+    /** The changes opened at an address, as far as founding needs them. */
+    interface Opened {
+
+        /**
+         * Says who acts.
+         *
+         * @return The acting person.
+         */
+        OrganizationWrites.Acting acting();
+
+        /**
+         * Fills the empty repository.
+         *
+         * @param change The change.
+         * @param card The founder's card.
+         * @return What was written.
+         * @throws IOException When the store cannot be written.
+         */
+        OrganizationWrites.Written create(OrganizationWrites.Change change, String card)
+                throws IOException;
+    }
+
+    /** What the service needs of the machine, replaced by a test. */
+    interface Parts {
+
+        /**
+         * Says which organization this machine has.
+         *
+         * @return Its address, or empty when it has none.
+         * @throws IOException When the settings cannot be read.
+         */
+        Optional<String> held() throws IOException;
+
+        /**
+         * Reads this machine's own card.
+         *
+         * @return The card's text.
+         * @throws IOException When it cannot be read.
+         */
+        String card() throws IOException;
+
+        /**
+         * Opens the changes at an address.
+         *
+         * @param address The organization's address.
+         * @return The opened changes.
+         * @throws IOException When they cannot be opened.
+         */
+        Opened open(String address) throws IOException;
+
+        /**
+         * Writes the address into this machine's settings.
+         *
+         * @param address The address.
+         * @throws IOException When they cannot be written.
+         */
+        void settle(String address) throws IOException;
+
+        /**
+         * Says whether a token for the forge is declared on this machine.
+         *
+         * @param origin The forge.
+         * @return Whether one is.
+         */
+        boolean hasToken(ForgeAddress origin);
+    }
+
+    /**
+     * What is asked of founding.
+     *
+     * @param address The organization's empty repository, settable.
+     * @param id Names the change, or {@code null} for a fresh one.
+     * @param replace Whether it may take the place of the organization this machine has.
+     */
+    record Request(String address, @Nullable String id, boolean replace) {}
+
+    private final Parts parts;
+
+    OrgCreating(final Parts parts) {
+        this.parts = parts;
+    }
+
+    /**
+     * Wires the service to a machine.
+     *
+     * @param machine The machine.
+     * @param founder Opens the changes at an address.
+     * @return The service.
+     */
+    static OrgCreating of(final PoreloContext machine, final OrgCreateCommand.Founder founder) {
+        return new OrgCreating(
+                new Parts() {
+                    @Override
+                    public Optional<String> held() throws IOException {
+                        return OrgAccess.repository(machine);
+                    }
+
+                    @Override
+                    public String card() throws IOException {
+                        return OrgWriting.ownCardText(machine);
+                    }
+
+                    @Override
+                    public Opened open(final String address) throws IOException {
+                        final OrgWriting.Session session = founder.open(machine, address);
+                        return new Opened() {
+                            @Override
+                            public OrganizationWrites.Acting acting() {
+                                return session.acting();
+                            }
+
+                            @Override
+                            public OrganizationWrites.Written create(
+                                    final OrganizationWrites.Change change, final String card)
+                                    throws IOException {
+                                return session.writes().createOrganization(change, card);
+                            }
+                        };
+                    }
+
+                    @Override
+                    public void settle(final String address) throws IOException {
+                        OrgAccess.settle(machine, address);
+                    }
+
+                    @Override
+                    public boolean hasToken(final ForgeAddress origin) {
+                        return OrganizationAccess.forgeToken(machine, origin) != null;
+                    }
+                });
+    }
+
+    /**
+     * Founds the organization.
+     *
+     * @param request What is asked.
+     * @return What was written.
+     * @throws Refused When this machine has another organization and {@code replace} is not given,
+     *     when the id is no id, or when the forge refuses or cannot say.
+     * @throws IOException When a card, the store or the settings cannot be read or written.
+     */
+    OrganizationWrites.Written create(final Request request) throws IOException {
+        final String address = request.address();
+        // The same address goes on: the store says whether this is the same change asked again.
+        final String held = parts.held().orElse(null);
+        if (held != null && !held.equals(address) && !request.replace()) {
+            throw new Refused(
+                    Refused.EXISTS,
+                    "this machine has an organization already: --replace puts this one in its"
+                            + " place",
+                    null);
+        }
+        final String card = parts.card();
+        final Opened opened = parts.open(address);
+        final String named = request.id() == null ? "org-" + UUID.randomUUID() : request.id();
+        final OrganizationWrites.Change change;
+        try {
+            change = new OrganizationWrites.Change(opened.acting(), null, named);
+        } catch (IllegalArgumentException ex) {
+            throw new Refused(Refused.USAGE, String.valueOf(ex.getMessage()), null);
+        }
+        final OrganizationWrites.Written written;
+        try {
+            written = opened.create(change, card);
+        } catch (Refused ex) {
+            throw needingToken(address, ex);
+        } catch (OrganizationUnreachable ex) {
+            throw OrgAccess.unreached(
+                    ex,
+                    "the organization cannot be reached, and it may have been filled: ask"
+                            + " again with --id "
+                            + named,
+                    address);
+        }
+        parts.settle(address);
+        return written;
+    }
+
+    /** The founder's ownership is the forge's to say, and it says so only to a token. */
+    private Refused needingToken(final String address, final Refused refused) {
+        final ForgeAddress origin = ForgeAddress.of(address);
+        final String revision = refused.revision();
+        final String standing = revision == null || revision.isEmpty() ? null : revision;
+        if (!Refused.CANNOT_SAY.equals(refused.reason()) || parts.hasToken(origin)) {
+            return new Refused(refused.reason(), String.valueOf(refused.getMessage()), standing);
+        }
+        return new Refused(
+                Refused.CANNOT_SAY,
+                "the forge must say that you own this organization, and that takes a token:"
+                        + " porelo credentials declare --id ID --instance git@"
+                        + origin.forge()
+                        + "/ --holder PERSON --kind token, the token on standard input, then ask"
+                        + " again",
+                standing);
+    }
+}

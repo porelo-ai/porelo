@@ -5,24 +5,26 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
+import java.nio.file.Path;
 import java.util.List;
+import org.fuin.porelo.app.base.PoreloContext;
 import org.junit.jupiter.api.Test;
 
 /**
- * Keeps the areas' test helpers off this module's class path: they lie in the areas' package, and
- * every rule here that imports it would take them for main code of the areas.
+ * Keeps the areas' test helpers off this module's class path: they lie under the areas' packages,
+ * and every rule here that imports them would take them for main code of the areas.
  */
 class TestSupportAbsentTest {
 
     /** The helpers of {@code apps/app-test-support}, by name. */
     private static final List<String> HELPERS =
             List.of(
-                    "org.fuin.porelo.app.NoAccount",
-                    "org.fuin.porelo.app.SocketPaths",
-                    "org.fuin.porelo.app.TestSshAgent",
-                    "org.fuin.porelo.app.TransportLogin",
-                    "org.fuin.porelo.app.WatcherLeakGuard",
-                    "org.fuin.porelo.app.YamlRoundTrip");
+                    "org.fuin.porelo.app.testsupport.NoAccount",
+                    "org.fuin.porelo.app.testsupport.SocketPaths",
+                    "org.fuin.porelo.app.testsupport.TestSshAgent",
+                    "org.fuin.porelo.app.testsupport.TransportLogin",
+                    "org.fuin.porelo.app.testsupport.WatcherLeakGuard",
+                    "org.fuin.porelo.app.testsupport.YamlRoundTrip");
 
     @Test
     void noHelperOfTheAreasTestsCanBeLoaded() {
@@ -30,6 +32,18 @@ class TestSupportAbsentTest {
             assertThatThrownBy(() -> Class.forName(helper, false, getClass().getClassLoader()))
                     .as(helper)
                     .isInstanceOf(ClassNotFoundException.class);
+        }
+    }
+
+    @Test
+    void everyNamedHelperExists() {
+
+        // A name that no longer exists can never be loaded, so the checks above would pass on it.
+        final Path sources = RepositoryFiles.root().resolve("apps/app-test-support/src/main/java");
+        for (final String helper : HELPERS) {
+            assertThat(sources.resolve(helper.replace('.', '/') + ".java"))
+                    .as("%s names a helper of apps/app-test-support", helper)
+                    .isRegularFile();
         }
     }
 

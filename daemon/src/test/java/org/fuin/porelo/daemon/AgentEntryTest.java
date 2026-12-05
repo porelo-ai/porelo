@@ -10,7 +10,7 @@ import java.util.Map;
 import org.fuin.porelo.agent.api.AgentDefinition;
 import org.fuin.porelo.agent.api.AgentDefinitionReader;
 import org.fuin.porelo.agent.api.Finding;
-import org.fuin.porelo.app.AgentChoice;
+import org.fuin.porelo.app.agents.AgentChoice;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;

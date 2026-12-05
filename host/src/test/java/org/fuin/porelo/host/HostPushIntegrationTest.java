@@ -293,7 +293,7 @@ class HostPushIntegrationTest {
                     return values;
                 };
         assertThat(
-                        org.fuin.porelo.app.HostArrivalLedger.read(
+                        org.fuin.porelo.app.gate.HostArrivalLedger.read(
                                 root.resolve("etc/porelo-host/organization/arrivals"),
                                 attributes,
                                 "alpha",

@@ -10,8 +10,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.PoreloContext;
-import org.fuin.porelo.app.PoreloPaths;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandRunner;
@@ -442,8 +442,11 @@ class GateReviewCutTest {
         }
 
         String base() {
-            return org.fuin.porelo.app.TaskBase.reviewAgainst(
-                    context, org.fuin.porelo.app.GateSupport.byName(context, "default"), "t", gate);
+            return org.fuin.porelo.app.model.TaskBase.reviewAgainst(
+                    context,
+                    org.fuin.porelo.app.model.GateSupport.byName(context, "default"),
+                    "t",
+                    gate);
         }
 
         // The review names its base as the commit it compared against, so a later move of the
@@ -539,12 +542,12 @@ class GateReviewCutTest {
         Files.writeString(checkout.resolve("README.md"), "app\n");
         in(checkout, "add", ".");
         in(checkout, "commit", "-q", "-m", "start");
-        new org.fuin.porelo.app.DefaultProject(context)
+        new org.fuin.porelo.app.model.DefaultProject(context)
                 .add(checkout.toString(), "app", checkout.toString(), "");
         final org.fuin.porelo.core.project.Project project =
-                org.fuin.porelo.app.GateSupport.byName(context, "default");
+                org.fuin.porelo.app.model.GateSupport.byName(context, "default");
         final org.fuin.porelo.gate.GitGate gate =
-                org.fuin.porelo.app.GateSupport.gate(
+                org.fuin.porelo.app.model.GateSupport.gate(
                         context, project, project.repository("app"), null, null);
         gate.initialize();
         final Path work = dir.resolve("work");

@@ -10,6 +10,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.base.HostVaultAccess;
+import org.fuin.porelo.app.base.HostVaultOwner;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.base.StandardInput;
+import org.fuin.porelo.app.base.VaultShare;
+import org.fuin.porelo.app.vault.Keyslots;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.VaultEntry;
@@ -21,7 +28,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /** A device or passphrase vault must never be mistaken for a host vault needing reset. */
-class HostVaultKindTest {
+public class HostVaultKindTest {
     @org.junit.jupiter.api.Test
     void aMixedVaultCannotCacheOrUseItsSshShareAsADeviceShare(@TempDir Path dir) throws Exception {
         final byte[] share = new byte[32];
@@ -139,7 +146,8 @@ class HostVaultKindTest {
         }
     }
 
-    static PoreloContext context(Path dir) {
+    /** Public for the tests that use it, which live in another package. */
+    public static PoreloContext context(Path dir) {
         return new PoreloContext(
                 new FakeCommandRunner(),
                 new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),

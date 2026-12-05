@@ -8,9 +8,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.PoreloContext;
-import org.fuin.porelo.app.PoreloPaths;
-import org.fuin.porelo.app.TaskResult;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.base.TaskResult;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.varlink.VarlinkException;
@@ -94,7 +94,7 @@ class TaskResultMethodsTest {
                 (Map<?, ?>)
                         ((List<?>)
                                         TaskLifecycleMethods.list(
-                                                        new org.fuin.porelo.app.TaskInventory(
+                                                        new org.fuin.porelo.app.model.TaskInventory(
                                                                 context))
                                                 .get("tasks"))
                                 .getFirst();

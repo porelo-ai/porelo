@@ -3,13 +3,15 @@ package org.fuin.porelo.app;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.fuin.porelo.app.messaging.MessageDelivery;
+import org.fuin.porelo.app.messaging.MessageSigners;
 import org.fuin.porelo.vault.SigningKey;
 
 /**
  * Peers a test believes by their plain keys, for the steps whose test is not about whom a
  * certificate vouches for: those are {@link MessageSigners}' and tested there.
  */
-final class PeerKeys {
+public final class PeerKeys {
 
     private PeerKeys() {}
 
@@ -20,7 +22,7 @@ final class PeerKeys {
      * @param key Its key.
      * @return The signers.
      */
-    static MessageDelivery.Signers of(final String name, final SigningKey key) {
+    public static MessageDelivery.Signers of(final String name, final SigningKey key) {
         return of(Map.of(name, key));
     }
 
@@ -43,5 +45,5 @@ final class PeerKeys {
     }
 
     /** Believes nobody. */
-    static final MessageDelivery.Signers NONE = of(Map.of());
+    public static final MessageDelivery.Signers NONE = of(Map.of());
 }

@@ -11,9 +11,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import org.fuin.porelo.app.CommentIntake;
-import org.fuin.porelo.app.PoreloContext;
-import org.fuin.porelo.app.PoreloPaths;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.gate.CommentIntake;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.gate.review.CommentCheck;
 import org.fuin.porelo.gate.review.Completeness;
@@ -52,7 +52,8 @@ import org.junit.jupiter.params.provider.EnumSource;
 class GateCommentMethodsTest {
 
     /** The owner account's methods alone: no task writes through them. */
-    private static final org.fuin.porelo.app.TaskWrites NO_TASK = (container, push, item) -> false;
+    private static final org.fuin.porelo.app.gate.TaskWrites NO_TASK =
+            (container, push, item) -> false;
 
     private static final Push SHOP =
             new Push("uc", "shop", "shop-2", "a".repeat(40), "b".repeat(40), "c".repeat(64));

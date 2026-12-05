@@ -1,0 +1,2455 @@
+package org.fuin.porelo.app.task;
+
+import java.io.PrintWriter;
+import java.nio.file.Path;
+import java.util.concurrent.Callable;
+import org.fuin.porelo.app.base.AgentBinary;
+import org.fuin.porelo.app.base.CliErrors;
+import org.fuin.porelo.app.base.Offer;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.app.base.TaskGiven;
+import org.fuin.porelo.app.base.TaskGuide;
+import org.fuin.porelo.app.base.TaskIdentities;
+import org.fuin.porelo.app.base.TaskRepositories;
+import org.fuin.porelo.app.base.TaskResult;
+import org.fuin.porelo.app.base.TaskRunner;
+import org.fuin.porelo.app.base.Teardown;
+import org.fuin.porelo.app.base.TerminalText;
+import org.fuin.porelo.app.messaging.TalkReadCommand;
+import org.fuin.porelo.app.model.DefaultProject;
+import org.fuin.porelo.app.model.DefaultProposal;
+import org.fuin.porelo.app.model.EcosystemDetector;
+import org.fuin.porelo.app.model.EcosystemLookup;
+import org.fuin.porelo.app.model.GateSupport;
+import org.fuin.porelo.app.model.NoAgent;
+import org.fuin.porelo.app.model.ProjectSource;
+import org.fuin.porelo.app.model.RunLimit;
+import org.fuin.porelo.app.model.RunPlace;
+import org.fuin.porelo.app.model.StartParts;
+import org.fuin.porelo.app.model.StartSteps;
+import org.fuin.porelo.app.model.TaskBase;
+import org.fuin.porelo.app.model.TaskInventory;
+import org.fuin.porelo.app.model.TaskNames;
+import org.fuin.porelo.app.model.TaskSession;
+import org.fuin.porelo.app.model.TaskTarget;
+import org.fuin.porelo.app.model.ToolsDraft;
+import org.fuin.porelo.app.model.WorkOrigin;
+import org.fuin.porelo.core.project.ProjectException;
+import org.fuin.porelo.core.project.ProjectReader;
+import org.fuin.porelo.runtime.ContainerSummary;
+import org.jspecify.annotations.Nullable;
+import picocli.CommandLine.Command;
+import picocli.CommandLine.Model.CommandSpec;
+import picocli.CommandLine.Option;
+import picocli.CommandLine.Parameters;
+import picocli.CommandLine.Spec;
+
+/**
+ * Starts one agent task against a project, and hands the terminal to a shell inside it.
+ *
+ * <p><strong>One verb for two cases.</strong> A task that does not exist is created; one that
+ * exists and is stopped is brought back with the workspace, the branch and the uncommitted changes
+ * it has. The caller cannot know which case they are in - that is what {@code startAction} on the
+ * listing is for - and pressing should not be how they find out. A task that is already running is
+ * refused rather than started twice.
+ *
+ * <p><strong>The container is kept unless {@code --rm} says otherwise.</strong> This used to be the
+ * other way round: the command a person reaches for first removed what it had just made, which is
+ * how an operator lost a task by typing the obvious thing.
+ */
+@Command(
+        name = "start",
+        mixinStandardHelpOptions = true,
+        exitCodeOnInvalidInput = 64,
+        description =
+                "Starts a task: creates it, brings back the one that is stopped, or at a terminal goes into"
+                        + " the one that is running.")
+public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextAware {
+
+    /**
+     * Exit code recorded for a run that was signalled rather than ended.
+     *
+     * <p>128 plus SIGINT, the shell's own convention. The value matters less than that it is not
+     * zero: {@code cleanUp} stops and keeps a task that ended badly, and an interrupted run is one
+     * - the workspace may hold commits that never reached the gate.
+     */
+    static final int INTERRUPTED = 130;
+
+    @Parameters(
+            index = "0",
+            arity = "0..1",
+            paramLabel = "<task>",
+            description =
+                    "Name of the task. Without one, in a checkout a task was started from, that task;"
+                            + " otherwise the repository's name - or the next free one, such as my-first-2 - and the start"
+                            + " says which.")
+    private String task = "shell";
+
+    /** Whether the person gave another name in answer to a refusal. */
+    private boolean nameGiven;
+
+    /** The held-name line already printed by this command, so a second start says it no more. */
+    private @Nullable String nameNoteSaid;
+
+    @Option(
+            names = "--short",
+            paramLabel = "<name>",
+            description =
+                    "Optional container spelling: lowercase letters, digits and hyphens, starting with a letter; at most 16 characters and no porelo- prefix.")
+    private @Nullable String shortName;
+
+    @Option(
+            names = {"-p", "--project"},
+            paramLabel = "<name>",
+            description =
+                    "Project name, as 'porelo project list' prints it. Default: the one that names the"
+                            + " checkout you stand in, else 'default'.")
+    private @Nullable String projectName;
+
+    @Option(
+            names = "--agent",
+            paramLabel = "<name>",
+            description = "Agent to install in the image. Default: the only one installed.")
+    private @Nullable String agentName;
+
+    @Option(
+            names = "--provider",
+            paramLabel = "<name>",
+            description = "Provider to serve the models. Default: the agent's own.")
+    private @Nullable String providerName;
+
+    @Option(
+            names = "--set",
+            paramLabel = "<name>[=<value>]",
+            description =
+                    "A value the project declares under 'parameters': NAME=VALUE, or NAME alone for the"
+                            + " value of its variable in this shell. Repeatable; wins over --set-file and"
+                            + " --set-env.")
+    private java.util.List<String> sets = new java.util.ArrayList<>();
+
+    @Option(
+            names = "--set-file",
+            paramLabel = "<file>",
+            description =
+                    "Values from a YAML file of NAME: VALUE. Repeatable, the last file winning; wins over"
+                            + " --set-env.")
+    private java.util.List<Path> setFiles = new java.util.ArrayList<>();
+
+    @Option(
+            names = "--set-env",
+            description =
+                    "Every declared value whose variable is set in this shell. Nothing is taken from the"
+                            + " shell without this or --set NAME.")
+    private boolean setEnv;
+
+    @Option(
+            names = "--credential",
+            paramLabel = "<entry>=<destination>",
+            description =
+                    "Another credential this task holds, beyond the agent's own and the project's: a vault"
+                            + " entry and the destination or provider it is for. Repeatable. It reaches the task as"
+                            + " PORELO_TOKEN_<ENTRY> and PORELO_URL_<ENTRY>, a token worthless anywhere else. An entry is"
+                            + " lower-case letters, digits, '_' and '-'.")
+    private java.util.Map<String, String> credentials = new java.util.LinkedHashMap<>();
+
+    @Option(
+            names = "--credential-type",
+            paramLabel = "<type>",
+            description = "Overrides the kind recorded with the credential when it was stored.")
+    private @Nullable String credentialType;
+
+    @Option(
+            names = "--token-hours",
+            paramLabel = "<n>",
+            description = "How long the phantom token is accepted. Default: ${DEFAULT-VALUE}")
+    private int tokenHours = 8;
+
+    @Option(
+            names = "--shell",
+            paramLabel = "<path>",
+            description = "Shell to attach. Default: ${DEFAULT-VALUE}")
+    private String shell = "/bin/bash";
+
+    @Option(
+            names = "--attach",
+            paramLabel = "<what>",
+            description = "What to start on attach: agent or shell. Default: ${DEFAULT-VALUE}")
+    private String attach = "agent";
+
+    @Option(
+            names = "--rm",
+            description = "Removes the container when the session ends. Default: it is kept.")
+    private boolean rm;
+
+    @Option(
+            names = "--stop-on-exit",
+            description =
+                    "Stops and keeps the task when its shell exits normally. Not with --rm."
+                            + " Default: off.")
+    private boolean stopOnExit;
+
+    @Option(
+            names = "--end-with-agent",
+            description =
+                    "Ends the session when the agent ends, with no shell left, and stops and"
+                            + " keeps the task. Implies --stop-on-exit; not with --rm. Only with"
+                            + " --attach agent; refused with --attach shell and --prompt."
+                            + " Default: off.")
+    private boolean endWithAgent;
+
+    @Option(
+            names = "--notes",
+            description =
+                    "At a first start, says everything the ecosystem adapters found: each note"
+                            + " whole, with what to add to project.yml, and each finding with its"
+                            + " file. Without it the question comes after one line.")
+    private boolean notes;
+
+    @Option(
+            names = "--dry-run",
+            description = "Reports what would be done without starting anything.")
+    private boolean dryRun;
+
+    @Option(
+            names = {"-P", "--prompt"},
+            paramLabel = "<text>",
+            description = "Runs the agent with this prompt instead of attaching a shell.")
+    private @Nullable String prompt;
+
+    @Option(
+            names = "--model",
+            paramLabel = "<name>",
+            description = "Model to ask the agent for. Only if the agent declares a model flag.")
+    private @Nullable String model;
+
+    @Option(
+            names = "--effort",
+            paramLabel = "<value>",
+            description =
+                    "Reasoning effort to start the agent with: one of the values 'porelo agents"
+                            + " --verbose' lists for it. Without it nothing is passed and the agent"
+                            + " runs on its own.")
+    private @Nullable String effort;
+
+    @Option(
+            names = "--max-turns",
+            paramLabel = "<n>",
+            description = "Turn limit. Only if the agent declares one.")
+    private @Nullable Integer maxTurns;
+
+    @Option(
+            names = "--work",
+            paramLabel = "<issue>:<phase>",
+            description =
+                    "An issue and the phase of the project's workflow this task works on, such as"
+                            + " ISSUE-1:Implementing; each one line of at most 64 characters, kept"
+                            + " in the task's record as given. Give it once per issue, at most "
+                            + TaskWorkList.MOST
+                            + " times; the first is the issue its gate and its guide name.")
+    private java.util.@Nullable List<String> work;
+
+    @Option(
+            names = "--subagents",
+            paramLabel = "<n>",
+            description =
+                    "The most subagents the agent may run at the same time inside the task; 0 for"
+                            + " none. Default: the project file's limits.subagents, else 0.")
+    private @Nullable Integer subagents;
+
+    @Option(
+            names = "--read-landed",
+            paramLabel = "<task>",
+            description =
+                    "Starts this task to read the named task's work where it landed, once its gate"
+                            + " forwarded it: its gate shows it that, read only, as"
+                            + " origin/landed/<task>/<branch>, and nothing else of any other task."
+                            + " Repeatable.")
+    private java.util.@Nullable List<String> readLanded;
+
+    @Option(
+            names = "--caller-key",
+            paramLabel = "KEY",
+            description =
+                    "A key of the starting program's own, kept with the task from its creation and"
+                            + " given back by the daemon's List and Watch, so a program that restarts"
+                            + " finds every task it started. Opaque to Porelo, never a caption, never"
+                            + " changed by a label; at most "
+                            + TaskLaunch.CALLER_KEY_MOST
+                            + " characters, no control characters.")
+    private @Nullable String callerKey;
+
+    @Option(
+            names = "--minutes",
+            paramLabel = "<n>",
+            description =
+                    "How long the agent may run, in minutes; then the task is stopped and its log,"
+                            + " workspace and result are kept. Default: ${DEFAULT-VALUE}")
+    private String minutesGiven = "30";
+
+    /** The limit as read from {@link #minutesGiven}, once it is a whole number from 1 up. */
+    private int minutes = 30;
+
+    @Option(
+            names = "--upstream",
+            paramLabel = "<url>",
+            description = "Upstream the gate forwards approved pushes to.")
+    private @Nullable String upstream;
+
+    @Option(
+            names = {"-r", "--repository"},
+            paramLabel = "<name>",
+            description =
+                    "Which of the project's repositories the task works on. Required:"
+                            + " there is no default, and the project's own repository is one of the"
+                            + " choices.")
+    private @Nullable String repository;
+
+    @Option(
+            names = "--branch",
+            paramLabel = "<name>",
+            description =
+                    "The task's branch at the forge, named outright instead of by the project's"
+                            + " branch.template; it must match branch.pattern too.")
+    private @Nullable String branch;
+
+    @Option(
+            names = "--from",
+            paramLabel = "<branch>",
+            description =
+                    "Starting branch. Default: your checkout, base_branch, then the repository default.")
+    private @Nullable String from;
+
+    @Option(
+            names = "--no-gate",
+            description =
+                    "Runs without a workspace or a git gate. The agent gets an empty"
+                            + " directory and cannot commit anywhere.")
+    private boolean noGate;
+
+    @Option(
+            names = "--all-repositories",
+            description =
+                    "Gives the task every repository of the project, its own among them, each at its"
+                            + " main as this machine takes it, under /workspace/<repository>/, read"
+                            + " only. No gate, nothing pushed; at its end the task is stopped and"
+                            + " kept, or removed with --rm.")
+    private boolean allRepositories;
+
+    @Option(
+            names = "--read-only",
+            description =
+                    "Gives the task its one repository to read instead of to work on: its main as"
+                            + " this machine takes it, under /workspace/<repository>/, read only and"
+                            + " without .git, with the repository's own agent, image and egress. No"
+                            + " gate, nothing pushed; at its end the task is stopped and kept, or"
+                            + " removed with --rm.")
+    private boolean readOnly;
+
+    @Option(
+            names = "--given",
+            paramLabel = "<name>=<file>",
+            description =
+                    "Gives the task a file to read under /run/porelo/given/<name>, read only: the"
+                            + " UTF-8 text of <file> on this machine, such as an issue as its"
+                            + " planner holds it now. At most 16, each at most 1 MiB.")
+    private java.util.List<String> givenFiles = new java.util.ArrayList<>();
+
+    @Option(
+            names = "--result",
+            paramLabel = "<file>",
+            description =
+                    "Names the one file the task hands back at its end: its agent writes it into"
+                            + " /run/porelo/result/, and the host keeps it, at most 1 MiB of text,"
+                            + " until the next start of the task. A name, no directory.")
+    private @Nullable String result;
+
+    @Option(
+            names = "--clearance",
+            paramLabel = "<mode>",
+            description =
+                    "What to do with a blocked connection: prompt, allow, deny, or off."
+                            + " Default: ${DEFAULT-VALUE}")
+    private String clearance = "prompt";
+
+    @Option(
+            names = "--raw",
+            description = "Shows the agent's output as it came, without its own formatter.")
+    private boolean raw;
+
+    @Option(
+            names = "--detach",
+            description = "Starts the task and returns, instead of handing over a shell.")
+    private boolean detach;
+
+    @Option(
+            names = "--no-input",
+            description =
+                    "Asks nothing: what is missing is refused and named, as without a terminal.")
+    private boolean noInput;
+
+    @Option(
+            names = "--yes",
+            description =
+                    "Takes a harmless remedy for what is missing without asking; never trusts or discards."
+                            + " On a host in test mode it also starts a task without a certificate.")
+    private boolean yes;
+
+    @Option(
+            names = "--host",
+            paramLabel = "<login>@<host>",
+            description =
+                    "Starts the task on that host over SSH, its key certified here by your own agent,"
+                            + " which is never forwarded. Starts it detached; paths and files are the host's.")
+    private @Nullable String host;
+
+    @Option(
+            names = "--certify-stdin",
+            hidden = true,
+            description =
+                    "Asks for the task's certificate on standard output and reads it from standard input.")
+    private boolean certifyStdin;
+
+    @Option(
+            names = "--restarted",
+            description =
+                    "Brings back every task the machine took down when it restarted, each whole or not at"
+                            + " all, without naming them; a task started with a prompt stays stopped, its session kept.")
+    private boolean restarted;
+
+    @Option(
+            names = "--right",
+            paramLabel = "<right>",
+            description =
+                    "A right the task holds: push, reply, openThreads, resolveThreads, start, stop,"
+                            + " done, report or reject. Repeatable; any --right replaces the default"
+                            + " rights, push and reply at its own work. A start at another task's work"
+                            + " names its rights.")
+    private java.util.@Nullable List<String> rights;
+
+    @Option(
+            names = "--no-agent",
+            description =
+                    "Starts the task with no agent and no right: no agent files, provider, phantom"
+                            + " token or MCP endpoint, a shell attached. At another task's waiting push"
+                            + " it gets the project's services; an agent can never be started in it.")
+    private boolean noAgent;
+
+    @Option(
+            names = "--json",
+            description =
+                    "Once the task stands, prints one JSON object: task, commit, mode and noAgent."
+                            + " Only with --detach.")
+    private boolean json;
+
+    @Option(
+            names = "--place",
+            paramLabel = "<url>|own|push:<name>[@<commit>]",
+            description =
+                    "Where the task's run works: a pull request by its https address, own for the"
+                            + " pull request from the task's own branch, or push:<name> for the task's"
+                            + " own gate push, the default. push:<name>@<commit> names another task's"
+                            + " waiting push only while its head is that commit.")
+    private @Nullable String place;
+
+    /** Checks the parts and place; a start is refused until the binary plugs its check in. */
+    private @Nullable StartPlaces places;
+
+    @Spec private CommandSpec spec;
+
+    /** Whether a person is at a terminal; a test says so, since it has none. */
+    java.util.function.BooleanSupplier terminal = Offer::atTerminal;
+
+    /**
+     * Where a start with no project named looks; a test has no directory of its own to stand in.
+     */
+    Path standing = Path.of(".");
+
+    /** Who asks a build-tool plugin what a repository needs. */
+    EcosystemDetector detector = EcosystemDetector.INSTALLED;
+
+    /** Who answers a first start's question. */
+    Offer.Asker firstStartAsker = Offer.Asker.terminal();
+
+    /**
+     * Asks whether to start a task without a certificate on a host in test mode; a test answers it.
+     */
+    Offer.Asker uncertifiedAsker = Offer.Asker.terminal();
+
+    /**
+     * Asks whether to propose an UNASKED repository's tools in {@code default}; a test answers it.
+     */
+    Offer.Asker proposalAsker = Offer.Asker.terminal();
+
+    /**
+     * Whether this start's first look already put the adapters' findings, or none, to the person.
+     */
+    private boolean adaptersSpoken;
+
+    /** Asks whether to go into the task this checkout already has; a test answers it. */
+    Offer.Asker taskAsker = Offer.Asker.terminal();
+
+    /**
+     * Asks whether to take the repository out of {@code default} once a project of the organization
+     * names it; a test answers it.
+     */
+    Offer.Asker leaveDefaultAsker = Offer.Asker.terminal();
+
+    /** The person's answer about leaving {@code default}, kept so a start tried again asks once. */
+    private @Nullable String leftDefault;
+
+    private Offer.Asker leaveDefaultAnswered() {
+        return question -> {
+            if (leftDefault == null) {
+                leftDefault = leaveDefaultAsker.ask(question);
+            }
+            return leftDefault;
+        };
+    }
+
+    private PoreloContext context = PoreloContext.real();
+
+    /** The phantom-token environment, kept so the agent run gets the same one the container has. */
+    private java.util.Map<String, String> environmentCache = java.util.Map.of();
+
+    @Override
+    public void setContext(PoreloContext context) {
+        this.context = context;
+    }
+
+    /**
+     * Checks the parts and place a start names with this check.
+     *
+     * @param check The check.
+     * @return This command.
+     */
+    public TaskRunCommand placedBy(final StartPlaces check) {
+        this.places = java.util.Objects.requireNonNull(check, "check");
+        return this;
+    }
+
+    /**
+     * Returns how somebody is meant to be involved in this task.
+     *
+     * <p>Derived here, once, from what was asked for: a prompt means nobody is expected to be
+     * watching, and otherwise it is whichever session was asked to be attached. Written down at
+     * start rather than re-derived later, because a task that has finished no longer has flags to
+     * derive it from.
+     *
+     * @return The mode.
+     */
+    private org.fuin.porelo.wire.TaskMode mode() {
+        if (noAgent) {
+            return org.fuin.porelo.wire.TaskMode.SHELL;
+        }
+        if (prompt != null) {
+            return org.fuin.porelo.wire.TaskMode.UNATTENDED;
+        }
+        return "shell".equals(attach)
+                ? org.fuin.porelo.wire.TaskMode.SHELL
+                : org.fuin.porelo.wire.TaskMode.AGENT;
+    }
+
+    /**
+     * What a detached start answers a program under {@code --json}: the task, the commit its
+     * workspace was frozen at when it reads another task's work ("" otherwise), its mode and
+     * whether it runs without an agent.
+     *
+     * @param container The task's container.
+     * @return The answer's fields, in their order.
+     */
+    private java.util.Map<String, Object> started(final String container) {
+        final RunPlace place = RunPlace.readFrom(context.paths().tasks().containerState(container));
+        final RunPlace.Pin pin = place == null ? null : place.pinned();
+        final java.util.Map<String, Object> answer = new java.util.LinkedHashMap<>();
+        // The container name task list shows, which attach, stop and remove take as given.
+        answer.put("task", container);
+        answer.put("commit", pin == null ? "" : pin.head());
+        answer.put("mode", mode().name());
+        answer.put("noAgent", noAgent);
+        return answer;
+    }
+
+    /**
+     * Returns the one existing task the given name means, when the directory is in no checkout;
+     * else {@code null}. In a checkout the checkout says the project, and a name there may be a new
+     * task's.
+     */
+    private @Nullable ContainerSummary existingOutsideACheckout() {
+        if (TaskTarget.fromCheckout(context, standing) != null) {
+            return null;
+        }
+        final String container = TaskTarget.spelled(context, task);
+        return context.podman().poreloTasks().stream()
+                .filter(summary -> summary.name().equals(container))
+                .findFirst()
+                .orElse(null);
+    }
+
+    /**
+     * Returns the host's arguments for a start: the same ones less {@code --host}, certified and
+     * detached there.
+     *
+     * @param spec The parsed start.
+     * @return The host's Porelo arguments.
+     */
+    static java.util.List<String> hostArguments(final CommandSpec spec) {
+        final java.util.List<String> host =
+                java.util.List.of("--certify-stdin", "--detach", "--no-input");
+        final java.util.List<String> arguments =
+                new java.util.ArrayList<>(java.util.List.of("task", "start"));
+        // From what was parsed, not from the words given: each value goes with its own option, as
+        // "--name=value", so no word can pair with another option there or slip behind a "--".
+        final picocli.CommandLine.ParseResult parsed = spec.commandLine().getParseResult();
+        // Each option once, however often it was given: its values hold every occurrence.
+        for (final picocli.CommandLine.Model.OptionSpec option :
+                new java.util.LinkedHashSet<>(parsed.matchedOptions())) {
+            final String name = option.longestName();
+            if (name.equals("--host") || host.contains(name)) {
+                continue;
+            }
+            if (option.arity().max() == 0) {
+                // Its value, not its name alone: "--x=false" and a negated "--no-x" stay false.
+                arguments.add(name + "=" + option.getValue());
+                continue;
+            }
+            for (final String value : option.originalStringValues()) {
+                arguments.add(name + "=" + value);
+            }
+        }
+        arguments.addAll(host);
+        final java.util.List<String> positionals = new java.util.ArrayList<>();
+        for (final picocli.CommandLine.Model.PositionalParamSpec positional :
+                parsed.matchedPositionals()) {
+            positionals.addAll(positional.originalStringValues());
+        }
+        if (!positionals.isEmpty()) {
+            arguments.add("--");
+            arguments.addAll(positionals);
+        }
+        return arguments;
+    }
+
+    /**
+     * Reads the files {@code --given} names, each {@code <name>=<file>}, as UTF-8 text, and checks
+     * them as the launch does.
+     *
+     * @param into Where each is put, by its name, in the order given.
+     * @return Why they cannot be given, or {@code null}.
+     */
+    private @Nullable String readGiven(final java.util.Map<String, String> into) {
+        for (final String each : givenFiles) {
+            final int at = each.indexOf('=');
+            if (at <= 0 || at == each.length() - 1) {
+                return "takes <name>=<file>, not '" + each + "'";
+            }
+            final String name = each.substring(0, at);
+            final java.nio.file.Path file = java.nio.file.Path.of(each.substring(at + 1));
+            if (into.containsKey(name)) {
+                return "'" + name + "' is given twice";
+            }
+            if (!java.nio.file.Files.isRegularFile(file)) {
+                return file + " is no file to read";
+            }
+            final byte[] bytes;
+            try (java.io.InputStream input = java.nio.file.Files.newInputStream(file)) {
+                bytes = input.readNBytes(TaskGiven.MOST + 1);
+            } catch (java.io.IOException ex) {
+                return file + " cannot be read: " + ex.getMessage();
+            }
+            if (bytes.length > TaskGiven.MOST) {
+                return "'" + name + "' is more than the 1 MiB a given file may have";
+            }
+            try {
+                into.put(
+                        name,
+                        java.nio.charset.StandardCharsets.UTF_8
+                                .newDecoder()
+                                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                                .decode(java.nio.ByteBuffer.wrap(bytes))
+                                .toString());
+            } catch (java.nio.charset.CharacterCodingException ex) {
+                return "'" + name + "' is not UTF-8 text";
+            }
+        }
+        return TaskGiven.refusal(into);
+    }
+
+    /**
+     * Starts the task on a host, by the same arguments less {@code --host}, certified here.
+     *
+     * @param out Where the host's output goes.
+     * @param err Where its errors go.
+     * @return The host's exit code.
+     */
+    private int onHost(final PrintWriter out, final PrintWriter err) {
+        final String refused = hostRefusal();
+        if (refused != null) {
+            err.println("porelo: " + refused);
+            err.flush();
+            return 64;
+        }
+        final java.nio.file.Path agent = RemoteStart.agent(context);
+        if (agent == null) {
+            err.println(
+                    "porelo: --host certifies the task's key with your agent: run it on your own"
+                            + " computer, where your card's key is in your ssh-agent; none is"
+                            + " running here");
+            err.flush();
+            return 64;
+        }
+        final java.util.List<String> arguments = hostArguments(spec);
+        final String destination = java.util.Objects.requireNonNull(host);
+        final OrganizationHostPin.@Nullable Pin pin;
+        try {
+            pin =
+                    OrganizationHostPin.choose(
+                            destination, OrganizationHostPin.ORGANIZATION.read(context));
+        } catch (OrganizationHostPin.Refused ex) {
+            err.println("porelo: " + ex.getMessage());
+            err.flush();
+            return ex.code();
+        } catch (java.io.IOException ex) {
+            err.println(
+                    "porelo: your organization could not be read; check it with porelo org --json");
+            err.flush();
+            return 69;
+        }
+        try (RemoteStart.Connection connection =
+                RemoteStart.connection(context, destination, pin)) {
+            return new RemoteStart(
+                            connection.command(),
+                            agent,
+                            pin,
+                            TaskCertification.validity(context),
+                            context.limits())
+                    .run(arguments, java.util.Objects.requireNonNull(projectName), task, out, err);
+        } catch (java.io.IOException ex) {
+            err.println("porelo: could not reach " + host + ": " + ex.getMessage());
+            err.flush();
+            return 69;
+        }
+    }
+
+    /**
+     * Says why a start cannot be run on a host as given, or {@code null}. The host runs the same
+     * start in its own account, with no checkout and its own environment, so whatever this machine
+     * would take from either has to be given.
+     */
+    private @Nullable String hostRefusal() {
+        if (!java.util.Objects.requireNonNull(host).matches(RemoteStart.HOST)) {
+            return "--host takes <login>@<host>";
+        }
+        if (restarted) {
+            return "--host does not take --restarted";
+        }
+        // Named, not defaulted: the host would pick its own name, and the certificate this one.
+        if (!spec.commandLine().getParseResult().hasMatchedPositional(0)
+                || task.isBlank()
+                || task.startsWith("@")
+                || task.startsWith("-")) {
+            return "--host needs the task's name, which its certificate names";
+        }
+        if (projectName == null || projectName.isBlank()) {
+            return "--host needs --project: the host has no checkout to take it from";
+        }
+        if (!projectName.matches(RemoteStart.PROJECT)) {
+            return "--host needs a project's name, " + RemoteStart.PROJECT;
+        }
+        // The host would take a container's spelling for the task it names, and certify that.
+        if (org.fuin.porelo.runtime.ContainerName.isPorelo(task)) {
+            return "--host needs the task's own name, not its container's";
+        }
+        final java.util.Optional<String> misnamed =
+                org.fuin.porelo.runtime.ContainerName.refusal(projectName, task);
+        if (misnamed.isPresent()) {
+            return misnamed.get();
+        }
+        if (!setFiles.isEmpty()) {
+            return "--host does not take --set-file: the host would read it from its own files";
+        }
+        if (!givenFiles.isEmpty()) {
+            return "--host does not take --given: the host would read it from its own files, and"
+                    + " a file's text goes to a host on a start's input, never as arguments";
+        }
+        if (setEnv || sets.stream().anyMatch(each -> !each.contains("="))) {
+            return "--host takes --set NAME=VALUE only: the host's environment is not this shell's";
+        }
+        return null;
+    }
+
+    @Override
+    public Integer call() {
+        return started(this::startOnceOrRefused, context.limits());
+    }
+
+    /** One start, a run that could not begin at its pull request refusing it. */
+    private int startOnceOrRefused() {
+        try {
+            return startOnce();
+        } catch (NoAgent refused) {
+            final PrintWriter err = spec.commandLine().getErr();
+            err.println("porelo: " + refused.getMessage());
+            err.flush();
+            return 64;
+        } catch (TaskLaunch.RunStarts.Refused refused) {
+            final PrintWriter err = spec.commandLine().getErr();
+            err.println("porelo: " + refused.getMessage());
+            err.flush();
+            return 69;
+        }
+    }
+
+    /** How often a start begins again after the person chose another way, at factor 1.0. */
+    static final int REPEATS = 3;
+
+    /**
+     * Starts, and starts again while the person answered a refusal with another way to start -
+     * another name, or a shell - at most {@link #REPEATS} times under the account's {@code retries}
+     * factor, so answers that each lead to another refusal end rather than loop.
+     *
+     * @param start One start, answering {@link TaskLaunch#RETRY} for another.
+     * @param limits The account's time factors.
+     * @return What the last start answered; 69 when it still asked for another.
+     */
+    static int started(
+            final java.util.function.IntSupplier start,
+            final org.fuin.porelo.wire.LimitFactors limits) {
+        final int repeats = limits.tries(REPEATS);
+        int code = start.getAsInt();
+        for (int tries = 0; code == TaskLaunch.RETRY && tries < repeats; tries++) {
+            code = start.getAsInt();
+        }
+        return code == TaskLaunch.RETRY ? 69 : code;
+    }
+
+    /**
+     * Names an unnamed task after a repository and says, before the task line the caller prints
+     * next, when the repository's own name was held and another was taken.
+     *
+     * @param project The project's name.
+     * @param repository The repository's name.
+     * @return The name.
+     */
+    private String named(final String project, final String repository) {
+        final TaskNames.Chosen chosen = TaskNames.choose(context, project, repository);
+        // Once: a start the person answered with another way runs this again for the same name.
+        if (chosen.note() != null && !chosen.note().equals(nameNoteSaid)) {
+            spec.commandLine().getOut().println(chosen.note());
+            nameNoteSaid = chosen.note();
+        }
+        return chosen.name();
+    }
+
+    /**
+     * Takes the way the person chose instead of a refusal, for the next start.
+     *
+     * @param launch The start.
+     * @param code What it returned.
+     * @return The code, {@link TaskLaunch#RETRY} when the next start is to go another way.
+     */
+    private int retried(final TaskLaunch launch, final int code) {
+        final String chosen = launch.retry();
+        if (code != TaskLaunch.RETRY || chosen == null) {
+            return code == TaskLaunch.RETRY ? 69 : code;
+        }
+        if (chosen.equals("shell")) {
+            attach = "shell";
+        } else if (chosen.startsWith("name:")) {
+            task = chosen.substring("name:".length());
+            nameGiven = true;
+        }
+        return code;
+    }
+
+    /**
+     * Asks a person at a terminal whether to go into a task this checkout already has: a running
+     * one is attached to, a stopped one started again.
+     *
+     * @param started The checkout's tasks, the running ones first.
+     * @return The task chosen; empty when the person chose a new task.
+     * @throws IllegalArgumentException When the answer chooses nothing.
+     * @throws IllegalStateException When there is no answer.
+     */
+    private java.util.Optional<TaskTarget.CheckoutTask> checkoutTaskChosen(
+            final java.util.List<TaskTarget.CheckoutTask> started) {
+        final String question;
+        if (started.size() == 1) {
+            final TaskTarget.CheckoutTask only = started.getFirst();
+            question =
+                    only.running()
+                            ? only.task() + " is running. Attach to it instead? [Y/n]"
+                            : only.task() + " is stopped. Start it again? [Y/n]";
+        } else {
+            final StringBuilder listed = new StringBuilder("This checkout has");
+            for (int i = 0; i < started.size(); i++) {
+                final TaskTarget.CheckoutTask each = started.get(i);
+                listed.append(i == 0 ? " " : ", ")
+                        .append(i + 1)
+                        .append(") ")
+                        .append(each.task())
+                        .append(each.running() ? " (running)" : " (stopped)");
+            }
+            question = listed + ". Which one, by number, or n for a new task? [1/n]";
+        }
+        final String answer = taskAsker.ask(question);
+        if (answer == null) {
+            throw new IllegalStateException("no answer");
+        }
+        final String said = answer.strip().toLowerCase(java.util.Locale.ROOT);
+        if (said.equals("n") || said.equals("no")) {
+            return java.util.Optional.empty();
+        }
+        if (said.isEmpty() || (started.size() == 1 && (said.equals("y") || said.equals("yes")))) {
+            return java.util.Optional.of(started.getFirst());
+        }
+        if (started.size() > 1 && said.matches("[1-9][0-9]{0,2}")) {
+            final int number = Integer.parseInt(said);
+            if (number <= started.size()) {
+                return java.util.Optional.of(started.get(number - 1));
+            }
+        }
+        throw new IllegalArgumentException(
+                started.size() == 1
+                        ? "answer y or n"
+                        : "answer a number from 1 to " + started.size() + ", or n");
+    }
+
+    /**
+     * Starts nothing for a checkout that has tasks when nobody answers which, and names each way
+     * in.
+     *
+     * @param started The checkout's tasks, the running ones first.
+     * @return 75: try again, by name.
+     */
+    private int nothingStarted(final java.util.List<TaskTarget.CheckoutTask> started) {
+        final PrintWriter err = spec.commandLine().getErr();
+        err.println(
+                "porelo: nothing started: this checkout has "
+                        + (started.size() == 1 ? "a task" : "tasks")
+                        + " already; go into "
+                        + (started.size() == 1 ? "it" : "one")
+                        + " by name, or give a new name to start another:");
+        started.forEach(
+                each ->
+                        err.println(
+                                "  porelo task "
+                                        + (each.running() ? "attach " : "start ")
+                                        + each.task()));
+        err.flush();
+        return 75;
+    }
+
+    /**
+     * Offers once to propose the tools of a repository of {@code default} nobody was asked about:
+     * at a terminal, a yes writes the tools draft its image reads and a no keeps nothing, each
+     * recorded as asked; {@code --yes} never answers it, and a start nobody is asked in names
+     * {@code porelo project init} in one line. A repository answered or configured, one with
+     * nothing to read yet - its checkout gone, or added by address and its mirror with no default
+     * branch - whose answer could be neither acted on nor recorded, and every other project, and a
+     * task brought back, go as they did.
+     *
+     * @param project The project the start runs in.
+     * @param err Where it is asked and said.
+     */
+    private void proposalOffered(
+            final org.fuin.porelo.core.project.Project project, final PrintWriter err) {
+        if (!DefaultProject.is(project.name()) || repository == null || repository.isBlank()) {
+            return;
+        }
+        final String name = repository;
+        final DefaultProject defaults = new DefaultProject(context);
+        final DefaultProject.Entry entry =
+                defaults.usableEntries().stream()
+                        .filter(each -> each.name().equals(name))
+                        .findFirst()
+                        .orElse(null);
+        if (entry == null
+                || defaults.proposal(entry) != DefaultProject.Proposal.UNASKED
+                // A task brought back keeps the image it was made with.
+                || exists(project)) {
+            return;
+        }
+        final DefaultProposal proposal = new DefaultProposal(context, detector);
+        try {
+            if (!proposal.readable(entry)) {
+                return;
+            }
+        } catch (java.io.IOException ex) {
+            err.println(
+                    "porelo: the tools of "
+                            + name
+                            + " cannot be proposed: "
+                            + org.fuin.porelo.vault.RegistryText.printable(
+                                    String.valueOf(ex.getMessage()))
+                            + "; nothing asked, and this start goes on");
+            err.flush();
+            return;
+        }
+        final String where =
+                entry.source() == DefaultProject.Source.REMOTE
+                        ? ToolsDraft.remote(context, name) + ", for you alone"
+                        : java.nio.file.Path.of(entry.checkout()).resolve(ToolsDraft.NAME)
+                                + ", kept out of git";
+        final String answer =
+                yes || noInput || dryRun || !terminal.getAsBoolean()
+                        ? null
+                        : proposalAsker.ask(
+                                "The tools of "
+                                        + name
+                                        + " are not proposed yet. Propose them from its build"
+                                        + " files? A yes writes "
+                                        + where
+                                        + ", whose lines are asked for before they are built"
+                                        + " [y/N]");
+        if (answer == null) {
+            err.println(
+                    "porelo: the tools of "
+                            + name
+                            + " are not proposed yet; 'porelo project init "
+                            + (entry.source() == DefaultProject.Source.REMOTE
+                                    ? "CHECKOUT"
+                                    : entry.checkout())
+                            + "' proposes them from its build files, and a start at a terminal"
+                            + " without --yes asks");
+            err.flush();
+            return;
+        }
+        final String given = answer.strip().toLowerCase(java.util.Locale.ROOT);
+        final boolean taken = given.equals("y") || given.equals("yes");
+        try {
+            final DefaultProposal.Taken done =
+                    proposal.take(
+                            DefaultProject.NAME,
+                            name,
+                            taken ? DefaultProposal.Choice.TOOLS : DefaultProposal.Choice.NONE);
+            err.println(
+                    "porelo: "
+                            + (!taken
+                                    ? "nothing proposed for " + name + ", and no start asks again"
+                                    : done.tools() == null
+                                            ? "the adapters found no tools for " + name
+                                            : "tools of " + name + " written to " + done.tools()));
+        } catch (DefaultProposal.NotProposable ex) {
+            err.println(
+                    "porelo: the tools of "
+                            + name
+                            + " cannot be proposed ("
+                            + ex.reason()
+                            + "); nothing recorded, and this start goes on");
+        } catch (DefaultProposal.NoSuchRepository ex) {
+            err.println(
+                    "porelo: the tools of "
+                            + name
+                            + " cannot be proposed: default has no such repository; nothing"
+                            + " recorded, and this start goes on");
+        } catch (java.io.IOException | RuntimeException ex) {
+            err.println(
+                    "porelo: the tools of "
+                            + name
+                            + " cannot be proposed: "
+                            + org.fuin.porelo.vault.RegistryText.printable(
+                                    String.valueOf(ex.getMessage()))
+                            + "; nothing recorded, and this start goes on");
+        }
+        err.flush();
+    }
+
+    /** Whether a person may be asked: at a terminal, by a start not told to ask nothing. */
+    private boolean askable() {
+        return !(yes || noInput || dryRun || !terminal.getAsBoolean());
+    }
+
+    /** A person is asked only at a terminal, and never by a start that was told to ask nothing. */
+    private @Nullable Offer firstStartOffer(final PrintWriter err) {
+        return yes || noInput || dryRun || !terminal.getAsBoolean()
+                ? null
+                : new Offer(firstStartAsker, false, false, err);
+    }
+
+    private String firstStartUnasked() {
+        return dryRun
+                ? "A dry run writes nothing: start without --dry-run at a terminal to be asked."
+                : "Start once at a terminal without --yes or --no-input to be asked.";
+    }
+
+    private Integer startOnce() {
+
+        final PrintWriter answer = spec.commandLine().getOut();
+        final PrintWriter err = spec.commandLine().getErr();
+        // Under --json, standard output holds the one answer alone; what a start says goes to
+        // standard error, where a person still reads it.
+        final PrintWriter out = json ? err : answer;
+        if (json && !detach) {
+            err.println("porelo: --json answers a detached start only; add --detach");
+            err.flush();
+            return 64;
+        }
+        final java.util.Optional<String> badShort =
+                org.fuin.porelo.core.project.ShortName.refusal(shortName);
+        if (badShort.isPresent()) {
+            err.println("porelo: --short: " + badShort.orElseThrow());
+            err.flush();
+            return 64;
+        }
+        final String badResult = TaskResult.refusal(result);
+        if (badResult != null) {
+            err.println("porelo: --result: " + badResult);
+            err.flush();
+            return 64;
+        }
+        // Zero or less ended the run before its agent began. Read here, not by picocli: its refusal
+        // of a fraction or a word is exit code 2 in its
+        // own words, where Tasks1 Start refuses the same with 64 in these.
+        final Object givenMinutes = number(minutesGiven);
+        final String badMinutes = RunLimit.refusal(givenMinutes);
+        if (badMinutes == null) {
+            minutes = java.util.Objects.requireNonNull(RunLimit.wholeMinutes(givenMinutes));
+        } else {
+            err.println("porelo: --minutes " + badMinutes);
+            err.flush();
+            return 64;
+        }
+
+        if (noAgent) {
+            // Before anything is asked or read: each of these brings an agent, its provider or a
+            // right, and the start's project services hold only without all of them.
+            final java.util.List<String> named = new java.util.ArrayList<>();
+            if (agentName != null) named.add("--agent");
+            if (providerName != null) named.add("--provider");
+            if (credentialType != null) named.add("--credential-type");
+            if (prompt != null) named.add("--prompt");
+            if (model != null) named.add("--model");
+            if (effort != null) named.add("--effort");
+            if (subagents != null) named.add("--subagents");
+            if (maxTurns != null) named.add("--max-turns");
+            if (result != null) named.add("--result");
+            if (spec.commandLine().getParseResult().hasMatchedOption("--token-hours")) {
+                named.add("--token-hours");
+            }
+            if (endWithAgent) named.add("--end-with-agent");
+            if (rights != null) named.add("--right");
+            if (!credentials.isEmpty()) named.add("--credential");
+            if (spec.commandLine().getParseResult().hasMatchedOption("--attach")
+                    && !"shell".equals(attach)) {
+                named.add("--attach " + attach);
+            }
+            if (!named.isEmpty()) {
+                err.println("porelo: " + TaskLaunch.noAgentBeside(named));
+                err.flush();
+                return 64;
+            }
+        }
+
+        if (readOnly) {
+            // Before anything is asked or read, as the launch refuses them: each of these is a
+            // gate, a branch or every repository, and a task that reads its one has none of them.
+            final java.util.List<String> named = new java.util.ArrayList<>();
+            if (allRepositories) named.add("--all-repositories");
+            if (branch != null) named.add("--branch");
+            if (from != null) named.add("--from");
+            if (noGate) named.add("--no-gate");
+            if (upstream != null) named.add("--upstream");
+            if (!named.isEmpty()) {
+                err.println("porelo: " + TaskLaunch.readOnlyBeside(named));
+                err.flush();
+                return 64;
+            }
+        }
+
+        if (allRepositories) {
+            // Before anything is asked or read: each of these names one repository or its gate,
+            // and a task that reads them all has neither.
+            final java.util.List<String> named = new java.util.ArrayList<>();
+            if (repository != null && !repository.isBlank()) named.add("--repository");
+            if (branch != null) named.add("--branch");
+            if (from != null) named.add("--from");
+            if (noGate) named.add("--no-gate");
+            if (upstream != null) named.add("--upstream");
+            if (!named.isEmpty()) {
+                err.println("porelo: " + TaskLaunch.allRepositoriesBeside(named));
+                err.flush();
+                return 64;
+            }
+        }
+
+        // Before --restarted: a start meant for a host never restarts this machine's tasks.
+        if (host != null) {
+            return onHost(out, err);
+        }
+        final java.util.Map<String, String> givenRead = new java.util.LinkedHashMap<>();
+        final String givenRefused = readGiven(givenRead);
+        if (givenRefused != null) {
+            err.println("porelo: --given: " + givenRefused);
+            err.flush();
+            return 64;
+        }
+        if (restarted) {
+            return restarted(out, err);
+        }
+
+        // Taking an organization's project can write state before the common launch runs.
+        if (!dryRun) {
+            final java.util.Optional<String> missingInit = TaskInit.missing(context);
+            if (missingInit.isPresent()) {
+                err.println("porelo: " + missingInit.get());
+                err.flush();
+                return 69;
+            }
+        }
+
+        final Path projectFile;
+        try {
+            if (projectName == null) {
+                // No project named: the checkout stood in says which. A followed project naming its
+                // origin comes first; otherwise it is 'default', which every machine has. A named
+                // project never depends on the directory.
+                final ContainerSummary existing =
+                        spec.commandLine().getParseResult().hasMatchedPositional(0)
+                                ? existingOutsideACheckout()
+                                : null;
+                if (existing != null && existing.project() != null) {
+                    // Outside a checkout, a name an existing task has is that task, by either of
+                    // its names, as for every other task command: a stopped one is brought back
+                    // without its project named.
+                    projectName = existing.project();
+                    task = new TaskIdentities(context).taskOf(existing.name(), projectName);
+                    spec.commandLine()
+                            .getOut()
+                            .println(
+                                    "project        "
+                                            + projectName
+                                            + " - that of the task "
+                                            + existing.name());
+                } else {
+                    // Before anything is taken from a repository, a person says yes to it; an
+                    // organization's project and a start with nobody to ask go as they always did.
+                    final FirstStartAtTerminal looking =
+                            new FirstStartAtTerminal(new FirstStart(context, detector), err)
+                                    .withNotes(notes);
+                    final WorkOrigin.Choice first =
+                            looking.choose(
+                                    standing,
+                                    firstStartOffer(err),
+                                    firstStartUnasked(),
+                                    EcosystemLookup.proxies(context.environment()));
+                    adaptersSpoken = looking.spokeOfAdapters();
+                    final WorkOrigin.Choice choice =
+                            first != null ? first : WorkOrigin.withoutApproved(context, standing);
+                    projectName = choice.project();
+                    // A task that reads them all takes the checkout's project, not its repository.
+                    if (repository == null && !allRepositories) {
+                        repository = choice.repository();
+                    }
+                    spec.commandLine().getOut().println("project        " + choice.said());
+                }
+            }
+            // A name, not a path: which project a task belongs to must not depend on which
+            // directory somebody was standing in. Where the file comes from is ProjectSource's
+            // answer, and it prefers the one a start judged. Every start of an organization's
+            // project
+            // reads it anew.
+            try {
+                TaskStarting.of(context).take(projectName);
+            } catch (final ProjectTaking.Refused ex) {
+                err.println("porelo: " + ex.reason() + ": " + ex.getMessage());
+                err.flush();
+                return ex.code();
+            }
+            projectFile = ProjectSource.require(context, projectName);
+            if (allRepositories && !spec.commandLine().getParseResult().hasMatchedPositional(0)) {
+                // Named for what it reads, or the next free name: never a task on one of them.
+                task = named(projectName, TaskLaunch.ALL_REPOSITORIES_TASK);
+                spec.commandLine()
+                        .getOut()
+                        .println(
+                                "task           "
+                                        + task
+                                        + " - reads every repository; give a name to choose another");
+            }
+            // A task made to read its whole project is brought back as it was made: the
+            // checkout's repository names nothing for it, and none is asked for; only one given
+            // outright is a start of the other kind, which the launch refuses.
+            final boolean bringsBackAReader =
+                    !allRepositories
+                            && spec.commandLine().getParseResult().hasMatchedPositional(0)
+                            && !spec.commandLine().getParseResult().hasMatchedOption("--repository")
+                            && reads(ProjectReader.read(projectFile));
+            if (bringsBackAReader) {
+                repository = null;
+            }
+            if ((repository == null || repository.isBlank())
+                    && !allRepositories
+                    && !bringsBackAReader
+                    && !noGate
+                    && !dryRun
+                    && !noInput
+                    && Offer.atTerminal()) {
+                // Asked here, before the task is named, so an unnamed task is named after the
+                // repository chosen.
+                final org.fuin.porelo.core.project.Project chosenFrom =
+                        ProjectReader.read(projectFile);
+                if (!chosenFrom.workRepositoryNames().isEmpty()) {
+                    repository =
+                            repositoryChosen(
+                                    chosenFrom,
+                                    new Offer(Offer.Asker.terminal(), noInput, yes, err));
+                    if (repository == null) {
+                        return 2;
+                    }
+                }
+            }
+            if (repository != null && !repository.isBlank()) {
+                final org.fuin.porelo.core.project.Project named = ProjectReader.read(projectFile);
+                try {
+                    repository = GateSupport.repository(named, repository).name();
+                } catch (final ProjectException ex) {
+                    // A name the project does not have is a usage error, as the start says it.
+                    err.println("porelo: " + ex.getMessage());
+                    err.flush();
+                    return 64;
+                }
+            }
+            if (!spec.commandLine().getParseResult().hasMatchedPositional(0)
+                    && repository != null
+                    && !repository.isBlank()) {
+                // The task started from this checkout, when there is one, as every other task
+                // command takes it; a new one only when the person says so. Only this project's: a
+                // task of another one is never taken. A task's own name, never its container's,
+                // which is spelled differently.
+                final String inProject = projectName;
+                final java.util.List<TaskTarget.CheckoutTask> all =
+                        TaskTarget.tasksOfCheckout(context, standing);
+                final java.util.List<TaskTarget.CheckoutTask> started =
+                        all == null
+                                ? java.util.List.of()
+                                : all.stream()
+                                        .filter(each -> each.project().equals(inProject))
+                                        .toList();
+                if (!started.isEmpty()) {
+                    if (!askable()) {
+                        return nothingStarted(started);
+                    }
+                    final java.util.Optional<TaskTarget.CheckoutTask> taken;
+                    try {
+                        taken = checkoutTaskChosen(started);
+                    } catch (final IllegalStateException ex) {
+                        // No answer at all, as at the end of the input: nobody to ask after all.
+                        return nothingStarted(started);
+                    } catch (final IllegalArgumentException ex) {
+                        err.println("porelo: nothing started: " + ex.getMessage());
+                        err.flush();
+                        return 64;
+                    }
+                    if (taken.isPresent()) {
+                        task = taken.get().task();
+                        spec.commandLine()
+                                .getOut()
+                                .println(
+                                        "task           "
+                                                + task
+                                                + " - the one started from this checkout, as"
+                                                + " chosen");
+                    } else {
+                        task = named(projectName, repository);
+                        spec.commandLine()
+                                .getOut()
+                                .println("task           " + task + " - a new one, as chosen");
+                    }
+                } else {
+                    task = named(projectName, repository);
+                    spec.commandLine()
+                            .getOut()
+                            .println(
+                                    "task           "
+                                            + task
+                                            + " - named after its repository; give a name to choose another");
+                }
+            }
+        } catch (final ProjectException ex) {
+            err.println("porelo: " + ex.getMessage());
+            err.flush();
+            return 2;
+        }
+
+        // Read here, where the caller's shell and files are; checked against the declarations by
+        // the
+        // start itself, as a daemon's start is.
+        final java.util.Map<String, org.fuin.porelo.core.project.Parameters.Given> given;
+        final TaskBase base;
+        final org.fuin.porelo.core.project.Project read;
+        try {
+            read = ProjectReader.read(projectFile);
+        } catch (final ProjectException ex) {
+            err.println("porelo: " + ex.getMessage());
+            err.flush();
+            return 2;
+        }
+        try {
+            given = given(read.parameters());
+        } catch (final ProjectException ex) {
+            // What was typed, as an unknown -r is, and as the launch and the daemon's Start
+            // refuse a value: one code whichever of them a start wrong twice hears first.
+            err.println("porelo: " + ex.getMessage());
+            err.flush();
+            return 64;
+        }
+        try {
+            final var project = read;
+            base =
+                    from != null
+                            ? TaskBase.named(from)
+                            : noGate || dryRun || repository == null || exists(project)
+                                    ? null
+                                    : TaskBase.requested(
+                                            context,
+                                            project,
+                                            GateSupport.repository(project, repository),
+                                            standing,
+                                            null);
+        } catch (final ProjectException ex) {
+            err.println("porelo: " + ex.getMessage());
+            err.flush();
+            return 2;
+        }
+
+        // Before the launch reads the repository's settings, so a draft taken here is in its image.
+        if (!adaptersSpoken) {
+            proposalOffered(read, err);
+        }
+
+        final String unkeyable = callerKey == null ? null : TaskLaunch.callerKeyRefusal(callerKey);
+        if (unkeyable != null) {
+            err.println("porelo: --caller-key " + unkeyable + ", so it cannot be kept");
+            err.flush();
+            return 64;
+        }
+
+        final String unreadable = readLanded == null ? null : TaskLaunch.unreadable(readLanded);
+        if (unreadable != null) {
+            err.println("porelo: '" + unreadable + "' is no task's name, so it cannot be read");
+            err.flush();
+            return 64;
+        }
+        final org.fuin.porelo.gate.review.TaskParts.Asked asked;
+        try {
+            asked = asked();
+        } catch (IllegalArgumentException ex) {
+            err.println("porelo: " + ex.getMessage());
+            err.flush();
+            return 64;
+        }
+        final StartPlaces check = places;
+        if (check == null) {
+            err.println(
+                    "porelo: this build checks no start's parts and place; nothing was created");
+            err.flush();
+            return 70;
+        }
+
+        // Before anything is made, whether the task runs or not, as the daemon's Start checks them:
+        // Porelo's own start rules first, before the place's forge is asked.
+        final StartParts runPlace;
+        // An existing task is checked at the repository and branch it recorded, whatever -r says
+        // (the launch refuses a mismatch in its own words), never at the ones this start's
+        // arguments would make for a new task. A pull request's address uses neither but to find
+        // the task's own.
+        final TaskBranch.Recorded recorded;
+        try {
+            recorded =
+                    place == null && !asked.namesAny()
+                            ? null
+                            : TaskBranch.recorded(context, projectFile, task);
+        } catch (TaskBranch.Unreadable notLooked) {
+            err.println("porelo: PlaceUnreadable: Unreachable, " + notLooked.getMessage());
+            err.flush();
+            return 69;
+        }
+        final String placeRepository =
+                recorded != null
+                                && recorded.repository() != null
+                                && !(place != null && place.contains("://"))
+                        ? recorded.repository()
+                        : repository;
+        try {
+            runPlace =
+                    check.taken(
+                            context,
+                            projectFile,
+                            task,
+                            placeRepository,
+                            asked,
+                            !credentials.isEmpty(),
+                            clearance,
+                            place,
+                            () ->
+                                    recorded != null && recorded.branch() != null
+                                            ? recorded.branch()
+                                            : TaskBranch.of(
+                                                    projectFile,
+                                                    placeRepository,
+                                                    task,
+                                                    given,
+                                                    branch),
+                            // An existing task without parts that read is never taken for a new
+                            // one.
+                            () ->
+                                    recorded == null
+                                            ? null
+                                            : recorded.parts() != null
+                                                    ? recorded.parts()
+                                                    : org.fuin.porelo.gate.review.TaskParts
+                                                            .unrecorded());
+        } catch (StartPlaces.Refused refused) {
+            err.println("porelo: " + refused.getMessage());
+            if (String.valueOf(refused.getMessage()).startsWith("StartRuleBroken: ")) {
+                err.println("porelo: nothing was created");
+            }
+            err.flush();
+            return refused.exit();
+        }
+
+        // Starting the task is the domain's job; what this class adds is the terminal. The daemon
+        // builds the same request and gets the same behavior without running a CLI.
+        final TaskLaunch launch =
+                new TaskLaunch(
+                                context,
+                                TaskLaunch.Request.builder()
+                                        .task(task)
+                                        .projectFile(projectFile)
+                                        .agentName(agentName)
+                                        .providerName(providerName)
+                                        .credentialType(credentialType)
+                                        .tokenHours(tokenHours)
+                                        .upstream(upstream)
+                                        .noGate(noGate)
+                                        .dryRun(dryRun)
+                                        .clearance(clearance)
+                                        .keep(!rm)
+                                        .mode(mode())
+                                        .prompt(prompt)
+                                        .model(model)
+                                        .maxTurns(maxTurns)
+                                        .minutes(minutes)
+                                        .repository(repository)
+                                        .credentials(credentials)
+                                        .parameters(given)
+                                        .branch(branch)
+                                        .subagents(subagents)
+                                        .base(base)
+                                        // Only the person's own word: a name taken from the
+                                        // repository is no name anybody gave.
+                                        .named(
+                                                spec.commandLine()
+                                                                        .getParseResult()
+                                                                        .hasMatchedPositional(0)
+                                                                || nameGiven
+                                                        ? task
+                                                        : null)
+                                        .shortName(shortName)
+                                        .allRepositories(allRepositories)
+                                        .work(work == null ? null : TaskWorkList.parse(work))
+                                        .result(result)
+                                        .readOnly(readOnly)
+                                        .given(givenRead)
+                                        .effort(effort)
+                                        .stopOnExit(stopOnExit)
+                                        .endWithAgent(endWithAgent)
+                                        .build(),
+                                new StartSteps(step -> StartSteps.render(out, step), err))
+                        // What a refusal would name is offered at a terminal instead; a script or a
+                        // pipe is refused as before.
+                        .offering(offer(noInput, yes, Offer.atTerminal(), err))
+                        // Only where the host is in test mode; --yes answers, a script without it
+                        // is
+                        // refused as before.
+                        .startingUncertified(
+                                yes,
+                                noInput || dryRun || !terminal.getAsBoolean()
+                                        ? Offer.Asker.NOBODY
+                                        : uncertifiedAsker)
+                        .keyedBy(callerKey)
+                        .at(runPlace)
+                        // Its run at a pull request begins in the daemon, which keeps it.
+                        .startingRuns(DaemonRunStarts.of(context))
+                        .configuringWith(detector)
+                        // Asked at a terminal only; unattended the start only says it.
+                        .askingToLeaveDefault(
+                                noInput || dryRun || !terminal.getAsBoolean()
+                                        ? Offer.NOBODY
+                                        : new Offer(leaveDefaultAnswered(), false, yes, err));
+        if (certifyStdin) {
+            launch.certifyingOver(
+                    new java.io.BufferedReader(
+                            new java.io.InputStreamReader(
+                                    System.in, java.nio.charset.StandardCharsets.UTF_8)),
+                    out);
+        }
+
+        // A person at a terminal who typed 'start' wants to work in the task, running or not; a
+        // script is answered with RUNNING as before, so it never hangs in a session. One who gave
+        // --detach asked not to go in: its start is answered as a script's, and a run that ended
+        // is run again as for one.
+        final boolean goingIn = terminal.getAsBoolean() && !noInput && !detach;
+        if (spec.commandLine().getParseResult().hasMatchedOption("--attach")
+                && "agent".equals(attach)) {
+            final TaskIdentities.Result found =
+                    new TaskIdentities(context).lookup(task, read.name());
+            if (found instanceof TaskIdentities.Found known) {
+                NoAgent.requireAgent(context, known.identity().container());
+            }
+        }
+        final TaskLaunch.Existing existing = launch.startExisting(out, err, goingIn);
+        if (existing != null) {
+            if ("RUNNING".equals(existing.action()) && existing.code() == 0) {
+                return intoRunning(existing.container(), existing.project(), out, err);
+            }
+            if (existing.code() != 0) {
+                return existing.code();
+            }
+            if (prompt != null) {
+                // Brought back with a prompt: run it, continuing the conversation where the agent
+                // can.
+                final int code =
+                        launch.runAgentInExisting(
+                                existing.container(),
+                                (agent, container) -> render(agent, container, out, err),
+                                out,
+                                err);
+                return code == 0 || code == TaskLaunch.NO_AGENT || code == TaskLaunch.EFFORT_GONE
+                        ? code
+                        : 70;
+            }
+            // Found up with its run ended, an unattended task given no prompt runs from its inbox
+            // as a detached start does: nobody goes into it.
+            if (detach || TaskLaunch.RERUN.equals(existing.action())) {
+                if (launch.continuesFromInbox(existing.container())) {
+                    // Unattended and started again with no prompt: its session goes on with what
+                    // waits in its inbox, not with its first prompt, which would redo the task.
+                    final int code =
+                            launch.runAgentFromInbox(
+                                    existing.container(),
+                                    (agent, container) -> render(agent, container, out, err),
+                                    out,
+                                    err);
+                    return code == 0
+                                    || code == TaskLaunch.NO_AGENT
+                                    || code == TaskLaunch.EFFORT_GONE
+                            ? code
+                            : 70;
+                }
+                return existing.code();
+            }
+            // An agent task whose session is gone starts its agent again, continuing where it can.
+            final String agent;
+            try {
+                agent =
+                        NoAgent.recorded(context, existing.container())
+                                ? null
+                                : new TaskSession(context).attachedAgent(existing.container(), out);
+            } catch (AgentBinary.Refusal refusal) {
+                err.println("porelo: " + refusal.refused().said());
+                err.flush();
+                return 70;
+            } catch (TaskSession.EffortRefusal refusal) {
+                err.println("porelo: " + refusal.said());
+                err.flush();
+                return 64;
+            }
+            final int left =
+                    TerminalAttach.run(
+                            context,
+                            context.tasks()
+                                    .attachCommand(
+                                            existing.container(),
+                                            shell,
+                                            agent,
+                                            existing.project()
+                                                    + "/"
+                                                    + new TaskIdentities(context)
+                                                            .taskOf(
+                                                                    existing.container(),
+                                                                    existing.project())),
+                            terminal.getAsBoolean(),
+                            out,
+                            err);
+            return TaskAttachCommand.leftSession(context, existing.container(), left, out, err);
+        }
+
+        return retried(
+                launch,
+                launch.launch(
+                        out,
+                        err,
+                        running -> {
+                            environmentCache = running.environment();
+
+                            if (prompt != null) {
+                                // The run itself belongs to the launch, which the daemon calls too;
+                                // what is left here is showing it to a person.
+                                final int code =
+                                        launch.runAgent(
+                                                running.runner(),
+                                                running.selected(),
+                                                running.container(),
+                                                running.environment(),
+                                                out,
+                                                err);
+                                if (code == TaskLaunch.NO_AGENT) {
+                                    // A refusal, not a failed run: there is no log to render and
+                                    // nothing to say beyond what was already said.
+                                    launch.promptEnded(running.container(), code, out, err);
+                                    return code;
+                                }
+                                render(running.selected(), running.container(), out, err);
+                                // After it is shown: a task that reads its project is stopped and
+                                // kept at its run's end, or removed with its log under --rm.
+                                final int ended =
+                                        launch.promptEnded(running.container(), code, out, err);
+                                return ended == 0 ? 0 : 70;
+                            }
+
+                            if (detach) {
+                                // Everything below replaces this process, which makes the normal
+                                // path impossible to drive from a script or a test. This is the
+                                // seam for both.
+                                if (json) {
+                                    answer.println(
+                                            org.fuin.porelo.wire.Json.write(
+                                                    started(running.container())));
+                                    answer.flush();
+                                    return 0;
+                                }
+                                out.println("attached  no");
+                                out.flush();
+                                return 0;
+                            }
+
+                            // The same arguments the unattended path passes. An attached run is
+                            // still a run inside the box, so an agent that would stop to ask
+                            // permission is turned off here too - reported from the test machine,
+                            // where an attached claude asked to approve a command the container had
+                            // already made safe.
+                            final String startWith;
+                            try {
+                                if ("agent".equals(attach) && running.selected() != null) {
+                                    NoAgent.requireAgent(context, running.container());
+                                }
+                                startWith =
+                                        "agent".equals(attach) && running.selected() != null
+                                                ? TaskSession.sessionCommand(
+                                                        AgentBinary.started(
+                                                                context.podman(),
+                                                                running.container(),
+                                                                running.selected().definition(),
+                                                                new TaskGuide(
+                                                                                context.paths(),
+                                                                                running.container())
+                                                                        .instructing(
+                                                                                running.selected()
+                                                                                        .definition(),
+                                                                                running.selected()
+                                                                                        .definition()
+                                                                                        .efforted(
+                                                                                                running.selected()
+                                                                                                        .definition()
+                                                                                                        .attendedCommand(
+                                                                                                                running
+                                                                                                                        .model()),
+                                                                                                running
+                                                                                                        .effort()))),
+                                                        endWithAgent)
+                                                : null;
+                            } catch (NoAgent refusal) {
+                                err.println("porelo: " + refusal.getMessage());
+                                err.flush();
+                                return 64;
+                            } catch (AgentBinary.Refusal refusal) {
+                                err.println("porelo: " + refusal.refused().said());
+                                err.println(
+                                        "porelo: "
+                                                + running.container()
+                                                + " is kept running; nothing was started in it");
+                                err.flush();
+                                return 70;
+                            }
+                            out.println(
+                                    stopOnExit || endWithAgent
+                                            ? "Attaching. A normal session end stops and keeps the"
+                                                    + " task; detaching or interrupting keeps it"
+                                                    + " running."
+                                            : rm
+                                                    ? "Attaching. Leaving the shell removes the"
+                                                            + " container; Ctrl-C stops it and keeps"
+                                                            + " it, because an interrupted run may"
+                                                            + " hold work."
+                                                    : "Attaching. The container is kept when you"
+                                                            + " leave; remove it with 'porelo task"
+                                                            + " remove "
+                                                            + running.container()
+                                                            + "'.");
+                            if (startWith != null) {
+                                out.println(
+                                        "Starting "
+                                                + startWith
+                                                + (endWithAgent
+                                                        ? " first; the session ends when it exits."
+                                                        : " first; you get a shell when it"
+                                                                + " exits."));
+                            }
+                            out.flush();
+
+                            // Waits rather than replacing this process, so there is still something
+                            // here to remove the container when the shell ends.
+                            //
+                            // Through a Teardown rather than a plain finally, because the way this
+                            // ends most often is not a return: Ctrl-C and a closed terminal signal
+                            // the whole process group, which kills the gate, the broker and the
+                            // watcher and leaves the container running without them. The status
+                            // starts at "interrupted" so that a signal takes the keep-and-stop
+                            // branch - work that never reached the gate is still in there.
+                            final java.util.concurrent.atomic.AtomicInteger outcome =
+                                    new java.util.concurrent.atomic.AtomicInteger(INTERRUPTED);
+                            final java.util.concurrent.atomic.AtomicInteger seen =
+                                    new java.util.concurrent.atomic.AtomicInteger(INTERRUPTED);
+                            int left;
+                            // Leaving the window is not finishing the work, and both end the
+                            // command this terminal is attached to. The session's own shell is what
+                            // tells them apart: it writes a marker when it returns, and the absence
+                            // of one keeps the task.
+                            //
+                            // Asking tmux alone fails in the wrong direction: a container that
+                            // cannot be asked answers "no session", which would read as "finished".
+                            // So tmux only vetoes: with the marker there, a session it says lives -
+                            // a second window - or cannot answer for keeps the task.
+                            //
+                            // Absent a marker the task is KEPT. Tearing down under a running agent
+                            // would stop the gate, the broker and the clearance watcher, which is
+                            // precisely the state the contract warns about: a container that is up
+                            // with no helpers.
+                            try (Teardown teardown =
+                                    Teardown.arm(
+                                            () -> {
+                                                final boolean stopAtEnd =
+                                                        TaskAttachCommand.stopsOnExit(
+                                                                context, running.container());
+                                                if ((stopAtEnd
+                                                                && (outcome.get() == INTERRUPTED
+                                                                        || Thread.currentThread()
+                                                                                .isInterrupted()))
+                                                        || !running.runner()
+                                                                .sessionEnded(
+                                                                        running.container())) {
+                                                    out.println();
+                                                    // Only a signal is an interruption; a
+                                                    // session with no marker and a clean exit
+                                                    // was detached from.
+                                                    if (stopAtEnd
+                                                            && (outcome.get() == INTERRUPTED
+                                                                    || Thread.currentThread()
+                                                                            .isInterrupted())) {
+                                                        // An agent is named only where one ran
+                                                        // in the session, never for a shell.
+                                                        TaskAttachCommand.interrupted(
+                                                                out,
+                                                                startWith == null
+                                                                                || running
+                                                                                                .selected()
+                                                                                        == null
+                                                                        ? null
+                                                                        : running.selected()
+                                                                                .definition()
+                                                                                .name(),
+                                                                seen.get(),
+                                                                running.container());
+                                                        out.flush();
+                                                        return;
+                                                    }
+                                                    out.println(
+                                                            "detached  "
+                                                                    + running.container()
+                                                                    + " is still running");
+                                                    out.println(
+                                                            "          come back with 'porelo task"
+                                                                    + " attach "
+                                                                    + running.container()
+                                                                    + "'");
+                                                    out.println(
+                                                            "          stop it with 'porelo task"
+                                                                    + " stop "
+                                                                    + running.container()
+                                                                    + "'");
+                                                    out.flush();
+                                                    return;
+                                                }
+                                                outcome.set(
+                                                        stopAtEnd
+                                                                ? TaskAttachCommand.leftSession(
+                                                                        context,
+                                                                        running.container(),
+                                                                        outcome.get(),
+                                                                        out,
+                                                                        err)
+                                                                : running.cleanUp()
+                                                                        .applyAsInt(outcome.get()));
+                                            })) {
+                                left =
+                                        TerminalAttach.run(
+                                                context,
+                                                running.runner()
+                                                        .attachCommand(
+                                                                running.container(),
+                                                                shell,
+                                                                startWith,
+                                                                running.project().name()
+                                                                        + "/"
+                                                                        + task),
+                                                terminal.getAsBoolean(),
+                                                out,
+                                                err);
+                                seen.set(left >= 128 ? left : INTERRUPTED);
+                                // A shell exits with its last command's status, which is not a
+                                // verdict on the task. Reported from a machine where a typo at the
+                                // prompt - 'bash: /exit: No such file or directory' - made leaving
+                                // the session print "it failed, so nothing was removed" and keep
+                                // the container. Somebody who walks out of a shell has ended the
+                                // task normally, whatever they last typed; only a signal means they
+                                // did not get to finish, and that is what the starting value is
+                                // for.
+                                outcome.set(
+                                        (stopOnExit || endWithAgent) && left >= 128
+                                                ? INTERRUPTED
+                                                : 0);
+                            }
+                            return left == 0 ? outcome.get() : left;
+                        }));
+    }
+
+    /**
+     * Starts the git gate as its own process.
+     *
+     * <p>Detached, like the clearance watcher and for the same reason: this process either returns
+     * or replaces itself with a shell, and the gate has to be there for as long as the container
+     * is. The first version of this held the server in {@code task run} and it died the moment the
+     * command finished - the container could then commit and never push.
+     *
+     * <p>The token goes through the environment, not the command line: a command line is visible in
+     * the host's process list, and this token authenticates pushes.
+     */
+    /**
+     * Starts the credential proxy for this task, detached, and returns how to reach it.
+     *
+     * <p>Detached for the same reason as the gate and the clearance watcher: this process either
+     * replaces itself with a shell or returns when the agent finishes, and the proxy has to outlive
+     * both. It writes a pid file that the poststop hook reaps.
+     *
+     * <p><strong>The proxy mints the token, not this process.</strong> The real credential then
+     * only ever exists in the proxy, which is the property that makes the phantom token worth
+     * having. This process waits for the token file to appear and injects the value into the
+     * container.
+     *
+     * @param agent The selected agent, or {@code null}.
+     * @param container Container name.
+     * @param out Where progress is reported.
+     * @param err Where problems are reported.
+     * @return The plumbing, or {@code null} when this task brokers no credential.
+     */
+    static @Nullable String upstreamHost(@Nullable String upstream) {
+        return TaskRunner.upstreamHost(upstream);
+    }
+
+    /**
+     * Runs the agent, then renders its output with the agent's own formatter.
+     *
+     * <p>Both halves come from the agent: Porelo knows neither how to invoke it nor how to read
+     * what it produced. That is the whole point of the boundary - a second agent with a different
+     * command line and a different output format needs no change here.
+     */
+    /**
+     * Shows what the agent produced, which is the half of an unattended run that needs a person.
+     *
+     * <p>The agent renders its own log. A second agent with a different format needs no change
+     * here, which is the property the reference implementation lost by branching on the agent's
+     * name in its log viewer.
+     *
+     * @param agent The agent that ran, or {@code null} when none did.
+     * @param container Container name.
+     * @param out Where the output goes.
+     * @param err Where a rendering failure is reported.
+     */
+    private void render(
+            org.fuin.porelo.agent.api.@org.jspecify.annotations.Nullable InstalledAgent agent,
+            String container,
+            PrintWriter out,
+            PrintWriter err) {
+        render(
+                agent,
+                context.paths().tasks().containerState(container).resolve("task.log"),
+                raw,
+                out,
+                err);
+    }
+
+    /**
+     * Shows a task's log as its agent renders it, or as it came.
+     *
+     * @param agent The agent that ran, or {@code null} when none did.
+     * @param log The task's log.
+     * @param raw Whether to leave the agent's formatter out.
+     * @param out Where the output goes.
+     * @param err Where a rendering failure is reported.
+     */
+    static void render(
+            org.fuin.porelo.agent.api.@org.jspecify.annotations.Nullable InstalledAgent agent,
+            java.nio.file.Path log,
+            boolean raw,
+            PrintWriter out,
+            PrintWriter err) {
+        out.println();
+        // The agent's text with its terminal controls written out: anything it read can steer it,
+        // and an escape sequence printed raw rewrites what the person reads, or their window's
+        // title, or their clipboard.
+        final java.util.function.Consumer<String> show =
+                line -> out.println(TalkReadCommand.shown(line));
+        try {
+            if (raw || agent == null) {
+                java.nio.file.Files.readAllLines(log).forEach(show);
+            } else {
+                final int[] shown = {0};
+                agent.formatLog(
+                        log,
+                        line -> {
+                            shown[0]++;
+                            show.accept(line);
+                        });
+                if (shown[0] == 0 && java.nio.file.Files.size(log) > 0) {
+                    // The formatter suppressed everything - which is right for a run that only
+                    // produced setup chatter, and unhelpful when that is all there was. Silence is
+                    // the one thing that tells a reader nothing, so fall back to the raw text.
+                    out.println("(nothing to render; showing the raw output)");
+                    out.println();
+                    java.nio.file.Files.readAllLines(log).forEach(show);
+                }
+            }
+        } catch (java.io.IOException | RuntimeException ex) {
+            err.println(
+                    "porelo: cannot render the agent output at " + log + ": " + ex.getMessage());
+            err.flush();
+        }
+        out.println();
+        out.println("output kept at " + log);
+        out.flush();
+    }
+
+    /**
+     * Brings back every task a restart took down, through the same start a person would type for
+     * each.
+     *
+     * <p>One command naming none of them, because after a restart nobody should have to find the
+     * names. Each comes back whole - container and helpers - or is said not to have; there is no
+     * third state presented as running. A task that needs the vault is not started into a prompt
+     * per task: the vault is unlocked once, first.
+     *
+     * @param out Where each task's outcome is said.
+     * @param err Where a refusal is said.
+     * @return 0 when every one came back, 1 when some did not, 69 when the vault has to be unlocked
+     *     first.
+     */
+    private int restarted(final PrintWriter out, final PrintWriter err) {
+        if (spec.commandLine().getParseResult().hasMatchedPositional(0)) {
+            err.println(
+                    "porelo: --restarted brings back every task a restart took down, so it takes no task name");
+            err.flush();
+            return 64;
+        }
+        final java.util.List<TaskInventory.Task> tasks = new TaskInventory(context).tasks();
+        final java.util.List<TaskInventory.Task> down =
+                tasks.stream()
+                        .filter(each -> TaskInventory.RESTARTED.equals(each.startDetail()))
+                        .toList();
+        // A run nobody watches is not started on its own: it stays stopped, and its next start
+        // continues it.
+        final java.util.List<TaskInventory.Task> interrupted =
+                tasks.stream()
+                        .filter(each -> TaskInventory.INTERRUPTED.equals(each.startDetail()))
+                        .toList();
+        for (final TaskInventory.Task each : interrupted) {
+            out.println(
+                    "stays     "
+                            + each.name()
+                            + ": its run was interrupted by the restart; its session is kept,"
+                            + " and 'porelo task start "
+                            + (each.project() == null || each.shortName() == null
+                                    ? each.name()
+                                    : each.shortName() + " --project " + each.project())
+                            + " --prompt ...' continues it");
+        }
+        if (down.isEmpty()) {
+            if (interrupted.isEmpty()) {
+                out.println("no task is down because the machine restarted");
+            }
+            out.flush();
+            return 0;
+        }
+        if (down.stream().anyMatch(each -> "NEEDS_VAULT".equals(each.startAction()))) {
+            // At a terminal it is opened here, as 'porelo vault unlock' would, and the tasks come
+            // back with it.
+            context.openIfShut(true, true, err);
+        }
+        if (down.stream().anyMatch(each -> "NEEDS_VAULT".equals(each.startAction()))
+                && context.opener().isEmpty()) {
+            err.println(
+                    "porelo: the tasks need their tokens from the vault, which is shut; 'porelo vault unlock' once,"
+                            + " then this again");
+            err.flush();
+            return 69;
+        }
+        int failed = 0;
+        for (final TaskInventory.Task each : down) {
+            final String project = each.project();
+            final String repository = each.repository();
+            // By the task its record names, not by cutting its project off the container's name:
+            // a task made under the new names carries no such prefix.
+            final String task = each.shortName();
+            if (project == null || repository == null || task == null) {
+                out.println(
+                        "not back  "
+                                + each.name()
+                                + ": nothing recorded which project or repository it was");
+                failed++;
+                continue;
+            }
+            final java.io.StringWriter said = new java.io.StringWriter();
+            // The whole command tree, as the person's own 'task start' would run - built from the
+            // root this command was reached through, since the command line itself is in the area
+            // above this one.
+            final picocli.CommandLine start =
+                    new picocli.CommandLine(
+                                    spec.root().userObject().getClass(), new PoreloFactory(context))
+                            .setParameterExceptionHandler(CliErrors.handler())
+                            .setExecutionExceptionHandler(CliErrors.failures(context.paths()));
+            // The tree is built from the root's class alone, so its start has no check of its parts
+            // and place until it is given the one this command was given.
+            final StartPlaces check = places;
+            if (check != null
+                    && start.getSubcommands().get("task") instanceof picocli.CommandLine group
+                    && group.getSubcommands().get("start") instanceof picocli.CommandLine nested
+                    && nested.getCommand() instanceof TaskRunCommand run) {
+                run.placedBy(check);
+            }
+            start.setOut(new PrintWriter(said));
+            start.setErr(new PrintWriter(said));
+            final int code =
+                    start.execute(
+                            "task", "start", task, "-p", project, "-r", repository, "--detach");
+            if (code == 0) {
+                out.println("back      " + each.name());
+            } else {
+                failed++;
+                out.println(
+                        "not back  "
+                                + each.name()
+                                + ": "
+                                + said.toString()
+                                        .lines()
+                                        .filter(line -> line.startsWith("porelo: "))
+                                        .reduce((first, last) -> last)
+                                        .map(line -> line.substring("porelo: ".length()))
+                                        .orElse("start exited with " + code));
+            }
+            out.flush();
+        }
+        return failed == 0 ? 0 : 1;
+    }
+
+    /**
+     * Asks which of a project's repositories a task without one is for, where a start would refuse
+     * and name the option.
+     *
+     * @param project The project.
+     * @param offer Who is asked.
+     * @return The one chosen, or {@code null} when nothing was, said with the command.
+     */
+    public static @Nullable String repositoryChosen(
+            final org.fuin.porelo.core.project.Project project, final Offer offer) {
+        return offer.choose(
+                "say which repository this task is for",
+                project.workRepositoryNames(),
+                "porelo task start --repository <name>");
+    }
+
+    /**
+     * Returns who is offered a remedy at this start: the terminal's person, or nobody - a script, a
+     * pipe or {@code --no-input} - so that the refusal is word for word today's.
+     *
+     * @param noInput Whether {@code --no-input} was given.
+     * @param yes Whether {@code --yes} was given.
+     * @param atTerminal Whether a person is at a terminal.
+     * @param err Where an offer is said.
+     * @return The offer.
+     */
+    static Offer offer(
+            final boolean noInput,
+            final boolean yes,
+            final boolean atTerminal,
+            final PrintWriter err) {
+        return noInput || !atTerminal
+                ? Offer.NOBODY
+                : new Offer(Offer.Asker.terminal(), false, yes, err);
+    }
+
+    /**
+     * Reads the values handed in, the environment's first so a file and then the command line win
+     * over it.
+     *
+     * @param declared The project's declarations, which name each value's variable.
+     * @return Each value with where it came from.
+     * @throws ProjectException When a file cannot be read or a value names no variable that is set.
+     */
+    java.util.Map<String, org.fuin.porelo.core.project.Parameters.Given> given(
+            final org.fuin.porelo.core.project.Parameters declared) {
+        final java.util.Map<String, org.fuin.porelo.core.project.Parameters.Given> given =
+                new java.util.LinkedHashMap<>();
+        if (setEnv) {
+            for (final var parameter : declared.declared().values()) {
+                final String value =
+                        parameter.env() == null
+                                ? null
+                                : context.environment().apply(parameter.env());
+                if (value != null) {
+                    given.put(
+                            parameter.name(),
+                            new org.fuin.porelo.core.project.Parameters.Given(
+                                    value, "environment"));
+                }
+            }
+        }
+        for (final Path file : setFiles) {
+            final Object loaded;
+            try {
+                loaded =
+                        new org.yaml.snakeyaml.Yaml(
+                                        new org.yaml.snakeyaml.constructor.SafeConstructor(
+                                                new org.yaml.snakeyaml.LoaderOptions()))
+                                .load(java.nio.file.Files.readString(file));
+            } catch (final java.io.IOException | RuntimeException ex) {
+                throw new ProjectException("Cannot read " + file + ": " + ex.getMessage(), ex);
+            }
+            if (!(loaded instanceof java.util.Map<?, ?> values)) {
+                throw new ProjectException(file + " is not a YAML mapping of NAME: VALUE");
+            }
+            values.forEach(
+                    (name, value) ->
+                            given.put(
+                                    String.valueOf(name),
+                                    new org.fuin.porelo.core.project.Parameters.Given(
+                                            String.valueOf(value), "file " + file)));
+        }
+        for (final String set : sets) {
+            final int equals = set.indexOf('=');
+            if (equals >= 0) {
+                given.put(
+                        set.substring(0, equals),
+                        new org.fuin.porelo.core.project.Parameters.Given(
+                                set.substring(equals + 1), "command line"));
+                continue;
+            }
+            final var parameter = declared.declared().get(set);
+            if (parameter == null || parameter.env() == null) {
+                throw new ProjectException(
+                        "--set "
+                                + set
+                                + " reads a variable from this shell, and the project declares no"
+                                + " parameter '"
+                                + set
+                                + "' with one; say --set "
+                                + set
+                                + "=VALUE");
+            }
+            final String value = context.environment().apply(parameter.env());
+            if (value == null) {
+                throw new ProjectException(
+                        "--set "
+                                + set
+                                + " reads "
+                                + parameter.env()
+                                + ", which this shell does not set");
+            }
+            given.put(set, new org.fuin.porelo.core.project.Parameters.Given(value, "environment"));
+        }
+        return given;
+    }
+
+    /**
+     * What this start names of its task's parts, each named or absent: no {@code --right} takes the
+     * default rights, any replaces them.
+     *
+     * @throws IllegalArgumentException For a right or an account no start names, said for a person.
+     */
+    private org.fuin.porelo.gate.review.TaskParts.Asked asked() {
+        java.util.Set<org.fuin.porelo.gate.review.Right> named = null;
+        if (rights != null) {
+            named = java.util.EnumSet.noneOf(org.fuin.porelo.gate.review.Right.class);
+            for (final String each : rights) {
+                named.add(
+                        org.fuin.porelo.gate.review.Right.named(each)
+                                .orElseThrow(
+                                        () ->
+                                                new IllegalArgumentException(
+                                                        "--right takes "
+                                                                + String.join(
+                                                                        ", ",
+                                                                        org.fuin.porelo.gate.review
+                                                                                .Right.words())
+                                                                + ", not "
+                                                                + TerminalText.line(each))));
+            }
+        }
+        if (noAgent) {
+            // Named, and none: a start without an agent holds no right, which --right is refused
+            // beside before this.
+            named = java.util.EnumSet.noneOf(org.fuin.porelo.gate.review.Right.class);
+        }
+        return new org.fuin.porelo.gate.review.TaskParts.Asked(
+                named, readLanded, null, noGate, readOnly, allRepositories, noAgent);
+    }
+
+    /**
+     * The options that take effect only when a task is created or brought up, so a start on one
+     * that is running would drop them without a word. {@code -r} is not among them: a different
+     * repository is refused before, and the task's own changes nothing.
+     */
+    private static final java.util.List<String> AT_START_ONLY =
+            java.util.List.of(
+                    "--notes",
+                    "--agent",
+                    "--provider",
+                    "--credential",
+                    "--set",
+                    "--set-file",
+                    "--set-env",
+                    "--branch",
+                    "--from",
+                    "--credential-type",
+                    "--token-hours",
+                    "--shell",
+                    "--attach",
+                    "--rm",
+                    "--stop-on-exit",
+                    "--end-with-agent",
+                    "--prompt",
+                    "--model",
+                    "--effort",
+                    "--max-turns",
+                    "--subagents",
+                    "--minutes",
+                    "--read-landed",
+                    "--right",
+                    "--no-agent",
+                    "--caller-key",
+                    "--upstream",
+                    "--no-gate",
+                    "--all-repositories",
+                    "--read-only",
+                    "--given",
+                    "--work",
+                    "--clearance",
+                    "--raw",
+                    "--detach",
+                    "--restarted");
+
+    /**
+     * Goes into a running task as {@code attach} does, unless an option was given that it would
+     * drop; then names each of them and goes in nowhere.
+     */
+    private int intoRunning(
+            final String container,
+            final String project,
+            final PrintWriter out,
+            final PrintWriter err) {
+        final picocli.CommandLine.ParseResult parsed = spec.commandLine().getParseResult();
+        final java.util.List<String> given =
+                AT_START_ONLY.stream().filter(parsed::hasMatchedOption).toList();
+        if (!given.isEmpty()) {
+            err.println(
+                    "porelo: "
+                            + container
+                            + " is already running; "
+                            + String.join(", ", given)
+                            + (given.size() == 1 ? " takes" : " take")
+                            + " effect only after 'porelo task stop "
+                            + container
+                            + "'");
+            err.flush();
+            return 64;
+        }
+        // Named as its record names it, as a stopped task brought back is: the new short container
+        // name holds no task to cut out.
+        return TaskAttachCommand.goInto(
+                context,
+                container,
+                project + "/" + new TaskIdentities(context).taskOf(container, project),
+                terminal.getAsBoolean(),
+                out,
+                err);
+    }
+
+    /**
+     * Tells whether the task exists and was made to read its whole project.
+     *
+     * @param project The task's project.
+     * @return {@code true} for an existing task with the directory of what it reads.
+     */
+    private boolean reads(final org.fuin.porelo.core.project.Project project) {
+        if (!exists(project)) {
+            return false;
+        }
+        final TaskIdentities.Result found =
+                new TaskIdentities(context).lookup(task, project.name());
+        final String container;
+        if (found instanceof TaskIdentities.Found identity) {
+            container = identity.identity().container();
+        } else {
+            try {
+                container = context.tasks().containerName(project, task);
+            } catch (IllegalArgumentException tooLong) {
+                return false;
+            }
+        }
+        return new TaskRepositories(context.paths(), container).exists();
+    }
+
+    /**
+     * Tells whether the task already exists, which keeps the branch it was started on: a caller's
+     * checkout, detached or not, chooses nothing for it.
+     */
+    private boolean exists(final org.fuin.porelo.core.project.Project project) {
+        // Under the name it was made with, which a task made before keeps.
+        final TaskIdentities.Result found =
+                new TaskIdentities(context).lookup(task, project.name());
+        if (found instanceof TaskIdentities.Found identity) {
+            final String container = identity.identity().container();
+            return context.podman().poreloTasks().stream()
+                    .anyMatch(summary -> summary.name().equals(container));
+        }
+        final String container;
+        try {
+            container = context.tasks().containerName(project, task);
+        } catch (IllegalArgumentException tooLong) {
+            // No new task can have it, so none exists under it.
+            return false;
+        }
+        return context.podman().poreloTasks().stream()
+                .anyMatch(summary -> summary.name().equals(container));
+    }
+
+    /** A number as the command line wrote it, or the text itself when it is none. */
+    private static Object number(final String text) {
+        try {
+            return new java.math.BigDecimal(text.strip());
+        } catch (NumberFormatException ex) {
+            return text;
+        }
+    }
+}

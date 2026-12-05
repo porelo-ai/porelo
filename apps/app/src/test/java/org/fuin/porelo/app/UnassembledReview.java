@@ -16,7 +16,7 @@ import org.jspecify.annotations.Nullable;
  * A stand-in for the review's parts in a test of a reject that is not about its threads: a store
  * that holds no thread, so the note carries none, and a writer that is never reached.
  */
-final class UnassembledReview {
+public final class UnassembledReview {
 
     /** Holds no thread and keeps nothing. */
     public static final ReviewStore STORE =

@@ -6,6 +6,8 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.util.ArrayDeque;
 import java.util.List;
+import org.fuin.porelo.app.base.Offer;
+import org.fuin.porelo.app.vault.CredentialsCheckCommand;
 import org.junit.jupiter.api.Test;
 
 /**

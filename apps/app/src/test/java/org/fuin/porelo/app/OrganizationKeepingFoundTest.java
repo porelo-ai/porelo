@@ -6,6 +6,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import org.fuin.porelo.app.gate.ScannerImportWorker;
 import org.fuin.porelo.organization.access.OrganizationKeeping;
 import org.fuin.porelo.organization.gittree.GitTreeKeeping;
 import org.junit.jupiter.api.Test;

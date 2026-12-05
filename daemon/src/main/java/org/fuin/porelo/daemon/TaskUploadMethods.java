@@ -7,7 +7,7 @@ import static org.fuin.porelo.daemon.TaskStartMethods.account;
 import static org.fuin.porelo.daemon.VarlinkParameters.text;
 
 import java.util.Map;
-import org.fuin.porelo.app.PoreloContext;
+import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.runtime.ContainerName;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
@@ -36,8 +36,8 @@ final class TaskUploadMethods {
                     "org.varlink.service.InvalidParameter", Map.of("parameter", "part"));
         }
         try {
-            final org.fuin.porelo.app.HandIns.Progress progress =
-                    org.fuin.porelo.app.HandIns.of(context)
+            final org.fuin.porelo.app.model.HandIns.Progress progress =
+                    org.fuin.porelo.app.model.HandIns.of(context)
                             .part(
                                     task,
                                     text(parameters, "name"),
@@ -55,9 +55,9 @@ final class TaskUploadMethods {
             if (progress.file() != null) {
                 // Its agent, when it waits at its prompt; otherwise the next message
                 // pass tells it.
-                new org.fuin.porelo.app.AgentWake(context).announceFiles(task);
+                new org.fuin.porelo.app.messaging.AgentWake(context).announceFiles(task);
             }
-        } catch (org.fuin.porelo.app.HandIns.Refused refused) {
+        } catch (org.fuin.porelo.app.model.HandIns.Refused refused) {
             throw new VarlinkException(INTERFACE + "." + refused.error(), refused.parameters());
         } catch (java.io.IOException ex) {
             throw new VarlinkException(
@@ -83,10 +83,10 @@ final class TaskUploadMethods {
             replies.last(
                     Map.of(
                             "file",
-                            org.fuin.porelo.app.HandIns.of(context)
+                            org.fuin.porelo.app.model.HandIns.of(context)
                                     .takeBack(task, text(parameters, "name"), account())
                                     .asMap()));
-        } catch (org.fuin.porelo.app.HandIns.Refused refused) {
+        } catch (org.fuin.porelo.app.model.HandIns.Refused refused) {
             throw new VarlinkException(INTERFACE + "." + refused.error(), refused.parameters());
         } catch (java.io.IOException ex) {
             throw new VarlinkException(
@@ -117,8 +117,8 @@ final class TaskUploadMethods {
             replies.last(
                     Map.of(
                             "record",
-                            org.fuin.porelo.app.HandIns.of(context).record(task).stream()
-                                    .map(org.fuin.porelo.app.HandIns.Entry::asMap)
+                            org.fuin.porelo.app.model.HandIns.of(context).record(task).stream()
+                                    .map(org.fuin.porelo.app.model.HandIns.Entry::asMap)
                                     .toList()));
         } catch (java.io.IOException ex) {
             throw new VarlinkException(

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.util.List;
+import org.fuin.porelo.app.base.Suggests;
 import org.junit.jupiter.api.Test;
 
 /** Tests for {@link Suggests}. */

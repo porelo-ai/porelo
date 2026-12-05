@@ -18,8 +18,8 @@ import static org.fuin.porelo.daemon.VarlinkParameters.work;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.Objects;
-import org.fuin.porelo.app.PoreloContext;
-import org.fuin.porelo.app.TaskLaunch;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.task.TaskLaunch;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -38,7 +38,7 @@ final class TaskRequestMapper {
      * @return The name and its note, or {@code null} when the start names its task or has no
      *     repository to name one after.
      */
-    static org.fuin.porelo.app.TaskNames.@Nullable Chosen unnamed(
+    static org.fuin.porelo.app.model.TaskNames.@Nullable Chosen unnamed(
             Map<String, Object> parameters, PoreloContext context) {
         if (!text(parameters, "task").isEmpty()) {
             return null;
@@ -47,12 +47,12 @@ final class TaskRequestMapper {
                 key(projectFile(parameters, context), text(parameters, "repository"));
         final boolean allRepositories = flag(parameters, "allRepositories");
         if (allRepositories && repository.isEmpty()) {
-            return org.fuin.porelo.app.TaskNames.choose(
+            return org.fuin.porelo.app.model.TaskNames.choose(
                     context, text(parameters, "project"), TaskLaunch.ALL_REPOSITORIES_TASK);
         }
         return repository.isEmpty()
                 ? null
-                : org.fuin.porelo.app.TaskNames.choose(
+                : org.fuin.porelo.app.model.TaskNames.choose(
                         context, text(parameters, "project"), repository);
     }
 
@@ -71,7 +71,7 @@ final class TaskRequestMapper {
     static TaskLaunch.Request request(
             Map<String, Object> parameters,
             PoreloContext context,
-            org.fuin.porelo.app.TaskNames.@Nullable Chosen unnamed) {
+            org.fuin.porelo.app.model.TaskNames.@Nullable Chosen unnamed) {
         final String task = text(parameters, "task");
         final Path projectFile = projectFile(parameters, context);
         final String repository = repositoryKey(projectFile, parameters);
@@ -127,7 +127,7 @@ final class TaskRequestMapper {
                 .branch(empty(parameters, "branch"))
                 // Absent leaves it to the project file, as at the command line.
                 .subagents(subagents(parameters))
-                .base(org.fuin.porelo.app.TaskBase.named(empty(parameters, "from")))
+                .base(org.fuin.porelo.app.model.TaskBase.named(empty(parameters, "from")))
                 // The task whose MCP socket the call came over, never a field of the call.
                 .parent(McpTaskSockets.caller())
                 // The caller's own word only: a name the MCP endpoint settled for it is none.
@@ -156,7 +156,7 @@ final class TaskRequestMapper {
      */
     static String taskName(
             Map<String, Object> parameters,
-            org.fuin.porelo.app.TaskNames.@Nullable Chosen unnamed) {
+            org.fuin.porelo.app.model.TaskNames.@Nullable Chosen unnamed) {
         final String task = text(parameters, "task");
         // Unnamed: after its repository, or after reading them all, as at the command line.
         return !task.isEmpty() ? task : unnamed == null ? "shell" : unnamed.name();
@@ -199,7 +199,7 @@ final class TaskRequestMapper {
             return repository;
         }
         try {
-            return org.fuin.porelo.app.GateSupport.repository(
+            return org.fuin.porelo.app.model.GateSupport.repository(
                             org.fuin.porelo.core.project.ProjectReader.read(projectFile),
                             repository)
                     .name();
@@ -294,7 +294,7 @@ final class TaskRequestMapper {
         }
         // Clamped, cut to a whole number or dropped for the default, it bounded the run to
         // something nobody asked for; zero or less ended it before it began.
-        final String refused = org.fuin.porelo.app.RunLimit.refusal(given);
+        final String refused = org.fuin.porelo.app.model.RunLimit.refusal(given);
         return refused == null ? null : "minutes " + refused;
     }
 }

@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
-import org.fuin.porelo.app.StartStep;
+import org.fuin.porelo.app.model.StartStep;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 
 /** Keeps the streamed and collected forms of Start's progress consistent. */

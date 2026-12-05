@@ -8,7 +8,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.HostPullRequestReader;
+import org.fuin.porelo.app.model.HostPullRequestReader;
 import org.fuin.porelo.wire.varlink.VarlinkConnection;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 

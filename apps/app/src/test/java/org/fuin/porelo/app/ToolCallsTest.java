@@ -9,6 +9,8 @@ import java.util.Optional;
 import org.fuin.porelo.agent.api.ToolEvent;
 import org.fuin.porelo.agent.api.ToolEvent.Kind;
 import org.fuin.porelo.agent.api.ToolEvent.Phase;
+import org.fuin.porelo.app.task.CommandMask;
+import org.fuin.porelo.app.task.ToolCalls;
 import org.junit.jupiter.api.Test;
 
 /** Tests how a run's tool events become one entry per tool call in a task's record. */

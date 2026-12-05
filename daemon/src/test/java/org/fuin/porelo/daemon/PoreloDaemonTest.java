@@ -12,8 +12,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
-import org.fuin.porelo.app.PoreloContext;
-import org.fuin.porelo.app.PoreloPaths;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.clearance.ClearanceHub;
 import org.fuin.porelo.clearance.ClearanceService;
 import org.fuin.porelo.clearance.Verdict;
@@ -192,7 +192,7 @@ class PoreloDaemonTest {
         final PoreloContext slow =
                 context(dir)
                         .withAccount(
-                                org.fuin.porelo.app.AccountConfig.read(
+                                org.fuin.porelo.app.base.AccountConfig.read(
                                         new java.io.StringReader(
                                                 "limits:\n  services: 2\n  polling: 0.5\n"),
                                         "config.yml"));
@@ -311,7 +311,7 @@ class PoreloDaemonTest {
         servingContext(
                 context(dir)
                         .withAccount(
-                                org.fuin.porelo.app.AccountConfig.read(
+                                org.fuin.porelo.app.base.AccountConfig.read(
                                         new java.io.StringReader(
                                                 "task:\n  certificate_days: 14\nrecords:\n  kept_days: 90\n"),
                                         "config.yml")),
@@ -379,7 +379,7 @@ class PoreloDaemonTest {
                 context.paths().tasks().taskRecord("porelo-uc-shell"),
                 "c0ffee0000000000000000000000000000000000000000000000000000000000");
         // As its first start recorded it: own work, the parts a start naming none gets.
-        org.fuin.porelo.app.RunPlace.recordParts(
+        org.fuin.porelo.app.model.RunPlace.recordParts(
                 Files.createDirectories(context.paths().tasks().taskRecord("porelo-uc-shell")),
                 org.fuin.porelo.gate.review.TaskParts.ownWork());
 
@@ -431,7 +431,7 @@ class PoreloDaemonTest {
                 context.paths().tasks().taskRecord("porelo-uc-shell"),
                 "c0ffee0000000000000000000000000000000000000000000000000000000000");
         // As its first start recorded it: own work, the parts a start naming none gets.
-        org.fuin.porelo.app.RunPlace.recordParts(
+        org.fuin.porelo.app.model.RunPlace.recordParts(
                 Files.createDirectories(context.paths().tasks().taskRecord("porelo-uc-shell")),
                 org.fuin.porelo.gate.review.TaskParts.ownWork());
 
@@ -661,7 +661,7 @@ class PoreloDaemonTest {
                 context.paths().tasks().taskRecord("porelo-uc-shell"),
                 "c0ffee0000000000000000000000000000000000000000000000000000000000");
         // As its first start recorded it: own work, the parts a start naming none gets.
-        org.fuin.porelo.app.RunPlace.recordParts(
+        org.fuin.porelo.app.model.RunPlace.recordParts(
                 Files.createDirectories(context.paths().tasks().taskRecord("porelo-uc-shell")),
                 org.fuin.porelo.gate.review.TaskParts.ownWork());
         org.fuin.porelo.wire.Sidecar.recordId(
@@ -714,7 +714,7 @@ class PoreloDaemonTest {
         org.fuin.porelo.wire.Sidecar.recordId(
                 context.paths().tasks().taskRecord("porelo-uc-shell"), id);
         // As its first start recorded it: own work, the parts a start naming none gets.
-        org.fuin.porelo.app.RunPlace.recordParts(
+        org.fuin.porelo.app.model.RunPlace.recordParts(
                 Files.createDirectories(context.paths().tasks().taskRecord("porelo-uc-shell")),
                 org.fuin.porelo.gate.review.TaskParts.ownWork());
         org.fuin.porelo.wire.Sidecar.recordId(
@@ -897,9 +897,9 @@ class PoreloDaemonTest {
         TaskMethods.register(
                 capturing,
                 context,
-                org.fuin.porelo.app.TaskInventory.deriving(context),
-                new org.fuin.porelo.app.TaskControl(context),
-                org.fuin.porelo.app.AgentSignInRuns.of(context),
+                org.fuin.porelo.app.model.TaskInventory.deriving(context),
+                new org.fuin.porelo.app.task.TaskControl(context),
+                org.fuin.porelo.app.vault.AgentSignInRuns.of(context),
                 sweep);
         final List<Map<String, Object>> sent = new java.util.ArrayList<>();
 
@@ -982,7 +982,7 @@ class PoreloDaemonTest {
                 context.paths().tasks().taskRecord("porelo-uc-shell"),
                 "c0ffee0000000000000000000000000000000000000000000000000000000000");
         // As its first start recorded it: own work, the parts a start naming none gets.
-        org.fuin.porelo.app.RunPlace.recordParts(
+        org.fuin.porelo.app.model.RunPlace.recordParts(
                 Files.createDirectories(context.paths().tasks().taskRecord("porelo-uc-shell")),
                 org.fuin.porelo.gate.review.TaskParts.ownWork());
 
@@ -1020,14 +1020,15 @@ class PoreloDaemonTest {
                 context.paths().tasks().taskRecord("porelo-uc-shell"),
                 "c0ffee0000000000000000000000000000000000000000000000000000000000");
         // As its first start recorded it: own work, the parts a start naming none gets.
-        org.fuin.porelo.app.RunPlace.recordParts(
+        org.fuin.porelo.app.model.RunPlace.recordParts(
                 Files.createDirectories(context.paths().tasks().taskRecord("porelo-uc-shell")),
                 org.fuin.porelo.gate.review.TaskParts.ownWork());
         final Path state =
                 Files.createDirectories(context.paths().tasks().containerState("porelo-uc-shell"));
         profile(state, org.fuin.porelo.wire.TaskMode.AGENT);
         // Ended by its time limit, which needs no agent to read its end.
-        org.fuin.porelo.app.RunLimit.ended(state, 30, java.time.Instant.now().minusSeconds(120));
+        org.fuin.porelo.app.model.RunLimit.ended(
+                state, 30, java.time.Instant.now().minusSeconds(120));
         // Its agent installed, so that its process is told apart, and none of it left running.
         installedExample(context);
         runner.answering(" top ", "COMMAND\n/run/podman-init -- sleep infinity\nsleep infinity\n");
@@ -1155,13 +1156,14 @@ class PoreloDaemonTest {
                 context.paths().tasks().taskRecord("porelo-uc-shell"),
                 "c0ffee0000000000000000000000000000000000000000000000000000000000");
         // As its first start recorded it: own work, the parts a start naming none gets.
-        org.fuin.porelo.app.RunPlace.recordParts(
+        org.fuin.porelo.app.model.RunPlace.recordParts(
                 Files.createDirectories(context.paths().tasks().taskRecord("porelo-uc-shell")),
                 org.fuin.porelo.gate.review.TaskParts.ownWork());
         final Path state =
                 Files.createDirectories(context.paths().tasks().containerState("porelo-uc-shell"));
         profile(state, org.fuin.porelo.wire.TaskMode.AGENT);
-        org.fuin.porelo.app.RunLimit.ended(state, 30, java.time.Instant.now().minusSeconds(120));
+        org.fuin.porelo.app.model.RunLimit.ended(
+                state, 30, java.time.Instant.now().minusSeconds(120));
         installedExample(context);
         runner.answering(" top ", "COMMAND\n/run/podman-init -- sleep infinity\nsleep infinity\n");
 
@@ -1862,7 +1864,7 @@ class PoreloDaemonTest {
         final String task = "porelo-uc-shell-1";
         org.fuin.porelo.wire.Sidecar.recordId(
                 context.paths().tasks().containerState(task), "a1b2c3d4e5f6");
-        new org.fuin.porelo.app.TaskState(context).save(task);
+        new org.fuin.porelo.app.model.TaskState(context).save(task);
         runner.answering("ps", task + "\tUp 4 minutes\t\t\tuc\tguarded\t\t\ta1b2c3d4e5f6\n");
         runner.failing("podman stop", 125, "runtime refused");
         runner.failing("podman rm", 125, "runtime refused");
@@ -2410,8 +2412,8 @@ class PoreloDaemonTest {
         // by it, and does not inherit English or a plural rule from here.
         final Path state = dir.resolve("run/porelo/porelo-uc-shell-1");
         Files.createDirectories(state);
-        org.fuin.porelo.app.UnhandedWork.note(
-                state, new org.fuin.porelo.app.UnhandedWork.Held(true, 3, 2, null));
+        org.fuin.porelo.app.model.UnhandedWork.note(
+                state, new org.fuin.porelo.app.model.UnhandedWork.Held(true, 3, 2, null));
 
         serving(
                 dir,
@@ -2441,8 +2443,8 @@ class PoreloDaemonTest {
         // caught by, and this would have been the third.
         final Path held = dir.resolve("run/porelo/porelo-uc-held-1");
         Files.createDirectories(held);
-        org.fuin.porelo.app.UnhandedWork.note(
-                held, new org.fuin.porelo.app.UnhandedWork.Held(true, 0, 0, null));
+        org.fuin.porelo.app.model.UnhandedWork.note(
+                held, new org.fuin.porelo.app.model.UnhandedWork.Held(true, 0, 0, null));
         Files.createDirectories(dir.resolve("run/porelo/porelo-uc-killed-1"));
 
         serving(
@@ -2704,11 +2706,12 @@ class PoreloDaemonTest {
         // The contract says live only; every client that connected got the machine's whole history
         // as new events.
         final PoreloContext context = context(dir);
-        final org.fuin.porelo.app.Mailbox mailbox =
-                new org.fuin.porelo.app.Mailbox(
+        final org.fuin.porelo.app.base.Mailbox mailbox =
+                new org.fuin.porelo.app.base.Mailbox(
                         context.paths().messaging().mailbox("porelo-uc-shell-1"));
         mailbox.create();
-        new org.fuin.porelo.app.MessageRecord(mailbox).append("written", "old.json", "old", "");
+        new org.fuin.porelo.app.messaging.MessageRecord(mailbox)
+                .append("written", "old.json", "old", "");
 
         servingContext(
                 context,
@@ -2731,7 +2734,7 @@ class PoreloDaemonTest {
                                                     }
                                                 });
                         Thread.sleep(1500);
-                        new org.fuin.porelo.app.MessageRecord(mailbox)
+                        new org.fuin.porelo.app.messaging.MessageRecord(mailbox)
                                 .append("written", "new.json", "new", "");
                         waitFor(() -> !replies.isEmpty());
                         reader.interrupt();
@@ -2751,8 +2754,8 @@ class PoreloDaemonTest {
 
         // A client said what to do by matching the English sentence, which is no contract.
         final PoreloContext context = context(dir);
-        final org.fuin.porelo.app.Mailbox mailbox =
-                new org.fuin.porelo.app.Mailbox(
+        final org.fuin.porelo.app.base.Mailbox mailbox =
+                new org.fuin.porelo.app.base.Mailbox(
                         context.paths().messaging().mailbox("porelo-uc-shell-1"));
         mailbox.create();
         Files.createDirectories(mailbox.error());
@@ -2794,13 +2797,13 @@ class PoreloDaemonTest {
         // Delivered despite the filter, a reader's message carried another task's unreviewed work
         // out; the method must hand the release the task's recorded parts.
         final PoreloContext context = context(dir);
-        org.fuin.porelo.app.RunPlace.recordParts(
+        org.fuin.porelo.app.model.RunPlace.recordParts(
                 Files.createDirectories(
                         context.paths().tasks().containerState("porelo-uc-shell-1")),
                 org.fuin.porelo.gate.review.TaskParts.anothersWork(
                         List.of(org.fuin.porelo.gate.review.Right.REPLY)));
-        final org.fuin.porelo.app.Mailbox mailbox =
-                new org.fuin.porelo.app.Mailbox(
+        final org.fuin.porelo.app.base.Mailbox mailbox =
+                new org.fuin.porelo.app.base.Mailbox(
                         context.paths().messaging().mailbox("porelo-uc-shell-1"));
         mailbox.create();
         Files.createDirectories(mailbox.rejected());
@@ -2824,7 +2827,8 @@ class PoreloDaemonTest {
                                 .containsEntry("outcome", "NOT_DELIVERABLE")
                                 .containsEntry(
                                         "detail",
-                                        org.fuin.porelo.app.ReadingTasks.SENDS_TO_REVIEW_ONLY);
+                                        org.fuin.porelo.app.messaging.ReadingTasks
+                                                .SENDS_TO_REVIEW_ONLY);
                     }
                 });
         assertThat(mailbox.rejected().resolve("m-1.json")).as("it stays where it was").exists();
@@ -3366,12 +3370,12 @@ class PoreloDaemonTest {
         // A start refused for want of a grant reaches only whoever started it; the stream reaches
         // every interface.
         final PoreloContext context = context(dir);
-        org.fuin.porelo.app.AuthorizationsNeeded.raise(
+        org.fuin.porelo.app.vault.AuthorizationsNeeded.raise(
                 context,
                 "search",
                 "porelo-p-a",
                 "p",
-                org.fuin.porelo.app.AuthorizationsNeeded.NEVER);
+                org.fuin.porelo.app.vault.AuthorizationsNeeded.NEVER);
         servingContext(
                 context,
                 dir,
@@ -3393,7 +3397,7 @@ class PoreloDaemonTest {
                                     if (seen.size() == 1) {
                                         // Answered - by 'porelo vault authorize' here, or by
                                         // Authorize from anybody.
-                                        org.fuin.porelo.app.AuthorizationsNeeded.clear(
+                                        org.fuin.porelo.app.vault.AuthorizationsNeeded.clear(
                                                 context, "search");
                                     }
                                     return seen.size() < 2;
@@ -4077,7 +4081,7 @@ class PoreloDaemonTest {
 
         final Path bundle = dir.resolve("one.bundle");
         Files.writeString(bundle, "not really a bundle");
-        new org.fuin.porelo.app.BackupRecords(dir.resolve("data/porelo/backups"))
+        new org.fuin.porelo.app.base.BackupRecords(dir.resolve("data/porelo/backups"))
                 .add("demo", bundle, 2);
 
         serving(
@@ -4117,7 +4121,7 @@ class PoreloDaemonTest {
         // that removed it would be the worst thing this contract could do.
         final Path bundle = dir.resolve("one.bundle");
         Files.writeString(bundle, "not really a bundle");
-        new org.fuin.porelo.app.BackupRecords(dir.resolve("data/porelo/backups"))
+        new org.fuin.porelo.app.base.BackupRecords(dir.resolve("data/porelo/backups"))
                 .add("demo", bundle, 3);
 
         serving(
@@ -4149,7 +4153,7 @@ class PoreloDaemonTest {
 
         final Path bundle = dir.resolve("one.bundle");
         Files.writeString(bundle, "not really a bundle");
-        new org.fuin.porelo.app.BackupRecords(dir.resolve("data/porelo/backups"))
+        new org.fuin.porelo.app.base.BackupRecords(dir.resolve("data/porelo/backups"))
                 .add("demo", bundle, 1);
 
         serving(
@@ -4199,8 +4203,11 @@ class PoreloDaemonTest {
                 """));
         final Path bundle = dir.resolve("backend.bundle");
         Files.writeString(bundle, "not really a bundle");
-        new org.fuin.porelo.app.BackupRecords(dir.resolve("data/porelo/backups"))
-                .add(org.fuin.porelo.app.GateSupport.recordKey(PROJECT, "backend"), bundle, 1);
+        new org.fuin.porelo.app.base.BackupRecords(dir.resolve("data/porelo/backups"))
+                .add(
+                        org.fuin.porelo.app.model.GateSupport.recordKey(PROJECT, "backend"),
+                        bundle,
+                        1);
 
         serving(
                 dir,
@@ -4414,7 +4421,7 @@ class PoreloDaemonTest {
         final Path locked = Files.createDirectories(dir.resolve("locked"));
         final Path bundle = locked.resolve("one.bundle");
         Files.writeString(bundle, "not really a bundle");
-        new org.fuin.porelo.app.BackupRecords(dir.resolve("data/porelo/backups"))
+        new org.fuin.porelo.app.base.BackupRecords(dir.resolve("data/porelo/backups"))
                 .add("demo", bundle, 4);
         Files.setPosixFilePermissions(
                 locked, java.nio.file.attribute.PosixFilePermissions.fromString("r-x------"));
@@ -4957,10 +4964,10 @@ class PoreloDaemonTest {
                                         "credential",
                                         "host-builds"))));
         final Map<String, Object> reply =
-                org.fuin.porelo.app.StartCheck.withBuilds(
+                org.fuin.porelo.app.task.StartCheck.withBuilds(
                                 context,
-                                new org.fuin.porelo.app.StartCheck.Result(
-                                        org.fuin.porelo.app.StartCheck.Outcome.READY,
+                                new org.fuin.porelo.app.task.StartCheck.Result(
+                                        org.fuin.porelo.app.task.StartCheck.Outcome.READY,
                                         "",
                                         "",
                                         "",
@@ -4968,7 +4975,7 @@ class PoreloDaemonTest {
                                 projectFile(dir),
                                 true,
                                 true,
-                                new org.fuin.porelo.app.OrganizationProjects(
+                                new org.fuin.porelo.app.model.OrganizationProjects(
                                         context.paths().projects().organizationProjects(), hosted))
                         .asMap();
         assertThat(reply)
@@ -4983,18 +4990,18 @@ class PoreloDaemonTest {
         // Asking for a token that no build reader could use would rotate it needlessly.
         final PoreloContext context = context(dir);
         final var projects =
-                new org.fuin.porelo.app.OrganizationProjects(
+                new org.fuin.porelo.app.model.OrganizationProjects(
                         context.paths().projects().organizationProjects(), dir.resolve("hosted"));
         final var ready =
-                new org.fuin.porelo.app.StartCheck.Result(
-                        org.fuin.porelo.app.StartCheck.Outcome.READY, "", "", "", "");
+                new org.fuin.porelo.app.task.StartCheck.Result(
+                        org.fuin.porelo.app.task.StartCheck.Outcome.READY, "", "", "", "");
         assertThat(
-                        org.fuin.porelo.app.StartCheck.withBuilds(
+                        org.fuin.porelo.app.task.StartCheck.withBuilds(
                                         context, ready, null, true, true, projects)
                                 .asMap())
                 .containsEntry("missing", List.of());
         assertThat(
-                        org.fuin.porelo.app.StartCheck.withBuilds(
+                        org.fuin.porelo.app.task.StartCheck.withBuilds(
                                         context, ready, projectFile(dir), false, true, projects)
                                 .asMap())
                 .containsEntry("missing", List.of());
@@ -5025,7 +5032,7 @@ class PoreloDaemonTest {
                             org.fuin.porelo.core.credential.Credential.Instance.at(
                                     "forgejo", "http://127.0.0.1:3001/"),
                             null,
-                            org.fuin.porelo.app.NeedCredentials.PERSON,
+                            org.fuin.porelo.app.model.NeedCredentials.PERSON,
                             null,
                             "token",
                             Map.of(),
@@ -5043,7 +5050,7 @@ class PoreloDaemonTest {
                     .write(
                             Map.of(
                                     record.vaultName(),
-                                    org.fuin.porelo.app.CredentialSecrets.bind(
+                                    org.fuin.porelo.app.base.CredentialSecrets.bind(
                                             record, "fixture-build-token")),
                             VAULT_PASSPHRASE);
             assertThat(context.openerAsking(false, new java.io.PrintWriter(System.err)))
@@ -5080,14 +5087,18 @@ class PoreloDaemonTest {
                                                     "http://127.0.0.1:3001/",
                                                     "credential",
                                                     credential))));
-            return org.fuin.porelo.app.StartCheck.withBuilds(
+            return org.fuin.porelo.app.task.StartCheck.withBuilds(
                             context,
-                            new org.fuin.porelo.app.StartCheck.Result(
-                                    org.fuin.porelo.app.StartCheck.Outcome.READY, "", "", "", ""),
+                            new org.fuin.porelo.app.task.StartCheck.Result(
+                                    org.fuin.porelo.app.task.StartCheck.Outcome.READY,
+                                    "",
+                                    "",
+                                    "",
+                                    ""),
                             project,
                             true,
                             onHost,
-                            new org.fuin.porelo.app.OrganizationProjects(
+                            new org.fuin.porelo.app.model.OrganizationProjects(
                                     context.paths().projects().organizationProjects(), hosted),
                             // The forge settings are root's on a host; a test's are its own.
                             path ->
@@ -5236,12 +5247,12 @@ class PoreloDaemonTest {
         Files.writeString(checkout.resolve("README.md"), "app\n");
         in.accept(checkout, new String[] {"add", "."});
         in.accept(checkout, new String[] {"commit", "-q", "-m", "start"});
-        new org.fuin.porelo.app.DefaultProject(context)
+        new org.fuin.porelo.app.model.DefaultProject(context)
                 .add(checkout.toString(), "app", checkout.toString(), "");
         final org.fuin.porelo.core.project.Project project =
-                org.fuin.porelo.app.GateSupport.byName(context, "default");
+                org.fuin.porelo.app.model.GateSupport.byName(context, "default");
         final org.fuin.porelo.gate.GitGate gate =
-                org.fuin.porelo.app.GateSupport.gate(
+                org.fuin.porelo.app.model.GateSupport.gate(
                         context, project, project.repository("app"), null, null);
         gate.initialize();
         if (develop) {
@@ -5252,7 +5263,7 @@ class PoreloDaemonTest {
             in.accept(
                     checkout,
                     new String[] {"push", "-q", gate.mirror().toString(), "develop:develop"});
-            new org.fuin.porelo.app.TaskBase("develop", "CHECKOUT")
+            new org.fuin.porelo.app.model.TaskBase("develop", "CHECKOUT")
                     .writeForGate(gate.mirror(), "t");
         }
         final Path work = dir.resolve("work");
@@ -5565,12 +5576,12 @@ class PoreloDaemonTest {
         Files.write(checkout.resolve("binary.dat"), new byte[] {0, 1});
         in.accept(checkout, new String[] {"add", "."});
         in.accept(checkout, new String[] {"commit", "-q", "-m", "start"});
-        new org.fuin.porelo.app.DefaultProject(context)
+        new org.fuin.porelo.app.model.DefaultProject(context)
                 .add(checkout.toString(), "app", checkout.toString(), "");
         final org.fuin.porelo.core.project.Project project =
-                org.fuin.porelo.app.GateSupport.byName(context, "default");
+                org.fuin.porelo.app.model.GateSupport.byName(context, "default");
         final org.fuin.porelo.gate.GitGate gate =
-                org.fuin.porelo.app.GateSupport.gate(
+                org.fuin.porelo.app.model.GateSupport.gate(
                         context, project, project.repository("app"), null, null);
         gate.initialize();
         final Path work = dir.resolve("work");
@@ -5715,12 +5726,12 @@ class PoreloDaemonTest {
                         .standardOutput()
                         .strip();
         in.accept(checkout, new String[] {"checkout", "-q", "main"});
-        new org.fuin.porelo.app.DefaultProject(context)
+        new org.fuin.porelo.app.model.DefaultProject(context)
                 .add(checkout.toString(), "app", checkout.toString(), "");
         final org.fuin.porelo.core.project.Project project =
-                org.fuin.porelo.app.GateSupport.byName(context, "default");
+                org.fuin.porelo.app.model.GateSupport.byName(context, "default");
         final org.fuin.porelo.gate.GitGate gate =
-                org.fuin.porelo.app.GateSupport.gate(
+                org.fuin.porelo.app.model.GateSupport.gate(
                         context, project, project.repository("app"), null, null);
         gate.initialize();
         final Path work = dir.resolve("work");
@@ -5818,12 +5829,12 @@ class PoreloDaemonTest {
         Files.writeString(checkout.resolve("README.md"), "app\n");
         in.accept(checkout, new String[] {"add", "."});
         in.accept(checkout, new String[] {"commit", "-q", "-m", "start"});
-        new org.fuin.porelo.app.DefaultProject(context)
+        new org.fuin.porelo.app.model.DefaultProject(context)
                 .add(checkout.toString(), "app", checkout.toString(), "");
         final org.fuin.porelo.core.project.Project project =
-                org.fuin.porelo.app.GateSupport.byName(context, "default");
+                org.fuin.porelo.app.model.GateSupport.byName(context, "default");
         final org.fuin.porelo.gate.GitGate gate =
-                org.fuin.porelo.app.GateSupport.gate(
+                org.fuin.porelo.app.model.GateSupport.gate(
                         context, project, project.repository("app"), null, null);
         gate.initialize();
         final Path work = dir.resolve("work");
@@ -6040,7 +6051,7 @@ class PoreloDaemonTest {
                                             ? "main"
                                             : "https://forge.example/acme/shop.git");
                             final String detail =
-                                    org.fuin.porelo.app.TaskLaunch.readOnlyBeside(
+                                    org.fuin.porelo.app.task.TaskLaunch.readOnlyBeside(
                                             List.of("--" + option));
 
                             assertThat(
@@ -6295,7 +6306,7 @@ class PoreloDaemonTest {
                         "--allow-empty",
                         "-m",
                         "start"));
-        new org.fuin.porelo.app.DefaultProject(context)
+        new org.fuin.porelo.app.model.DefaultProject(context)
                 .add(checkout.toString(), "app", checkout.toString(), "");
         runner.answering("podman version", "5.8.1");
 
@@ -6570,9 +6581,9 @@ class PoreloDaemonTest {
     void aProjectTheOrganizationPlacedAndTheBuiltInOneAreNotRemovedHere(@TempDir Path dir)
             throws Exception {
         final PoreloContext context = context(dir);
-        org.fuin.porelo.app.OrganizationProjects.of(context)
+        org.fuin.porelo.app.model.OrganizationProjects.of(context)
                 .write(
-                        new org.fuin.porelo.app.OrganizationProjects.Placed(
+                        new org.fuin.porelo.app.model.OrganizationProjects.Placed(
                                 "placed",
                                 "c0",
                                 "https://forge.example/placed.git",
@@ -6746,9 +6757,9 @@ class PoreloDaemonTest {
                         image:
                           from: "ubuntu:24.04"
                         """);
-        org.fuin.porelo.app.OrganizationProjects.of(machine)
+        org.fuin.porelo.app.model.OrganizationProjects.of(machine)
                 .write(
-                        new org.fuin.porelo.app.OrganizationProjects.Placed(
+                        new org.fuin.porelo.app.model.OrganizationProjects.Placed(
                                 "demo",
                                 "0".repeat(40),
                                 "https://forge.example.org/acme/demo.git",

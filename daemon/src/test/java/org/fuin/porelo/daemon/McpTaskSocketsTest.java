@@ -18,9 +18,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import org.fuin.porelo.app.PoreloContext;
-import org.fuin.porelo.app.PoreloPaths;
-import org.fuin.porelo.app.RunPlace;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.gate.review.Right;
 import org.fuin.porelo.gate.review.TaskParts;
@@ -406,14 +406,14 @@ class McpTaskSocketsTest {
         }
         call(socket, "Done", Map.of("task", LEAD));
         final Path record = context.paths().tasks().taskRecord(LEAD).resolve("done");
-        assertThat(new org.fuin.porelo.app.TaskDone(context.paths()).read(LEAD))
+        assertThat(new org.fuin.porelo.app.base.TaskDone(context.paths()).read(LEAD))
                 .as("the default declaration still completes the task")
                 .isNotNull()
                 .satisfies(
                         ended -> {
                             assertThat(ended.outcome())
                                     .as("default outcome")
-                                    .isEqualTo(org.fuin.porelo.app.TaskDone.Outcome.DONE);
+                                    .isEqualTo(org.fuin.porelo.app.base.TaskDone.Outcome.DONE);
                             assertThat(ended.why()).as("default reason").isEmpty();
                         });
         assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(record)))
@@ -654,7 +654,7 @@ class McpTaskSocketsTest {
     /** A request form's head: the label and its zero byte, as porelo-mcp begins every one. */
     private static String requestForm() {
         final byte[] label =
-                org.fuin.porelo.app.PlannerSigner.LABEL.getBytes(StandardCharsets.US_ASCII);
+                org.fuin.porelo.app.task.PlannerSigner.LABEL.getBytes(StandardCharsets.US_ASCII);
         return java.util.Base64.getEncoder()
                 .encodeToString(java.util.Arrays.copyOf(label, label.length + 1));
     }
@@ -743,7 +743,7 @@ class McpTaskSocketsTest {
         asked.put("readOnly", true);
         asked.put("given", Map.of("the-issue.md", "# The issue\n"));
 
-        final org.fuin.porelo.app.TaskLaunch.Request reading =
+        final org.fuin.porelo.app.task.TaskLaunch.Request reading =
                 TaskRequestMapper.request(asked, context);
 
         assertThat(reading.readOnly()).isTrue();
@@ -828,7 +828,7 @@ class McpTaskSocketsTest {
         asked.put("stopOnExit", true);
         asked.put("endWithAgent", true);
 
-        final org.fuin.porelo.app.TaskLaunch.Request request =
+        final org.fuin.porelo.app.task.TaskLaunch.Request request =
                 TaskRequestMapper.request(asked, context);
 
         assertThat(request.task()).isEqualTo("named-task");
@@ -856,22 +856,22 @@ class McpTaskSocketsTest {
                                 new org.fuin.porelo.core.project.Parameters.Given("1", "form")));
         assertThat(request.branch()).isEqualTo("feature/x");
         assertThat(request.subagents()).isEqualTo(2);
-        assertThat(request.base()).isEqualTo(org.fuin.porelo.app.TaskBase.named("main"));
+        assertThat(request.base()).isEqualTo(org.fuin.porelo.app.model.TaskBase.named("main"));
         assertThat(request.parent()).as("no task's socket carried the call").isNull();
         assertThat(request.named()).isEqualTo("named-task");
         assertThat(request.shortName()).isEqualTo("sh");
         assertThat(request.allRepositories()).isTrue();
         assertThat(request.work())
                 .isEqualTo(
-                        new org.fuin.porelo.app.TaskWorkList(
-                                List.of(new org.fuin.porelo.app.TaskWork("1", "build"))));
+                        new org.fuin.porelo.app.task.TaskWorkList(
+                                List.of(new org.fuin.porelo.app.task.TaskWork("1", "build"))));
         assertThat(request.result()).isEqualTo("out.txt");
         assertThat(request.readOnly()).isTrue();
         assertThat(request.given()).containsExactly(Map.entry("f.txt", "text"));
         assertThat(request.effort()).isEqualTo("high");
         assertThat(request.stopOnExit()).isTrue();
         assertThat(request.endWithAgent()).isTrue();
-        assertThat(org.fuin.porelo.app.TaskLaunch.Request.class.getRecordComponents())
+        assertThat(org.fuin.porelo.app.task.TaskLaunch.Request.class.getRecordComponents())
                 .as("every component is asserted above")
                 .hasSize(33);
     }
@@ -980,14 +980,14 @@ class McpTaskSocketsTest {
     void aStartThatReadsEveryRepositoryIsAskedForItAndNamedForIt() throws IOException {
         final PoreloContext context = context(HEAD + SECTION);
 
-        final org.fuin.porelo.app.TaskLaunch.Request reading =
+        final org.fuin.porelo.app.task.TaskLaunch.Request reading =
                 TaskRequestMapper.request(
                         Map.of("project", "uc", "allRepositories", true), context);
         assertThat(reading.allRepositories()).isTrue();
         assertThat(reading.repository()).as("it names none").isNull();
         assertThat(reading.task())
                 .as("unnamed, after what it reads, as at the command line")
-                .isEqualTo(org.fuin.porelo.app.TaskLaunch.ALL_REPOSITORIES_TASK);
+                .isEqualTo(org.fuin.porelo.app.task.TaskLaunch.ALL_REPOSITORIES_TASK);
         assertThat(
                         TaskRequestMapper.request(
                                         Map.of("project", "uc", "task", "x", "repository", "uc"),
@@ -1668,7 +1668,7 @@ class McpTaskSocketsTest {
     @Test
     void everyOfferedMethodWithoutAProjectOrTaskIsCutHeldOrTheAccountsByNature() {
         final Set<String> unscoped = new java.util.TreeSet<>(McpMethodsTest.OFFERED);
-        unscoped.removeAll(org.fuin.porelo.app.EndpointRights.writing());
+        unscoped.removeAll(org.fuin.porelo.app.model.EndpointRights.writing());
         unscoped.removeAll(TaskRightsPolicy.takingATask());
         unscoped.removeAll(TaskRightsPolicy.takingAProject());
         unscoped.removeAll(TaskRightsPolicy.ANY_PROJECT);
@@ -1709,11 +1709,11 @@ class McpTaskSocketsTest {
     @Test
     void theEventsATaskReadsAreItsOwnProjectsAlone() throws IOException {
         final Path socket = opened(HEAD + SECTION.replace("\"Stop\"]", "\"Stop\", \"Events\"]"));
-        org.fuin.porelo.app.EventLog.record(
-                sockets.context(), org.fuin.porelo.app.EventLog.APPROVED, "uc", LEAD, "own");
-        org.fuin.porelo.app.EventLog.record(
+        org.fuin.porelo.app.base.EventLog.record(
+                sockets.context(), org.fuin.porelo.app.base.EventLog.APPROVED, "uc", LEAD, "own");
+        org.fuin.porelo.app.base.EventLog.record(
                 sockets.context(),
-                org.fuin.porelo.app.EventLog.APPROVED,
+                org.fuin.porelo.app.base.EventLog.APPROVED,
                 "other",
                 "porelo-other-x",
                 "another's");

@@ -1,0 +1,162 @@
+package org.fuin.porelo.app;
+
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.tngtech.archunit.core.domain.JavaClasses;
+import com.tngtech.archunit.core.importer.ClassFileImporter;
+import com.tngtech.archunit.core.importer.ImportOption;
+import com.tngtech.archunit.lang.ArchRule;
+import java.util.Map;
+import org.fuin.porelo.app.base.PlantedLayerBreach;
+import org.fuin.porelo.app.unlisted.PlantedUnlisted;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Holds the area modules of the command line and the daemon to their boundaries: each area's
+ * package may use only the areas its module's {@code pom.xml} declares, with no exception.
+ *
+ * <p>The layers are the modules' direct declarations among the app modules. {@code
+ * app-test-support} is no layer here: it is kept off this module's class path ({@link
+ * TestSupportAbsentTest}), so its own {@code TestSupportBoundariesTest} holds it to the areas its
+ * {@code pom.xml} declares.
+ */
+class AreaLayersTest {
+
+    private static final String APPS = "org.fuin.porelo.app";
+
+    /** Each layer by its package; the command line's own package holds only itself. */
+    private static final Map<String, String> LAYERS =
+            Map.ofEntries(
+                    Map.entry("App", APPS),
+                    Map.entry("Base", APPS + ".base.."),
+                    Map.entry("Model", APPS + ".model.."),
+                    Map.entry("Agents", APPS + ".agents.."),
+                    Map.entry("Vault", APPS + ".vault.."),
+                    Map.entry("Messaging", APPS + ".messaging.."),
+                    Map.entry("Egress", APPS + ".egress.."),
+                    Map.entry("Task", APPS + ".task.."),
+                    Map.entry("Project", APPS + ".project.."),
+                    Map.entry("Gate", APPS + ".gate.."),
+                    Map.entry("Organization", APPS + ".organization.."));
+
+    @Test
+    void everyAreaUsesOnlyTheAreasItsModuleDeclares() {
+        layers().check(areas());
+    }
+
+    @Test
+    void everyClassOfTheAreasSitsInALayer() {
+        inALayer().check(areas());
+    }
+
+    @Test
+    void theImportHoldsEveryLayer() {
+        final JavaClasses areas = areas();
+        for (final Map.Entry<String, String> layer : LAYERS.entrySet()) {
+            final String prefix = layer.getValue().replace("..", ".");
+            assertThat(
+                            areas.stream()
+                                    .anyMatch(
+                                            type ->
+                                                    layer.getKey().equals("App")
+                                                            ? type.getPackageName().equals(APPS)
+                                                            : (type.getPackageName() + ".")
+                                                                    .startsWith(prefix)))
+                    .as("the layer %s holds classes", layer.getKey())
+                    .isTrue();
+        }
+    }
+
+    @Test
+    void aBaseClassThatUsesATaskClassBreaksTheLayers() {
+        assertThatThrownBy(() -> layers().check(areasWith(PlantedLayerBreach.class)))
+                .as("the layers with a planted base class that uses the task area")
+                .hasMessageContaining(PlantedLayerBreach.class.getName());
+    }
+
+    @Test
+    void aClassInAPackageOfNoLayerIsFound() {
+        assertThatThrownBy(() -> inALayer().check(areasWith(PlantedUnlisted.class)))
+                .as("the layer check with a planted class in a package no layer names")
+                .hasMessageContaining(PlantedUnlisted.class.getName());
+    }
+
+    private static ArchRule layers() {
+        return layeredArchitecture()
+                .consideringOnlyDependenciesInLayers()
+                .layer("App")
+                .definedBy(LAYERS.get("App"))
+                .layer("Base")
+                .definedBy(LAYERS.get("Base"))
+                .layer("Model")
+                .definedBy(LAYERS.get("Model"))
+                .layer("Agents")
+                .definedBy(LAYERS.get("Agents"))
+                .layer("Vault")
+                .definedBy(LAYERS.get("Vault"))
+                .layer("Messaging")
+                .definedBy(LAYERS.get("Messaging"))
+                .layer("Egress")
+                .definedBy(LAYERS.get("Egress"))
+                .layer("Task")
+                .definedBy(LAYERS.get("Task"))
+                .layer("Project")
+                .definedBy(LAYERS.get("Project"))
+                .layer("Gate")
+                .definedBy(LAYERS.get("Gate"))
+                .layer("Organization")
+                .definedBy(LAYERS.get("Organization"))
+                .whereLayer("App")
+                .mayNotBeAccessedByAnyLayer()
+                .whereLayer("Base")
+                .mayNotAccessAnyLayer()
+                .whereLayer("Model")
+                .mayOnlyAccessLayers("Base")
+                .whereLayer("Agents")
+                .mayOnlyAccessLayers("Base")
+                .whereLayer("Vault")
+                .mayOnlyAccessLayers("Base", "Model")
+                .whereLayer("Messaging")
+                .mayOnlyAccessLayers("Base", "Model")
+                .whereLayer("Egress")
+                .mayOnlyAccessLayers("Base", "Model", "Agents")
+                .whereLayer("Task")
+                .mayOnlyAccessLayers("Base", "Model", "Agents", "Vault", "Messaging", "Egress")
+                .whereLayer("Project")
+                .mayOnlyAccessLayers("Base", "Model", "Agents", "Vault", "Messaging", "Task")
+                .whereLayer("Gate")
+                .mayOnlyAccessLayers("Base", "Model", "Messaging")
+                .whereLayer("Organization")
+                .mayOnlyAccessLayers("Base", "Model")
+                .because("an area uses only the areas its module declares in its pom.xml");
+    }
+
+    private static ArchRule inALayer() {
+        return classes()
+                .that()
+                .resideInAPackage(APPS + "..")
+                .should()
+                .resideInAnyPackage(LAYERS.values().toArray(String[]::new))
+                .because("a package no layer names would escape the layers unseen");
+    }
+
+    private static JavaClasses areas() {
+        return new ClassFileImporter()
+                .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
+                .importPackages(APPS);
+    }
+
+    /** The areas' main classes and one planted test class. */
+    private static JavaClasses areasWith(final Class<?> planted) {
+        final String file = planted.getName().replace('.', '/') + ".class";
+        return new ClassFileImporter()
+                .withImportOption(
+                        location ->
+                                ImportOption.Predefined.DO_NOT_INCLUDE_TESTS.includes(location)
+                                        || location.contains(file))
+                .importPackages(APPS);
+    }
+}

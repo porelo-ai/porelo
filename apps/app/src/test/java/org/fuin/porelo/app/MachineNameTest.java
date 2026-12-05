@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.net.InetAddress;
 import java.net.UnknownHostException;
+import org.fuin.porelo.app.base.MachineName;
 import org.junit.jupiter.api.Test;
 
 /** Holds the identity used by transports and clearing steady across the move. */

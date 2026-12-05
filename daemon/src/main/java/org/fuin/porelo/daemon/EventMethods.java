@@ -5,8 +5,8 @@ import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.EventLog;
-import org.fuin.porelo.app.PoreloContext;
+import org.fuin.porelo.app.base.EventLog;
+import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 
@@ -27,8 +27,8 @@ final class EventMethods {
     static void register(
             final VarlinkServer server,
             final PoreloContext context,
-            final org.fuin.porelo.app.TaskInventory inventory,
-            final org.fuin.porelo.app.TaskControl control) {
+            final org.fuin.porelo.app.model.TaskInventory inventory,
+            final org.fuin.porelo.app.task.TaskControl control) {
         server.method(
                 "Events",
                 (parameters, replies) -> {

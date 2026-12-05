@@ -1,0 +1,264 @@
+package org.fuin.porelo.app.task;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.stream.Stream;
+import org.fuin.porelo.app.PoreloCli;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.testing.FakeCommandRunner;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import picocli.CommandLine;
+
+/**
+ * Tests for {@link TaskPortCommand} up to where a forward would start its relay in the task: a
+ * second forward of a port is refused while the first holds its lock, a forward killed before its
+ * close is journaled closed and cleared by the next one, a name that leaves the runtime directory
+ * is refused before any path is built, and {@code --stop} with nothing forwarded says so.
+ *
+ * <p>No task runs here: the machine's podman answers nothing, so a forward that gets past its
+ * checks finds the task not running and ends there, without binding a port or starting a relay.
+ */
+class TaskPortCommandTest {
+
+    private static final String CONTAINER = "porelo-default_birch";
+
+    @TempDir Path dir;
+
+    private PoreloContext context;
+
+    private Path state;
+
+    /** What a run said and how it ended. */
+    private record Ran(int code, String out, String err) {}
+
+    @BeforeEach
+    void machine() throws IOException {
+        context = machine(dir.resolve("run"));
+        state = Files.createDirectories(context.paths().tasks().containerState(CONTAINER));
+    }
+
+    private PoreloContext machine(final Path runtime) {
+        final Path machine = dir.resolve("machine");
+        final XdgPaths xdg =
+                XdgPaths.of(
+                        name ->
+                                switch (name) {
+                                    case "XDG_CONFIG_HOME" -> machine.resolve("config").toString();
+                                    case "XDG_DATA_HOME" -> machine.resolve("data").toString();
+                                    case "XDG_STATE_HOME" -> machine.resolve("state").toString();
+                                    case "XDG_RUNTIME_DIR" -> runtime.toString();
+                                    default -> null;
+                                },
+                        machine);
+        return new PoreloContext(
+                new FakeCommandRunner(), new PoreloPaths(xdg, machine.resolve("bin")), args -> 0);
+    }
+
+    private Ran run(final PoreloContext on, final String... arguments) {
+        final StringWriter out = new StringWriter();
+        final StringWriter err = new StringWriter();
+        final CommandLine line =
+                PoreloCli.commandLine(on)
+                        .setOut(new PrintWriter(out, true))
+                        .setErr(new PrintWriter(err, true));
+        final int code = line.execute(arguments);
+        return new Ran(code, out.toString(), err.toString());
+    }
+
+    /** Every file under a directory with what it holds, to show a run left it as it was. */
+    private static Map<String, String> files(final Path root) throws IOException {
+        final Map<String, String> found = new TreeMap<>();
+        if (!Files.exists(root)) {
+            return found;
+        }
+        try (Stream<Path> paths = Files.walk(root)) {
+            for (final Path path : paths.toList()) {
+                found.put(
+                        root.relativize(path).toString(),
+                        Files.isRegularFile(path)
+                                ? Files.readString(path, StandardCharsets.UTF_8)
+                                : "directory");
+            }
+        }
+        return found;
+    }
+
+    private Path leftOverSocket() throws IOException {
+        final Path directory =
+                Files.createDirectory(
+                        state.resolve("port-8080"),
+                        PosixFilePermissions.asFileAttribute(
+                                PosixFilePermissions.fromString("rwx------")));
+        return Files.writeString(directory.resolve("relay.sock"), "marker");
+    }
+
+    @Test
+    void refusesASecondForwardWhileTheFirstHoldsTheLockAndTouchesNothing() throws IOException {
+        leftOverSocket();
+        try (FileChannel first =
+                        FileChannel.open(
+                                TaskPortCommand.lockFile(state, 8080),
+                                StandardOpenOption.CREATE,
+                                StandardOpenOption.WRITE);
+                FileLock held = first.lock()) {
+            final Map<String, String> before = files(state);
+
+            final Ran second = run(context, "task", "port", CONTAINER, "8080");
+
+            assertThat(second.code()).isEqualTo(69);
+            assertThat(second.err())
+                    .contains("port 8080 of " + CONTAINER + " is already forwarded")
+                    .contains("'porelo task port " + CONTAINER + " 8080 --stop' ends it");
+            assertThat(files(state))
+                    .as("the socket and the records are the first forward's own")
+                    .isEqualTo(before);
+            assertThat(context.paths().portJournal()).as("nothing journaled").doesNotExist();
+        }
+    }
+
+    @Test
+    void namesTheProcessThatHoldsTheForward() throws IOException {
+        org.fuin.porelo.wire.HelperPid.record(TaskPortCommand.hostRecord(state, 8080));
+        try (FileChannel first =
+                        FileChannel.open(
+                                TaskPortCommand.lockFile(state, 8080),
+                                StandardOpenOption.CREATE,
+                                StandardOpenOption.WRITE);
+                FileLock held = first.lock()) {
+            assertThat(run(context, "task", "port", CONTAINER, "8080").err())
+                    .contains("is already forwarded, by process " + ProcessHandle.current().pid());
+        }
+    }
+
+    @Test
+    void journalsTheCloseOfAForwardThatWasKilledAndClearsWhatItLeft() throws IOException {
+        // A host's half that was killed: its pid names this process, its start time does not.
+        final long pid = ProcessHandle.current().pid();
+        final String killed = "pid=" + pid + " started=1";
+        final Path journal = context.paths().portJournal();
+        PortForward.journal(
+                journal,
+                PortForward.line(
+                        "opened", CONTAINER, 8080, "127.0.0.1:18080", killed, "task port"));
+        final Path socket = leftOverSocket();
+        Files.writeString(TaskPortCommand.hostRecord(state, 8080), pid + " 1");
+        Files.writeString(TaskPortCommand.taskRecord(state, 8080), pid + " 1");
+
+        final Ran next = run(context, "task", "port", CONTAINER, "8080");
+
+        assertThat(next.err()).as("it got as far as the task").contains("is not running");
+        assertThat(Files.readAllLines(journal))
+                .hasSize(2)
+                .last()
+                .satisfies(
+                        line ->
+                                assertThat(line)
+                                        .contains(" closed ")
+                                        .contains(" task=" + CONTAINER + " task-port=8080 ")
+                                        .contains(" local=127.0.0.1:18080 " + killed + " ")
+                                        .endsWith(" via=lost"));
+        assertThat(socket.getParent()).as("its socket's directory is cleared").doesNotExist();
+        assertThat(TaskPortCommand.hostRecord(state, 8080)).doesNotExist();
+        assertThat(TaskPortCommand.taskRecord(state, 8080)).doesNotExist();
+
+        run(context, "task", "port", CONTAINER, "8080");
+        assertThat(Files.readAllLines(journal)).as("closed once, not again").hasSize(2);
+    }
+
+    @Test
+    void leavesTheSocketOfARelayThatStillRunsInTheTask() throws IOException {
+        final Path socket = leftOverSocket();
+        org.fuin.porelo.wire.HelperPid.record(TaskPortCommand.taskRecord(state, 8080));
+
+        final Ran next = run(context, "task", "port", CONTAINER, "8080");
+
+        assertThat(next.code()).isEqualTo(69);
+        assertThat(next.err())
+                .contains(
+                        "a relay of an earlier forward of port 8080 still runs in "
+                                + CONTAINER
+                                + ", process "
+                                + ProcessHandle.current().pid());
+        assertThat(socket).hasContent("marker");
+    }
+
+    @Test
+    void refusesANameThatLeavesTheRuntimeDirectoryBeforeBuildingAPath() throws IOException {
+        final Map<String, String> before = files(dir.resolve("run"));
+
+        final Ran ran = run(context, "task", "port", "porelo-../x", "8080");
+
+        assertThat(ran.code()).isEqualTo(64);
+        assertThat(ran.err()).contains("'porelo-../x' is not a task of this machine");
+        assertThat(files(dir.resolve("run"))).isEqualTo(before);
+    }
+
+    @Test
+    void refusesASocketPathLongerThanASocketHolds() throws IOException {
+        final PoreloContext deep = machine(dir.resolve("run").resolve("r".repeat(100)));
+        Files.createDirectories(deep.paths().tasks().containerState(CONTAINER));
+
+        final Ran ran = run(deep, "task", "port", CONTAINER, "8080");
+
+        assertThat(ran.code()).isEqualTo(69);
+        assertThat(ran.err()).contains("relay.sock is ").contains("a Unix socket's path holds 107");
+    }
+
+    @Test
+    void stopSaysSoWhenNothingIsForwarded() {
+        final Ran ran = run(context, "task", "port", CONTAINER, "8080", "--stop");
+
+        assertThat(ran.code()).isZero();
+        assertThat(ran.out())
+                .contains("No forward of port 8080 of " + CONTAINER + "; nothing to stop.");
+    }
+
+    @Test
+    void takesTheTasksPortOnThisMachineUnlessItIsBelow1024() {
+        assertThat(TaskPortCommand.localPort(null, 8080)).isEqualTo(8080);
+        assertThat(TaskPortCommand.localPort(null, 80))
+                .as("a system port of this machine is not asked for; any free one is")
+                .isZero();
+        assertThat(TaskPortCommand.localPort(18080, 80)).isEqualTo(18080);
+        assertThat(TaskPortCommand.localPort(0, 8080)).isZero();
+    }
+
+    @Test
+    void anOpenForwardWhoseHalfStillRunsIsNotClosedAsLost() throws IOException {
+        final Path journal = context.paths().portJournal();
+        final List<InetSocketAddress> ends =
+                List.of(new InetSocketAddress(InetAddress.ofLiteral("127.0.0.1"), 18080));
+        PortForward.journal(
+                journal, PortForward.line("opened", CONTAINER, 8080, ends, "task port"));
+
+        assertThat(PortForward.unclosed(journal, CONTAINER, 8080))
+                .singleElement()
+                .satisfies(open -> assertThat(open.alive()).isTrue());
+        assertThat(PortForward.closeLost(journal, CONTAINER, 8080)).isZero();
+        assertThat(PortForward.unclosed(journal, CONTAINER, 8081)).isEmpty();
+
+        PortForward.journal(journal, PortForward.line("closed", CONTAINER, 8080, ends, "signal"));
+        assertThat(PortForward.unclosed(journal, CONTAINER, 8080))
+                .as("its own close matches it by the half's identity")
+                .isEmpty();
+    }
+}

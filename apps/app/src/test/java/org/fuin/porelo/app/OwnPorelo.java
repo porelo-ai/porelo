@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import org.fuin.porelo.app.base.PoreloBinary;
 import org.junit.jupiter.api.extension.AfterAllCallback;
 import org.junit.jupiter.api.extension.AfterEachCallback;
 import org.junit.jupiter.api.extension.BeforeAllCallback;
@@ -29,7 +30,7 @@ import org.junit.jupiter.api.extension.ExtensionContext;
  * that name the account itself has; a start waits for its gate's pid, so the gate is a {@link
  * HelperStandIn}, stopped after each test.
  */
-final class OwnPorelo implements BeforeAllCallback, AfterAllCallback, AfterEachCallback {
+public final class OwnPorelo implements BeforeAllCallback, AfterAllCallback, AfterEachCallback {
 
     /**
      * Returns the lines that answer {@code shield watch} by making its {@code --socket}, then
@@ -39,7 +40,7 @@ final class OwnPorelo implements BeforeAllCallback, AfterAllCallback, AfterEachC
      * @param recordsItsPid Whether it writes its {@code --pid-file}.
      * @return The lines, which end the program for a watcher.
      */
-    static String watcher(final Path registry, final boolean recordsItsPid) {
+    public static String watcher(final Path registry, final boolean recordsItsPid) {
         return """
                if [ "$1" = shield ] && [ "$2" = watch ]; then
                  previous=

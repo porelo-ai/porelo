@@ -1,7 +1,7 @@
 {
   "reflection": [
     {
-      "type": "org.fuin.porelo.app.AgentsCommand",
+      "type": "org.fuin.porelo.app.agents.AgentsCommand",
       "fields": [
         {
           "name": "directory"
@@ -27,7 +27,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.ProvidersCommand",
+      "type": "org.fuin.porelo.app.agents.ProvidersCommand",
       "fields": [
         {
           "name": "spec"

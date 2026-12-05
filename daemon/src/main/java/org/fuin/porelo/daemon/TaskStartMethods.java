@@ -17,8 +17,8 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.PoreloContext;
-import org.fuin.porelo.app.TaskControl;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.task.TaskControl;
 import org.fuin.porelo.runtime.ContainerName;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
@@ -32,45 +32,45 @@ final class TaskStartMethods {
 
     private TaskStartMethods() {}
 
-    static org.fuin.porelo.app.FirstStart firstStart(final PoreloContext context) {
-        return new org.fuin.porelo.app.FirstStart(
-                context, org.fuin.porelo.app.EcosystemDetector.INSTALLED);
+    static org.fuin.porelo.app.task.FirstStart firstStart(final PoreloContext context) {
+        return new org.fuin.porelo.app.task.FirstStart(
+                context, org.fuin.porelo.app.model.EcosystemDetector.INSTALLED);
     }
 
     /** A daemon has a directory of its own: a relative path would name something else. */
     static Path checkout(final Map<String, Object> parameters)
-            throws org.fuin.porelo.app.FirstStart.Refused {
+            throws org.fuin.porelo.app.task.FirstStart.Refused {
         final Path checkout;
         try {
             checkout = Path.of(text(parameters, "checkout"));
         } catch (java.nio.file.InvalidPathException ex) {
-            throw new org.fuin.porelo.app.FirstStart.Refused(
-                    org.fuin.porelo.app.FirstStart.Reason.NOT_A_CHECKOUT,
+            throw new org.fuin.porelo.app.task.FirstStart.Refused(
+                    org.fuin.porelo.app.task.FirstStart.Reason.NOT_A_CHECKOUT,
                     "a checkout is named by a path this machine can hold");
         }
         if (!checkout.isAbsolute()) {
-            throw new org.fuin.porelo.app.FirstStart.Refused(
-                    org.fuin.porelo.app.FirstStart.Reason.NOT_A_CHECKOUT,
+            throw new org.fuin.porelo.app.task.FirstStart.Refused(
+                    org.fuin.porelo.app.task.FirstStart.Reason.NOT_A_CHECKOUT,
                     "a checkout is named by its absolute path");
         }
         return checkout;
     }
 
     static VarlinkException firstStartRefused(
-            final org.fuin.porelo.app.FirstStart.Refused refused) {
+            final org.fuin.porelo.app.task.FirstStart.Refused refused) {
         return new VarlinkException(
                 INTERFACE + ".FirstStartRefused",
                 Map.of("reason", refused.reason().name(), "detail", refused.detail()));
     }
 
     /** Maps the wire's preflight choices onto the same start validation the CLI uses. */
-    static org.fuin.porelo.app.StartCheck.Result canStart(
+    static org.fuin.porelo.app.task.StartCheck.Result canStart(
             PoreloContext context,
             Map<String, Object> parameters,
             java.nio.file.@org.jspecify.annotations.Nullable Path projectFile) {
-        return org.fuin.porelo.app.StartCheck.check(
+        return org.fuin.porelo.app.task.StartCheck.check(
                 context,
-                org.fuin.porelo.app.StartCheckRequest.builder()
+                org.fuin.porelo.app.task.StartCheckRequest.builder()
                         .projectFile(projectFile)
                         .taskName(empty(parameters, "task"))
                         .agentName(empty(parameters, "agent"))
@@ -171,7 +171,7 @@ final class TaskStartMethods {
         if (project == null) {
             replies.last(
                     prepareRefused(
-                            org.fuin.porelo.app.Preparation.Outcome.NO_SUCH_PROJECT,
+                            org.fuin.porelo.app.task.Preparation.Outcome.NO_SUCH_PROJECT,
                             rebuild,
                             "this machine reports no project at " + given));
             return;
@@ -179,25 +179,25 @@ final class TaskStartMethods {
         // As a start does: read anew, and nothing built on what the last start placed.
         final Path file;
         try {
-            org.fuin.porelo.app.ProjectTaking.take(context, project);
-            file = org.fuin.porelo.app.ProjectSource.require(context, project);
-        } catch (final org.fuin.porelo.app.ProjectTaking.Refused ex) {
+            org.fuin.porelo.app.task.ProjectTaking.take(context, project);
+            file = org.fuin.porelo.app.model.ProjectSource.require(context, project);
+        } catch (final org.fuin.porelo.app.task.ProjectTaking.Refused ex) {
             replies.last(
                     prepareRefused(
-                            org.fuin.porelo.app.Preparation.Outcome.FAILED,
+                            org.fuin.porelo.app.task.Preparation.Outcome.FAILED,
                             rebuild,
                             ex.reason() + ": " + ex.getMessage()));
             return;
         } catch (final org.fuin.porelo.core.project.ProjectException ex) {
             replies.last(
                     prepareRefused(
-                            org.fuin.porelo.app.Preparation.Outcome.NO_SUCH_PROJECT,
+                            org.fuin.porelo.app.task.Preparation.Outcome.NO_SUCH_PROJECT,
                             rebuild,
                             String.valueOf(ex.getMessage())));
             return;
         }
-        final org.fuin.porelo.app.Preparation.Result result =
-                org.fuin.porelo.app.Preparation.prepare(
+        final org.fuin.porelo.app.task.Preparation.Result result =
+                org.fuin.porelo.app.task.Preparation.prepare(
                         context,
                         file,
                         absent(parameters, "agent"),
@@ -233,7 +233,7 @@ final class TaskStartMethods {
             throw new VarlinkException(INTERFACE + ".NoSuchTask", Map.of("task", task));
         }
         try {
-            replies.last(org.fuin.porelo.app.TaskImageSettings.read(context, task));
+            replies.last(org.fuin.porelo.app.task.TaskImageSettings.read(context, task));
         } catch (org.fuin.porelo.runtime.NotATaskException ex) {
             // Named like a task, with no id recorded: no method acts on one of those.
             throw new VarlinkException(INTERFACE + ".NoSuchTask", Map.of("task", task));
@@ -260,15 +260,15 @@ final class TaskStartMethods {
         String refused = null;
         if (!project.isEmpty()) {
             try {
-                org.fuin.porelo.app.ProjectTaking.takeToAsk(context, project);
-            } catch (final org.fuin.porelo.app.ProjectTaking.Refused ex) {
+                org.fuin.porelo.app.task.ProjectTaking.takeToAsk(context, project);
+            } catch (final org.fuin.porelo.app.task.ProjectTaking.Refused ex) {
                 refused = ex.reason() + ": " + ex.getMessage();
             }
         }
         final java.nio.file.Path named =
                 project.isEmpty() || refused != null
                         ? null
-                        : org.fuin.porelo.app.ProjectSource.resolve(context, project).file();
+                        : org.fuin.porelo.app.model.ProjectSource.resolve(context, project).file();
         if (!project.isEmpty() && named == null) {
             replies.last(
                     withoutSettings(
@@ -295,8 +295,8 @@ final class TaskStartMethods {
                                                     + "' here. This machine has: "
                                                     + String.join(
                                                             ", ",
-                                                            org.fuin.porelo.app.ProjectSource.names(
-                                                                    context)))));
+                                                            org.fuin.porelo.app.model.ProjectSource
+                                                                    .names(context)))));
             return;
         }
         // A member the contract no longer has, or one of the wrong shape, is refused
@@ -313,10 +313,10 @@ final class TaskStartMethods {
         answer.put(
                 "hostKeys",
                 "UNKNOWN_HOST_KEY".equals(answer.get("outcome"))
-                        ? org.fuin.porelo.app.HostKeys.offeredBy(
+                        ? org.fuin.porelo.app.model.HostKeys.offeredBy(
                                         context, String.valueOf(answer.get("host")))
                                 .stream()
-                                .map(org.fuin.porelo.app.HostKeys.Offered::asMap)
+                                .map(org.fuin.porelo.app.model.HostKeys.Offered::asMap)
                                 .toList()
                         : java.util.List.of());
         // A repository's own settings: the fields stand before the logic,
@@ -343,10 +343,10 @@ final class TaskStartMethods {
         boolean allowed;
         try {
             allowed =
-                    project.isEmpty() || org.fuin.porelo.app.DefaultProject.is(project)
-                            ? org.fuin.porelo.app.RepositoryOwnSettings.allowIfUnchanged(
+                    project.isEmpty() || org.fuin.porelo.app.model.DefaultProject.is(project)
+                            ? org.fuin.porelo.app.model.RepositoryOwnSettings.allowIfUnchanged(
                                     context, repository, hash)
-                            : org.fuin.porelo.app.ImageChoice.allowIfUnchanged(
+                            : org.fuin.porelo.app.model.ImageChoice.allowIfUnchanged(
                                     context, project, repository, hash);
         } catch (RuntimeException ex) {
             // A file that no longer reads allows nothing; CanStart says why.
@@ -357,7 +357,7 @@ final class TaskStartMethods {
 
     /** Answers {@code FirstStart}. */
     static void handleFirstStart(
-            org.fuin.porelo.app.FirstStart firstStart,
+            org.fuin.porelo.app.task.FirstStart firstStart,
             java.util.Map<String, Object> parameters,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
@@ -367,7 +367,8 @@ final class TaskStartMethods {
             final var answer =
                     firstStart.look(
                             checkout(parameters),
-                            org.fuin.porelo.app.EcosystemLookup.proxies(parameters.get("proxy")));
+                            org.fuin.porelo.app.model.EcosystemLookup.proxies(
+                                    parameters.get("proxy")));
             // Discarded before the reply, so that a caller who has it finds nothing
             // left.
             final java.util.Map<String, Object> reply;
@@ -377,14 +378,14 @@ final class TaskStartMethods {
                 answer.discard();
             }
             replies.last(reply);
-        } catch (org.fuin.porelo.app.FirstStart.Refused ex) {
+        } catch (org.fuin.porelo.app.task.FirstStart.Refused ex) {
             throw firstStartRefused(ex);
         }
     }
 
     /** Answers {@code ConfirmFirstStart}. */
     static void handleConfirmFirstStart(
-            org.fuin.porelo.app.FirstStart firstStart,
+            org.fuin.porelo.app.task.FirstStart firstStart,
             java.util.Map<String, Object> parameters,
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
@@ -396,9 +397,9 @@ final class TaskStartMethods {
                             firstStart.confirm(
                                     checkout(parameters),
                                     text(parameters, "hash"),
-                                    org.fuin.porelo.app.EcosystemLookup.proxies(
+                                    org.fuin.porelo.app.model.EcosystemLookup.proxies(
                                             parameters.get("proxy")))));
-        } catch (org.fuin.porelo.app.FirstStart.Refused ex) {
+        } catch (org.fuin.porelo.app.task.FirstStart.Refused ex) {
             throw firstStartRefused(ex);
         }
     }
@@ -412,18 +413,19 @@ final class TaskStartMethods {
             return project;
         }
         final Path asked = Path.of(project).normalize();
-        return org.fuin.porelo.app.ProjectSource.names(context).stream()
+        return org.fuin.porelo.app.model.ProjectSource.names(context).stream()
                 .filter(
                         name ->
                                 asked.equals(
-                                        org.fuin.porelo.app.ProjectSource.resolve(context, name)
+                                        org.fuin.porelo.app.model.ProjectSource.resolve(
+                                                        context, name)
                                                 .file()))
                 .findFirst()
                 .orElse(null);
     }
 
     static Map<String, Object> prepareRefused(
-            final org.fuin.porelo.app.Preparation.Outcome outcome,
+            final org.fuin.porelo.app.task.Preparation.Outcome outcome,
             final org.fuin.porelo.runtime.Podman.Rebuild rebuild,
             final String detail) {
         return Map.of(
@@ -459,7 +461,7 @@ final class TaskStartMethods {
 
     /** Answers a waiting start, on a connection of its own: its first is streaming. */
     static Map<String, Object> certified(
-            final org.fuin.porelo.app.CertificateWaits waits,
+            final org.fuin.porelo.app.task.CertificateWaits waits,
             final Map<String, Object> parameters) {
         final String start = text(parameters, "start");
         try {
@@ -500,7 +502,7 @@ final class TaskStartMethods {
         return (parameters, replies) -> {
             try {
                 method.call(parameters, replies);
-            } catch (org.fuin.porelo.app.NoAgent refused) {
+            } catch (org.fuin.porelo.app.model.NoAgent refused) {
                 throw new VarlinkException(INTERFACE + ".NoAgent", Map.of("task", refused.task()));
             }
         };
@@ -510,7 +512,7 @@ final class TaskStartMethods {
     static void register(
             VarlinkServer server,
             PoreloContext context,
-            org.fuin.porelo.app.AgentSignInRuns signIns,
+            org.fuin.porelo.app.vault.AgentSignInRuns signIns,
             ReviewParts reviews) {
         server.method(
                 "Prepare", (parameters, replies) -> handlePrepare(context, parameters, replies));
@@ -526,11 +528,11 @@ final class TaskStartMethods {
                 "AllowSettings",
                 (parameters, replies) -> handleAllowSettings(context, parameters, replies));
 
-        final org.fuin.porelo.app.CertificateWaits certificates =
-                new org.fuin.porelo.app.CertificateWaits(context.limits());
+        final org.fuin.porelo.app.task.CertificateWaits certificates =
+                new org.fuin.porelo.app.task.CertificateWaits(context.limits());
 
         // One for every call: the yes meets the lookup its question made.
-        final org.fuin.porelo.app.FirstStart firstStart = firstStart(context);
+        final org.fuin.porelo.app.task.FirstStart firstStart = firstStart(context);
 
         server.method(
                 "FirstStart",

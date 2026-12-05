@@ -12,8 +12,8 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import org.fuin.porelo.app.PoreloContext;
-import org.fuin.porelo.app.PoreloPaths;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.varlink.VarlinkClient;
@@ -194,7 +194,7 @@ class InterfaceDescriptionTest {
                         "hostTakingSince: ?string");
         assertThat(
                         java.util.Arrays.stream(
-                                        org.fuin.porelo.app.ProjectInventory.Summary.class
+                                        org.fuin.porelo.app.model.ProjectInventory.Summary.class
                                                 .getRecordComponents())
                                 .map(java.lang.reflect.RecordComponent::getName)
                                 .toList())
@@ -377,7 +377,7 @@ class InterfaceDescriptionTest {
         assertThat(names(Pattern.compile("(?m)^\\s*([a-z][A-Za-z0-9]*)\\s*:"), member.group(1)))
                 .as("the fields sent for a task member")
                 .isEqualTo(
-                        new org.fuin.porelo.app.RoomMembers.Member(
+                        new org.fuin.porelo.app.messaging.RoomMembers.Member(
                                         "@task", "Task", "join", "task", "porelo-p-api")
                                 .asMap()
                                 .keySet());
@@ -814,12 +814,12 @@ class InterfaceDescriptionTest {
         final PoreloContext context = context(dir);
         final Path checkout = Files.createDirectories(dir.resolve("shop"));
         Files.writeString(checkout.resolve("porelo.yml"), "image:\n  run: \"RUN echo one\"\n");
-        final org.fuin.porelo.app.DefaultProject fallback =
-                new org.fuin.porelo.app.DefaultProject(context);
+        final org.fuin.porelo.app.model.DefaultProject fallback =
+                new org.fuin.porelo.app.model.DefaultProject(context);
         fallback.add("https://repo.example.org/shop.git", "shop", checkout.toString());
         final Path file = fallback.file();
         final String hash =
-                org.fuin.porelo.app.RepositoryOwnSettings.of(
+                org.fuin.porelo.app.model.RepositoryOwnSettings.of(
                                 context,
                                 file,
                                 org.fuin.porelo.core.project.ProjectReader.read(file)
@@ -897,7 +897,8 @@ class InterfaceDescriptionTest {
                 .as("ReachRow versus the record the daemon answers it from")
                 .isEqualTo(
                         java.util.Arrays.stream(
-                                        org.fuin.porelo.app.Reach.Row.class.getRecordComponents())
+                                        org.fuin.porelo.app.egress.Reach.Row.class
+                                                .getRecordComponents())
                                 .map(java.lang.reflect.RecordComponent::getName)
                                 .collect(java.util.stream.Collectors.toSet()));
         final PoreloContext context = context(dir);
@@ -910,7 +911,7 @@ class InterfaceDescriptionTest {
                                         .get("rows");
                 assertThat(rows)
                         .as("every row the machine has goes over the wire")
-                        .hasSize(new org.fuin.porelo.app.Reach(context).machine().size())
+                        .hasSize(new org.fuin.porelo.app.egress.Reach(context).machine().size())
                         .allSatisfy(
                                 row ->
                                         assertThat(new TreeSet<Object>(((Map<?, ?>) row).keySet()))
@@ -940,8 +941,8 @@ class InterfaceDescriptionTest {
                 Pattern.compile("(?ms)^type Repository \\(\\n(.*?)^\\)")
                         .matcher(PoreloDaemon.description());
         assertThat(repositoryType.find()).as("the contract declares Repository").isTrue();
-        final org.fuin.porelo.app.ProjectInventory.RepositorySummary every =
-                new org.fuin.porelo.app.ProjectInventory.RepositorySummary(
+        final org.fuin.porelo.app.model.ProjectInventory.RepositorySummary every =
+                new org.fuin.porelo.app.model.ProjectInventory.RepositorySummary(
                         "backend",
                         false,
                         "",
@@ -959,7 +960,7 @@ class InterfaceDescriptionTest {
                                         java.time.Instant.parse("2026-11-09T10:00:00Z"),
                                         "unreachable")),
                         List.of(),
-                        new org.fuin.porelo.app.ProjectInventory.ResolvedLimits(
+                        new org.fuin.porelo.app.model.ProjectInventory.ResolvedLimits(
                                 "", "", 0, "", "", ""),
                         "",
                         "",
@@ -1023,7 +1024,7 @@ class InterfaceDescriptionTest {
                         client.call("org.varlink.service.GetInfo", Map.of());
                 assertThat(info.get("version"))
                         .as("the build version, not a literal somebody has to remember to bump")
-                        .isEqualTo(org.fuin.porelo.app.PoreloVersion.version())
+                        .isEqualTo(org.fuin.porelo.app.base.PoreloVersion.version())
                         .isNotEqualTo("unknown");
                 assertThat(new java.util.ArrayList<Object>((List<?>) info.get("interfaces")))
                         .contains(PoreloDaemon.INTERFACE);
@@ -1178,18 +1179,18 @@ class InterfaceDescriptionTest {
                         List.of(
                                 VarlinkServer.class,
                                 PoreloContext.class,
-                                org.fuin.porelo.app.TaskInventory.class,
-                                org.fuin.porelo.app.TaskControl.class));
+                                org.fuin.porelo.app.model.TaskInventory.class,
+                                org.fuin.porelo.app.task.TaskControl.class));
         final List<Object> arguments =
                 new java.util.ArrayList<>(
                         List.of(
                                 server,
                                 context,
-                                org.fuin.porelo.app.TaskInventory.deriving(context),
-                                new org.fuin.porelo.app.TaskControl(context)));
+                                org.fuin.porelo.app.model.TaskInventory.deriving(context),
+                                new org.fuin.porelo.app.task.TaskControl(context)));
         if (Set.of("Task", "Agent").contains(area)) {
-            signature.add(org.fuin.porelo.app.AgentSignInRuns.class);
-            arguments.add(org.fuin.porelo.app.AgentSignInRuns.of(context));
+            signature.add(org.fuin.porelo.app.vault.AgentSignInRuns.class);
+            arguments.add(org.fuin.porelo.app.vault.AgentSignInRuns.of(context));
         }
         // The areas that keep readings release them on the server's sweep.
         final ReadingSweep sweep = new ReadingSweep(java.time.Duration.ofMinutes(1));
@@ -1199,10 +1200,10 @@ class InterfaceDescriptionTest {
                 arguments.add(sweep);
             }
             if ("Gate".equals(area)) {
-                signature.add(org.fuin.porelo.app.CommentIntake.Parts.class);
-                arguments.add(org.fuin.porelo.app.CommentIntake.Parts.of(context));
+                signature.add(org.fuin.porelo.app.gate.CommentIntake.Parts.class);
+                arguments.add(org.fuin.porelo.app.gate.CommentIntake.Parts.of(context));
                 signature.add(ReviewParts.class);
-                arguments.add(ReviewParts.of(context, new org.fuin.porelo.app.HeldRuns()));
+                arguments.add(ReviewParts.of(context, new org.fuin.porelo.app.gate.HeldRuns()));
             }
             registrar
                     .getDeclaredMethod("register", signature.toArray(Class<?>[]::new))

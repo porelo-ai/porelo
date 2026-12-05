@@ -3,7 +3,7 @@ package org.fuin.porelo.daemon;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.TaskLaunch;
+import org.fuin.porelo.app.task.TaskLaunch;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.jspecify.annotations.Nullable;
 
@@ -77,9 +77,9 @@ final class VarlinkParameters {
      * @throws VarlinkException {@code InvalidParameter} for a value that is neither, or a pair
      *     whose issue or phase is no string.
      */
-    static org.fuin.porelo.app.@Nullable TaskWorkList work(Map<String, Object> parameters) {
+    static org.fuin.porelo.app.task.@Nullable TaskWorkList work(Map<String, Object> parameters) {
         try {
-            return org.fuin.porelo.app.TaskWorkList.of(parameters.get("work"));
+            return org.fuin.porelo.app.task.TaskWorkList.of(parameters.get("work"));
         } catch (IllegalArgumentException ex) {
             throw new VarlinkException(
                     "org.varlink.service.InvalidParameter", Map.of("parameter", "work"));
@@ -178,7 +178,7 @@ final class VarlinkParameters {
         if (given == null) {
             return TaskLaunch.DEFAULT_MINUTES;
         }
-        final Integer minutes = org.fuin.porelo.app.RunLimit.wholeMinutes(given);
+        final Integer minutes = org.fuin.porelo.app.model.RunLimit.wholeMinutes(given);
         if (minutes == null) {
             throw new VarlinkException(
                     "org.varlink.service.InvalidParameter", Map.of("parameter", "minutes"));

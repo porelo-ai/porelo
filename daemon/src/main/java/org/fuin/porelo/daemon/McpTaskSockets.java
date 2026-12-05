@@ -41,16 +41,16 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import org.fuin.porelo.app.EndpointRights;
-import org.fuin.porelo.app.McpDaemonSockets;
-import org.fuin.porelo.app.PoreloContext;
-import org.fuin.porelo.app.RunPlace;
-import org.fuin.porelo.app.StartParts;
-import org.fuin.porelo.app.TaskControl;
-import org.fuin.porelo.app.TaskIdentities;
-import org.fuin.porelo.app.TaskInventory;
-import org.fuin.porelo.app.TaskLaunch;
-import org.fuin.porelo.app.TaskReservations;
+import org.fuin.porelo.app.base.McpDaemonSockets;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.TaskIdentities;
+import org.fuin.porelo.app.base.TaskReservations;
+import org.fuin.porelo.app.model.EndpointRights;
+import org.fuin.porelo.app.model.RunPlace;
+import org.fuin.porelo.app.model.StartParts;
+import org.fuin.porelo.app.model.TaskInventory;
+import org.fuin.porelo.app.task.TaskControl;
+import org.fuin.porelo.app.task.TaskLaunch;
 import org.fuin.porelo.core.project.McpEndpoint;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.ProjectReader;
@@ -131,13 +131,13 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
      * @param context The machine.
      */
     McpTaskSockets(final PoreloContext context) {
-        this(context, org.fuin.porelo.app.AgentSignInRuns.of(context));
+        this(context, org.fuin.porelo.app.vault.AgentSignInRuns.of(context));
     }
 
-    private final org.fuin.porelo.app.AgentSignInRuns signIns;
+    private final org.fuin.porelo.app.vault.AgentSignInRuns signIns;
 
-    McpTaskSockets(PoreloContext context, org.fuin.porelo.app.AgentSignInRuns signIns) {
-        this(context, signIns, ReviewParts.of(context, new org.fuin.porelo.app.HeldRuns()));
+    McpTaskSockets(PoreloContext context, org.fuin.porelo.app.vault.AgentSignInRuns signIns) {
+        this(context, signIns, ReviewParts.of(context, new org.fuin.porelo.app.gate.HeldRuns()));
     }
 
     private final ReviewParts reviews;
@@ -151,7 +151,7 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
      */
     McpTaskSockets(
             PoreloContext context,
-            org.fuin.porelo.app.AgentSignInRuns signIns,
+            org.fuin.porelo.app.vault.AgentSignInRuns signIns,
             ReviewParts reviews) {
         this.reviews = reviews;
         this.signIns = signIns;
@@ -220,7 +220,7 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
         try {
             final Optional<McpEndpoint> allowed =
                     ProjectReader.endpoint(
-                            org.fuin.porelo.app.ProjectSource.require(context, project));
+                            org.fuin.porelo.app.model.ProjectSource.require(context, project));
             if (allowed.isEmpty()) {
                 close(task);
                 return Optional.empty();
@@ -254,7 +254,7 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
         try {
             try {
                 server.allow(endpoint);
-                server.reporting(org.fuin.porelo.app.PoreloVersion.version());
+                server.reporting(org.fuin.porelo.app.base.PoreloVersion.version());
                 PoreloDaemon.register(server, context, inventory, control, signIns, sweep, reviews);
                 // Registered on a task's own socket alone, and answered only while its file allows.
                 server.method(
@@ -353,7 +353,7 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
         final boolean unnamed = VarlinkParameters.text(parameters, "task").isEmpty();
         // Chosen once, here: the name the request carries, the one moved on below and the note a
         // task is told are one value.
-        final org.fuin.porelo.app.TaskNames.Chosen first =
+        final org.fuin.porelo.app.model.TaskNames.Chosen first =
                 unnamed ? TaskRequestMapper.unnamed(parameters, context) : null;
         final TaskLaunch.Request request = TaskRequestMapper.request(parameters, context, first);
         final Object token = new Object();
@@ -447,7 +447,7 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
             final McpEndpoint endpoint,
             final Map<String, Object> parameters,
             final TaskLaunch.Request request,
-            final org.fuin.porelo.app.TaskNames.@Nullable Chosen first,
+            final org.fuin.porelo.app.model.TaskNames.@Nullable Chosen first,
             final TaskParts parent,
             final StartParts taken,
             final Object token)
@@ -491,7 +491,7 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
             final TaskIdentities identities,
             final String project,
             final TaskLaunch.Request request,
-            final org.fuin.porelo.app.TaskNames.@Nullable Chosen first,
+            final org.fuin.porelo.app.model.TaskNames.@Nullable Chosen first,
             final TaskIdentities.Result selected,
             final boolean unnamed)
             throws IOException {
@@ -501,8 +501,8 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
                         : request.task();
         String name = picked;
         int at = 1;
-        org.fuin.porelo.app.TaskNames.Chosen chosen =
-                first != null ? first : org.fuin.porelo.app.TaskNames.Chosen.free(picked);
+        org.fuin.porelo.app.model.TaskNames.Chosen chosen =
+                first != null ? first : org.fuin.porelo.app.model.TaskNames.Chosen.free(picked);
         // Unnamed, past the name another start picked and has not made yet.
         while (unnamed) {
             final String holder = heldBy(identities, project, name, request.shortName());
@@ -646,25 +646,25 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
             throw new VarlinkException(
                     "org.varlink.service.InvalidParameter", Map.of("parameter", "bytes"));
         }
-        if (!(new org.fuin.porelo.app.TaskIdentities(context).lookup(container, project)
-                instanceof org.fuin.porelo.app.TaskIdentities.Found found)) {
+        if (!(new org.fuin.porelo.app.base.TaskIdentities(context).lookup(container, project)
+                instanceof org.fuin.porelo.app.base.TaskIdentities.Found found)) {
             throw new VarlinkException(
                     INTERFACE + ".TaskUncertified",
                     Map.of("reason", "the identity of " + container + " cannot be read"));
         }
-        final org.fuin.porelo.app.TaskIdentity identity = found.identity();
-        final org.fuin.porelo.app.TaskSecrets secrets =
-                new org.fuin.porelo.app.TaskSecrets(context);
+        final org.fuin.porelo.app.base.TaskIdentity identity = found.identity();
+        final org.fuin.porelo.app.model.TaskSecrets secrets =
+                new org.fuin.porelo.app.model.TaskSecrets(context);
         try {
-            final org.fuin.porelo.app.PlannerSigner.Signed signed =
-                    org.fuin.porelo.app.PlannerSigner.sign(
+            final org.fuin.porelo.app.task.PlannerSigner.Signed signed =
+                    org.fuin.porelo.app.task.PlannerSigner.sign(
                             project,
                             identity.task(),
                             bytes,
                             () -> secrets.signing(identity),
                             java.time.Instant.now());
             return Map.of("signature", signed.signature(), "principal", signed.principal());
-        } catch (org.fuin.porelo.app.PlannerSigner.Refused refused) {
+        } catch (org.fuin.porelo.app.task.PlannerSigner.Refused refused) {
             throw switch (refused.why()) {
                 case NOT_A_REQUEST ->
                         new VarlinkException(
@@ -681,7 +681,7 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
                                 INTERFACE + ".CertificateEnded",
                                 Map.of(
                                         "principal",
-                                        org.fuin.porelo.app.PlannerSigner.principal(
+                                        org.fuin.porelo.app.task.PlannerSigner.principal(
                                                 project, identity.task()),
                                         "ended",
                                         refused.ended().map(String::valueOf).orElse("")));
@@ -734,7 +734,7 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
         return RunPlaces.taken(
                 context,
                 parameters,
-                org.fuin.porelo.app.ProjectSource.require(context, project),
+                org.fuin.porelo.app.model.ProjectSource.require(context, project),
                 VarlinkParameters.text(parameters, "task"),
                 repository.isEmpty() ? null : repository);
     }
@@ -1163,7 +1163,8 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
             return context.tasks()
                     .containerName(
                             ProjectReader.read(
-                                    org.fuin.porelo.app.ProjectSource.require(context, project)),
+                                    org.fuin.porelo.app.model.ProjectSource.require(
+                                            context, project)),
                             task,
                             taskShort);
         } catch (ProjectException | IllegalArgumentException unreadable) {

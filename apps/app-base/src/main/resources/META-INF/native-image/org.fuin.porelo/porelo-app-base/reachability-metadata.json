@@ -6,7 +6,7 @@
   ],
   "reflection": [
     {
-      "type": "org.fuin.porelo.app.PoreloVersion",
+      "type": "org.fuin.porelo.app.base.PoreloVersion",
       "methods": [
         {
           "name": "<init>",

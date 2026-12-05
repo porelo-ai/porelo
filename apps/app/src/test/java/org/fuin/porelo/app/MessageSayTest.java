@@ -3,6 +3,8 @@ package org.fuin.porelo.app;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Map;
+import org.fuin.porelo.app.base.Mailbox;
+import org.fuin.porelo.app.messaging.MessageSay;
 import org.fuin.porelo.core.project.Mail;
 import org.junit.jupiter.api.Test;
 

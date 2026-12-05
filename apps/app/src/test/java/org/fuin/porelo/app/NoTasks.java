@@ -13,7 +13,7 @@ import org.fuin.porelo.core.process.CommandRunner;
  * the developer's own containers and images where it is, so the test depended on what the machine
  * ran. A listing answers empty; anything about one object answers 125, podman's own "no such".
  */
-final class NoTasks {
+public final class NoTasks {
 
     /** What {@code podman} says of an object it does not have. */
     static final int NO_SUCH = 125;
@@ -26,7 +26,7 @@ final class NoTasks {
      * @param real What runs the other commands, git among them.
      * @return The runner.
      */
-    static CommandRunner over(final CommandRunner real) {
+    public static CommandRunner over(final CommandRunner real) {
         return command -> {
             final List<String> arguments = command.arguments();
             if (arguments.isEmpty() || !arguments.get(0).endsWith("podman")) {

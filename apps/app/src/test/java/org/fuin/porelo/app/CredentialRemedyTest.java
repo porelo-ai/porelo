@@ -2,6 +2,9 @@ package org.fuin.porelo.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import org.fuin.porelo.app.base.Offer;
+import org.fuin.porelo.app.model.CredentialDeclarations;
+import org.fuin.porelo.app.vault.CredentialsCheckCommand;
 import org.fuin.porelo.core.credential.Credential;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;

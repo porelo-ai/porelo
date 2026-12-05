@@ -12,9 +12,9 @@ import static org.fuin.porelo.daemon.VarlinkParameters.text;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
-import org.fuin.porelo.app.PoreloContext;
-import org.fuin.porelo.app.TaskControl;
-import org.fuin.porelo.app.TaskInventory;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.model.TaskInventory;
+import org.fuin.porelo.app.task.TaskControl;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 
@@ -37,20 +37,20 @@ final class MessagingMethods {
         final String name = text(parameters, "project");
         final org.fuin.porelo.core.project.Project project;
         try {
-            project = org.fuin.porelo.app.GateSupport.byName(context, name);
+            project = org.fuin.porelo.app.model.GateSupport.byName(context, name);
         } catch (RuntimeException ex) {
             throw new VarlinkException(INTERFACE + ".NoSuchProject", Map.of("project", name));
         }
         try {
-            final org.fuin.porelo.app.RoomMembers members =
-                    org.fuin.porelo.app.RoomMembers.read(context, project);
+            final org.fuin.porelo.app.messaging.RoomMembers members =
+                    org.fuin.porelo.app.messaging.RoomMembers.read(context, project);
             return pages.first(
                     name,
                     members.room(),
                     members.members().stream()
-                            .map(org.fuin.porelo.app.RoomMembers.Member::asMap)
+                            .map(org.fuin.porelo.app.messaging.RoomMembers.Member::asMap)
                             .toList());
-        } catch (org.fuin.porelo.app.RoomMembers.Refused ex) {
+        } catch (org.fuin.porelo.app.messaging.RoomMembers.Refused ex) {
             throw switch (ex.failure()) {
                 case NO_TRANSPORT ->
                         new VarlinkException(
@@ -197,24 +197,26 @@ final class MessagingMethods {
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
-        final org.fuin.porelo.app.Mailbox mailbox = mailboxOf(context, parameters);
+        final org.fuin.porelo.app.base.Mailbox mailbox = mailboxOf(context, parameters);
         final org.fuin.porelo.core.project.Project project =
                 org.fuin.porelo.core.project.ProjectReader.read(projectFile(parameters, context));
-        final org.fuin.porelo.app.Moderation moderation =
-                org.fuin.porelo.app.Moderation.of(context, project);
+        final org.fuin.porelo.app.messaging.Moderation moderation =
+                org.fuin.porelo.app.messaging.Moderation.of(context, project);
         final java.util.List<Map<String, Object>> peers = new java.util.ArrayList<>();
         // With the project's other tasks, as the pass delivers to them: the contract
         // says whom this task may address, and listing only the file's peers hid the
         // tasks it reaches by name.
         final org.fuin.porelo.core.project.Mail mail =
-                org.fuin.porelo.app.MessageRelease.peersOf(context, text(parameters, "task"));
+                org.fuin.porelo.app.messaging.MessageRelease.peersOf(
+                        context, text(parameters, "task"));
         // Counted the way the budget counts, so what a client shows is what the next
         // pass enforces.
-        final org.fuin.porelo.app.MessageBudget budget =
-                new org.fuin.porelo.app.MessageBudget(
-                        new org.fuin.porelo.app.MessageRecord(mailbox), mail);
+        final org.fuin.porelo.app.messaging.MessageBudget budget =
+                new org.fuin.porelo.app.messaging.MessageBudget(
+                        new org.fuin.porelo.app.messaging.MessageRecord(mailbox), mail);
         for (final org.fuin.porelo.core.project.Mail.Peer peer : mail.peers()) {
-            final org.fuin.porelo.app.Moderation.Peer state = moderation.peer(peer.name());
+            final org.fuin.porelo.app.messaging.Moderation.Peer state =
+                    moderation.peer(peer.name());
             final Map<String, Object> each = new LinkedHashMap<>();
             each.put("name", peer.name());
             each.put("address", peer.address());
@@ -246,11 +248,11 @@ final class MessagingMethods {
         boolean first = true;
         try {
             while (replies.open()) {
-                for (final org.fuin.porelo.app.Mailbox mailbox :
-                        new org.fuin.porelo.app.Mailboxes(context.paths()).all()) {
+                for (final org.fuin.porelo.app.base.Mailbox mailbox :
+                        new org.fuin.porelo.app.base.Mailboxes(context.paths()).all()) {
                     final String task = mailbox.root().getFileName().toString();
                     final java.util.List<Map<String, Object>> lines =
-                            new org.fuin.porelo.app.MessageRecord(mailbox).entries();
+                            new org.fuin.porelo.app.messaging.MessageRecord(mailbox).entries();
                     if (first) {
                         // Live only, as the contract says: what was there before a
                         // client listened is not news.
@@ -280,21 +282,21 @@ final class MessagingMethods {
         // A name that is no task's, or a task without a mailbox, is answered as one.
         mailboxOf(context, parameters);
         final String said =
-                switch (org.fuin.porelo.app.Talking.of(context)
+                switch (org.fuin.porelo.app.messaging.Talking.of(context)
                         .say(
                                 text(parameters, "task"),
                                 text(parameters, "peer"),
                                 text(parameters, "kind"),
                                 empty(parameters, "context"),
                                 text(parameters, "text"))) {
-                    case org.fuin.porelo.app.Talking.Gone gone ->
+                    case org.fuin.porelo.app.messaging.Talking.Gone gone ->
                             throw new VarlinkException(
                                     INTERFACE + ".NoSuchTask", Map.of("task", gone.container()));
-                    case org.fuin.porelo.app.Talking.NoSuchPeer refused ->
+                    case org.fuin.porelo.app.messaging.Talking.NoSuchPeer refused ->
                             throw new VarlinkException(
                                     INTERFACE + ".NoSuchPeer",
                                     Map.of("peer", refused.peer(), "detail", refused.detail()));
-                    case org.fuin.porelo.app.Talking.Written written -> written.message();
+                    case org.fuin.porelo.app.messaging.Talking.Written written -> written.message();
                 };
         // Written, not sent: the next pass puts it through the filter like any other
         // message, and saying "sent" here would promise something this step does not
@@ -315,8 +317,8 @@ final class MessagingMethods {
             throw new VarlinkException(INTERFACE + ".Failed", Map.of("message", "nothing to tell"));
         }
         // A person's word to this one task: its agent at rest is told it is there.
-        if (!(org.fuin.porelo.app.Talking.of(context).tell(text(parameters, "task"), said)
-                instanceof org.fuin.porelo.app.Talking.Delivered told)) {
+        if (!(org.fuin.porelo.app.messaging.Talking.of(context).tell(text(parameters, "task"), said)
+                instanceof org.fuin.porelo.app.messaging.Talking.Delivered told)) {
             throw new VarlinkException(
                     INTERFACE + ".NoSuchTask", Map.of("task", text(parameters, "task")));
         }
@@ -330,8 +332,8 @@ final class MessagingMethods {
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
-        final org.fuin.porelo.app.MessageRead.Held held =
-                new org.fuin.porelo.app.MessageRead()
+        final org.fuin.porelo.app.messaging.MessageRead.Held held =
+                new org.fuin.porelo.app.messaging.MessageRead()
                         .read(mailboxOf(context, parameters), text(parameters, "id"));
         final Map<String, Object> answer = new LinkedHashMap<>();
         answer.put("outcome", held.outcome().name());
@@ -358,14 +360,14 @@ final class MessagingMethods {
 
         // One task's mailbox when one is named - an unknown name is NoSuchTask, as
         // everywhere - or every mailbox on the machine.
-        final java.util.List<org.fuin.porelo.app.Mailbox> mailboxes =
+        final java.util.List<org.fuin.porelo.app.base.Mailbox> mailboxes =
                 empty(parameters, "task") == null
-                        ? new org.fuin.porelo.app.Mailboxes(context.paths()).all()
+                        ? new org.fuin.porelo.app.base.Mailboxes(context.paths()).all()
                         : java.util.List.of(mailboxOf(context, parameters));
         final java.util.List<Map<String, Object>> messages = new java.util.ArrayList<>();
-        for (final org.fuin.porelo.app.Mailbox mailbox : mailboxes) {
-            for (final org.fuin.porelo.app.MessageRead.Held held :
-                    new org.fuin.porelo.app.MessageRead().list(mailbox)) {
+        for (final org.fuin.porelo.app.base.Mailbox mailbox : mailboxes) {
+            for (final org.fuin.porelo.app.messaging.MessageRead.Held held :
+                    new org.fuin.porelo.app.messaging.MessageRead().list(mailbox)) {
                 final Map<String, Object> message = new LinkedHashMap<>();
                 message.put("task", mailbox.root().getFileName().toString());
                 message.put("standing", held.standing());
@@ -391,27 +393,27 @@ final class MessagingMethods {
             org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
             throws java.io.IOException {
 
-        final org.fuin.porelo.app.MessageRelease.Result result =
-                new org.fuin.porelo.app.MessageRelease()
+        final org.fuin.porelo.app.messaging.MessageRelease.Result result =
+                new org.fuin.porelo.app.messaging.MessageRelease()
                         .because(empty(parameters, "reason"))
                         .enrolledIn(
-                                org.fuin.porelo.app.MessageRelease.enrolled(
+                                org.fuin.porelo.app.messaging.MessageRelease.enrolled(
                                         context, text(parameters, "task")))
                         .reading(
-                                org.fuin.porelo.app.ReadingTasks.readsAnothersWork(
+                                org.fuin.porelo.app.messaging.ReadingTasks.readsAnothersWork(
                                         context, text(parameters, "task")))
                         .decide(
                                 mailboxOf(context, parameters),
                                 text(parameters, "id"),
                                 flag(parameters, "refuse"),
-                                org.fuin.porelo.app.MessageRelease.peersOf(
+                                org.fuin.porelo.app.messaging.MessageRelease.peersOf(
                                         context, text(parameters, "task")));
         final Map<String, Object> reply = new java.util.LinkedHashMap<>();
         reply.put("outcome", result.outcome().name());
         reply.put("message", result.message());
         reply.put("id", result.id());
         reply.put("detail", result.detail());
-        final org.fuin.porelo.app.MessageRelease.NotDeliverable code = result.code();
+        final org.fuin.porelo.app.messaging.MessageRelease.NotDeliverable code = result.code();
         if (code != null) {
             // Absent otherwise: a client that does not read it sees no change.
             reply.put("code", code.name());
@@ -431,7 +433,7 @@ final class MessagingMethods {
         replies.last(
                 Map.of(
                         "members",
-                        org.fuin.porelo.app.Conversations.members(context, project)
+                        org.fuin.porelo.app.messaging.Conversations.members(context, project)
                                 .entrySet()
                                 .stream()
                                 .map(
@@ -454,8 +456,8 @@ final class MessagingMethods {
         // Per project, for every task of it: 'task' is no longer needed and is ignored.
         final org.fuin.porelo.core.project.Project project =
                 org.fuin.porelo.core.project.ProjectReader.read(projectFile(parameters, context));
-        final org.fuin.porelo.app.Moderation.Change change =
-                org.fuin.porelo.app.Moderation.of(context, project)
+        final org.fuin.porelo.app.messaging.Moderation.Change change =
+                org.fuin.porelo.app.messaging.Moderation.of(context, project)
                         .set(
                                 text(parameters, "name"),
                                 parameters.get("held") instanceof Boolean held ? held : null,
@@ -486,8 +488,8 @@ final class MessagingMethods {
         return setUpMessages(
                 context,
                 parameters,
-                org.fuin.porelo.app.OrganizationProjects.of(context),
-                org.fuin.porelo.app.ProjectTaking::take);
+                org.fuin.porelo.app.model.OrganizationProjects.of(context),
+                org.fuin.porelo.app.task.ProjectTaking::take);
     }
 
     /**
@@ -503,14 +505,14 @@ final class MessagingMethods {
     static Map<String, Object> setUpMessages(
             PoreloContext context,
             Map<String, Object> parameters,
-            org.fuin.porelo.app.OrganizationProjects projects,
+            org.fuin.porelo.app.model.OrganizationProjects projects,
             ProjectMethods.Taker taker) {
         final String name = text(parameters, "project");
         // Taken first when the host carries it and it is not taken here as the organization's,
         // as the listing judges a carried row: a file of the same name written here is not it.
-        if (!org.fuin.porelo.app.DefaultProject.is(name)
-                && org.fuin.porelo.app.ProjectSource.resolve(context, name).outcome()
-                        != org.fuin.porelo.app.ProjectSource.Outcome.ORGANIZATION) {
+        if (!org.fuin.porelo.app.model.DefaultProject.is(name)
+                && org.fuin.porelo.app.model.ProjectSource.resolve(context, name).outcome()
+                        != org.fuin.porelo.app.model.ProjectSource.Outcome.ORGANIZATION) {
             final Map<String, Object> took = ProjectMethods.taken(context, name, projects, taker);
             final Object reason = took.get("reason");
             if (!"".equals(reason) && !"not-carried".equals(reason)) {
@@ -521,8 +523,10 @@ final class MessagingMethods {
         }
         final org.fuin.porelo.core.project.Project project = talking(context, name);
         try {
-            return Map.of("messages", org.fuin.porelo.app.Conversations.setUp(context, project));
-        } catch (org.fuin.porelo.app.Conversations.Refused ex) {
+            return Map.of(
+                    "messages",
+                    org.fuin.porelo.app.messaging.Conversations.setUp(context, project));
+        } catch (org.fuin.porelo.app.messaging.Conversations.Refused ex) {
             throw new VarlinkException(
                     INTERFACE + ".ConversationRefused",
                     Map.of("message", String.valueOf(ex.getMessage()), "code", ex.code()));
@@ -542,12 +546,12 @@ final class MessagingMethods {
         final Map<?, ?> said;
         try {
             said =
-                    org.fuin.porelo.app.Conversations.join(
+                    org.fuin.porelo.app.messaging.Conversations.join(
                             context,
                             project,
                             text(parameters, "person"),
                             flag(parameters, "reset"));
-        } catch (org.fuin.porelo.app.Conversations.Refused ex) {
+        } catch (org.fuin.porelo.app.messaging.Conversations.Refused ex) {
             if (ex.exists() != null) {
                 throw new VarlinkException(
                         INTERFACE + ".MemberExists",
@@ -578,12 +582,12 @@ final class MessagingMethods {
             PoreloContext context, Map<String, Object> parameters) {
         final org.fuin.porelo.core.project.Project project =
                 talking(context, text(parameters, "project"));
-        final org.fuin.porelo.app.Conversations.Removal removed;
+        final org.fuin.porelo.app.messaging.Conversations.Removal removed;
         try {
             removed =
-                    org.fuin.porelo.app.Conversations.remove(
+                    org.fuin.porelo.app.messaging.Conversations.remove(
                             context, project, text(parameters, "person"));
-        } catch (org.fuin.porelo.app.Conversations.Refused ex) {
+        } catch (org.fuin.porelo.app.messaging.Conversations.Refused ex) {
             if (ex.missing() != null) {
                 throw new VarlinkException(
                         INTERFACE + ".NoSuchMember", Map.of("person", ex.missing()));
@@ -608,9 +612,9 @@ final class MessagingMethods {
         final Map<?, ?> said;
         try {
             said =
-                    org.fuin.porelo.app.MachineTransports.admit(
+                    org.fuin.porelo.app.messaging.MachineTransports.admit(
                             context, project, text(parameters, "machine"));
-        } catch (org.fuin.porelo.app.Conversations.Refused ex) {
+        } catch (org.fuin.porelo.app.messaging.Conversations.Refused ex) {
             throw refused(ex);
         }
         return Map.of(
@@ -634,9 +638,9 @@ final class MessagingMethods {
         final Map<?, ?> said;
         try {
             said =
-                    org.fuin.porelo.app.MachineTransports.dismiss(
+                    org.fuin.porelo.app.messaging.MachineTransports.dismiss(
                             context, project, text(parameters, "machine"));
-        } catch (org.fuin.porelo.app.Conversations.Refused ex) {
+        } catch (org.fuin.porelo.app.messaging.Conversations.Refused ex) {
             throw refused(ex);
         }
         return Map.of("removed", list(said.get("removed")));
@@ -649,12 +653,12 @@ final class MessagingMethods {
      */
     private static org.fuin.porelo.core.project.Project talking(
             PoreloContext context, String name) {
-        if (org.fuin.porelo.app.DefaultProject.is(name)) {
+        if (org.fuin.porelo.app.model.DefaultProject.is(name)) {
             throw new VarlinkException(
                     INTERFACE + ".ConversationRefused",
                     Map.of(
                             "message",
-                            org.fuin.porelo.app.DefaultProject.NO_CONVERSATION,
+                            org.fuin.porelo.app.model.DefaultProject.NO_CONVERSATION,
                             "code",
                             78));
         }
@@ -679,7 +683,8 @@ final class MessagingMethods {
         return event;
     }
 
-    private static VarlinkException refused(org.fuin.porelo.app.Conversations.Refused ex) {
+    private static VarlinkException refused(
+            org.fuin.porelo.app.messaging.Conversations.Refused ex) {
         return new VarlinkException(
                 INTERFACE + ".ConversationRefused",
                 Map.of("message", String.valueOf(ex.getMessage()), "code", ex.code()));

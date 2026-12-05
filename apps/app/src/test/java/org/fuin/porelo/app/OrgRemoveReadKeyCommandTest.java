@@ -12,6 +12,10 @@ import java.nio.file.Path;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.base.StandardInput;
+import org.fuin.porelo.app.organization.OrgReadKeySeams;
 import org.fuin.porelo.build.api.AdminProtocol;
 import org.fuin.porelo.build.api.RawForgeAdapter;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -81,7 +85,8 @@ class OrgRemoveReadKeyCommandTest {
         final CommandLine command =
                 line.getSubcommands().get("org").getSubcommands().get("remove-read-key");
         assertThat(command).as("org registers remove-read-key").isNotNull();
-        ((OrgRemoveReadKeyCommand) command.getCommand()).forge =
+        OrgReadKeySeams.answering(
+                command.getCommand(),
                 (machine, address, token) -> {
                     if (raw == null) {
                         return keys.askedWith(token);
@@ -98,7 +103,7 @@ class OrgRemoveReadKeyCommandTest {
                     } catch (IOException ex) {
                         throw new AssertionError(ex);
                     }
-                };
+                });
         line.setOut(new PrintWriter(out));
         line.setErr(new PrintWriter(err));
         return line.execute(

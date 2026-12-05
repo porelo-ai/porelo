@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.fuin.porelo.app.base.Teardown;
 import org.junit.jupiter.api.Test;
 
 /** Tests for {@link Teardown}. */

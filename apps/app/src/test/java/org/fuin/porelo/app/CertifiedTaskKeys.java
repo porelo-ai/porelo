@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.messaging.MessageSigners;
 import org.fuin.porelo.vault.SigningKey;
 import org.fuin.porelo.vault.SshCertificate;
 
@@ -12,7 +13,7 @@ import org.fuin.porelo.vault.SshCertificate;
  * Task keys certified for a test by a certifier of its own, with {@code ssh-keygen -s} as a
  * person's Porelo certifies them, and what a receiver looks their certificates up in.
  */
-final class CertifiedTaskKeys {
+public final class CertifiedTaskKeys {
 
     private final Path dir;
 
@@ -25,7 +26,7 @@ final class CertifiedTaskKeys {
      *
      * @param dir Where a directory of its own is made for its key and the certificates.
      */
-    CertifiedTaskKeys(final Path dir) {
+    public CertifiedTaskKeys(final Path dir) {
         try {
             this.dir = Files.createTempDirectory(Files.createDirectories(dir), "certifier-");
             run("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "certifier", "-f", ca());
@@ -52,7 +53,7 @@ final class CertifiedTaskKeys {
      * @param task The task.
      * @return Its key, whose certificate is kept here.
      */
-    SigningKey task(final String project, final String task) {
+    public SigningKey task(final String project, final String task) {
         return task(project, task, "-1d:+1d");
     }
 
@@ -88,7 +89,7 @@ final class CertifiedTaskKeys {
      * @param key The task's key.
      * @return Its certificate.
      */
-    SshCertificate certificate(final SigningKey key) {
+    public SshCertificate certificate(final SigningKey key) {
         final SshCertificate certificate = kept.get(key.authorizedKeysLine());
         if (certificate == null) {
             throw new IllegalStateException("no certificate for " + key.comment());

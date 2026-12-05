@@ -10,7 +10,7 @@ import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 
 /** OpenSSH interprets each caller's options against settings that would widen trust. */
-final class SshPolicyFixture {
+public final class SshPolicyFixture {
     private SshPolicyFixture() {}
 
     static Path config(Path dir) throws Exception {
@@ -51,7 +51,8 @@ final class SshPolicyFixture {
         return effective.standardOutput();
     }
 
-    static String effectiveShell(Path dir, String command) throws Exception {
+    /** Public for the tests that use it, which live in another package. */
+    public static String effectiveShell(Path dir, String command) throws Exception {
         final Path config = config(dir);
         final var effective =
                 new ProcessCommandRunner()
@@ -68,7 +69,8 @@ final class SshPolicyFixture {
         return effective.standardOutput();
     }
 
-    static void assertIsolated(String effective) {
+    /** Public for the tests that use it, which live in another package. */
+    public static void assertIsolated(String effective) {
         assertThat(effective)
                 .contains(
                         "batchmode yes",

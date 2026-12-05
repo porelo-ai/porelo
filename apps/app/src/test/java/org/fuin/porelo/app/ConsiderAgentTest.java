@@ -9,6 +9,9 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import org.fuin.porelo.agent.api.AgentDirectory;
 import org.fuin.porelo.agent.api.InstalledAgents;
+import org.fuin.porelo.app.agents.AgentChoice;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloPaths;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 

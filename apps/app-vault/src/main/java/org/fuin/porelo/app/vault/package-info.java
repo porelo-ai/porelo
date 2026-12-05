@@ -1,0 +1,5 @@
+/** Orchestration and CLI (APP) */
+@NullMarked
+package org.fuin.porelo.app.vault;
+
+import org.jspecify.annotations.NullMarked;

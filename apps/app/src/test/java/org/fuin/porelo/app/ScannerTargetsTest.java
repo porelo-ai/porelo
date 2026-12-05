@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.UUID;
+import org.fuin.porelo.app.gate.ScannerTargets;
 import org.fuin.porelo.gate.review.Scanner;
 import org.fuin.porelo.gate.review.ScannerTarget;
 import org.junit.jupiter.api.Test;

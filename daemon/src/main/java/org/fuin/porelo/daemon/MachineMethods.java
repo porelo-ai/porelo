@@ -5,10 +5,10 @@ import static org.fuin.porelo.daemon.VarlinkParameters.flag;
 
 import java.io.IOException;
 import java.util.Map;
-import org.fuin.porelo.app.PoreloContext;
-import org.fuin.porelo.app.TaskControl;
-import org.fuin.porelo.app.TaskInventory;
 import org.fuin.porelo.app.Tightening;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.model.TaskInventory;
+import org.fuin.porelo.app.task.TaskControl;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 
@@ -42,7 +42,7 @@ final class MachineMethods {
                     // The same probes the CLI prints, through the same object, so a machine cannot
                     // be called ready here and unready there.
                     final var result = new org.fuin.porelo.app.MachineReadiness(context).assess();
-                    final java.util.List<org.fuin.porelo.app.Probe> found = result.probes();
+                    final java.util.List<org.fuin.porelo.app.base.Probe> found = result.probes();
                     replies.last(
                             Map.of(
                                     "probes",
@@ -75,7 +75,7 @@ final class MachineMethods {
                     replies.last(
                             Map.of(
                                     "id",
-                                    org.fuin.porelo.app.NodeIdentity.of(
+                                    org.fuin.porelo.app.base.NodeIdentity.of(
                                             context.paths().nodeIdFile(), context.limits())));
                 });
 
@@ -108,7 +108,7 @@ final class MachineMethods {
         server.method(
                 "AccountSettings",
                 (parameters, replies) -> {
-                    final org.fuin.porelo.app.AccountConfig account = context.account();
+                    final org.fuin.porelo.app.base.AccountConfig account = context.account();
                     replies.last(
                             Map.of(
                                     "certificateDays", account.certificateDays(),

@@ -10,6 +10,7 @@ import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchRule;
 import java.util.List;
+import org.fuin.porelo.app.base.BackgroundPass;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -23,11 +24,15 @@ class BackgroundPassesTest {
 
     /** The passes, each by its outermost class, in whichever area module holds it. */
     private static final List<String> PASSES =
-            List.of("org.fuin.porelo.app.UpstreamWatch", "org.fuin.porelo.app.MessageWatch");
+            List.of(
+                    "org.fuin.porelo.app.project.UpstreamWatch",
+                    "org.fuin.porelo.app.messaging.MessageWatch");
 
-    /** A pass's class or a class nested in it. */
+    /** A pass's class or a class nested in it, from the names above. */
     private static final String A_PASS =
-            "org\\.fuin\\.porelo\\.app\\.(UpstreamWatch|MessageWatch)(\\$.*)?";
+            PASSES.stream()
+                    .map(java.util.regex.Pattern::quote)
+                    .collect(java.util.stream.Collectors.joining("|", "(", ")(\\$.*)?"));
 
     @Test
     void noPassStartsAVirtualThread() {

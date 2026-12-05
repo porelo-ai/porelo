@@ -9,6 +9,9 @@ import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import java.util.List;
 import java.util.Set;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.app.base.PoreloPaths;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -44,7 +47,7 @@ class RealAccountTest {
                 .as("the places that ask for the real account")
                 .contains("org.fuin.porelo.app.PoreloCli.main")
                 .contains("org.fuin.porelo.daemon.PoreloDaemon.main")
-                .contains("org.fuin.porelo.app.HostGatherCommand.<init>");
+                .contains("org.fuin.porelo.app.project.HostGatherCommand.<init>");
     }
 
     @Test

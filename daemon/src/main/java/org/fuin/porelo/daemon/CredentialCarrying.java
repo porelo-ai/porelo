@@ -11,9 +11,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
-import org.fuin.porelo.app.CredentialImport;
-import org.fuin.porelo.app.PoreloContext;
-import org.fuin.porelo.app.VaultNames;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.VaultNames;
+import org.fuin.porelo.app.vault.CredentialImport;
 import org.fuin.porelo.vault.CredentialSeal;
 import org.fuin.porelo.vault.VaultEntry;
 import org.fuin.porelo.vault.VaultException;
@@ -121,9 +121,9 @@ final class CredentialCarrying {
             final PoreloContext context,
             final org.fuin.porelo.agent.api.ProviderDefinition provider) {
         final VaultEntry view =
-                new org.fuin.porelo.app.ProviderCredentials(context)
+                new org.fuin.porelo.app.model.ProviderCredentials(context)
                         .held(provider, null, List.of())
-                        .map(org.fuin.porelo.app.ProviderCredentials.Held::view)
+                        .map(org.fuin.porelo.app.model.ProviderCredentials.Held::view)
                         .orElse(null);
         if (view == null) {
             return null;
@@ -346,12 +346,12 @@ final class CredentialCarrying {
                 final VaultEntry entry,
                 final boolean replace,
                 final VaultFile.Opener opener) {
-            final org.fuin.porelo.app.ProviderCredentials credentials =
-                    new org.fuin.porelo.app.ProviderCredentials(context);
+            final org.fuin.porelo.app.model.ProviderCredentials credentials =
+                    new org.fuin.porelo.app.model.ProviderCredentials(context);
             try {
                 final String kind =
                         entry.type() == null
-                                ? org.fuin.porelo.app.ProviderCredentials.API_KEY
+                                ? org.fuin.porelo.app.model.ProviderCredentials.API_KEY
                                 : entry.type();
                 if (!replace && credentials.kept(provider, kind)) {
                     return received("EXISTS", "the vault already holds an entry of that name");

@@ -8,8 +8,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
-import org.fuin.porelo.app.PoreloContext;
-import org.fuin.porelo.app.PoreloPaths;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.varlink.VarlinkClient;
@@ -88,7 +88,7 @@ class McpMethodsTest {
         assertThat(offered).isEqualTo(new TreeSet<>(OFFERED));
         assertThat(OFFERED)
                 .as("every writing method a task's rights bound")
-                .containsAll(org.fuin.porelo.app.EndpointRights.writing());
+                .containsAll(org.fuin.porelo.app.model.EndpointRights.writing());
     }
 
     @Test

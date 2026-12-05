@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.StringReader;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.ForgeAdapters;
+import org.fuin.porelo.app.base.ForgeAdapters;
 import org.fuin.porelo.build.api.ForgeContracts;
 import org.fuin.porelo.core.project.ProjectReader;
 import org.fuin.porelo.wire.adapter.AdapterDescription;

@@ -1,7 +1,7 @@
 {
   "reflection": [
     {
-      "type": "org.fuin.porelo.app.BuildCommand",
+      "type": "org.fuin.porelo.app.task.BuildCommand",
       "fields": [
         {
           "name": "spec"
@@ -15,7 +15,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.BuildStatusCommand",
+      "type": "org.fuin.porelo.app.task.BuildStatusCommand",
       "fields": [
         {
           "name": "json"
@@ -44,7 +44,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.BuildStatusCommand$Revision",
+      "type": "org.fuin.porelo.app.task.BuildStatusCommand$Revision",
       "fields": [
         {
           "name": "branch"
@@ -61,7 +61,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.PanicCommand",
+      "type": "org.fuin.porelo.app.task.PanicCommand",
       "fields": [
         {
           "name": "dryRun"
@@ -78,7 +78,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TaskAttachCommand",
+      "type": "org.fuin.porelo.app.task.TaskAttachCommand",
       "fields": [
         {
           "name": "container"
@@ -95,7 +95,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TaskCertificateCommand",
+      "type": "org.fuin.porelo.app.task.TaskCertificateCommand",
       "fields": [
         {
           "name": "fingerprint"
@@ -115,7 +115,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TaskCertifyCommand",
+      "type": "org.fuin.porelo.app.task.TaskCertifyCommand",
       "fields": [
         {
           "name": "certifyStdin"
@@ -141,7 +141,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TaskCheckCertificateCommand",
+      "type": "org.fuin.porelo.app.task.TaskCheckCertificateCommand",
       "fields": [
         {
           "name": "json"
@@ -173,7 +173,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TaskClearanceCommand",
+      "type": "org.fuin.porelo.app.task.TaskClearanceCommand",
       "fields": [
         {
           "name": "dryRun"
@@ -196,7 +196,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TaskCommand",
+      "type": "org.fuin.porelo.app.task.TaskCommand",
       "fields": [
         {
           "name": "spec"
@@ -210,7 +210,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TaskFilesCommand",
+      "type": "org.fuin.porelo.app.task.TaskFilesCommand",
       "fields": [
         {
           "name": "container"
@@ -227,7 +227,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TaskGiveCommand",
+      "type": "org.fuin.porelo.app.task.TaskGiveCommand",
       "fields": [
         {
           "name": "container"
@@ -250,7 +250,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TaskLabelCommand",
+      "type": "org.fuin.porelo.app.task.TaskLabelCommand",
       "fields": [
         {
           "name": "caption"
@@ -270,7 +270,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TaskListCommand",
+      "type": "org.fuin.porelo.app.task.TaskListCommand",
       "fields": [
         {
           "name": "project"
@@ -290,7 +290,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TaskLogsCommand",
+      "type": "org.fuin.porelo.app.task.TaskLogsCommand",
       "fields": [
         {
           "name": "container"
@@ -319,7 +319,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TaskPortCommand",
+      "type": "org.fuin.porelo.app.task.TaskPortCommand",
       "fields": [
         {
           "name": "container"
@@ -345,7 +345,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TaskPortRelayCommand",
+      "type": "org.fuin.porelo.app.task.TaskPortRelayCommand",
       "fields": [
         {
           "name": "pidFile"
@@ -368,7 +368,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TaskPrepareCommand",
+      "type": "org.fuin.porelo.app.task.TaskPrepareCommand",
       "fields": [
         {
           "name": "agentName"
@@ -397,7 +397,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TaskRecordsCommand",
+      "type": "org.fuin.porelo.app.task.TaskRecordsCommand",
       "fields": [
         {
           "name": "json"
@@ -420,7 +420,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TaskRefreshCommand",
+      "type": "org.fuin.porelo.app.task.TaskRefreshCommand",
       "fields": [
         {
           "name": "container"
@@ -437,7 +437,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TaskRemoveCommand",
+      "type": "org.fuin.porelo.app.task.TaskRemoveCommand",
       "fields": [
         {
           "name": "container"
@@ -466,7 +466,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TaskReportsCommand",
+      "type": "org.fuin.porelo.app.task.TaskReportsCommand",
       "fields": [
         {
           "name": "after"
@@ -489,7 +489,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TaskResumeCommand",
+      "type": "org.fuin.porelo.app.task.TaskResumeCommand",
       "fields": [
         {
           "name": "container"
@@ -506,7 +506,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TaskRunCommand",
+      "type": "org.fuin.porelo.app.task.TaskRunCommand",
       "fields": [
         {
           "name": "agentName"
@@ -664,7 +664,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TaskShownCommand",
+      "type": "org.fuin.porelo.app.task.TaskShownCommand",
       "fields": [
         {
           "name": "json"
@@ -687,7 +687,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TaskStatusCommand",
+      "type": "org.fuin.porelo.app.task.TaskStatusCommand",
       "fields": [
         {
           "name": "container"
@@ -707,7 +707,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TaskStopCommand",
+      "type": "org.fuin.porelo.app.task.TaskStopCommand",
       "fields": [
         {
           "name": "all"
@@ -727,7 +727,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TaskTakeBackCommand",
+      "type": "org.fuin.porelo.app.task.TaskTakeBackCommand",
       "fields": [
         {
           "name": "container"
@@ -747,7 +747,7 @@
       ]
     },
     {
-      "type": "org.fuin.porelo.app.TaskWatchBuildsCommand",
+      "type": "org.fuin.porelo.app.task.TaskWatchBuildsCommand",
       "fields": [
         {
           "name": "address"

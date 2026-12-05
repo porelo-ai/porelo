@@ -2,17 +2,17 @@ package org.fuin.porelo.daemon;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.fuin.porelo.app.HeldStandIns.PLACE;
-import static org.fuin.porelo.app.HeldStandIns.TASK;
-import static org.fuin.porelo.app.HeldStandIns.incoming;
-import static org.fuin.porelo.app.HeldStandIns.outgoing;
+import static org.fuin.porelo.app.gate.HeldStandIns.PLACE;
+import static org.fuin.porelo.app.gate.HeldStandIns.TASK;
+import static org.fuin.porelo.app.gate.HeldStandIns.incoming;
+import static org.fuin.porelo.app.gate.HeldStandIns.outgoing;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.HeldStandIns;
+import org.fuin.porelo.app.gate.HeldStandIns;
 import org.fuin.porelo.gate.review.Held;
 import org.fuin.porelo.gate.review.HeldState;
 import org.fuin.porelo.gate.review.HoldJournal;
@@ -124,7 +124,8 @@ class GateHeldMethodsTest {
     void heldItemsMarksAnItemNoCertifiedKeySignedAndLeavesTheMarkOutOfEveryOther()
             throws Exception {
         holds.with(
-                org.fuin.porelo.app.HeldStandIns.unsigned(outgoing("h1", "Keep the order.", 10)),
+                org.fuin.porelo.app.gate.HeldStandIns.unsigned(
+                        outgoing("h1", "Keep the order.", 10)),
                 outgoing("h2", "ok", 20),
                 incoming("h3", 30));
 

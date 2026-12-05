@@ -22,6 +22,8 @@ import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.fuin.porelo.app.model.OrganizationAccess;
+import org.fuin.porelo.app.organization.ForgeRepositoryMaker;
 import org.fuin.porelo.forge.PlantedForgeClient;
 import org.junit.jupiter.api.Test;
 
@@ -59,24 +61,26 @@ class ForgeLayeringTest {
      * java.net.http}, so it shrinks as the baseline does.
      */
     /** The classes that carry a forge call today, which nothing new may depend on. */
-    private static final Set<String> CARRIERS = Set.of("org.fuin.porelo.app.OrganizationAccess");
+    private static final Set<String> CARRIERS =
+            Set.of("org.fuin.porelo.app.model.OrganizationAccess");
 
     private static final Set<String> NOT_A_FORGE =
             Stream.of(
                             names("org.fuin.porelo.core.net", "TrustedCertificates"),
-                            names("org.fuin.porelo.app", "ModelLists", "CredentialRenewal"),
-                            names("org.fuin.porelo.app", "TaskLaunch"),
-                            names(
-                                    "org.fuin.porelo.app",
-                                    "AgentLogin",
-                                    "ClientPick",
-                                    "CredentialSignIn",
-                                    "LoginRenewal",
-                                    "RecordRenewal",
-                                    "ServiceRegistration",
-                                    "VaultAuthorizing",
-                                    "VaultRemoveCommand",
-                                    "VaultServeCommand"),
+                            Set.of(
+                                    "org.fuin.porelo.app.agents.ModelLists",
+                                    "org.fuin.porelo.app.model.CredentialRenewal"),
+                            Set.of("org.fuin.porelo.app.task.TaskLaunch"),
+                            Set.of(
+                                    "org.fuin.porelo.app.vault.AgentLogin",
+                                    "org.fuin.porelo.app.vault.ClientPick",
+                                    "org.fuin.porelo.app.vault.CredentialSignIn",
+                                    "org.fuin.porelo.app.vault.LoginRenewal",
+                                    "org.fuin.porelo.app.vault.RecordRenewal",
+                                    "org.fuin.porelo.app.vault.ServiceRegistration",
+                                    "org.fuin.porelo.app.vault.VaultAuthorizing",
+                                    "org.fuin.porelo.app.vault.VaultRemoveCommand",
+                                    "org.fuin.porelo.app.vault.VaultServeCommand"),
                             names(
                                     "org.fuin.porelo.supervisor",
                                     "ClientRegistration",

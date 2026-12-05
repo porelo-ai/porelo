@@ -19,8 +19,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import org.fuin.porelo.app.PoreloContext;
-import org.fuin.porelo.app.TaskInventory;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.model.TaskInventory;
 import org.fuin.porelo.runtime.ContainerName;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
@@ -63,12 +63,12 @@ final class TaskLogMethods {
         if (!ContainerName.isTask(task)) {
             throw new VarlinkException(INTERFACE + ".NoSuchTask", Map.of("task", task));
         }
-        final org.fuin.porelo.app.TaskLogArchiving.Result result;
+        final org.fuin.porelo.app.task.TaskLogArchiving.Result result;
         try {
             result =
-                    new org.fuin.porelo.app.TaskLogArchiving(context)
+                    new org.fuin.porelo.app.task.TaskLogArchiving(context)
                             .archive(
-                                    new org.fuin.porelo.app.TaskLogArchiving.Request(
+                                    new org.fuin.porelo.app.task.TaskLogArchiving.Request(
                                             task, null, flag(parameters, "withAgentOutput")));
         } catch (java.io.IOException ex) {
             throw new VarlinkException(
@@ -404,7 +404,7 @@ final class TaskLogMethods {
                                         "task",
                                         task,
                                         "log",
-                                        org.fuin.porelo.app.ScreenFile.RECORDING));
+                                        org.fuin.porelo.app.base.ScreenFile.RECORDING));
         try (ScreenRecording recording = ScreenRecording.open(state, keptDays, now)) {
             if (recording == null || !recording.of().equals(of)) {
                 throw gone.get();

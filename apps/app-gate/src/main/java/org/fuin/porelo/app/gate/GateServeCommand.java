@@ -1,0 +1,621 @@
+package org.fuin.porelo.app.gate;
+
+import java.io.PrintWriter;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.file.Path;
+import java.util.concurrent.Callable;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.app.base.TaskHistory;
+import org.fuin.porelo.app.base.TaskIdentity;
+import org.fuin.porelo.app.model.GateSupport;
+import org.fuin.porelo.app.model.HandIns;
+import org.fuin.porelo.app.model.TaskBuilds;
+import org.fuin.porelo.app.model.TaskSecrets;
+import org.fuin.porelo.core.project.Project;
+import org.fuin.porelo.gate.GateException;
+import org.fuin.porelo.gate.GitGate;
+import org.fuin.porelo.gate.GitHttpServer;
+import org.fuin.porelo.gate.GitSubprocess;
+import org.fuin.porelo.gate.IssueTrailers;
+import org.fuin.porelo.gate.SignedArrivals;
+import org.fuin.porelo.gate.TaskToken;
+import org.jspecify.annotations.Nullable;
+import picocli.CommandLine.Command;
+import picocli.CommandLine.Model.CommandSpec;
+import picocli.CommandLine.Option;
+import picocli.CommandLine.Spec;
+
+/**
+ * Serves the project's mirror over git smart-HTTP for one task.
+ *
+ * <p>The agent is given the printed URL and token, and nothing else. It can push, and it cannot
+ * reach the upstream: the token authenticates only to this endpoint, only for this task, and the
+ * mirror forwards nothing without an explicit approval.
+ */
+@Command(
+        name = "serve",
+        mixinStandardHelpOptions = true,
+        description = "Serves the project mirror for an agent to push to.")
+public class GateServeCommand implements Callable<Integer>, PoreloFactory.ContextAware {
+
+    @Option(
+            names = {"-p", "--project"},
+            paramLabel = "<name>",
+            required = true,
+            description = "Project name, as 'porelo project list' prints it.")
+    private String projectName;
+
+    @Option(
+            names = {"-r", "--repository"},
+            paramLabel = "<name>",
+            description = "Which of the project's repositories. Default: the project's own.")
+    private @Nullable String repository;
+
+    @Option(
+            names = "--upstream",
+            paramLabel = "<url>",
+            description = "Upstream repository, used only when approving.")
+    private @Nullable String upstream;
+
+    @Option(
+            names = "--address",
+            paramLabel = "<ip>",
+            description = "Address to bind. Default: ${DEFAULT-VALUE}")
+    private String address = "127.0.0.1";
+
+    @Option(
+            names = "--port",
+            paramLabel = "<n>",
+            description = "Port to bind, or 0 to pick one. Default: ${DEFAULT-VALUE}")
+    private int port;
+
+    @Option(
+            names = "--pid-file",
+            paramLabel = "<file>",
+            description = "Writes this process's id here, so the poststop hook can reap it.")
+    private @Nullable Path pidFile;
+
+    @Option(
+            names = "--ref",
+            paramLabel = "<ref>",
+            description =
+                    "The one ref a push may update, the task's own. Default: any ref under refs/porelo/incoming/.")
+    private @Nullable String ref;
+
+    @Option(
+            names = "--pinned",
+            paramLabel = "<ref>",
+            description =
+                    "A reviewer's gate: shows only this ref, read only, and refuses every push. Not with --ref or --pass-on.")
+    private @Nullable String pinned;
+
+    @Option(
+            names = "--pinned-repository",
+            paramLabel = "<dir>",
+            description =
+                    "The reviewer's own repository, holding only what its pin reaches, which a"
+                            + " reviewer's gate serves in place of the mirror. Needed with --pinned.")
+    private @Nullable Path pinnedRepository;
+
+    @Option(
+            names = "--pass-on",
+            description =
+                    "Passes a push to the task's own ref on to the upstream at once, as its branch, and fetches"
+                            + " from the upstream before the agent fetches: an online task's gate. Needs --ref.")
+    private boolean passOn;
+
+    @Option(
+            names = "--branch",
+            paramLabel = "NAME",
+            description =
+                    "The task's branch at the forge, as its start settled it against the project file of"
+                            + " its day; porelo/<task> when not given. Only with --pass-on, and only a name git takes.")
+    private @Nullable String branchName;
+
+    @Option(
+            names = "--pass-on-within",
+            paramLabel = "SECONDS",
+            description =
+                    "How long a push passed on may wait for the forge, as the task's start settled"
+                            + " it from limits.pass_on; the project file's when not given. Only with --pass-on.")
+    private @Nullable Integer passOnWithin;
+
+    @Option(
+            names = "--reads",
+            paramLabel = "TASK",
+            split = ",",
+            description =
+                    "Shows this task, read only, where the named tasks' work landed after their gate"
+                            + " forwarded it, and nothing else of theirs. Only with --ref.")
+    private java.util.List<String> reads = new java.util.ArrayList<>();
+
+    @Option(
+            names = "--host-push",
+            paramLabel = "<project>/<repo>",
+            description =
+                    "On a host: the task's branch, porelo/<task>, is pushed to this repository of the"
+                            + " host's forge on its loopback, with the task's own token. Only with --pass-on, not with --branch.")
+    private @Nullable String hostPush;
+
+    @Option(
+            names = "--issue",
+            paramLabel = "ISSUE",
+            description =
+                    "The issue the task was started for. Every commit a push brings to --ref then carries"
+                            + " the trailer 'Porelo-Issue: <issue>', or the push is refused. Only with --ref.")
+    private @Nullable String issue;
+
+    @Option(
+            names = "--principal",
+            paramLabel = "task:<project>:<task>",
+            description =
+                    "The task's certificate principal. With --signers, every commit a push brings to --ref"
+                            + " is judged at its arrival by its signature through the task's certificate.")
+    private @Nullable String principal;
+
+    @Option(
+            names = "--signers",
+            paramLabel = "FILE",
+            description =
+                    "The certifiers' cert-authority lines, in ssh-keygen's allowed signers format. Only"
+                            + " with --principal and --ref.")
+    private @Nullable Path signers;
+
+    @Option(
+            names = "--no-builds",
+            description =
+                    "The project follows no builds: a push passed on is told at once that no build"
+                            + " of it is reported. A push the gate holds for a person is told so"
+                            + " always.")
+    private boolean noBuilds;
+
+    @Option(
+            names = "--builds-unwatched",
+            description =
+                    "The project follows builds, but the task's build watch did not start: a push"
+                            + " passed on is told at once that no build of it is reported.")
+    private boolean buildsUnwatched;
+
+    @Option(
+            names = "--no-push",
+            description =
+                    "The task's start recorded no right to push: every push and every signature"
+                            + " is refused before git runs.")
+    private boolean noPush;
+
+    @Option(
+            names = "--seconds",
+            paramLabel = "<n>",
+            description = "Stop after this long. Zero means run until killed.")
+    private int seconds;
+
+    @Spec private CommandSpec spec;
+
+    /** What the gate's log says of a push by a task without the right, as every missing right. */
+    static final String NO_PUSH_SAID = "RightMissing: push (push to the gate)";
+
+    /**
+     * The pass-on of a task's gate on a host: a push to the host's forge on its loopback, with the
+     * task's token from the vault, read at each push. Nothing is fetched from the forge here: the
+     * push alone reaches it.
+     */
+    private GitHttpServer.Upstream hostPushing(
+            final GitGate gate, final Project project, final String ref, final String repository) {
+        final String task = ref.substring(GitGate.INCOMING.length());
+        final HostPush push =
+                new HostPush(
+                                context,
+                                gate.mirror(),
+                                task,
+                                repository,
+                                forgeToken(context, project.name(), task))
+                        .within(passingOnWithin(project));
+        return new GitHttpServer.Upstream() {
+            @Override
+            public void refresh() {}
+
+            @Override
+            public @Nullable String passOn(String taken, String commit) {
+                return push.passOn(commit);
+            }
+        };
+    }
+
+    /** The pass-on of a task's gate to its upstream, which the service holds. */
+    private GitHttpServer.Upstream passingOn(
+            final GitGate gate, final @Nullable String ref, final String branch) {
+        final GatePassing passing = GatePassing.of(gate, ref, branch);
+        return new GitHttpServer.Upstream() {
+            @Override
+            public void refresh() {
+                final String behind = passing.refresh();
+                if (!behind.isEmpty()) {
+                    System.err.println(behind);
+                }
+            }
+
+            @Override
+            public @Nullable String passOn(String taken, String commit) {
+                return passing.passOn(commit);
+            }
+        };
+    }
+
+    /** How long a push passed on waits for the forge: as the start settled it, else the file's. */
+    private java.time.Duration passingOnWithin(final Project project) {
+        return passOnWithin != null
+                ? java.time.Duration.ofSeconds(passOnWithin)
+                : project.limits().passOn();
+    }
+
+    /**
+     * Keeps when the task's push was taken, in place of its last push's end, then tells the
+     * listener.
+     *
+     * @param context The machine.
+     * @param project The project's name.
+     * @param task The task's name, as its push is named at the gate.
+     * @param then What is told of the push next, whether or not the end could be forgotten.
+     * @return The listener for the server.
+     */
+    static GitHttpServer.Taken waits(
+            final PoreloContext context,
+            final String project,
+            final String task,
+            final GitHttpServer.Taken then) {
+        return commit -> {
+            try {
+                new GateEnds(context).waiting(project, task, commit);
+            } catch (java.io.IOException ex) {
+                // Said in the gate's log by the server; the push is never refused for it.
+                throw new java.io.UncheckedIOException(
+                        "when " + task + "'s push was taken could not be kept: " + ex.getMessage(),
+                        ex);
+            } finally {
+                then.taken(commit);
+            }
+        };
+    }
+
+    static GitHttpServer.Signer signing(PoreloContext context, String project, String task) {
+        final TaskSecrets secrets = new TaskSecrets(context);
+        final TaskIdentity identity = TaskHistory.find(context, project, task);
+        return TaskSigner.of(
+                project,
+                task,
+                () -> identity == null ? java.util.Optional.empty() : secrets.signing(identity));
+    }
+
+    static java.util.function.Supplier<java.util.Optional<String>> forgeToken(
+            PoreloContext context, String project, String task) {
+        final TaskSecrets secrets = new TaskSecrets(context);
+        final TaskIdentity identity = TaskHistory.find(context, project, task);
+        return () -> identity == null ? java.util.Optional.empty() : secrets.forgeToken(identity);
+    }
+
+    /**
+     * Answers a push that is not built while the task runs, with {@code build-<commit>.txt} handed
+     * into its container; the container is looked up at each push, as the signing key is.
+     */
+    static GitHttpServer.Taken unbuilt(
+            final PoreloContext context,
+            final String project,
+            final String task,
+            final String why) {
+        return commit -> {
+            final TaskIdentity identity = TaskHistory.find(context, project, task);
+            if (identity == null) {
+                throw new IllegalStateException(
+                        "no task " + task + " of " + project + " is recorded");
+            }
+            final String container = identity.container();
+            final HandIns handIns = HandIns.of(context);
+            new UnbuiltPush(
+                            (name, file) -> handIns.give(container, name, file, HandIns.PORELO),
+                            context.paths()
+                                    .tasks()
+                                    .containerState(container)
+                                    .resolve("gate-builds"),
+                            java.time.Clock.systemUTC(),
+                            why)
+                    .taken(commit);
+        };
+    }
+
+    /**
+     * Returns the pid file of the task's build watch, where its start has it write it; {@code null}
+     * for a task that is not recorded.
+     */
+    static @Nullable Path watchPid(
+            final PoreloContext context, final String project, final String task) {
+        final TaskIdentity identity = TaskHistory.find(context, project, task);
+        return identity == null
+                ? null
+                : context.paths()
+                        .tasks()
+                        .containerState(identity.container())
+                        .resolve(TaskBuilds.HELPER + ".pid");
+    }
+
+    private void writePidFile(PrintWriter err) {
+        if (pidFile == null) {
+            return;
+        }
+        try {
+            org.fuin.porelo.wire.HelperPid.record(pidFile);
+        } catch (java.io.IOException ex) {
+            err.println("porelo: cannot write " + pidFile + ": " + ex.getMessage());
+            err.flush();
+        }
+    }
+
+    private PoreloContext context = PoreloContext.real();
+
+    @Override
+    public void setContext(PoreloContext context) {
+        this.context = context;
+    }
+
+    @Override
+    public Integer call() throws Exception {
+
+        final PrintWriter out = spec.commandLine().getOut();
+        final PrintWriter err = spec.commandLine().getErr();
+        if (pinned != null && !GitHttpServer.pinnable(pinned)) {
+            // Its value is not repeated: it may hold anything a terminal would act on.
+            err.println("porelo: --pinned takes a plain ref name under refs/");
+            err.flush();
+            return 2;
+        }
+
+        try {
+
+            final Project project = GateSupport.byName(context, projectName);
+            final String effectiveUpstream =
+                    upstream != null ? upstream : System.getenv("PORELO_GATE_UPSTREAM");
+            final GitGate gate =
+                    GateSupport.gate(
+                            context,
+                            project,
+                            GateSupport.repository(project, repository),
+                            effectiveUpstream,
+                            null);
+            gate.initialize();
+
+            // From the environment when a task started this gate, so the container and the gate
+            // agree on it. Never from an argument: a command line is visible in the host's process
+            // list, and this token authenticates pushes.
+            final String supplied = System.getenv("PORELO_GATE_TOKEN");
+            final TaskToken token =
+                    supplied == null || supplied.isBlank()
+                            ? TaskToken.mint()
+                            : new TaskToken(supplied);
+            if (passOn && (ref == null || !ref.startsWith(GitGate.INCOMING))) {
+                err.println(
+                        "porelo: --pass-on needs --ref "
+                                + GitGate.INCOMING
+                                + "<task>, the one ref passed on");
+                err.flush();
+                return 2;
+            }
+            if (issue != null) {
+                final String issueRefused = IssueTrailers.refusal(issue);
+                if (issueRefused != null || ref == null || !ref.startsWith(GitGate.INCOMING)) {
+                    // A gate that judged nothing would let work leave without its issue, silently.
+                    err.println(
+                            "porelo: --issue "
+                                    + (issueRefused != null
+                                            ? issueRefused
+                                            : "needs --ref " + GitGate.INCOMING + "<task>"));
+                    err.flush();
+                    return 2;
+                }
+            }
+            if ((principal == null) != (signers == null)
+                    || (principal != null && (ref == null || !ref.startsWith(GitGate.INCOMING)))) {
+                // Half of it would serve a task's gate that judges nothing, silently.
+                err.println(
+                        "porelo: --principal and --signers go together, with --ref "
+                                + GitGate.INCOMING
+                                + "<task>");
+                err.flush();
+                return 2;
+            }
+            if (hostPush != null
+                    && (!passOn
+                            || branchName != null
+                            || !hostPush.matches(
+                                    "[A-Za-z0-9_][A-Za-z0-9._-]*/[A-Za-z0-9_][A-Za-z0-9._-]*"))) {
+                err.println(
+                        "porelo: --host-push takes <project>/<repo>, with --pass-on and without --branch");
+                err.flush();
+                return 2;
+            }
+            if (passOnWithin != null
+                    && (!passOn
+                            || passOnWithin
+                                    < org.fuin.porelo.core.project.Limits.SHORTEST_PASS_ON
+                                            .toSeconds()
+                            || passOnWithin
+                                    > org.fuin.porelo.core.project.Limits.LONGEST_PASS_ON
+                                            .toSeconds())) {
+                err.println("porelo: --pass-on-within takes 10 to 3600 seconds, with --pass-on");
+                err.flush();
+                return 2;
+            }
+            gate.passingOnWithin(passingOnWithin(project));
+            if (branchName != null && !passOn) {
+                err.println("porelo: --branch names where work is passed on; it needs --pass-on");
+                err.flush();
+                return 2;
+            }
+            // Not judged by the project file's pattern again: the start settled the branch against
+            // the file of its day and recorded it, and a resume after the file changed keeps it.
+            // Only that git can name it, since this is what pushes with force to the forge.
+            if (branchName != null
+                    && !org.fuin.porelo.core.project.BranchScheme.refFormat(branchName)) {
+                err.println("porelo: '" + branchName + "' is not a name git takes for a branch");
+                err.flush();
+                return 2;
+            }
+            final String branch =
+                    passOn
+                            ? branchName != null
+                                    ? branchName
+                                    : "porelo/"
+                                            + java.util.Objects.requireNonNull(ref)
+                                                    .substring(GitGate.INCOMING.length())
+                            : null;
+            final GitHttpServer.Upstream through =
+                    branch == null
+                            ? null
+                            : hostPush != null
+                                    ? hostPushing(
+                                            gate,
+                                            project,
+                                            java.util.Objects.requireNonNull(ref),
+                                            hostPush)
+                                    : passingOn(gate, ref, branch);
+            if (pinned != null && (ref != null || passOn)) {
+                err.println("porelo: a reviewer's gate (--pinned) takes no --ref or --pass-on");
+                err.flush();
+                return 2;
+            }
+            if ((pinned == null) != (pinnedRepository == null)) {
+                err.println("porelo: --pinned and --pinned-repository are given together");
+                err.flush();
+                return 2;
+            }
+            try (GitHttpServer server =
+                    pinned != null
+                            ? GitHttpServer.reviewing(
+                                    new InetSocketAddress(InetAddress.getByName(address), port),
+                                    java.util.Objects.requireNonNull(pinnedRepository),
+                                    token,
+                                    new GitSubprocess(context.limits()),
+                                    pinned)
+                            : new GitHttpServer(
+                                    new InetSocketAddress(InetAddress.getByName(address), port),
+                                    gate.mirror(),
+                                    token,
+                                    new GitSubprocess(context.limits()),
+                                    ref,
+                                    through,
+                                    GitHttpServer.PACE)) {
+                server.limitedBy(context.limits());
+
+                if (ref != null && ref.startsWith(GitGate.INCOMING)) {
+                    // A task's commit is signed here, never in its container. Read at each
+                    // signature: a vault unlocked after the gate started is read then.
+                    final String task = ref.substring(GitGate.INCOMING.length());
+                    server.signing(signing(context, project.name(), task));
+                }
+                final String unbuilt =
+                        UnbuiltPush.why(through != null, !noBuilds, !buildsUnwatched);
+                if (ref != null && ref.startsWith(GitGate.INCOMING) && unbuilt != null) {
+                    // No build report comes while the task runs: said at the push, so the agent
+                    // does not wait for one.
+                    final String task = ref.substring(GitGate.INCOMING.length());
+                    server.taking(
+                            waits(
+                                    context,
+                                    project.name(),
+                                    task,
+                                    unbuilt(context, project.name(), task, unbuilt)));
+                } else if (ref != null && ref.startsWith(GitGate.INCOMING)) {
+                    // The watch started, and may end while the task runs, its reader failing:
+                    // asked at each push, so a push after it is not left waiting either.
+                    final String task = ref.substring(GitGate.INCOMING.length());
+                    server.taking(
+                            waits(
+                                    context,
+                                    project.name(),
+                                    task,
+                                    UnbuiltPush.unlessWatched(
+                                            () -> watchPid(context, project.name(), task),
+                                            unbuilt(
+                                                    context,
+                                                    project.name(),
+                                                    task,
+                                                    UnbuiltPush.UNWATCHED))));
+                }
+                if (ref != null && !reads.isEmpty()) {
+                    server.reading(reads);
+                }
+                final GitHttpServer.@Nullable Arrivals byIssue =
+                        issue == null || ref == null
+                                ? null
+                                : new IssueTrailers(
+                                                gate.mirror(),
+                                                issue,
+                                                GitSubprocess.withoutConfig(context.limits()))
+                                        ::judge;
+                if (principal != null && signers != null && ref != null) {
+                    server.judging(
+                            ArrivalRecords.recording(
+                                    ArrivalRecords.inOrder(
+                                            byIssue,
+                                            new SignedArrivals(
+                                                                    gate.mirror(),
+                                                                    principal,
+                                                                    signers,
+                                                                    new GitSubprocess(
+                                                                            context.limits()),
+                                                                    java.time.Clock.systemUTC())
+                                                            .limitedBy(context.limits())
+                                                    ::judge),
+                                    projectName,
+                                    ref.substring(ref.lastIndexOf('/') + 1),
+                                    ArrivalRecords.inEventLog(context),
+                                    java.time.Clock.systemUTC()));
+                } else if (ref != null && ref.startsWith(GitGate.INCOMING)) {
+                    // No certificate, so nothing can judge: each push is accepted as before, and
+                    // its line says it went unsigned rather than reading as judged.
+                    server.judging(
+                            ArrivalRecords.unjudged(
+                                    byIssue,
+                                    projectName,
+                                    ref.substring(ref.lastIndexOf('/') + 1),
+                                    ArrivalRecords.inEventLog(context),
+                                    java.time.Clock.systemUTC()));
+                }
+                if (noPush) {
+                    server.refusingPushes(NO_PUSH_SAID);
+                }
+                server.start();
+                writePidFile(err);
+                out.println("mirror    " + gate.mirror());
+                out.println(
+                        "mode      "
+                                + gate.mode().name().toLowerCase()
+                                + (branch == null ? "" : ", passing " + ref + " on as " + branch));
+                out.println(
+                        "url       http://"
+                                + address
+                                + ":"
+                                + server.port()
+                                + "/"
+                                + project.name()
+                                + ".git");
+                // Not a character of it: this line goes to gate.log, which the daemon streams to
+                // whatever is tailing it.
+                out.println("token     not shown");
+                out.flush();
+
+                if (seconds > 0) {
+                    Thread.sleep(java.time.Duration.ofSeconds(seconds));
+                } else {
+                    Thread.currentThread().join();
+                }
+            }
+            return 0;
+
+        } catch (GateException ex) {
+            err.println("porelo: " + ex.getMessage());
+            err.flush();
+            return 70;
+        }
+    }
+}

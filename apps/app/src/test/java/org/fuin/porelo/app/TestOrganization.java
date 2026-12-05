@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.vault.IdentityOrganization;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.organization.OrganizationWrites;
 import org.fuin.porelo.organization.access.CommitSigning;
@@ -22,27 +23,74 @@ import org.fuin.porelo.organization.gittree.GitTreeWrites;
  * of a {@link RegistryCheckout} names in its settings: the real store and its real writes, on a
  * repository and a forge of the test's own.
  */
-final class TestOrganization {
+public final class TestOrganization {
 
     /** The address the settings name, which no test ever reaches. */
-    static final String ADDRESS = "https://forge.example.org/acme/organization.git";
+    public static final String ADDRESS = "https://forge.example.org/acme/organization.git";
 
-    final RegistryCheckout machine;
+    public final RegistryCheckout machine;
 
-    final Path repo;
+    public final Path repo;
 
-    org.fuin.porelo.organization.IdentitySource identities;
-    URI forgeAddress = URI.create("https://forge.example.org");
+    private org.fuin.porelo.organization.IdentitySource identities;
+    private URI forgeAddress = URI.create("https://forge.example.org");
     private String writeAddress;
     private FetchAccess writeAccess = FetchAccess.NONE;
 
     /** Whether a change finds it out of reach, the read before it having found it. */
-    boolean unreachableForChanges;
+    private boolean unreachableForChanges;
 
     /** What the next change ends with once the store took it: its answer lost, or the run dead. */
-    @org.jspecify.annotations.Nullable Exception afterPush;
+    private @org.jspecify.annotations.Nullable Exception afterPush;
 
-    TestOrganization(final RegistryCheckout machine) throws IOException {
+    /**
+     * Sets where the people's identities are read from.
+     *
+     * @param identities The source of identities.
+     */
+    public void identities(final org.fuin.porelo.organization.IdentitySource identities) {
+        this.identities = identities;
+    }
+
+    /**
+     * Returns the forge's address the organization names.
+     *
+     * @return The address.
+     */
+    public URI forgeAddress() {
+        return forgeAddress;
+    }
+
+    /**
+     * Sets the forge's address the organization names.
+     *
+     * @param forgeAddress The address.
+     */
+    public void forgeAddress(final URI forgeAddress) {
+        this.forgeAddress = forgeAddress;
+    }
+
+    /**
+     * Sets whether a change finds the organization out of reach, the read before it having found
+     * it.
+     *
+     * @param unreachable Whether it does.
+     */
+    public void unreachableForChanges(final boolean unreachable) {
+        this.unreachableForChanges = unreachable;
+    }
+
+    /**
+     * Sets what the next change ends with once the store took it.
+     *
+     * @param failure Its answer lost, or the run dead; nothing for a change that ends well.
+     */
+    void afterPush(final @org.jspecify.annotations.Nullable Exception failure) {
+        this.afterPush = failure;
+    }
+
+    /** Public for the tests that use it, which live in another package. */
+    public TestOrganization(final RegistryCheckout machine) throws IOException {
         this.machine = machine;
         repo = Files.createDirectory(machine.dir.resolve("organization"));
         identities = machine.forge;
@@ -74,7 +122,7 @@ final class TestOrganization {
     }
 
     /** Runs git in the organization's repository, whatever this account's configuration says. */
-    String git(final String... args) {
+    public String git(final String... args) {
         final List<String> all = new ArrayList<>(List.of("git"));
         all.addAll(List.of(args));
         return machine.runner
@@ -96,7 +144,7 @@ final class TestOrganization {
     }
 
     /** Takes the repository away, leaving its address and what this machine last read of it. */
-    void outOfReach() throws IOException {
+    public void outOfReach() throws IOException {
         Files.move(repo, machine.dir.resolve("away"));
     }
 
@@ -106,7 +154,7 @@ final class TestOrganization {
     }
 
     /** Opens this organization, as the machine opens the one its settings name. */
-    IdentityOrganization.Opener opener() {
+    public IdentityOrganization.Opener opener() {
         return (context, repository) -> {
             assertThat(repository).isEqualTo(ADDRESS);
             return new IdentityOrganization.Opened(
@@ -132,7 +180,7 @@ final class TestOrganization {
     }
 
     /** A Git SSH transport stand-in authenticates through the agent with a separate key. */
-    void authenticateWith(final String holder) throws IOException {
+    public void authenticateWith(final String holder) throws IOException {
         final Path publicKey = Path.of(machine.keyFiles.get(holder) + ".pub");
         final Path challenge = machine.dir.resolve("authentication-challenge");
         final Path allowed = machine.dir.resolve("authentication-keys");
@@ -208,12 +256,12 @@ final class TestOrganization {
     }
 
     /** Serves an older state again, as a forge may: whatever came after it is gone from here. */
-    void servesAgain(final String revision) {
+    public void servesAgain(final String revision) {
         git("reset", "-q", "--hard", revision);
     }
 
     /** The writes of someone holding these logins' key files, for what a test sets up. */
-    OrganizationWrites writes() {
+    public OrganizationWrites writes() {
         final Map<String, Path> files = new HashMap<>();
         machine.keys
                 .keySet()
@@ -228,13 +276,14 @@ final class TestOrganization {
     }
 
     /** What a change by this login with this key rests on, the store as it is now. */
-    OrganizationWrites.Change change(final String login, final String holder, final String id) {
+    public OrganizationWrites.Change change(
+            final String login, final String holder, final String id) {
         return new OrganizationWrites.Change(
                 new OrganizationWrites.Acting(login, machine.key(holder)), tip(), id);
     }
 
     /** Files a login's first card, on the forge's word, and answers the card. */
-    String filed(final String login) throws IOException {
+    public String filed(final String login) throws IOException {
         machine.forge.keys.put(login, new ArrayList<>(List.of(machine.key(login))));
         final String card = machine.card(login, login);
         writes().addCard(change(login, login, "first-" + login), card);
@@ -242,7 +291,7 @@ final class TestOrganization {
     }
 
     /** The commit the organization stands at. */
-    String tip() {
+    public String tip() {
         return git("rev-parse", "HEAD");
     }
 
@@ -252,12 +301,12 @@ final class TestOrganization {
     }
 
     /** The card it holds of a login, with its last line end, as it was filed. */
-    String card(final String login) throws IOException {
+    public String card(final String login) throws IOException {
         return Files.readString(repo.resolve("people/" + login + ".card"));
     }
 
     /** Stops the organization's forge listing only what it listed, adding these keys of a login. */
-    void listed(final String login, final String... holders) {
+    public void listed(final String login, final String... holders) {
         final List<String> keys =
                 new ArrayList<>(machine.forge.keys.getOrDefault(login, List.of()));
         for (final String holder : holders) {
@@ -267,12 +316,12 @@ final class TestOrganization {
     }
 
     /** The owners file as it stands. */
-    String owners() throws IOException {
+    public String owners() throws IOException {
         return Files.readString(repo.resolve("owners.yml"));
     }
 
     /** Who signed a commit, among the logins of this machine, as a reader judges it. */
-    String signer(final String commit) throws IOException {
+    public String signer(final String commit) throws IOException {
         final Path signers = machine.dir.resolve("allowed-" + System.nanoTime());
         final StringBuilder lines = new StringBuilder();
         machine.keys

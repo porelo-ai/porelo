@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.stream.LongStream;
+import org.fuin.porelo.app.model.HostPullRequestReader;
 import org.fuin.porelo.wire.Json;
 import org.junit.jupiter.api.Test;
 

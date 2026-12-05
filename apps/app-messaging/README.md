@@ -1,6 +1,6 @@
 # app-messaging
 
-The command line's and the daemon's area for messages and their conversation, in the package `org.fuin.porelo.app` like every area. It is one
+The command line's and the daemon's area for messages and their conversation, in its own package `org.fuin.porelo.app.messaging`. It is one
 layer of the `porelo` executable, which [app](../app/README.md) assembles; it is not a program of its own.
 
 - Daemon methods: `MessagingMethods`; their contract is `45-messaging` in

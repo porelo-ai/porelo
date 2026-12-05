@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import org.fuin.porelo.app.base.ShownPicture;
 import org.junit.jupiter.api.Test;
 
 /**

@@ -1,0 +1,1763 @@
+package org.fuin.porelo.app.organization;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.fuin.porelo.app.PlacedFixture;
+import org.fuin.porelo.app.PoreloCli;
+import org.fuin.porelo.app.TestCredentials;
+import org.fuin.porelo.app.base.LentEntry;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.base.ProjectRegistry;
+import org.fuin.porelo.app.model.DefaultProject;
+import org.fuin.porelo.app.model.OrganizationAccess;
+import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.process.Command;
+import org.fuin.porelo.core.process.ProcessCommandRunner;
+import org.fuin.porelo.organization.IdentitySource;
+import org.fuin.porelo.organization.OrganizationQuestions.Refused;
+import org.fuin.porelo.organization.access.FetchAccess;
+import org.fuin.porelo.organization.gittree.GitTreeStore;
+import org.fuin.porelo.organization.gittree.ProjectFile;
+import org.fuin.porelo.vault.HostCard;
+import org.fuin.porelo.vault.OpenSshPrivateKey;
+import org.fuin.porelo.vault.PersonCard;
+import org.fuin.porelo.vault.SigningKey;
+import org.fuin.porelo.wire.Json;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import picocli.CommandLine;
+
+/**
+ * The organization's reading commands, on a real signed history and throwaway keys. Harm guarded:
+ * the interface reads nothing else about the organization, so a wrong field, a stale state passed
+ * off as current or a project shown to a stranger is what its person then sees and acts on.
+ */
+class OrgReadingCommandsTest {
+
+    private static final String ORGANIZATION_YML =
+            "adapter: git\nsettings:\n  repository: git@github.com:acme/organization.git\n";
+
+    private static final String LOCAL_PROJECT =
+            """
+            project:
+              name: "mine"
+              description: "This machine's"
+              security_class: "online"
+              upstream: "git@github.com:example/mine.git"
+
+            image:
+              from: "ubuntu:24.04"
+            """;
+
+    private static final String MATRIX =
+            """
+
+            mail:
+              transports:
+                matrix:
+                  homeserver: "%s"
+            """;
+
+    @TempDir private Path dir;
+
+    private Path repo = Path.of("");
+
+    private String address = "";
+
+    private final ProcessCommandRunner runner = new ProcessCommandRunner();
+
+    private final Map<String, Path> keyFiles = new HashMap<>();
+
+    private final Map<String, SigningKey> keys = new HashMap<>();
+
+    private final Forge forge = new Forge();
+
+    private final StringWriter out = new StringWriter();
+
+    private final StringWriter err = new StringWriter();
+
+    /** Answers what a test sets, and "could not be asked" otherwise. */
+    private static final class Forge implements IdentitySource {
+        final Map<String, List<String>> keys = new HashMap<>();
+
+        @Override
+        public Optional<Keys> keys(final String login) {
+            return Optional.ofNullable(keys.get(login)).map(listed -> new Keys(listed, true));
+        }
+
+        @Override
+        public Optional<Boolean> owns(final String organisation, final String login) {
+            return Optional.of("mia".equals(login));
+        }
+    }
+
+    @BeforeEach
+    void organization() throws Exception {
+        repo = Files.createDirectory(dir.resolve("organization"));
+        address = repo.toString();
+        for (final String login : List.of("mia", "alice", "bob", "carol", "stranger")) {
+            final Path file = dir.resolve(login);
+            runner.runOrFail(
+                    Command.of(
+                            "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", file.toString()));
+            keyFiles.put(login, file);
+            keys.put(
+                    login,
+                    new SigningKey(
+                            Base64.getDecoder()
+                                    .decode(OpenSshPrivateKey.seedBase64(Files.readString(file))),
+                            "test"));
+        }
+        git("init", "-q", "-b", "main");
+        git("config", "user.name", "Organization");
+        git("config", "user.email", "organization@example.org");
+        git("config", "gpg.format", "ssh");
+        forge.keys.put("mia", List.of(key("mia")));
+        write("owners.yml", "owners:\n  - login: mia\n    key: \"" + key("mia") + "\"\n");
+        commit("mia");
+        person("alice");
+        person("bob");
+        person("carol");
+        write("projects/demo/card", "name: demo\nadmin: alice\n");
+        commit("mia");
+        write(
+                "projects/demo/members.yml",
+                "members:\n  - login: alice\n    role: admin\n  - login: bob\n    role: developer\n"
+                        + "  - login: carol\n    role: developer\n    locked: true\n");
+        commit("alice");
+    }
+
+    private String git(final String... args) {
+        final List<String> all = new ArrayList<>(List.of("git"));
+        all.addAll(List.of(args));
+        return runner.runOrFail(
+                        Command.of(all)
+                                .in(repo)
+                                .withEnvironment(
+                                        Map.of(
+                                                "GIT_CONFIG_GLOBAL",
+                                                "/dev/null",
+                                                "GIT_CONFIG_NOSYSTEM",
+                                                "1")))
+                .trimmedOutput();
+    }
+
+    private void write(final String path, final String text) throws IOException {
+        final Path file = repo.resolve(path);
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, text);
+    }
+
+    private String commit(final String signer) {
+        git("add", "-A");
+        git(
+                "-c",
+                "user.signingkey=" + keyFiles.get(signer),
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-S",
+                "-m",
+                "change");
+        return git("rev-parse", "HEAD");
+    }
+
+    private String key(final String login) {
+        return PersonCard.keyLine(keys.get(login));
+    }
+
+    private String card(final String login) {
+        return PersonCard.write(
+                login,
+                login,
+                "",
+                keys.get(login),
+                LocalDate.of(2026, 1, 1),
+                LocalDate.of(2030, 1, 1),
+                null);
+    }
+
+    private void person(final String login) throws IOException {
+        forge.keys.put(login, List.of(key(login)));
+        write("people/" + login + ".card", card(login));
+        commit(login);
+    }
+
+    private void host() throws IOException {
+        write("hosts/build/host.yml", "admins:\n  - login: alice\nprojects: []\n");
+        commit("mia");
+        write("hosts/build/host.yml", "admins:\n  - login: alice\nprojects: [demo]\n");
+        commit("alice");
+        write(
+                "hosts/build/card",
+                HostCard.write(
+                        "build",
+                        "build.example.org",
+                        22,
+                        key("carol"),
+                        3000,
+                        2222,
+                        8448,
+                        keys.get("alice")));
+        commit("alice");
+    }
+
+    private void iAm(final String login) throws IOException {
+        final Path card = dir.resolve("config/porelo/identity/card");
+        Files.createDirectories(card.getParent());
+        Files.writeString(card, card(login));
+    }
+
+    private void organizationYml(final String text) throws IOException {
+        final Path file = dir.resolve("config/porelo/organization.yml");
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, text);
+    }
+
+    private PoreloContext context() {
+        final XdgPaths xdg =
+                XdgPaths.of(
+                        name ->
+                                switch (name) {
+                                    case "XDG_CONFIG_HOME" -> dir.resolve("config").toString();
+                                    case "XDG_DATA_HOME" -> dir.resolve("data").toString();
+                                    case "XDG_STATE_HOME" -> dir.resolve("state").toString();
+                                    default -> null;
+                                },
+                        dir);
+        return new PoreloContext(
+                runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0, environment::get);
+    }
+
+    private Map<String, String> environment = Map.of();
+
+    private ProjectFile.Read projectFile =
+            new ProjectFile.Read(ProjectFile.CANNOT_SAY, null, null, null);
+
+    private void wire(final CommandLine line) {
+        if (line.getCommand() instanceof OrgReading reading) {
+            reading.opener = this::opened;
+        }
+        if (line.getCommand() instanceof ProjectShowCommand show) {
+            show.files = (machine, at, keys) -> projectFile;
+        }
+        if (line.getCommand() instanceof ProjectListCommand list) {
+            list.hostFiles = dir.resolve("host-files");
+        }
+        line.getSubcommands().values().forEach(this::wire);
+    }
+
+    private int run(final String... args) {
+        out.getBuffer().setLength(0);
+        err.getBuffer().setLength(0);
+        final CommandLine line = PoreloCli.commandLine(context());
+        line.setOut(new PrintWriter(out));
+        line.setErr(new PrintWriter(err));
+        wire(line);
+        final List<String> arguments = new ArrayList<>(List.of(args));
+        if ((args[0].equals("org") && (args.length == 1 || args[1].startsWith("--")))
+                || (args.length > 1 && args[0].equals("project") && args[1].equals("show"))) {
+            arguments.add("--refresh");
+        }
+        return line.execute(arguments.toArray(String[]::new));
+    }
+
+    private Map<?, ?> answer() {
+        return (Map<?, ?>) Json.parse(out.toString().strip());
+    }
+
+    private static @Nullable Object field(final Object map, final String name) {
+        return ((Map<?, ?>) map).get(name);
+    }
+
+    @Test
+    void theOrganizationAdminListAndMyRoleAreExplicit() throws Exception {
+        person("mia");
+        organizationYml(ORGANIZATION_YML);
+        iAm("mia");
+        assertThat(run("org", "--json")).isZero();
+        assertThat(answer().containsKey("organization_admins"))
+                .as("an absent list is explicit null")
+                .isTrue();
+        assertThat(answer().get("organization_admins")).isNull();
+        assertThat(field(answer().get("me"), "organization_admin")).isEqualTo(true);
+        iAm("alice");
+        assertThat(run("org", "--json")).isZero();
+        assertThat(field(answer().get("me"), "organization_admin")).isEqualTo(false);
+        iAm("mia");
+
+        write("organization-admins.yml", "admins:\n  - login: alice\n");
+        commit("mia");
+        assertThat(run("org", "--json")).isZero();
+        assertThat(answer().get("organization_admins")).isEqualTo(List.of("alice"));
+        assertThat(field(answer().get("me"), "organization_admin")).isEqualTo(false);
+
+        iAm("alice");
+        assertThat(run("org", "--json")).isZero();
+        assertThat(field(answer().get("me"), "organization_admin")).isEqualTo(true);
+
+        write("organization-admins.yml", "admins: []\n");
+        commit("mia");
+        assertThat(run("org", "--json")).isZero();
+        assertThat(answer().get("organization_admins")).isEqualTo(List.of());
+        assertThat(field(answer().get("me"), "organization_admin")).isEqualTo(false);
+    }
+
+    @Test
+    void theOrganizationIsAnsweredInTheFieldsTheInterfaceReads() throws Exception {
+        organizationYml(ORGANIZATION_YML);
+        host();
+        iAm("alice");
+        final String tip = git("rev-parse", "HEAD");
+
+        final int exit = run("org", "--json");
+
+        assertThat(exit).as("what it said: %s", err).isZero();
+        final Map<?, ?> answer = answer();
+        assertThat(answer.get("revision")).as("the --base of what follows").isEqualTo(tip);
+        assertThat(answer.get("stale")).as("it reached the store").isEqualTo(false);
+        assertThat(String.valueOf(answer.get("address")))
+                .as("no user part")
+                .isEqualTo("github.com:acme/organization.git");
+        assertThat(answer.get("forge")).as("for known_hosts").isEqualTo("github.com");
+        assertThat(answer.get("settings"))
+                .as("handed on unparsed to a host")
+                .isEqualTo(ORGANIZATION_YML);
+        assertThat(field(answer.get("me"), "login")).isEqualTo("alice");
+        assertThat(field(answer.get("me"), "card")).isEqualTo("trusted");
+        assertThat(field(answer.get("me"), "admin_of_hosts")).isEqualTo(List.of("build"));
+        assertThat(field(answer.get("me"), "projects"))
+                .isEqualTo(List.of(Map.of("project", "demo", "role", "admin")));
+        final Object demo = ((List<?>) answer.get("projects")).getFirst();
+        assertThat(field(demo, "first_admin")).isEqualTo("alice");
+        assertThat(field(demo, "opened")).as("no address filed").isEqualTo(false);
+        assertThat(field(demo, "host")).isEqualTo("build");
+        final Object build = ((List<?>) answer.get("hosts")).getFirst();
+        assertThat(field(field(build, "services"), "forge"))
+                .isEqualTo(Map.of("web_port", 3000.0, "git_port", 2222.0));
+        assertThat(field(build, "repositories"))
+                .as("none for a project carried whole")
+                .isEqualTo(Map.of());
+        assertThat(((List<?>) field(build, "admins")))
+                .as("the pin of a first up holds login and key")
+                .singleElement()
+                .satisfies(row -> assertThat(field(row, "key")).isEqualTo(key("alice")));
+    }
+
+    @Test
+    void aServiceTakenOffAHostsCardIsNullNotAPortNobodyListensOn() throws Exception {
+        organizationYml(ORGANIZATION_YML);
+        host();
+        write(
+                "hosts/build/card",
+                HostCard.writeOffered(
+                        "build",
+                        "build.example.org",
+                        22,
+                        key("carol"),
+                        HostCard.NO_SERVICE,
+                        HostCard.NO_SERVICE,
+                        8448,
+                        keys.get("alice")));
+        commit("alice");
+
+        assertThat(run("org", "--json")).as("what it said: %s", err).isZero();
+
+        final Object services = field(((List<?>) answer().get("hosts")).getFirst(), "services");
+        assertThat(((Map<?, ?>) services).containsKey("forge")).as("null, never left out").isTrue();
+        assertThat(field(services, "forge")).isNull();
+        assertThat(field(services, "matrix")).isEqualTo(Map.of("port", 8448.0));
+    }
+
+    @Test
+    void whatTheForgeSaysNowIsShownBesideTheCardAndCannotSayIsNeverYes() throws Exception {
+        organizationYml(ORGANIZATION_YML);
+        run("org", "--json");
+        assertThat(vouched("alice")).isEqualTo("yes");
+
+        forge.keys.put("alice", List.of(key("stranger")));
+        run("org", "--json");
+        assertThat(vouched("alice")).as("the key left the forge").isEqualTo("no");
+
+        forge.keys.remove("alice");
+        run("org", "--json");
+        assertThat(vouched("alice")).as("the forge did not answer").isEqualTo("cannot-say");
+    }
+
+    private @Nullable Object vouched(final String login) {
+        return ((List<?>) answer().get("people"))
+                .stream()
+                        .filter(person -> login.equals(field(person, "login")))
+                        .map(person -> field(person, "vouched"))
+                        .findFirst()
+                        .orElseThrow();
+    }
+
+    @Test
+    void aPersonWithNoCardIsAnsweredWithNoMe() throws Exception {
+        organizationYml(ORGANIZATION_YML);
+
+        assertThat(run("org", "--json")).isZero();
+
+        assertThat(answer().containsKey("me")).as("null, never left out").isTrue();
+        assertThat(answer().get("me")).as("the interface shows Add me").isNull();
+    }
+
+    @Test
+    void aStoreThatCannotBeReachedAnswersItsLastStateMarkedStale() throws Exception {
+        organizationYml(ORGANIZATION_YML);
+        iAm("alice");
+        assertThat(run("org", "--json")).isZero();
+        final Object revision = answer().get("revision");
+
+        Files.move(repo, dir.resolve("gone"));
+        final int exit = run("org", "--json");
+
+        assertThat(exit).as("what it said: %s", err).isZero();
+        assertThat(answer().get("stale")).as("the interface says so").isEqualTo(true);
+        assertThat(answer().get("revision")).isEqualTo(revision);
+        assertThat(vouched("alice")).as("nobody was asked").isEqualTo("cannot-say");
+    }
+
+    @Test
+    void aStoreThatCannotBeReachedWithNothingKeptCannotSay() throws Exception {
+        organizationYml(ORGANIZATION_YML);
+        address = dir.resolve("gone").toString();
+
+        assertThat(run("org", "--json")).isEqualTo(69);
+
+        assertThat(answer().get("reason")).as("never read as no").isEqualTo("cannot-say");
+        assertThat(err.toString()).startsWith("porelo: ");
+    }
+
+    @Test
+    void aTipThatDoesNotContinueWhatWasTrustedIsRefusedNotShown() throws Exception {
+        organizationYml(ORGANIZATION_YML);
+        assertThat(run("org", "--json")).isZero();
+
+        git("reset", "-q", "--hard", "HEAD~1");
+
+        assertThat(run("org", "--json")).as("an older state served again").isEqualTo(65);
+        assertThat(answer().get("reason")).isEqualTo("refused-state");
+    }
+
+    @Test
+    void aMachineWithNoOrganizationIsToldToSetOneUp() {
+        assertThat(run("org", "--json")).isEqualTo(78);
+
+        assertThat(answer().get("reason")).isEqualTo("no-organization");
+        assertThat(answer().containsKey("revision")).isTrue();
+    }
+
+    @Test
+    void settingsThatDoNotReadAreRefusedWithoutQuotingThem() throws Exception {
+        organizationYml("adapter: [ git@secret-line\n");
+
+        assertThat(run("org", "--json")).isEqualTo(64);
+
+        assertThat(out + err.toString())
+                .as("the parser quotes the line")
+                .doesNotContain("secret-line");
+    }
+
+    @Test
+    void anAdapterThisPoreloDoesNotHaveIsRefused() throws Exception {
+        organizationYml("adapter: other\nsettings:\n  repository: x\n");
+
+        assertThat(run("org", "--json")).isEqualTo(64);
+
+        assertThat(answer().get("reason")).isEqualTo("usage");
+    }
+
+    /**
+     * Harm guarded: a hand-edited organization.yml whose address is no forge repository's, refused
+     * by a command with words that name neither the file nor anything else a person could fix, or
+     * that quote a token the address holds.
+     */
+    @Test
+    void anAddressInTheSettingsThatNamesNoForgeRepositoryIsRefusedNamingTheFile() throws Exception {
+        organizationYml("adapter: git\nsettings:\n  repository: https://user:secret@host/x\n");
+
+        assertThat(run("org", "person", "proposals", "--json")).isEqualTo(64);
+
+        assertThat(answer().get("reason")).isEqualTo("usage");
+        assertThat(String.valueOf(answer().get("words")))
+                .contains("organization.yml")
+                .contains("no forge repository address");
+        assertThat(out + err.toString())
+                .as("nothing of the address is quoted")
+                .doesNotContain("secret")
+                .doesNotContain("user")
+                .doesNotContain("host/x");
+    }
+
+    @Test
+    void aCardIsAnsweredWholeAsFiledWithItsState() throws Exception {
+        organizationYml(ORGANIZATION_YML);
+
+        assertThat(run("org", "card", "bob", "--json")).isZero();
+
+        assertThat(answer().get("card"))
+                .as("a reader checks its signature, so its lines must survive")
+                .isEqualTo(card("bob"));
+        assertThat(answer().get("state")).isEqualTo("trusted");
+        assertThat(answer().get("login")).isEqualTo("bob");
+    }
+
+    @Test
+    void aCardNobodyFiledIsNotFound() throws Exception {
+        organizationYml(ORGANIZATION_YML);
+
+        assertThat(run("org", "card", "nobody", "--json")).isEqualTo(66);
+
+        assertThat(answer().get("reason")).isEqualTo("not-found");
+        assertThat(answer().get("revision")).isEqualTo(git("rev-parse", "HEAD"));
+    }
+
+    @Test
+    void aHostCardIsAnsweredWholeAsFiled() throws Exception {
+        organizationYml(ORGANIZATION_YML);
+        host();
+
+        assertThat(run("org", "host-card", "build", "--json")).isZero();
+
+        assertThat(answer().get("host")).isEqualTo("build");
+        assertThat(String.valueOf(answer().get("card"))).contains("build.example.org");
+        assertThat(run("org", "host-card", "other", "--json")).isEqualTo(66);
+    }
+
+    @Test
+    void theProjectsAreThisPersonsThenThisMachinesThenDefault() throws Exception {
+        organizationYml(ORGANIZATION_YML);
+        host();
+        write("projects/hidden/card", "name: hidden\nadmin: bob\n");
+        commit("mia");
+        iAm("carol");
+        final Path file = dir.resolve("mine.yml");
+        Files.writeString(file, LOCAL_PROJECT);
+        new ProjectRegistry(context().paths().projects().projectRegistry()).remember("mine", file);
+
+        assertThat(run("project", "list", "--json")).as("what it said: %s", err).isZero();
+
+        final List<?> rows = (List<?>) answer().get("projects");
+        assertThat(rows.stream().map(row -> field(row, "project")))
+                .as("no project this person is not in")
+                .containsExactly("demo", "mine", "default");
+        assertThat(field(rows.getFirst(), "locked")).as("listed, and says so").isEqualTo(true);
+        assertThat(field(rows.getFirst(), "role")).isEqualTo("developer");
+        assertThat(field(rows.getFirst(), "host")).isEqualTo("build");
+        assertThat(field(rows.get(1), "source")).isEqualTo("local");
+        assertThat(field(rows.get(2), "source")).isEqualTo("built-in");
+    }
+
+    @Test
+    void aProjectBothOfTheOrganizationAndThisMachineIsListedOnceAndDefaultOnce() throws Exception {
+        organizationYml(ORGANIZATION_YML);
+        iAm("alice");
+        final Path file = dir.resolve("mine.yml");
+        Files.writeString(file, LOCAL_PROJECT);
+        final ProjectRegistry registry =
+                new ProjectRegistry(context().paths().projects().projectRegistry());
+        registry.remember("demo", file);
+        registry.remember("default", file);
+
+        assertThat(run("project", "list", "--json")).as("what it said: %s", err).isZero();
+
+        assertThat(((List<?>) answer().get("projects")).stream().map(row -> field(row, "project")))
+                .containsExactly("demo", "default");
+    }
+
+    @Test
+    void aRevokedKeyIsSaidOfMyOwnCard() throws Exception {
+        organizationYml(ORGANIZATION_YML);
+        iAm("carol");
+        forge.keys.put("carol", List.of(key("alice")));
+        write(
+                "people/carol.card",
+                PersonCard.write(
+                        "carol",
+                        "carol",
+                        "",
+                        keys.get("alice"),
+                        LocalDate.of(2026, 1, 1),
+                        LocalDate.of(2030, 1, 1),
+                        null));
+        commit("alice");
+        forge.keys.put("alice", List.of(key("stranger")));
+        write(
+                "people/alice.card",
+                PersonCard.write(
+                        "alice",
+                        "alice",
+                        "",
+                        keys.get("stranger"),
+                        LocalDate.of(2026, 1, 1),
+                        LocalDate.of(2030, 1, 1),
+                        null));
+        commit("mia");
+
+        assertThat(run("org", "--json")).as("what it said: %s", err).isZero();
+
+        assertThat(field(answer().get("me"), "card")).isEqualTo("revoked");
+    }
+
+    @Test
+    void theRegistrationInstanceIsNamedByThePlainHttpsServerAndOtherwiseNone() throws Exception {
+        final Path file = dir.resolve("mine.yml");
+        Files.writeString(file, LOCAL_PROJECT + MATRIX.formatted("https://Matrix.Example.org"));
+        new ProjectRegistry(context().paths().projects().projectRegistry()).remember("mine", file);
+        assertThat(run("project", "show", "mine", "--json")).as("what it said: %s", err).isZero();
+        assertThat(answer().get("matrix_registration_instance"))
+                .as("the instance the lending looks at")
+                .isEqualTo("matrix@https://matrix.example.org/");
+
+        Files.writeString(file, LOCAL_PROJECT);
+        assertThat(run("project", "show", "mine", "--json")).isZero();
+        assertThat(answer().containsKey("matrix_registration_instance")).isTrue();
+        assertThat(answer().get("matrix_registration_instance")).as("no homeserver").isNull();
+    }
+
+    @Test
+    void anAddressNotPlainHttpsLendsNothingThere() {
+        assertThat(LentEntry.instance("http://matrix.example.org")).isNull();
+        assertThat(LentEntry.instance("https://user@matrix.example.org")).isNull();
+        assertThat(LentEntry.instance(42)).isNull();
+        assertThat(LentEntry.instance(null)).isNull();
+        assertThat(LentEntry.instance("https://matrix.example.org"))
+                .isEqualTo("https://matrix.example.org/");
+    }
+
+    private void declareToken(final String match, final Path token) throws IOException {
+        declare(match, "token", token);
+    }
+
+    private void declare(final String match, final String kind, final Path token)
+            throws IOException {
+        final Path declared = context().paths().vault().credentialRegistry();
+        Files.createDirectories(declared.getParent());
+        Files.writeString(
+                declared, TestCredentials.yaml(match, kind, "file", String.valueOf(token)));
+    }
+
+    @Test
+    void theForgeIsAskedWithTheTokenDeclaredForTheOrganizationAndNoOther() throws Exception {
+        final org.fuin.porelo.organization.ForgeAddress origin =
+                org.fuin.porelo.organization.ForgeAddress.of(
+                        "git@forge.example.org:acme/organization.git");
+        assertThat(OrganizationAccess.forgeToken(context(), origin))
+                .as("none declared or held")
+                .isNull();
+
+        final Path token = dir.resolve("installation-token");
+        Files.writeString(token, "tok-installation\n");
+        declareToken("https://forge.example.org/acme/", token);
+        assertThat(OrganizationAccess.forgeToken(context(), origin))
+                .as("found however the repository is cloned")
+                .isEqualTo("tok-installation");
+
+        declareToken("https://elsewhere.example.org/acme/", token);
+        assertThat(OrganizationAccess.forgeToken(context(), origin))
+                .as("another forge's token is not sent here")
+                .isNull();
+
+        declareToken("https://forge.example.org/acme/", token);
+        assertThat(
+                        OrganizationAccess.forgeToken(
+                                context(),
+                                org.fuin.porelo.organization.ForgeAddress.of(
+                                        "ssh://git@forge.example.org:2222/acme/organization.git")))
+                .as("an address with a port is another server")
+                .isNull();
+
+        declare("https://forge.example.org/acme/", "ssh-key", token);
+        assertThat(OrganizationAccess.forgeToken(context(), origin))
+                .as("what is declared as something else is no token to send")
+                .isNull();
+
+        declareToken("https://forge.example.org/acme/", token);
+        Files.writeString(token, "  \n");
+        assertThat(OrganizationAccess.forgeToken(context(), origin))
+                .as("a blank file holds none")
+                .isNull();
+    }
+
+    /** As on a host: a person opens a file here by its name and may not list them. */
+    private Path hostFiles() throws IOException {
+        final Path files = dir.resolve("host-files");
+        Files.createDirectories(files);
+        Files.setPosixFilePermissions(
+                files, java.nio.file.attribute.PosixFilePermissions.fromString("-wx--x--x"));
+        return files;
+    }
+
+    private void hostFile(final String project, final @Nullable String host) throws IOException {
+        PlacedFixture.record(context(), project);
+        final Path file = hostFiles().resolve(project + ".json");
+        Files.writeString(
+                file,
+                """
+                {"project": "%s", "revision": "56420b3", "address": "git@github.com:acme/%s.git",
+                 "fetch_from": null,%s
+                 "signing_keys": [{"login": "alice", "role": "admin", "key": "ssh-ed25519 AAAA",
+                                   "valid_from": "2026-11-02", "valid_until": "2028-11-02",
+                                   "revoked_since": null}],
+                 "homeserver": null, "room": null}
+                """
+                        .formatted(
+                                project,
+                                project,
+                                host == null ? "" : " \"host\": \"" + host + "\","));
+    }
+
+    /** As on a host: a person opens their own file here by its name and may not list them. */
+    private void personFile(final String account, final String text) throws IOException {
+        hostFiles();
+        final Path persons = dir.resolve("persons");
+        Files.createDirectories(persons);
+        Files.writeString(persons.resolve(account + ".json"), text);
+        Files.setPosixFilePermissions(
+                persons, java.nio.file.attribute.PosixFilePermissions.fromString("-wx--x--x"));
+    }
+
+    private void hostFileOnly(final String project) throws IOException {
+        hostFile(project, "build");
+        Files.delete(
+                context().paths().projects().organizationProjects().resolve(project + ".json"));
+    }
+
+    private static String ownAccount() {
+        return System.getProperty("user.name");
+    }
+
+    private List<Object> listed() {
+        return ((List<?>) answer().get("projects"))
+                .stream().map(row -> field(row, "project")).toList();
+    }
+
+    @Test
+    void aProjectTheHostNamesForThisPersonIsListedBeforeTheirFirstStart() throws Exception {
+        hostFileOnly("demo");
+        personFile(ownAccount(), "{\"projects\": [\"demo\"]}");
+
+        assertThat(run("project", "list", "--json")).as("what it said: %s", err).isZero();
+
+        assertThat(listed()).containsExactly("demo", "default");
+    }
+
+    @Test
+    void anotherPersonsFileNamesNothingHere() throws Exception {
+        hostFileOnly("demo");
+        personFile("someone-else", "{\"projects\": [\"demo\"]}");
+
+        assertThat(run("project", "list", "--json")).as("what it said: %s", err).isZero();
+
+        assertThat(listed()).containsExactly("default");
+    }
+
+    @Test
+    void aNameWhoseProjectFileIsNotThereStaysOut() throws Exception {
+        personFile(ownAccount(), "{\"projects\": [\"gone\"]}");
+
+        assertThat(run("project", "list", "--json")).as("what it said: %s", err).isZero();
+
+        assertThat(listed()).containsExactly("default");
+    }
+
+    @Test
+    void aNameNoProjectCanHaveIsRefusedAndNeverAPath() throws Exception {
+        personFile(ownAccount(), "{\"projects\": [\"../secret\"]}");
+
+        assertThat(run("project", "list", "--json")).isNotZero();
+
+        assertThat(out.toString()).doesNotContain("secret");
+    }
+
+    /**
+     * A person's account on a host holds no organization.yml: without this the person would be told
+     * they have no project, on the machine that was set up to carry it.
+     */
+    @Test
+    void aProjectAHostCarriesForThisPersonIsListedWithNoOrganizationHere() throws Exception {
+        environment = Map.of("USER", "alice");
+        hostFile("demo", "build");
+
+        assertThat(run("project", "list", "--json")).as("what it said: %s", err).isZero();
+
+        final List<?> rows = (List<?>) answer().get("projects");
+        assertThat(field(rows.getFirst(), "project")).isEqualTo("demo");
+        assertThat(field(rows.getFirst(), "source")).isEqualTo("organization");
+        assertThat(field(rows.getFirst(), "role")).isEqualTo("admin");
+        assertThat(field(rows.getFirst(), "locked")).isEqualTo(false);
+        assertThat(field(rows.getFirst(), "host")).isEqualTo("build");
+        assertThat(field(rows.getFirst(), "repositories"))
+                .as("a host file naming none carries the whole project")
+                .isEqualTo(List.of());
+        assertThat(field(rows.getFirst(), "opened")).isEqualTo(true);
+        assertThat(rows).hasSize(2);
+    }
+
+    @Test
+    void aHostFileNamingNoHostLeavesTheRowsHostOpen() throws Exception {
+        environment = Map.of("USER", "someone-else");
+        hostFile("demo", null);
+
+        assertThat(run("project", "list", "--json")).as("what it said: %s", err).isZero();
+
+        final Object row = ((List<?>) answer().get("projects")).getFirst();
+        assertThat(field(row, "host")).isNull();
+        assertThat(field(row, "role")).as("the file does not name this account").isNull();
+    }
+
+    @Test
+    void aProjectBothTheHostAndThisMachineNameIsListedOnceAsTheOrganizations() throws Exception {
+        environment = Map.of("USER", "alice");
+        hostFile("mine", "build");
+        final Path file = dir.resolve("config/porelo/projects/mine/project.yml");
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, LOCAL_PROJECT);
+
+        assertThat(run("project", "list", "--json")).as("what it said: %s", err).isZero();
+
+        final List<?> mine =
+                ((List<?>) answer().get("projects"))
+                        .stream().filter(row -> "mine".equals(field(row, "project"))).toList();
+        assertThat(mine).hasSize(1);
+        assertThat(field(mine.getFirst(), "source")).isEqualTo("organization");
+    }
+
+    /** The host keeps its projects' names from those not in them, and so from this account. */
+    @Test
+    void aProjectThisAccountHasNoNameForIsNotListedAndNothingFails() throws Exception {
+        Files.writeString(hostFiles().resolve("unnamed.json"), "{\"project\": \"unnamed\"}");
+
+        assertThat(run("project", "list", "--json")).as("what it said: %s", err).isZero();
+
+        assertThat(((List<?>) answer().get("projects")).stream().map(row -> field(row, "project")))
+                .containsExactly("default");
+    }
+
+    @Test
+    void aHostFileThatDoesNotReadIsSaidNotPassedOver() throws Exception {
+        // One broken publication must neither hide another project nor lose its own diagnostic.
+        environment = Map.of("USER", "alice");
+        PlacedFixture.record(context(), "demo");
+        final Path broken = hostFiles().resolve("demo.json");
+        Files.writeString(broken, "{\"project\": \"demo\"}");
+        hostFile("other", "build");
+
+        assertThat(run("project", "list", "--json")).as("what it said: %s", err).isZero();
+
+        assertThat(listed())
+                .as("both host projects stay listed")
+                .containsExactly("demo", "other", "default");
+        final List<?> rows = (List<?>) answer().get("projects");
+        assertThat(field(rows.getFirst(), "host_file_error"))
+                .as("the broken project's file and reason")
+                .asString()
+                .contains(broken.toString(), "does not read");
+        assertThat(field(rows.get(1), "host"))
+                .as("the healthy project's host is still read")
+                .isEqualTo("build");
+        assertThat(field(rows.get(1), "role"))
+                .as("its membership is still read")
+                .isEqualTo("admin");
+        assertThat(field(rows.get(1), "host_file_error"))
+                .as("no error on the healthy row")
+                .isNull();
+
+        assertThat(run("project", "list")).as("what it said: %s", err).isZero();
+        assertThat(out.toString().lines().filter(line -> line.startsWith("demo")))
+                .as("the failed host file is said on its project's line")
+                .singleElement()
+                .asString()
+                .contains("host file does not read", broken.toString(), "does not read");
+        assertThat(out.toString().lines())
+                .as("the healthy project remains in text too")
+                .contains("other");
+    }
+
+    @Test
+    void aPersonsProjectListThatDoesNotReadStillFailsTheCall() throws Exception {
+        // No per-project answer is possible when the person's list itself cannot be read.
+        hostFileOnly("other");
+        personFile(ownAccount(), "{\"projects\": false}");
+
+        assertThat(run("project", "list", "--json"))
+                .as("an unreadable person's list fails the whole call")
+                .isNotZero();
+        assertThat(out.toString())
+                .as("the failed list is identified")
+                .contains(
+                        dir.resolve("persons").resolve(ownAccount() + ".json").toString(),
+                        "does not read");
+    }
+
+    @Test
+    void theProjectsOfAMachineWithNoOrganizationAreStillListed() {
+        assertThat(run("project", "list", "--json")).as("what it said: %s", err).isZero();
+
+        assertThat(answer().get("revision")).isNull();
+        assertThat(((List<?>) answer().get("projects")).stream().map(row -> field(row, "project")))
+                .containsExactly("default");
+    }
+
+    @Test
+    void aMemberSeesAProjectWithItsRepositoriesSaidAsUnread() throws Exception {
+        organizationYml(ORGANIZATION_YML);
+        iAm("carol");
+
+        assertThat(run("project", "show", "demo", "--json")).as("what it said: %s", err).isZero();
+
+        assertThat(answer().get("first_admin")).isEqualTo("alice");
+        assertThat(answer().get("me")).isEqualTo(Map.of("role", "developer", "locked", true));
+        assertThat(((List<?>) answer().get("members"))).hasSize(3);
+        assertThat(field(answer().get("repositories"), "state"))
+                .as("not opened, so never an empty list read")
+                .isEqualTo("not-opened");
+        assertThat(field(answer().get("repositories"), "revision")).isNull();
+    }
+
+    @Test
+    void anOpenedProjectWhoseFileIsNotReadCannotSayRatherThanSayEmpty() throws Exception {
+        organizationYml(ORGANIZATION_YML);
+        iAm("alice");
+        write("projects/demo/repository.yml", "address: git@github.com:acme/demo.git\n");
+        commit("alice");
+
+        assertThat(run("project", "show", "demo", "--json")).as("what it said: %s", err).isZero();
+
+        assertThat(answer().get("opened")).isEqualTo(true);
+        assertThat(answer().get("address")).isEqualTo("git@github.com:acme/demo.git");
+        assertThat(field(answer().get("repositories"), "state")).isEqualTo("cannot-say");
+    }
+
+    @Test
+    void aStrangerIsNotShownAProject() throws Exception {
+        organizationYml(ORGANIZATION_YML);
+        iAm("stranger");
+
+        assertThat(run("project", "show", "demo", "--json")).isEqualTo(65);
+
+        assertThat(answer().get("reason")).isEqualTo("not-allowed");
+        assertThat(out.toString()).as("no member's name").doesNotContain("carol");
+    }
+
+    @Test
+    void theBuiltInProjectAnswersFromThisMachineWithNoOrganizationField() throws Exception {
+        // An interface reads the null organization fields as "the settings are not an
+        // organization's": it asks where they come from by this call.
+        new DefaultProject(context()).add("https://example.org/acme/work.git", "work", "");
+
+        assertThat(run("project", "show", DefaultProject.NAME, "--json"))
+                .as("what it said: %s", err)
+                .isZero();
+
+        assertThat(answer().get("project")).isEqualTo(DefaultProject.NAME);
+        assertThat(answer().containsKey("revision")).isTrue();
+        assertThat(answer().get("revision")).isNull();
+        assertThat(answer().get("host")).isNull();
+        assertThat(answer().get("me")).isNull();
+        assertThat(answer().get("address")).isNull();
+        assertThat(answer().get("members")).isEqualTo(List.of());
+        assertThat(field(answer().get("repositories"), "state")).isEqualTo("read");
+        assertThat((List<?>) field(answer().get("repositories"), "names"))
+                .as("the repositories added here")
+                .singleElement()
+                .satisfies(row -> assertThat(field(row, "name")).isEqualTo("work"));
+    }
+
+    @Test
+    void theBuiltInProjectAnswersWithAnOrganizationNamed() throws Exception {
+        // Every machine has it, whatever the organization holds or whether it can be reached.
+        organizationYml(ORGANIZATION_YML);
+        iAm("alice");
+
+        assertThat(run("project", "show", DefaultProject.NAME, "--json"))
+                .as("what it said: %s", err)
+                .isZero();
+
+        assertThat(answer().get("revision")).isNull();
+    }
+
+    @Test
+    void aProjectNobodyKnowsIsNotFound() throws Exception {
+        organizationYml(ORGANIZATION_YML);
+        iAm("alice");
+
+        assertThat(run("project", "show", "nothing", "--json")).isEqualTo(66);
+
+        assertThat(answer().get("reason")).isEqualTo("not-found");
+    }
+
+    @Test
+    void aProjectOfThisMachineAloneAnswersWhatItHas() throws Exception {
+        final Path file = dir.resolve("mine.yml");
+        Files.writeString(file, LOCAL_PROJECT);
+        new ProjectRegistry(context().paths().projects().projectRegistry()).remember("mine", file);
+
+        assertThat(run("project", "show", "mine", "--json")).as("what it said: %s", err).isZero();
+
+        assertThat(answer().get("revision")).isNull();
+        assertThat(answer().containsKey("me")).isTrue();
+        assertThat(answer().get("members")).isEqualTo(List.of());
+        assertThat(field(answer().get("repositories"), "state")).isEqualTo("read");
+        assertThat(field(answer().get("repositories"), "review")).isEqualTo("optional");
+        assertThat(field(answer().get("repositories"), "names"))
+                .as("what its file says")
+                .isEqualTo(
+                        List.of(
+                                Map.of(
+                                        "review",
+                                        "optional",
+                                        "name",
+                                        "mine",
+                                        "upstream",
+                                        "git@github.com:example/mine.git")));
+    }
+
+    @Test
+    void whatAFileHoldsCannotMoveATerminalsCursorButACardKeepsItsLines() {
+        final Object safe = OrgOutput.safe(Map.of("people", List.of("Mal\u001b[2Jlory\nsecond")));
+
+        assertThat(Json.write(safe))
+                .as("a reader prints what it is given")
+                .doesNotContain("u001b")
+                .contains("lory\\nsecond");
+    }
+
+    private int setup(final String... args) {
+        out.getBuffer().setLength(0);
+        err.getBuffer().setLength(0);
+        final CommandLine line = PoreloCli.commandLine(context());
+        line.setOut(new PrintWriter(out));
+        line.setErr(new PrintWriter(err));
+        final CommandLine setup = line.getSubcommands().get("setup");
+        ((OrgSetup) setup.getMixins().get("organization")).opener =
+                (machine, ignored) ->
+                        new OrgAccess.Opened(
+                                GitTreeStore.at(
+                                        runner,
+                                        address,
+                                        "acme",
+                                        "github.com",
+                                        FetchAccess.NONE,
+                                        machine.paths().xdg().state().resolve("organization")),
+                                forge);
+        return line.execute(args);
+    }
+
+    private static final String NAMED = "git@github.com:acme/organization.git";
+
+    private Path settings() {
+        return dir.resolve("config/porelo/organization.yml");
+    }
+
+    @Test
+    void setupWritesTheSettingsOnceTheOrganizationAnswersAndOrgThenReadsThem() throws Exception {
+        assertThat(settings()).doesNotExist();
+
+        assertThat(setup("setup", "--organization", NAMED, "--json"))
+                .as("what it said: %s", err)
+                .isZero();
+
+        assertThat(answer().get("address"))
+                .as("as org answers it, with nothing of who connects")
+                .isEqualTo("github.com:acme/organization.git");
+        assertThat(answer().get("name")).isEqualTo("acme");
+        assertThat(OrgAccess.repository(context())).contains(NAMED);
+        assertThat(run("org", "--json")).as("what it said: %s", err).isZero();
+    }
+
+    @Test
+    void setupOfAnOrganizationThatDoesNotAnswerWritesNothing() throws Exception {
+        address = dir.resolve("gone").toString();
+
+        assertThat(setup("setup", "--organization", NAMED, "--json"))
+                .as("a machine pointed at nothing fails later, where it is harder to see")
+                .isEqualTo(69);
+
+        assertThat(answer().get("reason")).isEqualTo("cannot-say");
+        assertThat(settings()).doesNotExist();
+    }
+
+    @Test
+    void setupOfAnEmptyRepositorySaysSoAndWritesNothing() throws Exception {
+        final Path empty = dir.resolve("empty.git");
+        assertThat(
+                        new ProcessBuilder("git", "init", "-q", "--bare", empty.toString())
+                                .start()
+                                .waitFor())
+                .isZero();
+        address = empty.toString();
+
+        assertThat(setup("setup", "--organization", NAMED, "--json")).isEqualTo(69);
+
+        assertThat(answer().get("words"))
+                .as("it was reached, and sent looking for a network fault nobody finds it")
+                .asString()
+                .contains("empty")
+                .contains("porelo org create")
+                .doesNotContain("cannot be reached");
+        assertThat(settings()).doesNotExist();
+    }
+
+    @Test
+    void aSecondOrganizationTakesReplaceAndTheSameOneIsAskedAgainFreely() throws Exception {
+        organizationYml(ORGANIZATION_YML);
+        final String other = "git@github.com:other/organization.git";
+
+        assertThat(setup("setup", "--organization", other, "--json")).isEqualTo(65);
+        assertThat(answer().get("reason")).isEqualTo("exists");
+        assertThat(OrgAccess.repository(context()))
+                .as("the machine has one organization")
+                .isNotEqualTo(java.util.Optional.of(other));
+
+        assertThat(setup("setup", "--organization", other, "--replace", "--json")).isZero();
+        assertThat(OrgAccess.repository(context())).contains(other);
+        assertThat(setup("setup", "--organization", other, "--json")).isZero();
+    }
+
+    private void opened() throws Exception {
+        organizationYml(ORGANIZATION_YML);
+        iAm("alice");
+        write("projects/demo/repository.yml", "address: git@github.com:acme/demo.git\n");
+        commit("alice");
+    }
+
+    @Test
+    void requiredReviewSaysItWaitsForASecondUnlockedAdmin() throws Exception {
+        // Harm: a required review looks achievable while no other admin can approve it.
+        opened();
+        projectFile =
+                new ProjectFile.Read(
+                        ProjectFile.READ,
+                        "b".repeat(40),
+                        org.fuin.porelo.core.project.ProjectReader.read(
+                                new java.io.StringReader(
+                                        LOCAL_PROJECT
+                                                        .replace("mine", "demo")
+                                                        .replace(
+                                                                "security_class:",
+                                                                "review: required\n  security_class:")
+                                                + "\nrepositories:\n  app:\n    upstream: git@github.com:acme/app.git\n"
+                                                + "  free:\n    upstream: git@github.com:acme/free.git\n    review: optional\n"),
+                                "test"),
+                        null);
+        for (final String second : List.of("developer", "admin\n    locked: true")) {
+            write(
+                    "projects/demo/members.yml",
+                    "members:\n  - login: alice\n    role: admin\n"
+                            + "  - login: bob\n    role: "
+                            + second
+                            + "\n");
+            commit("alice");
+            assertThat(run("project", "show", "demo", "--json")).as("show: %s", err).isZero();
+            final Object repositories = answer().get("repositories");
+            assertThat(field(repositories, "review_waits"))
+                    .as("the project must explain why required review waits")
+                    .isEqualTo("no second admin");
+            final List<?> names = (List<?>) field(repositories, "names");
+            for (final Object row : names) {
+                assertThat(field(row, "review_waits"))
+                        .as("each repository must explain only its own required review")
+                        .isEqualTo(
+                                "required".equals(field(row, "review")) ? "no second admin" : null);
+            }
+            assertThat(run("project", "show", "demo")).as("text: %s", err).isZero();
+            assertThat(out.toString())
+                    .as("the text names the repository no merge can be approved in, and only it")
+                    .contains("Review: required for the project's own repository, app, but")
+                    .contains("so no merge there can be approved")
+                    .contains("run 'porelo project review demo optional' to change it")
+                    .doesNotContain("free")
+                    .doesNotContain("a merge waits");
+            assertThat(out.toString().lines().filter(line -> line.startsWith("Review:")).count())
+                    .as("the setting is said once, never as one waiting merge per repository")
+                    .isEqualTo(1);
+        }
+        write(
+                "projects/demo/members.yml",
+                "members:\n  - login: alice\n    role: admin\n"
+                        + "  - login: bob\n    role: admin\n");
+        commit("alice");
+        assertThat(run("project", "show", "demo", "--json")).as("show: %s", err).isZero();
+        assertThat(field(answer().get("repositories"), "review_waits"))
+                .as("two unlocked admins can review")
+                .isNull();
+        for (final Object row : (List<?>) field(answer().get("repositories"), "names")) {
+            assertThat(field(row, "review_waits")).as("a row with two admins can review").isNull();
+        }
+    }
+
+    @Test
+    void anOpenedProjectAnswersItsFilesRepositoriesAtItsOwnRevision() throws Exception {
+        opened();
+        projectFile =
+                new ProjectFile.Read(
+                        ProjectFile.READ,
+                        "b".repeat(40),
+                        org.fuin.porelo.core.project.ProjectReader.read(
+                                new java.io.StringReader(
+                                        LOCAL_PROJECT.replace("mine", "demo")
+                                                + "\nrepositories:\n  app:\n    upstream:"
+                                                + " git@github.com:acme/app.git\n"),
+                                "test"),
+                        null);
+
+        assertThat(run("project", "show", "demo", "--json")).as("what it said: %s", err).isZero();
+
+        final Object repositories = answer().get("repositories");
+        assertThat(field(repositories, "state")).isEqualTo("read");
+        assertThat(field(repositories, "review"))
+                .as("an organization project naming no review lets the person merge alone")
+                .isEqualTo("optional");
+        assertThat(field(repositories, "review_waits"))
+                .as("the optional default needs no second admin")
+                .isNull();
+        assertThat(field(repositories, "revision"))
+                .as("the --base of project repository, and not the organization's")
+                .isEqualTo("b".repeat(40));
+        assertThat(answer().get("revision")).isNotEqualTo("b".repeat(40));
+        assertThat(((List<?>) field(repositories, "names"))).hasSize(1);
+    }
+
+    @Test
+    void aRowSaysItsCentralAndARowWithoutOneSaysThatToo() throws Exception {
+        opened();
+        projectFile =
+                new ProjectFile.Read(
+                        ProjectFile.READ,
+                        "b".repeat(40),
+                        org.fuin.porelo.core.project.ProjectReader.read(
+                                new java.io.StringReader(
+                                        LOCAL_PROJECT.replace("mine", "demo")
+                                                + "\nrepositories:\n  app:\n    upstream:"
+                                                + " git@github.com:acme/app.git\n    central:"
+                                                + " ssh://git@host.example/demo/app.git\n"
+                                                + "  old:\n    upstream:"
+                                                + " git@github.com:acme/old.git\n"),
+                                "test"),
+                        null);
+
+        assertThat(run("project", "show", "demo", "--json")).as("what it said: %s", err).isZero();
+
+        final List<?> names = (List<?>) field(answer().get("repositories"), "names");
+        assertThat(
+                        names.stream()
+                                .map(row -> String.valueOf(((Map<?, ?>) row).get("central")))
+                                .toList())
+                .as("an empty one is a row a host takes nothing from, which absent would not say")
+                .containsExactly("ssh://git@host.example/demo/app.git", "");
+    }
+
+    @Test
+    void aProjectsFileNamesTheAdminWhoseSignatureMakesItRead() throws Exception {
+        opened();
+        projectFile =
+                new ProjectFile.Read(ProjectFile.READ, "b".repeat(40), null, null, key("alice"));
+
+        assertThat(run("project", "show", "demo", "--json")).as("what it said: %s", err).isZero();
+        assertThat(field(answer().get("repositories"), "file_signer")).isEqualTo("alice");
+
+        for (final String signer : List.of(key("bob"), key("alice"), "someone gone")) {
+            out.getBuffer().setLength(0);
+            projectFile = new ProjectFile.Read(ProjectFile.REFUSED, null, null, "why", signer);
+
+            assertThat(run("project", "show", "demo", "--json")).isZero();
+            assertThat(field(answer().get("repositories"), "file_signer"))
+                    .as("a file standing refused depends on nobody")
+                    .isNull();
+        }
+    }
+
+    @Test
+    void aRefusedProjectFileIsSaidWithWhyAndNamesNothing() throws Exception {
+        opened();
+        projectFile = new ProjectFile.Read(ProjectFile.REFUSED, null, null, "signed by nobody");
+
+        assertThat(run("project", "show", "demo", "--json")).as("what it said: %s", err).isZero();
+
+        final Object repositories = answer().get("repositories");
+        assertThat(field(repositories, "state")).isEqualTo("refused");
+        assertThat(field(repositories, "why")).isEqualTo("signed by nobody");
+        assertThat(((List<?>) field(repositories, "names"))).isEmpty();
+        assertThat(answer().get("matrix_registration_instance")).isNull();
+    }
+
+    @Test
+    void onlyAnUnlockedAdminOfAnOpenedProjectMayChangeItsFile() throws Exception {
+        opened();
+        person("mia");
+        write("organization-admins.yml", "admins:\n  - login: mia\n");
+        commit("mia");
+        final org.fuin.porelo.organization.OrganizationQuestions state =
+                OrgAccess.read(
+                                context(),
+                                (machine, ignored) ->
+                                        new OrgAccess.Opened(
+                                                GitTreeStore.at(
+                                                        runner,
+                                                        address,
+                                                        "acme",
+                                                        "github.com",
+                                                        FetchAccess.NONE,
+                                                        machine.paths()
+                                                                .xdg()
+                                                                .state()
+                                                                .resolve("organization")),
+                                                forge))
+                        .answers();
+
+        assertThat(ProjectRepositoryCommand.place(state, "demo", "alice").address())
+                .isEqualTo("git@github.com:acme/demo.git");
+        assertThatThrownBy(() -> ProjectRepositoryCommand.place(state, "demo", "mia"))
+                .as("the Organization Admin role grants no right to change the project's file")
+                .isInstanceOfSatisfying(
+                        Refused.class,
+                        ex -> assertThat(ex.reason()).isEqualTo(Refused.NOT_ALLOWED));
+        assertThatThrownBy(() -> ProjectRepositoryCommand.place(state, "demo", "bob"))
+                .as("a developer may not")
+                .isInstanceOfSatisfying(
+                        Refused.class,
+                        ex -> assertThat(ex.reason()).isEqualTo(Refused.NOT_ALLOWED));
+        assertThatThrownBy(() -> ProjectRepositoryCommand.place(state, "demo", "stranger"))
+                .isInstanceOfSatisfying(
+                        Refused.class,
+                        ex -> assertThat(ex.reason()).isEqualTo(Refused.NOT_ALLOWED));
+        assertThatThrownBy(() -> ProjectRepositoryCommand.place(state, "demo", "carol"))
+                .as("carol is the fixture's locked member")
+                .isInstanceOfSatisfying(
+                        Refused.class, ex -> assertThat(ex.reason()).isEqualTo(Refused.LOCKED));
+        assertThatThrownBy(() -> ProjectRepositoryCommand.place(state, "none", "alice"))
+                .isInstanceOfSatisfying(
+                        Refused.class, ex -> assertThat(ex.reason()).isEqualTo(Refused.NOT_FOUND));
+    }
+
+    private org.fuin.porelo.organization.OrganizationQuestions read() throws Exception {
+        return OrgAccess.read(
+                        context(),
+                        (machine, ignored) ->
+                                new OrgAccess.Opened(
+                                        GitTreeStore.at(
+                                                runner,
+                                                address,
+                                                "acme",
+                                                "github.com",
+                                                FetchAccess.NONE,
+                                                machine.paths()
+                                                        .xdg()
+                                                        .state()
+                                                        .resolve("organization")),
+                                        forge))
+                .answers();
+    }
+
+    @Test
+    void aProjectNotOpenedHasNoFileToChange() throws Exception {
+        organizationYml(ORGANIZATION_YML);
+        iAm("alice");
+
+        final org.fuin.porelo.organization.OrganizationQuestions state = read();
+
+        assertThatThrownBy(() -> ProjectRepositoryCommand.place(state, "demo", "alice"))
+                .isInstanceOfSatisfying(
+                        Refused.class, ex -> assertThat(ex.reason()).isEqualTo(Refused.NOT_OPENED));
+    }
+
+    @Test
+    void whoMayChangeAProjectsFileIsNotDecidedByAStaleOrganization() throws Exception {
+        opened();
+        assertThat(run("org", "--json")).as("what it said: %s", err).isZero();
+        Files.move(repo, dir.resolve("moved-away"));
+        final CommandLine line = PoreloCli.commandLine(context());
+        line.setOut(new PrintWriter(out));
+        line.setErr(new PrintWriter(err));
+        wire(line);
+        final CommandLine sign = line.getSubcommands().get("project").getSubcommands().get("sign");
+        ((OrgWriting) sign.getCommand()).session =
+                machine ->
+                        new OrgWriting.Session(
+                                (org.fuin.porelo.organization.OrganizationWrites)
+                                        java.lang.reflect.Proxy.newProxyInstance(
+                                                getClass().getClassLoader(),
+                                                new Class<?>[] {
+                                                    org.fuin.porelo.organization.OrganizationWrites
+                                                            .class
+                                                },
+                                                (proxy, method, arguments) -> {
+                                                    throw new AssertionError(
+                                                            "the organization is not written to");
+                                                }),
+                                new org.fuin.porelo.organization.OrganizationWrites.Acting(
+                                        "alice", key("alice")),
+                                keys.get("alice"),
+                                new ProjectFile(
+                                        runner,
+                                        FetchAccess.NONE,
+                                        org.fuin.porelo.organization.access.CommitSigning.agent(""),
+                                        dir.resolve("memory")));
+        out.getBuffer().setLength(0);
+
+        final int exit =
+                line.execute(
+                        "project",
+                        "sign",
+                        "demo",
+                        "--yes",
+                        "--base",
+                        "b".repeat(40),
+                        "--id",
+                        "one",
+                        "--json");
+
+        assertThat(exit).as("what it said: %s", out).isEqualTo(69);
+        assertThat(out.toString()).contains("who may");
+    }
+
+    @Test
+    void aProjectFileWrittenByHandIsListedAsThisMachines() throws Exception {
+        final Path written = context().paths().projects().defaultProjectFile("handwritten");
+        Files.createDirectories(written.getParent());
+        Files.writeString(written, LOCAL_PROJECT);
+
+        assertThat(run("project", "list", "--json")).as("what it said: %s", err).isZero();
+
+        assertThat(((List<?>) answer().get("projects")).stream().map(row -> field(row, "project")))
+                .containsExactly("handwritten", "default");
+        assertThat(field(((List<?>) answer().get("projects")).getFirst(), "source"))
+                .isEqualTo("local");
+    }
+
+    private OrgAccess.Opener opening() {
+        return (machine, ignored) ->
+                new OrgAccess.Opened(
+                        GitTreeStore.at(
+                                runner,
+                                address,
+                                "acme",
+                                "github.com",
+                                FetchAccess.NONE,
+                                machine.paths().xdg().state().resolve("organization")),
+                        forge);
+    }
+
+    @Test
+    void aWriteStandsOnTheRevisionReadNowAndAForgeGoneBackIsRefused() throws Exception {
+        organizationYml(ORGANIZATION_YML);
+        final String older = git("rev-parse", "HEAD");
+        write("people/note.txt", "later");
+        commit("alice");
+        final String tip = git("rev-parse", "HEAD");
+
+        assertThat(OrgWriting.current(context(), opening()))
+                .as("without --base a write takes the revision read now")
+                .isEqualTo(tip);
+
+        git("reset", "-q", "--hard", older);
+
+        assertThatThrownBy(() -> OrgWriting.current(context(), opening()))
+                .as("a malicious forge must not get a change signed on an older state")
+                .isInstanceOfSatisfying(
+                        Refused.class,
+                        ex -> assertThat(ex.reason()).isEqualTo(Refused.REFUSED_STATE));
+    }
+
+    @Test
+    void aStaleOrganizationIsNoGroundForAWrite() throws Exception {
+        organizationYml(ORGANIZATION_YML);
+        OrgWriting.current(context(), opening());
+        Files.move(repo, dir.resolve("moved-away"));
+
+        assertThatThrownBy(() -> OrgWriting.current(context(), opening()))
+                .isInstanceOfSatisfying(
+                        Refused.class, ex -> assertThat(ex.reason()).isEqualTo(Refused.CANNOT_SAY));
+    }
+
+    @Test
+    void aStaleReadingJudgesNoProjectFileThoughTheFileWouldRead() throws Exception {
+        opened();
+        projectFile =
+                new ProjectFile.Read(
+                        ProjectFile.READ,
+                        "b".repeat(40),
+                        org.fuin.porelo.core.project.ProjectReader.read(
+                                new java.io.StringReader(LOCAL_PROJECT.replace("mine", "demo")),
+                                "test"),
+                        null);
+        assertThat(run("project", "show", "demo", "--json")).as("what it said: %s", err).isZero();
+        assertThat(field(answer().get("repositories"), "state")).isEqualTo("read");
+
+        Files.move(repo, dir.resolve("gone"));
+
+        assertThat(run("project", "show", "demo", "--json")).as("what it said: %s", err).isZero();
+        assertThat(answer().get("stale")).isEqualTo(true);
+        assertThat(field(answer().get("repositories"), "state"))
+                .as("an admin removed since the keys were read could have signed it")
+                .isEqualTo("cannot-say");
+        assertThat(answer().get("matrix_registration_instance")).isNull();
+    }
+
+    @Test
+    void aPersonReadingTextIsToldOfAStaleStateAndOfAFileNotRead() throws Exception {
+        opened();
+        projectFile = new ProjectFile.Read(ProjectFile.REFUSED, null, null, "signed by nobody");
+
+        assertThat(run("project", "show", "demo")).as("what it said: %s", err).isZero();
+        assertThat(out.toString())
+                .as("a refused file printing as a good one would be believed")
+                .contains("refused")
+                .contains("signed by nobody")
+                .doesNotContain("Stale");
+
+        Files.move(repo, dir.resolve("gone"));
+
+        assertThat(run("project", "show", "demo")).as("what it said: %s", err).isZero();
+        assertThat(out.toString()).contains("Stale").contains("cannot-say");
+        assertThat(run("org", "card", "alice")).as("what it said: %s", err).isZero();
+        assertThat(out.toString()).contains("Stale");
+    }
+
+    @Test
+    void aTokenDeclaredForAnHttpsAddressIsLentToGit() throws Exception {
+        final Path token = Files.writeString(dir.resolve("token"), "hunter2");
+        declareToken("https://forge.example.org/acme/", token);
+
+        try (var lease =
+                OrganizationAccess.lent(context())
+                        .lend("https://forge.example.org/acme/organization")) {
+            assertThat(lease.arguments())
+                    .as("a private repository could not be fetched or pushed to without it")
+                    .isNotEmpty();
+            assertThat(lease.arguments().toString())
+                    .as("the token is never on git's command line")
+                    .doesNotContain("hunter2");
+            assertThat(lease.environment())
+                    .as("it reaches git's helper under porelo's own name")
+                    .containsEntry("PORELO_GIT_CREDENTIAL_TOKEN", "hunter2");
+        }
+    }
+
+    @Test
+    void aSetupThatCannotWriteItsSettingsFailsAndSaysSo() throws Exception {
+        Files.createDirectories(settings().resolve("in-the-way"));
+
+        final int exit = setup("setup", "--organization", NAMED, "--json");
+
+        assertThat(exit).as("what it said: %s", err).isEqualTo(70);
+        assertThat(out.toString()).contains("\"reason\":\"failed\"");
+        assertThat(err.toString())
+                .as("what failed goes through the handler that keeps it in the failure log")
+                .isNotBlank();
+    }
+
+    private Path ownCardFile() {
+        return dir.resolve("config/porelo/identity/card");
+    }
+
+    private int setupServing(final String... logins) throws Exception {
+        final Path socket = dir.resolve("agent.sock");
+        final List<SigningKey> served = java.util.Arrays.stream(logins).map(keys::get).toList();
+        try (org.fuin.porelo.vault.SshAgentServer agent =
+                new org.fuin.porelo.vault.SshAgentServer(socket, served)) {
+            Thread.ofVirtual().start(agent);
+            environment = Map.of("SSH_AUTH_SOCK", socket.toString());
+            return setup("setup", "--organization", NAMED, "--json");
+        }
+    }
+
+    @Test
+    void aNewMachineKeepsTheCardOfThePersonWhoseKeyTheAgentServes() throws Exception {
+        assertThat(setupServing("stranger", "alice")).as("what it said: %s", err).isZero();
+
+        assertThat(ownCardFile())
+                .as("a person on a second machine could otherwise only read")
+                .hasContent(card("alice"));
+        assertThat(dir.resolve("config/porelo/identity/key.pub"))
+                .hasContent(key("alice") + " alice\n");
+        assertThat(java.nio.file.Files.getPosixFilePermissions(ownCardFile()))
+                .containsExactlyInAnyOrder(
+                        java.nio.file.attribute.PosixFilePermission.OWNER_READ,
+                        java.nio.file.attribute.PosixFilePermission.OWNER_WRITE);
+        assertThat(answer().get("login")).isEqualTo("alice");
+    }
+
+    @Test
+    void aSetUpAgainReplacesACardMadeOldByARotationElsewhere() throws Exception {
+        iAm("bob");
+
+        assertThat(setupServing("alice")).as("what it said: %s", err).isZero();
+
+        assertThat(ownCardFile())
+                .as("the old card names a key the organization no longer takes from them")
+                .hasContent(card("alice"));
+    }
+
+    @Test
+    void anAgentServingNoKnownKeyLeavesTheMachineReadingAndItsCardAlone() throws Exception {
+        assertThat(setupServing("stranger")).as("what it said: %s", err).isZero();
+
+        assertThat(ownCardFile()).doesNotExist();
+        assertThat(answer().get("login")).isNull();
+        assertThat(settings()).as("reading is still worth setting up").exists();
+
+        iAm("bob");
+        assertThat(setupServing("stranger")).as("what it said: %s", err).isZero();
+        assertThat(ownCardFile()).hasContent(card("bob"));
+    }
+
+    @Test
+    void aMachineWithNoAgentStillSetsUp() throws Exception {
+        environment = Map.of("SSH_AUTH_SOCK", dir.resolve("nobody-here").toString());
+
+        assertThat(setup("setup", "--organization", NAMED, "--json"))
+                .as("what it said: %s", err)
+                .isZero();
+
+        assertThat(ownCardFile()).doesNotExist();
+        assertThat(settings()).exists();
+    }
+
+    @Test
+    void aCardTheForgeDoesNotVouchForIsNotKept() throws Exception {
+        forge.keys.remove("alice");
+
+        assertThat(setupServing("alice")).as("what it said: %s", err).isZero();
+
+        assertThat(ownCardFile())
+                .as("anyone with write access can file a first card under any login")
+                .doesNotExist();
+    }
+
+    @Test
+    void aCardRefusedIsNotKept() throws Exception {
+        forge.keys.put("alice", List.of(key("stranger")));
+
+        assertThat(setupServing("alice")).as("what it said: %s", err).isZero();
+
+        assertThat(ownCardFile()).doesNotExist();
+    }
+
+    @Test
+    void aRevokedKeyIsNoCardToKeep() throws Exception {
+        organizationYml(ORGANIZATION_YML);
+        iAm("carol");
+        forge.keys.put("carol", List.of(key("alice")));
+        write(
+                "people/carol.card",
+                PersonCard.write(
+                        "carol",
+                        "carol",
+                        "",
+                        keys.get("alice"),
+                        LocalDate.of(2026, 1, 1),
+                        LocalDate.of(2030, 1, 1),
+                        null));
+        commit("alice");
+        forge.keys.put("alice", List.of(key("stranger")));
+        write(
+                "people/alice.card",
+                PersonCard.write(
+                        "alice",
+                        "alice",
+                        "",
+                        keys.get("stranger"),
+                        LocalDate.of(2026, 1, 1),
+                        LocalDate.of(2030, 1, 1),
+                        null));
+        commit("mia");
+        Files.deleteIfExists(ownCardFile());
+
+        assertThat(setupServing("alice")).as("what it said: %s", err).isZero();
+
+        assertThat(ownCardFile())
+                .as("a key taken back must not make this machine act as that person")
+                .doesNotExist();
+    }
+
+    @Test
+    void aKeyOfTwoPersonsKeepsNeithersCard() throws Exception {
+        forge.keys.put("carol", List.of(key("alice")));
+        write(
+                "people/carol.card",
+                PersonCard.write(
+                        "carol",
+                        "carol",
+                        "",
+                        keys.get("alice"),
+                        LocalDate.of(2026, 1, 1),
+                        LocalDate.of(2030, 1, 1),
+                        null));
+        commit("alice");
+
+        assertThat(setupServing("alice")).as("what it said: %s", err).isZero();
+
+        assertThat(ownCardFile())
+                .as("guessing could make this machine act as the other person")
+                .doesNotExist();
+    }
+
+    // A planner that read "none" for unknown would offer a hosted project's work to the wrong
+    // place.
+    @Test
+    void aProjectsHostIsTheOneTheListAnswersAndUnknownIsNeverNone() throws Exception {
+        organizationYml(ORGANIZATION_YML);
+        host();
+        iAm("alice");
+        assertThat(hosts().of("demo")).as("no reading kept yet").isNull();
+        assertThat(hosts().of("other")).as("nothing says it is on none").isNull();
+
+        assertThat(run("project", "list", "--json")).as("what it said: %s", err).isZero();
+
+        assertThat(hosts().of("demo"))
+                .as("as the list answers it")
+                .isEqualTo("build")
+                .isEqualTo(field(((List<?>) answer().get("projects")).getFirst(), "host"));
+        assertThat(hosts().of("other")).as("the organization places it on none").isEmpty();
+        organizationYml("nothing that is settings");
+        assertThat(hosts().of("other")).as("settings that do not read").isNull();
+    }
+
+    @Test
+    void aProjectIsOnNoHostWhereThereIsNoOrganizationAndOnTheOneAHostFileNames() throws Exception {
+        assertThat(hosts().of("mine")).as("a project of this machine alone").isEmpty();
+        hostFile("demo", "build");
+        hostFile("broken", "build");
+        Files.writeString(hostFiles().resolve("broken.json"), "{");
+        assertThat(hosts().of("demo")).as("as its host file names it").isEqualTo("build");
+        hostFile("unnamed", null);
+        assertThat(hosts().of("unnamed")).as("carried by a host it does not name").isNull();
+        assertThat(hosts().of("broken")).as("a host file that does not read").isNull();
+    }
+
+    private OrgAccess.Opened opened(final PoreloContext machine, final String ignored) {
+        return new OrgAccess.Opened(
+                GitTreeStore.at(
+                        runner,
+                        address,
+                        "acme",
+                        "github.com",
+                        FetchAccess.NONE,
+                        machine.paths().xdg().state().resolve("organization")),
+                forge);
+    }
+
+    private ProjectHosts hosts() {
+        return ProjectHosts.read(context(), this::opened, dir.resolve("host-files"));
+    }
+}

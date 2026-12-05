@@ -3,6 +3,7 @@ package org.fuin.porelo.app;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Map;
+import org.fuin.porelo.app.model.CredentialLifetime;
 import org.fuin.porelo.vault.VaultEntry;
 import org.junit.jupiter.api.Test;
 

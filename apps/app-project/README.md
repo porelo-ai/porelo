@@ -1,6 +1,6 @@
 # app-project
 
-The command line's and the daemon's area for projects, following, backups and clearing, in the package `org.fuin.porelo.app` like every area. It is one
+The command line's and the daemon's area for projects, following, backups and clearing, in its own package `org.fuin.porelo.app.project`. It is one
 layer of the `porelo` executable, which [app](../app/README.md) assembles; it is not a program of its own.
 
 - Daemon methods: `ProjectMethods`; their contract is `20-project` in

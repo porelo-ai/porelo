@@ -4,8 +4,8 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import org.fuin.porelo.app.CommitSignatureCheck;
-import org.fuin.porelo.app.TaskSignatureCheck;
+import org.fuin.porelo.app.task.CommitSignatureCheck;
+import org.fuin.porelo.app.task.TaskSignatureCheck;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 

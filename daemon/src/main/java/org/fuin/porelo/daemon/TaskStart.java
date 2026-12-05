@@ -18,8 +18,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
-import org.fuin.porelo.app.PoreloContext;
-import org.fuin.porelo.app.TaskLaunch;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.task.TaskLaunch;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.jspecify.annotations.Nullable;
@@ -33,9 +33,9 @@ import org.jspecify.annotations.Nullable;
 final class TaskStart {
 
     private final PoreloContext context;
-    private final org.fuin.porelo.app.AgentSignInRuns signIns;
+    private final org.fuin.porelo.app.vault.AgentSignInRuns signIns;
     private final ReviewParts reviews;
-    private final org.fuin.porelo.app.CertificateWaits certificates;
+    private final org.fuin.porelo.app.task.CertificateWaits certificates;
     private final Map<String, Object> parameters;
     private final VarlinkServer.Replies replies;
     private final StartReplies progress;
@@ -45,9 +45,9 @@ final class TaskStart {
 
     private TaskStart(
             final PoreloContext context,
-            final org.fuin.porelo.app.AgentSignInRuns signIns,
+            final org.fuin.porelo.app.vault.AgentSignInRuns signIns,
             final ReviewParts reviews,
-            final org.fuin.porelo.app.CertificateWaits certificates,
+            final org.fuin.porelo.app.task.CertificateWaits certificates,
             final Map<String, Object> parameters,
             final VarlinkServer.Replies replies) {
         this.context = context;
@@ -79,9 +79,9 @@ final class TaskStart {
      */
     static void answer(
             final PoreloContext context,
-            final org.fuin.porelo.app.AgentSignInRuns signIns,
+            final org.fuin.porelo.app.vault.AgentSignInRuns signIns,
             final ReviewParts reviews,
-            final org.fuin.porelo.app.CertificateWaits certificates,
+            final org.fuin.porelo.app.task.CertificateWaits certificates,
             final Map<String, Object> parameters,
             final VarlinkServer.Replies replies)
             throws IOException {
@@ -94,14 +94,14 @@ final class TaskStart {
         }
         // Every start of an organization's project reads it anew, before anything else asks for
         // its file.
-        final org.fuin.porelo.app.TaskStarting starting =
-                org.fuin.porelo.app.TaskStarting.of(context);
+        final org.fuin.porelo.app.task.TaskStarting starting =
+                org.fuin.porelo.app.task.TaskStarting.of(context);
         if (projectRefused(starting)) {
             return;
         }
         final @Nullable String callerKey = callerKey(parameters);
         // Chosen once: the name the task runs under and the note about it are one value.
-        final org.fuin.porelo.app.TaskNames.Chosen unnamed = unnamed(parameters, context);
+        final org.fuin.porelo.app.model.TaskNames.Chosen unnamed = unnamed(parameters, context);
         final TaskLaunch.Request asked = request(parameters, context, unnamed);
         final TaskLaunch launch = launchOf(asked, unnamed, callerKey);
         // A task that already exists is brought back, not created again - the same call the CLI
@@ -143,12 +143,12 @@ final class TaskStart {
     }
 
     /** The organization's project this start reads anew, or the refusal it answers with. */
-    private boolean projectRefused(final org.fuin.porelo.app.TaskStarting starting)
+    private boolean projectRefused(final org.fuin.porelo.app.task.TaskStarting starting)
             throws IOException {
         try {
             starting.take(text(parameters, "project"));
             return false;
-        } catch (final org.fuin.porelo.app.ProjectTaking.Refused ex) {
+        } catch (final org.fuin.porelo.app.task.ProjectTaking.Refused ex) {
             nothingMade("porelo: " + ex.reason() + ": " + ex.getMessage(), ex.code());
             return true;
         }
@@ -183,20 +183,23 @@ final class TaskStart {
      */
     private TaskLaunch launchOf(
             final TaskLaunch.Request asked,
-            final org.fuin.porelo.app.TaskNames.@Nullable Chosen unnamed,
+            final org.fuin.porelo.app.model.TaskNames.@Nullable Chosen unnamed,
             final @Nullable String callerKey) {
         // Checked before anything is made, whether the task runs or not.
-        final org.fuin.porelo.app.StartParts runPlace =
+        final org.fuin.porelo.app.model.StartParts runPlace =
                 RunPlaces.taken(
                         context,
                         parameters,
                         asked.projectFile(),
                         asked.task(),
                         asked.repository(),
-                        org.fuin.porelo.app.RunPlaceCheck.Forges.of(context),
+                        org.fuin.porelo.app.gate.RunPlaceCheck.Forges.of(context),
                         reviews.checked());
         final TaskLaunch launch =
-                new TaskLaunch(context, asked, new org.fuin.porelo.app.StartSteps(progress, sink))
+                new TaskLaunch(
+                                context,
+                                asked,
+                                new org.fuin.porelo.app.model.StartSteps(progress, sink))
                         .waitingForSignIn(signIns, flag(parameters, "waitForSignIn"))
                         .keyedBy(callerKey)
                         .at(runPlace)
@@ -213,7 +216,7 @@ final class TaskStart {
     }
 
     private @Nullable String nameNote(
-            final org.fuin.porelo.app.TaskNames.@Nullable Chosen unnamed) {
+            final org.fuin.porelo.app.model.TaskNames.@Nullable Chosen unnamed) {
         if (unnamed != null) {
             return unnamed.note();
         }
@@ -223,8 +226,8 @@ final class TaskStart {
                 : null;
     }
 
-    private org.fuin.porelo.app.CertificateWaits.Asker certificateAsker() {
-        return new org.fuin.porelo.app.CertificateWaits.Asker() {
+    private org.fuin.porelo.app.task.CertificateWaits.Asker certificateAsker() {
+        return new org.fuin.porelo.app.task.CertificateWaits.Asker() {
             @Override
             public void ask(final Map<String, Object> request) {
                 progress.stream().send(request);
@@ -244,7 +247,7 @@ final class TaskStart {
     private void refuseBroughtBack(
             final TaskLaunch.@Nullable Existing existing, final TaskLaunch launch) {
         if (existing != null && empty(parameters, "prompt") != null) {
-            org.fuin.porelo.app.NoAgent.requireAgent(context, existing.container());
+            org.fuin.porelo.app.model.NoAgent.requireAgent(context, existing.container());
         }
         final TaskLaunch.PartsRefused partsRefused = launch.partsRefused();
         if (existing != null && partsRefused != null) {
@@ -265,7 +268,7 @@ final class TaskStart {
      * @return Whether the start was answered, because its credentials were not ready.
      */
     private boolean refusedBeforeAnythingIsMade(
-            final org.fuin.porelo.app.TaskStarting starting,
+            final org.fuin.porelo.app.task.TaskStarting starting,
             final TaskLaunch.Request asked,
             final TaskLaunch launch)
             throws IOException {
@@ -305,16 +308,17 @@ final class TaskStart {
         return true;
     }
 
-    private void refuseUnmet(final org.fuin.porelo.app.TaskStarting.@Nullable Refusal refusal) {
-        if (refusal instanceof org.fuin.porelo.app.TaskStarting.UnknownHost(String unmet)) {
+    private void refuseUnmet(
+            final org.fuin.porelo.app.task.TaskStarting.@Nullable Refusal refusal) {
+        if (refusal instanceof org.fuin.porelo.app.task.TaskStarting.UnknownHost(String unmet)) {
             throw new VarlinkException(
                     INTERFACE + ".UnknownHostKey",
                     Map.of(
                             "host",
                             unmet,
                             "hostKeys",
-                            org.fuin.porelo.app.HostKeys.offeredBy(context, unmet).stream()
-                                    .map(org.fuin.porelo.app.HostKeys.Offered::asMap)
+                            org.fuin.porelo.app.model.HostKeys.offeredBy(context, unmet).stream()
+                                    .map(org.fuin.porelo.app.model.HostKeys.Offered::asMap)
                                     .toList(),
                             "detail",
                             "this machine has never met "
@@ -322,7 +326,8 @@ final class TaskStart {
                                     + "; confirm its key with TrustHostKey"
                                     + " against what its owner publishes, and start again"));
         }
-        if (refusal instanceof org.fuin.porelo.app.TaskStarting.Undeclared(String undeclared)) {
+        if (refusal
+                instanceof org.fuin.porelo.app.task.TaskStarting.Undeclared(String undeclared)) {
             throw new VarlinkException(
                     INTERFACE + ".NoSuchDestination", Map.of("name", undeclared));
         }
@@ -407,7 +412,7 @@ final class TaskStart {
                             "subject",
                             earlier.subject()));
         }
-        final org.fuin.porelo.app.TaskLaunch.BranchTaken taken = launch.branchTaken();
+        final org.fuin.porelo.app.task.TaskLaunch.BranchTaken taken = launch.branchTaken();
         if (taken != null) {
             System.out.println(startLine(text(parameters, "task"), "", code));
             throw new VarlinkException(
@@ -420,7 +425,8 @@ final class TaskStart {
                             "detail",
                             taken.detail()));
         }
-        final org.fuin.porelo.app.UpstreamProbe.Answer unreadable = launch.unreadableUpstream();
+        final org.fuin.porelo.app.model.UpstreamProbe.Answer unreadable =
+                launch.unreadableUpstream();
         if (unreadable != null) {
             System.out.println(startLine(text(parameters, "task"), "", code));
             throw new VarlinkException(
@@ -465,11 +471,11 @@ final class TaskStart {
             final boolean ranAgain = existing == null || launch.runBegun();
             reply.put(
                     "action",
-                    !ranAgain && org.fuin.porelo.app.TaskLaunch.RERUN.equals(action)
+                    !ranAgain && org.fuin.porelo.app.task.TaskLaunch.RERUN.equals(action)
                             ? "RUNNING"
                             : action);
         }
-        final org.fuin.porelo.app.RunResult result = launch.runResult();
+        final org.fuin.porelo.app.task.RunResult result = launch.runResult();
         if (result != null) {
             reply.put("result", result.text());
             reply.put("resultKind", result.kind().name());
@@ -508,7 +514,7 @@ final class TaskStart {
 
     /** Maps the common start gate to the daemon's typed refusals. */
     static void containerNameRefused(
-            org.fuin.porelo.app.TaskReservations.@Nullable ContainerNameTaken taken) {
+            org.fuin.porelo.app.base.TaskReservations.@Nullable ContainerNameTaken taken) {
         if (taken == null) return;
         final Map<String, Object> fields = new LinkedHashMap<>();
         fields.put("container", taken.container);
@@ -536,11 +542,11 @@ final class TaskStart {
 
     /** Keeps an attended start's prompt for its session's first turn. */
     private static void opened(
-            final org.fuin.porelo.app.PoreloContext context,
+            final org.fuin.porelo.app.base.PoreloContext context,
             final String container,
-            final org.fuin.porelo.app.TaskLaunch launch) {
+            final org.fuin.porelo.app.task.TaskLaunch launch) {
         try {
-            new org.fuin.porelo.app.TaskSession(context)
+            new org.fuin.porelo.app.model.TaskSession(context)
                     .open(container, java.util.Objects.requireNonNull(launch.opening()));
         } catch (java.io.IOException ex) {
             throw new org.fuin.porelo.wire.varlink.VarlinkException(

@@ -1,0 +1,646 @@
+package org.fuin.porelo.app.model;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Supplier;
+import org.fuin.porelo.app.base.CredentialSecrets;
+import org.fuin.porelo.app.base.ForgeAdapters;
+import org.fuin.porelo.app.base.GitCredentialNames;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.core.credential.Credential;
+import org.fuin.porelo.core.credential.CredentialException;
+import org.fuin.porelo.core.credential.CredentialNeed;
+import org.fuin.porelo.core.credential.CredentialRefusal;
+import org.fuin.porelo.core.credential.CredentialRegistry;
+import org.fuin.porelo.core.credential.NoCredential;
+import org.fuin.porelo.core.project.AddressInstance;
+import org.fuin.porelo.wire.adapter.AdapterDescription;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Finds the credential a use of git or of a review needs, by what it states and never by a name:
+ * the instance, the service and function, the holder and the account.
+ *
+ * <p>The answer is read from {@code credentials.yml} alone, with the vault shut, and no secret is
+ * read. {@link CredentialRegistry#answer} decides; this class states the need for an address git
+ * connects to, finds the instance that address belongs to, and knows which kinds a service takes.
+ */
+public final class NeedCredentials {
+
+    /** The holder of every credential a person's own git or review use needs. */
+    public static final Credential.Holder PERSON = new Credential.Holder("PERSON", null);
+
+    private final PoreloContext context;
+
+    private final Supplier<CredentialRegistry> registries;
+
+    /**
+     * The one place a credential a need picked passes a check before anything lends it, such as the
+     * first-use confirmation of an account that could not be asked when it was declared. It returns
+     * the credential to lend, or throws a refusal.
+     */
+    @FunctionalInterface
+    public interface PickedCheck {
+
+        /** Lets every credential through unchanged. */
+        PickedCheck NONE = picked -> picked;
+
+        /**
+         * Checks a picked credential.
+         *
+         * @param picked The credential the need picked.
+         * @return The credential to lend.
+         */
+        Credential check(Credential picked);
+    }
+
+    private final Supplier<List<ForgeAdapters.Described>> descriptionsSource;
+
+    private PickedCheck pickedCheck = PickedCheck.NONE;
+
+    /** The adapters' describes, read at most once for this object. */
+    private @Nullable List<ForgeAdapters.Described> describedRows;
+
+    /**
+     * Sets the check every picked credential passes before it is returned.
+     *
+     * @param check The check.
+     * @return This.
+     */
+    public NeedCredentials checkingPicked(final PickedCheck check) {
+        this.pickedCheck = check;
+        return this;
+    }
+
+    /**
+     * Constructor.
+     *
+     * @param context The machine.
+     */
+    public NeedCredentials(final PoreloContext context) {
+        this(context, context::credentialRegistry);
+    }
+
+    /**
+     * Constructor with the registry to read, for a caller that has read it.
+     *
+     * @param context The machine.
+     * @param registries Where the credentials come from.
+     */
+    public NeedCredentials(
+            final PoreloContext context, final Supplier<CredentialRegistry> registries) {
+        this(
+                context,
+                registries,
+                () ->
+                        ForgeAdapters.of(context)
+                                .described(context.limits().machines(Duration.ofSeconds(10))));
+    }
+
+    /** Constructor with a snapshot source for installed adapter descriptions. */
+    public NeedCredentials(
+            final PoreloContext context,
+            final Supplier<CredentialRegistry> registries,
+            final Supplier<List<ForgeAdapters.Described>> descriptionsSource) {
+        this.context = context;
+        this.registries = registries;
+        this.descriptionsSource = descriptionsSource;
+    }
+
+    /**
+     * Returns the credential git needs to reach an address, if one is declared for it.
+     *
+     * @param url The repository's address.
+     * @param function {@code fetch} or {@code push}; {@code null} for a use that cannot say, which
+     *     takes only a credential for the whole service.
+     * @return The credential, or {@code null} when the address needs none or none answers it.
+     * @throws CredentialRefusal When two answer equally or the address belongs to two instances.
+     */
+    public @Nullable Credential git(final String url, final @Nullable String function) {
+        // Read once: a lookup answers from one snapshot of the credentials.
+        final CredentialRegistry snapshot = registries.get();
+        if (GitCredentialNames.kindOf(url) == GitCredentialNames.Kind.NONE
+                || !GitCredentialNames.namesOneHost(url)
+                || snapshot.all().isEmpty()) {
+            return null;
+        }
+        // The adapter that hosts git at the address answers first; a record of Porelo's own git
+        // at the host answers too, so that two adapters covering any host, or one that covers it,
+        // never hide a git record declared for the host itself.
+        CredentialRefusal ambiguous = null;
+        CredentialNeed need = null;
+        try {
+            need = gitNeed(url, function);
+        } catch (CredentialRefusal refusal) {
+            ambiguous = refusal;
+        }
+        if (need != null) {
+            try {
+                return pickedCheck.check(snapshot.answer(need, gitKinds(url)));
+            } catch (NoCredential none) {
+                // Tried next at Porelo's own git.
+            }
+        }
+        final CredentialNeed own;
+        try {
+            own =
+                    new CredentialNeed(
+                            Credential.Instance.at("git", url),
+                            "git",
+                            function,
+                            PERSON,
+                            null,
+                            null);
+        } catch (CredentialException ex) {
+            return null;
+        }
+        try {
+            return pickedCheck.check(snapshot.answer(own, gitKinds(url)));
+        } catch (NoCredential none) {
+            if (ambiguous != null) {
+                throw ambiguous;
+            }
+            return null;
+        }
+    }
+
+    /**
+     * States the need of a git use at an address.
+     *
+     * @param url The repository's address.
+     * @param function {@code fetch}, {@code push} or {@code null}.
+     * @return The need, or {@code null} for an address that names no instance.
+     * @throws CredentialRefusal When two adapters cover the address equally.
+     */
+    public @Nullable CredentialNeed gitNeed(final String url, final @Nullable String function) {
+        final Credential.Instance instance;
+        try {
+            instance = instanceOf(url);
+        } catch (CredentialException ex) {
+            if (ex instanceof CredentialRefusal refusal) {
+                throw refusal;
+            }
+            return null;
+        }
+        return new CredentialNeed(instance, "git", function, PERSON, null, null);
+    }
+
+    /**
+     * Finds the instance an address belongs to: the one whose adapter's git addresses cover it, and
+     * for an address none covers Porelo's own git at the address's host.
+     */
+    private Credential.Instance instanceOf(final String url) {
+        final AddressInstance.Found found = AddressInstance.of(descriptions(), url);
+        if (found.ambiguous()) {
+            throw new CredentialRefusal(
+                    "INSTANCE_AMBIGUOUS",
+                    "the adapters "
+                            + String.join(" and ", found.candidates())
+                            + " both cover "
+                            + url);
+        }
+        if (found.found()) {
+            return new Credential.Instance(
+                    java.util.Objects.requireNonNull(found.adapter()),
+                    java.util.Objects.requireNonNull(found.address()),
+                    found.path() == null || found.path().isEmpty() ? null : found.path());
+        }
+        return Credential.Instance.at("git", url);
+    }
+
+    /** Describes every installed adapter once for this object, however many needs it answers. */
+    private List<ForgeAdapters.Described> describedRows() {
+        if (describedRows == null) {
+            describedRows = descriptionsSource.get();
+        }
+        return describedRows;
+    }
+
+    private List<AdapterDescription> descriptions() {
+        return describedRows().stream()
+                .map(ForgeAdapters.Described::description)
+                .filter(java.util.Objects::nonNull)
+                .toList();
+    }
+
+    /** The kinds git takes at an address: a key over ssh, a token or a login over https. */
+    static Set<String> gitKinds(final String url) {
+        return GitCredentialNames.kindOf(url) == GitCredentialNames.Kind.KEY
+                ? Set.of("ssh-key")
+                : Set.of("token", "basic");
+    }
+
+    /**
+     * Answers a need from the registry with the kinds a caller has decided the service takes.
+     *
+     * @param need What is needed.
+     * @param kinds The kinds taken.
+     * @return The credential.
+     */
+    public Credential answerKinds(final CredentialNeed need, final Set<String> kinds) {
+        return pickedCheck.check(registries.get().answer(need, kinds));
+    }
+
+    /**
+     * Answers a need from the registry.
+     *
+     * @param need What is needed.
+     * @return The credential.
+     * @throws CredentialRefusal Naming the need, as {@link CredentialRegistry#answer} does.
+     */
+    public Credential answer(final CredentialNeed need) {
+        return pickedCheck.check(registries.get().answer(need, kindsTaken(need)));
+    }
+
+    /**
+     * Answers a need from one credential a project file names by its id, refusing it when it does
+     * not fit the need.
+     *
+     * @param id The credential's id.
+     * @param need What is needed.
+     * @return The credential.
+     * @throws NoCredential When none has that id or it does not fit.
+     */
+    public Credential named(final String id, final CredentialNeed need) {
+        return named(id, need, kindsTaken(need));
+    }
+
+    /**
+     * Answers a need from one credential a project file names by its id, with the kinds a caller
+     * has decided the service takes.
+     *
+     * @param id The credential's id.
+     * @param need What is needed.
+     * @param kinds The kinds taken.
+     * @return The credential.
+     * @throws NoCredential When none has that id or it does not fit.
+     */
+    public Credential named(final String id, final CredentialNeed need, final Set<String> kinds) {
+        final List<Credential> one =
+                registries.get().all().stream().filter(c -> c.id().equals(id)).toList();
+        return pickedCheck.check(new CredentialRegistry(one).answer(need, kinds));
+    }
+
+    /**
+     * Tells whether a credential with this id is declared, fitting or not.
+     *
+     * @param id The credential's id.
+     * @return Whether the registry holds it.
+     */
+    public boolean holds(final String id) {
+        return registries.get().all().stream().anyMatch(c -> c.id().equals(id));
+    }
+
+    /**
+     * Describes the adapters from rows already read, for a test that installs none.
+     *
+     * @param rows The described adapters.
+     * @return This.
+     */
+    NeedCredentials describedBy(final List<ForgeAdapters.Described> rows) {
+        this.describedRows = rows;
+        return this;
+    }
+
+    /**
+     * Returns the kinds a service takes at the need's instance: git's by the address's scheme, any
+     * other service's by its adapter's describe.
+     */
+    Set<String> kindsTaken(final CredentialNeed need) {
+        if ("git".equals(need.service())) {
+            return need.instance().address().startsWith("ssh://")
+                    ? Set.of("ssh-key")
+                    : Set.of("token", "basic", "ssh-key");
+        }
+        return describedRows().stream()
+                .filter(row -> row.name().equals(need.instance().adapter()))
+                .map(ForgeAdapters.Described::description)
+                .filter(java.util.Objects::nonNull)
+                .flatMap(d -> d.service(need.service()).stream())
+                .flatMap(s -> s.credentialKinds().stream())
+                .collect(java.util.stream.Collectors.toSet());
+    }
+
+    /**
+     * Reads a vault credential's secret, only as bound to the record's present fields. A token a
+     * sign-in granted is renewed first when it is due, and the entry holds the token alone.
+     *
+     * @param credential The record.
+     * @return The entry, or {@code null} when the vault is shut or empty of it, or the fields
+     *     changed since it was stored.
+     * @throws CredentialRefusal As {@link #secretOf(Credential,
+     *     org.fuin.porelo.vault.VaultFile.Opener)}.
+     */
+    public org.fuin.porelo.vault.@Nullable VaultEntry secretOf(final Credential credential) {
+        return context.opener().map(open -> secretOf(credential, open)).orElse(null);
+    }
+
+    /**
+     * Reads a vault credential's secret with an opener already at hand, only as bound to the
+     * record's present fields.
+     *
+     * @param credential The record.
+     * @param opener Opens the vault.
+     * @return The entry, or {@code null} when the vault holds none or the fields changed.
+     * @throws CredentialRefusal Of a token a sign-in granted: {@code CREDENTIAL_ENDED} when the
+     *     forge no longer honors it, {@code CREDENTIAL_UNAVAILABLE} when it is due, has ended and
+     *     the forge could not be asked now. A caller turns it into its own named refusal.
+     */
+    public org.fuin.porelo.vault.@Nullable VaultEntry secretOf(
+            final Credential credential, final org.fuin.porelo.vault.VaultFile.Opener opener) {
+        if (credential.source() != Credential.Source.VAULT) {
+            return null;
+        }
+        final org.fuin.porelo.vault.VaultEntry stored =
+                context.vault().read(opener).get(credential.vaultName());
+        if (stored == null) {
+            return null;
+        }
+        final org.fuin.porelo.vault.VaultEntry released;
+        try {
+            released = CredentialSecrets.release(credential, stored);
+        } catch (CredentialRefusal ex) {
+            return null;
+        }
+        // A sign-in's token is renewed here, where every use reads it, and what leaves is the token
+        // alone: the refresh token never does.
+        try {
+            return new CredentialRenewal(context).usable(credential, released, opener);
+        } catch (org.fuin.porelo.core.credential.CredentialFieldsChanged ex) {
+            // Replaced while it was read: the secret is another record's.
+            return null;
+        }
+    }
+
+    /**
+     * Reads a credential's value from where its record says it lies: the vault, a variable or a
+     * file. An agent holds no value to read.
+     *
+     * @param credential The record.
+     * @param opener Opens the vault, or {@code null} to use the one already at hand.
+     * @return The value, or {@code null} when it is not there: the vault is shut or holds none that
+     *     fits the record's present fields, the variable is unset or the file does not read.
+     */
+    public @Nullable String value(
+            final Credential credential,
+            final org.fuin.porelo.vault.VaultFile.@Nullable Opener opener) {
+        final String location = credential.location();
+        final String value =
+                switch (credential.source()) {
+                    case VAULT -> {
+                        final org.fuin.porelo.vault.VaultEntry entry =
+                                opener == null
+                                        ? secretOf(credential)
+                                        : secretOf(credential, opener);
+                        yield entry == null ? null : entry.value();
+                    }
+                    case ENVIRONMENT ->
+                            location == null ? null : context.environment().apply(location);
+                    case FILE -> {
+                        try {
+                            yield location == null
+                                    ? null
+                                    : FollowCredential.readOnce(java.nio.file.Path.of(location));
+                        } catch (RuntimeException ex) {
+                            yield null;
+                        }
+                    }
+                    case AGENT -> null;
+                };
+        return value == null || value.isBlank() ? null : value.strip();
+    }
+
+    /**
+     * Says whether the credential git needs at an address is ready, without a network call.
+     *
+     * @param url The repository's address.
+     * @return The check, naming what to do when nothing answers or two answer equally.
+     */
+    public CredentialDeclarations.Check checkGit(final String url) {
+        final Credential declared;
+        try {
+            declared = git(url, null);
+        } catch (CredentialRefusal ex) {
+            return new CredentialDeclarations.Check(
+                    CredentialDeclarations.Outcome.NO_CREDENTIAL,
+                    null,
+                    "",
+                    String.valueOf(ex.getMessage()));
+        }
+        if (declared != null) {
+            return new CredentialDeclarations(context).checkRecorded(declared, url);
+        }
+        if (GitCredentialNames.kindOf(url) == GitCredentialNames.Kind.NONE) {
+            return new CredentialDeclarations.Check(
+                    CredentialDeclarations.Outcome.NOT_NEEDED,
+                    null,
+                    "",
+                    "nothing authenticates to a local path");
+        }
+        return new CredentialDeclarations.Check(
+                CredentialDeclarations.Outcome.NO_CREDENTIAL,
+                null,
+                "",
+                "nothing here reaches "
+                        + url
+                        + (GitCredentialNames.impliesNoToken(url)
+                                ? " - " + CredentialDeclarations.NO_IMPLIED_TOKEN
+                                : " - declare a credential for it with 'porelo credentials"
+                                        + " declare', or store one"));
+    }
+
+    /**
+     * Finds the credential a pull request is read or written with.
+     *
+     * <p>The instance is the one a project file names for the pull request's address, else the one
+     * a credential names for it; two adapters at one address are refused by name, none is refused
+     * as an unknown instance.
+     *
+     * @param pullRequest The pull request's address.
+     * @param function {@code read}, {@code comment}, {@code thread-open}, {@code thread-resolve} or
+     *     {@code open}.
+     * @param named The instance the project file names for reviews, or {@code null}.
+     * @return The credential that answers the need.
+     * @throws CredentialRefusal Naming the need, or the instance when there is none or two.
+     */
+    public Credential review(
+            final java.net.URI pullRequest,
+            final String function,
+            final org.fuin.porelo.core.project.@Nullable ServiceInstance named) {
+        final org.fuin.porelo.core.project.ServiceInstance instance =
+                reviewInstance(pullRequest, named);
+        final CredentialNeed need = reviewNeed(pullRequest, function, instance, null);
+        return instance.credential() == null ? answer(need) : named(instance.credential(), need);
+    }
+
+    /**
+     * Resolves a review instance from the project, credential metadata, then installed describes.
+     */
+    public org.fuin.porelo.core.project.ServiceInstance reviewInstance(
+            final java.net.URI address,
+            final org.fuin.porelo.core.project.@Nullable ServiceInstance named) {
+        final String origin = origin(address);
+        if (named != null && named.address().equalsIgnoreCase(origin)) {
+            return named;
+        }
+        final java.util.Set<String> adapters = new java.util.TreeSet<>();
+        for (final Credential credential : registries.get().all()) {
+            if (!"git".equals(credential.instance().adapter())
+                    && credential.instance().address().equalsIgnoreCase(origin)
+                    && (credential.exception() == null
+                            || "review".equals(credential.exception().service()))) {
+                adapters.add(credential.instance().adapter());
+            }
+        }
+        if (adapters.size() > 1) {
+            throw new CredentialRefusal(
+                    "INSTANCE_AMBIGUOUS",
+                    "the adapters " + String.join(" and ", adapters) + " both name " + origin);
+        }
+        if (adapters.size() == 1) {
+            return new org.fuin.porelo.core.project.ServiceInstance(
+                    adapters.iterator().next(), origin, null);
+        }
+        final AddressInstance.Found found =
+                AddressInstance.of(
+                        descriptions().stream()
+                                .filter(each -> each.service("review").isPresent())
+                                .toList(),
+                        address.toString());
+        if (found.ambiguous()) {
+            throw new CredentialRefusal(
+                    "INSTANCE_AMBIGUOUS",
+                    "the adapters "
+                            + String.join(" and ", found.candidates())
+                            + " both describe reviews at "
+                            + origin);
+        }
+        if (found.found()) {
+            return new org.fuin.porelo.core.project.ServiceInstance(
+                    java.util.Objects.requireNonNull(found.adapter()),
+                    java.util.Objects.requireNonNull(found.address()),
+                    null);
+        }
+        throw new CredentialRefusal(
+                "INSTANCE_UNKNOWN",
+                "no installed adapter describes a review service at "
+                        + origin
+                        + "; no project file or credential names an instance there");
+    }
+
+    /** Resolves the review instance of a repository, including an SSH git address. */
+    public org.fuin.porelo.core.project.ServiceInstance reviewRepositoryInstance(
+            final String upstream,
+            final org.fuin.porelo.core.project.@Nullable ServiceInstance named) {
+        if (named != null) return named;
+        final java.net.URI repository =
+                java.net.URI.create(
+                        upstream.contains("://")
+                                ? upstream
+                                : "ssh://" + upstream.replaceFirst(":", "/"));
+        if (!"ssh".equalsIgnoreCase(repository.getScheme()))
+            return reviewInstance(repository, null);
+        final List<org.fuin.porelo.core.project.ServiceInstance> recorded =
+                registries.get().all().stream()
+                        .filter(
+                                each ->
+                                        !"git".equals(each.instance().adapter())
+                                                && (each.exception() == null
+                                                        || "review"
+                                                                .equals(each.exception().service()))
+                                                && java.util.Objects.equals(
+                                                        java.net
+                                                                .URI
+                                                                .create(each.instance().address())
+                                                                .getHost(),
+                                                        repository.getHost()))
+                        .map(
+                                each ->
+                                        new org.fuin.porelo.core.project.ServiceInstance(
+                                                each.instance().adapter(),
+                                                each.instance().address(),
+                                                null))
+                        .distinct()
+                        .toList();
+        if (recorded.size() == 1) return recorded.getFirst();
+        if (recorded.size() > 1)
+            throw new CredentialRefusal(
+                    "INSTANCE_AMBIGUOUS",
+                    "the instances "
+                            + recorded.stream()
+                                    .map(each -> each.adapter() + "@" + each.address())
+                                    .collect(java.util.stream.Collectors.joining(" and "))
+                            + " both name the repository's host");
+        final AddressInstance.Found found =
+                AddressInstance.of(
+                        descriptions().stream()
+                                .filter(each -> each.service("review").isPresent())
+                                .toList(),
+                        upstream);
+        if (found.ambiguous())
+            throw new CredentialRefusal(
+                    "INSTANCE_AMBIGUOUS",
+                    "the adapters "
+                            + String.join(" and ", found.candidates())
+                            + " both cover the repository");
+        if (!found.found())
+            throw new CredentialRefusal(
+                    "INSTANCE_UNKNOWN",
+                    "no installed adapter describes a review service for the repository");
+        return new org.fuin.porelo.core.project.ServiceInstance(
+                java.util.Objects.requireNonNull(found.adapter()),
+                java.util.Objects.requireNonNull(found.address()),
+                null);
+    }
+
+    /** Maps the repository path onto its exact review origin, without a git suffix. */
+    public static java.net.URI reviewAddress(
+            final String upstream, final org.fuin.porelo.core.project.ServiceInstance instance) {
+        final java.net.URI repository =
+                java.net.URI.create(
+                        upstream.contains("://")
+                                ? upstream
+                                : "ssh://" + upstream.replaceFirst(":", "/"));
+        String path = repository.getRawPath();
+        if (path == null) path = "";
+        if (path.endsWith(".git")) path = path.substring(0, path.length() - 4);
+        return java.net.URI.create(instance.address() + path.replaceFirst("^/", ""));
+    }
+
+    /** Returns the exact origin without credentials or repository path. */
+    public static String origin(final java.net.URI address) {
+        if (address.getHost() == null
+                || address.getRawUserInfo() != null
+                || address.getScheme() == null) {
+            throw new CredentialRefusal("INSTANCE_UNKNOWN", "the address names no instance");
+        }
+        return address.getScheme().toLowerCase(java.util.Locale.ROOT)
+                + "://"
+                + address.getRawAuthority().toLowerCase(java.util.Locale.ROOT)
+                + "/";
+    }
+
+    /** States a review need without discarding its origin, path, function or account. */
+    public static CredentialNeed reviewNeed(
+            final java.net.URI address,
+            final String function,
+            final org.fuin.porelo.core.project.ServiceInstance instance,
+            final @Nullable String account) {
+        if (!origin(address).equalsIgnoreCase(instance.address())) {
+            throw new CredentialRefusal(
+                    "INSTANCE_UNKNOWN", "the review address is outside " + instance.address());
+        }
+        final String path = address.getRawPath();
+        return new CredentialNeed(
+                new Credential.Instance(
+                        instance.adapter(),
+                        instance.address(),
+                        path == null || path.length() < 2 ? null : path.substring(1)),
+                "review",
+                function,
+                PERSON,
+                account,
+                null);
+    }
+}

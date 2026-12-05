@@ -1,0 +1,2 @@
+title: Each area module of the command line and the daemon has its own Java package, and a test holds every area to the areas its module declares
+type: changed

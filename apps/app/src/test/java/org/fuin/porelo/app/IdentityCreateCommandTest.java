@@ -12,6 +12,11 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.vault.IdentityOrganization;
+import org.fuin.porelo.app.vault.IdentityRun;
+import org.fuin.porelo.app.vault.IdentityStore;
+import org.fuin.porelo.app.vault.KeePassXcStandIn;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.vault.PersonCard;
 import org.junit.jupiter.api.AfterEach;
@@ -293,7 +298,7 @@ class IdentityCreateCommandTest {
             throws Exception {
         registry.agent();
         organization = new TestOrganization(registry);
-        registry.terminal = true;
+        registry.terminal(true);
         final KeePassXcStandIn keepass =
                 new KeePassXcStandIn(
                         dir,

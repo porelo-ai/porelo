@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import org.fuin.porelo.app.base.GatePaths;
 import org.fuin.porelo.core.config.XdgPaths;
 
 /**

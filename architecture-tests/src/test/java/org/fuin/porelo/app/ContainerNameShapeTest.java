@@ -45,7 +45,7 @@ class ContainerNameShapeTest {
                             "dist/package-check/src/main/java/org/fuin/porelo/packagecheck/Main.java",
                             "the package file 'porelo-<version>.rpm'"),
                     Map.entry(
-                            "apps/app-vault/src/main/java/org/fuin/porelo/app/IdentityCreateCommand.java",
+                            "apps/app-vault/src/main/java/org/fuin/porelo/app/vault/IdentityCreateCommand.java",
                             "a person's login, which may not be a forge identity 'porelo-<login>'"),
                     Map.entry(
                             "vault/src/main/java/org/fuin/porelo/vault/PersonCard.java",
@@ -70,7 +70,7 @@ class ContainerNameShapeTest {
                             "a short name, which core refuses to begin 'porelo-' below"
                                     + " ContainerName's module"),
                     Map.entry(
-                            "apps/app-model/src/main/java/org/fuin/porelo/app/TaskNames.java",
+                            "apps/app-model/src/main/java/org/fuin/porelo/app/model/TaskNames.java",
                             "a repository's name, whose 'porelo-' a task named after it drops"),
                     Map.entry(
                             "acceptance/legs/src/main/java/org/fuin/porelo/legs/Leg.java",

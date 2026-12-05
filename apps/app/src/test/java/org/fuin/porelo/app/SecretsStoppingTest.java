@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.fuin.porelo.app.model.TaskSecrets;
+import org.fuin.porelo.app.vault.SecretsStopping;
 import org.fuin.porelo.vault.VaultFile;
 import org.junit.jupiter.api.Test;
 
@@ -85,45 +87,6 @@ class SecretsStoppingTest {
 
         assertThat(vault.entries.keySet()).containsExactlyInAnyOrder("first", "second");
         assertThat(vault.updates).isEqualTo(1);
-    }
-
-    @Test
-    void aKeyringThatRefusesThePassphraseGivesFalse() {
-        final AtomicInteger stores = new AtomicInteger();
-
-        final boolean cached =
-                SecretsStopping.cache(
-                        () -> true,
-                        passphrase -> {
-                            stores.incrementAndGet();
-                            throw new org.fuin.porelo.vault.VaultException("keyring refused");
-                        },
-                        new char[0]);
-
-        assertThat(cached).isFalse();
-        assertThat(stores.get()).isEqualTo(1);
-    }
-
-    @Test
-    void anUnavailableKeyringGivesFalseAndIsNeverWrittenTo() {
-        final AtomicInteger stores = new AtomicInteger();
-
-        assertThat(
-                        SecretsStopping.cache(
-                                () -> false, passphrase -> stores.incrementAndGet(), new char[0]))
-                .isFalse();
-        assertThat(stores.get()).isZero();
-    }
-
-    @Test
-    void anAvailableKeyringThatStoresGivesTrue() {
-        final AtomicInteger stores = new AtomicInteger();
-
-        assertThat(
-                        SecretsStopping.cache(
-                                () -> true, passphrase -> stores.incrementAndGet(), new char[0]))
-                .isTrue();
-        assertThat(stores.get()).isEqualTo(1);
     }
 
     @Test

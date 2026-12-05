@@ -12,9 +12,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.app.HostVaultOwner;
-import org.fuin.porelo.app.PoreloContext;
-import org.fuin.porelo.app.PoreloPaths;
+import org.fuin.porelo.app.base.HostVaultOwner;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.CredentialSeal;
@@ -296,7 +296,8 @@ class HostIdentityMethodsTest {
         call("HostIdentityPublic", Map.of("host", HOST));
 
         assertThat(derivations()).as("a read derives nothing").hasSize(1);
-        try (var left = Files.list(org.fuin.porelo.app.HostIdentity.derivations(context.paths()))) {
+        try (var left =
+                Files.list(org.fuin.porelo.app.vault.HostIdentity.derivations(context.paths()))) {
             assertThat(left).as("no copy of a key is left").isEmpty();
         }
     }

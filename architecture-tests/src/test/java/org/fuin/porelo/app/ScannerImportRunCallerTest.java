@@ -13,8 +13,9 @@ import com.tngtech.archunit.core.domain.JavaConstructor;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchRule;
-import java.time.Duration;
-import java.util.List;
+import org.fuin.porelo.app.gate.PlantedCommandHand;
+import org.fuin.porelo.app.gate.ScannerImportRun;
+import org.fuin.porelo.app.gate.ScannerImports;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -51,10 +52,10 @@ class ScannerImportRunCallerTest {
 
     @Test
     void theRuleFindsAPlantedCall() {
-        final JavaClasses planted = new ClassFileImporter().importClasses(HandsACommand.class);
+        final JavaClasses planted = new ClassFileImporter().importClasses(PlantedCommandHand.class);
         assertThatThrownBy(() -> rule().check(planted))
                 .as("the rule on a class that hands the worker a command")
-                .hasMessageContaining(HandsACommand.class.getSimpleName());
+                .hasMessageContaining(PlantedCommandHand.class.getSimpleName());
     }
 
     private static JavaClasses porelo() {
@@ -69,13 +70,5 @@ class ScannerImportRunCallerTest {
                 .should()
                 .accessTargetWhere(GIVEN_COMMAND)
                 .because("only a test chooses the worker's command");
-    }
-
-    /** A class that hands the worker a command of its own. */
-    static final class HandsACommand {
-
-        ScannerImportRun worker() {
-            return new ScannerImportRun(List.of("/usr/bin/true"), Duration.ofSeconds(1));
-        }
     }
 }
