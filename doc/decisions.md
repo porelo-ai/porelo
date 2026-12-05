@@ -67,6 +67,7 @@ would change the answer.
 | An approve lands as a merge carrying provenance; a fast-forward is a project's choice | models, agent and provider from the broker, never the agent; a fast-forward gives up the provenance (not yet built) | [entry](#an-approve-lands-as-a-merge-carrying-provenance-a-fast-forward-is-a-projects-choice) |
 | The owner approves alone unless a project asks for a second person | on a host, review defaults to optional; an explicit required setting asks the forge for another approval | [entry](#the-owner-approves-alone-unless-a-project-asks-for-a-second-person) |
 | Work is reviewed on the machine, never on an upstream branch | in `guarded`, waiting work is read on the machine (`gate review`, `gate checkout`); `porelo approve` brings a checkout's task back to its checkout, `porelo gate approve` forwards approved work and opens a pull request on the host's forge; `online` sends work to the forge before review | [entry](#work-is-reviewed-on-the-machine-never-on-an-upstream-branch) |
+| In `default`, a checkout's `origin` is its central forge | used with no question and no `project default add`; the start chooses guarded or `--online` for that one task and the gate keeps it; a feature branch moves only by a fast-forward push; an online start without an ssh key is refused naming the line that adds one | [entry](#in-default-a-checkouts-origin-is-its-central-forge) |
 | No editor is attached to a task's container | no editor vendor's hosts declared, no editor server copied in; `gate checkout` is the way to look at the work | [entry](#no-editor-is-attached-to-a-tasks-container) |
 | The pre-push guard catches an accident, not the owner of the machine | four ways round it and a spoofable author are accepted; `--no-verify` is the named way past | [entry](#the-pre-push-guard-catches-an-accident-not-the-owner-of-the-machine) |
 | A clearance question waits 60 seconds, and an expired one can still be answered | the silence refuses and is recorded; `Decide` answers it later; `shield watch --timeout` waits longer | [entry](#a-clearance-question-waits-60-seconds-and-an-expired-one-can-still-be-answered) |
@@ -1555,6 +1556,21 @@ No `guarded` setting sends unreviewed work to a branch on the upstream. A team t
 before review uses [`online`](security.md#online),
 against a private company forge or
 [the host's own forge](https://github.com/porelo-ai/porelo-host/blob/main/doc/local-forge.md).
+
+## In `default`, a checkout's `origin` is its central forge
+
+A task started from a local checkout in `default` takes that checkout's `origin` as the repository's central forge,
+with no question and no `porelo project default add`. The start chooses the class for that one task: `guarded`, unless
+it is started `--online`. No file and no machine allowance holds that choice, and the gate keeps the class the start
+chose for as long as the task lives.
+
+Work reaches the existing feature branch only by a fast-forward push, never forced, not even with a lease: a branch
+that moved since the task took it is refused, and the refusal says that it moved. An online start without an ssh key
+for the origin is refused with the line that adds one.
+
+This replaces the earlier choice that `default` stays `guarded`, with no class of the person's choosing, and that
+Porelo never reaches the origin. A person working alone at their own repository reviews and lands their work where
+it already lives, and a force push, which could drop a colleague's commits, stays out of reach.
 
 ## No editor is attached to a task's container
 
