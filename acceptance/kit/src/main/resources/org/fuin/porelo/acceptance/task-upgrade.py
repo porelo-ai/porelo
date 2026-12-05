@@ -216,6 +216,10 @@ def start(state, project, task, expected, certify=False):
     # brings up the agent's own session, as the CLI's start does; without a prompt the default is a shell.
     parameters = {"task": task, "project": project, "repository": project, "agent": "stub",
                   "clearance": "deny", "mode": "AGENT"}
+    if project == "porelo":
+        # Its endpoint carries Start and Stop only where the task holds those rights; naming them
+        # replaces the default set, which is kept beside them.
+        parameters["rights"] = ["push", "reply", "start", "stop"]
     if certify:
         # Certified as an interface has it, so the task signs its mail: a start whose starter
         # holds no certifier's key leaves the task unsigned, and its mail is held.
@@ -233,11 +237,10 @@ def start(state, project, task, expected, certify=False):
                 break
     require("error" in reply or reply.get("parameters", {}).get("exitCode", 0) == 0,
             f"task start ended with exit code {reply.get('parameters', {}).get('exitCode')}")
-    # Find only this account's tasks with the two exact logical labels/legacy spellings.
+    # Find only this account's tasks with the exact logical labels/legacy spellings.
     found = []
     for name in run("podman", "ps", "-a", "--format", "{{.Names}}").splitlines():
-        if name in {expected, f"porelo-{project}-{task}", f"porelo_{task}",
-                    "porelo-" + (task if project == "porelo" else project + "_" + task)}:
+        if name == expected or name in spellings(project, task):
             remember(state, name)
             found.append(name)
     require("error" not in reply, f"task start failed: {reply.get('error')} {reply.get('parameters')}")
@@ -302,12 +305,14 @@ def local_services(state):
     transports.mkdir(parents=True, exist_ok=True)
     (transports / "porelo-message-transport-upgrade").write_text(
         '#!/usr/bin/python3\nimport json, sys\n'
-        'if sys.argv[1] == "describe":\n'
+        'args = sys.argv[1:]\n'
+        'if args[:1] == ["--limits"]:\n args = args[2:]\n'
+        'if args[0] == "describe":\n'
         ' print(json.dumps({"adapter":"upgrade","services":[{"name":"transport","contract":"Transport",'
         '"version":1,"functions":["send"],"credentialKinds":["token"]}],'
         '"scheme":"upgrade","poll":False,"confirms":"handover",'
         '"max_bytes":1048576,"credentials":[],"hosts":[],"attests":[],"secrets":"input"}))\n'
-        'elif sys.argv[1] == "send":\n sys.stdin.read()\n sys.exit(75)\n'
+        'elif args[0] == "send":\n sys.stdin.read()\n sys.exit(75)\n'
         'else:\n sys.exit(64)\n')
     (transports / "porelo-message-transport-upgrade").chmod(0o755)
     description = json.loads(run(str(transports / "porelo-message-transport-upgrade"), "describe"))
@@ -391,7 +396,23 @@ def mcp(method, arguments):
         raise AssertionError(f"MCP {method} answered HTTP {status}: {body[:2000]}\n"
                              f"helpers: {helpers}{logs}".replace(FAKE, "<fake credential>"))
     result = json.loads(body)
-    require("error" not in result, "MCP could not reach its old task endpoint")
+    if "error" in result:
+        # Say which tools the task's porelo-mcp offers and what its logs say, never a token.
+        listed = exec_task(
+            'curl -sS --max-time 60 -H "Authorization: Bearer $PORELO_TOKEN_PORELO_MCP" '
+            '-H "Content-Type: application/json" -H "Accept: application/json" '
+            '--data-binary @- "$PORELO_URL_PORELO_MCP"',
+            input=json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}))
+        try:
+            names = [t.get("name") for t in json.loads(listed)["result"]["tools"]]
+        except (ValueError, KeyError, TypeError):
+            names = listed[:2000]
+        logs = ""
+        for log in sorted((RUNTIME / OLD).glob("*mcp*.log")) if (RUNTIME / OLD).is_dir() else []:
+            logs += f"\n{log.name}:\n" + "\n".join(log.read_text(errors="replace").splitlines()[-30:])
+        raise AssertionError(f"MCP {method} could not reach its old task endpoint: "
+                             f"{json.dumps(result.get('error'))[:2000]}\ntools: {names}{logs}"
+                             .replace(FAKE, "<fake credential>"))
     return result["result"]["structuredContent"]
 
 
@@ -545,12 +566,29 @@ def watches(state):
     # brings it back by its logical name under the name it was made with.
     stopped = mcp("Stop", {"task": child})
     require("error" not in stopped, f"the old parent could not stop its own old MCP child: {stopped}")
-    result = mcp("Start", {"project": "porelo", "repository": "porelo", "task": "child",
-                           "agent": "stub", "prompt": "upgrade-child-after", "minutes": 1})
+    asked = {"project": "porelo", "repository": "porelo", "task": "child",
+             "agent": "stub", "prompt": "upgrade-child-after", "minutes": 1}
+    result = mcp("Start", asked)
+    if not state.get("childRenewed"):
+        # The predecessor's child recorded its broker's credential by the provider's name, which
+        # the candidate never lends: its resume is refused and says so, and the child is started
+        # again under the provider's record, keeping its name.
+        require(str(result.get("error", "")).endswith(".SignInNeeded"),
+                "the predecessor's child resumed with a provider-named credential: "
+                + json.dumps(result)[:2000].replace(FAKE, "<fake credential>"))
+        run("porelo", "task", "remove", child, "--force")
+        result = mcp("Start", asked)
+        require(result.get("exitCode") == 0 and result.get("container") == child,
+                f"the old parent could not start its MCP child {child} again: "
+                + json.dumps(result)[:2000].replace(FAKE, "<fake credential>"))
+        state["tasks"][child] = inspect(child)["Id"]
+        state["childRenewed"] = True
+        save(state)
+        return
     require(result.get("exitCode") == 0 and result.get("container") == child,
-            f"the old parent could not resume its own old MCP child {child}: "
+            f"the old parent could not resume its own MCP child {child}: "
             + json.dumps(result)[:2000].replace(FAKE, "<fake credential>"))
-    require(inspect(child)["Id"] == state["tasks"][child], "MCP resume replaced the old child")
+    require(inspect(child)["Id"] == state["tasks"][child], "MCP resume replaced the child")
 
 
 def installation(state):
@@ -569,15 +607,23 @@ def installation(state):
                 "CLI, daemon and hooks are not from one pinned package")
 
 
+def spellings(project, task):
+    # The container names a task of the predecessor or the candidate can carry. A name without
+    # the project belongs to project porelo alone: another project's task of the same name must
+    # not count the porelo task started before it.
+    names = {f"porelo-{project}-{task}", f"porelo-{project}_{task}"}
+    if project == "porelo":
+        names |= {f"porelo_{task}", f"porelo-{task}"}
+    return names
+
+
 def remove_tasks(state):
     # A start may fail after podman create but before answering. This account was empty at entry;
     # take only exact attempted names with their exact project labels. Porelo checks recorded ids.
     names = run("podman", "ps", "-a", "--format", "{{.Names}}").splitlines()
     for attempt in state["attempts"]:
         project, task = attempt["project"], attempt["task"]
-        possible = {f"porelo-{project}-{task}",
-                    "porelo-" + (task if project == "porelo" else project + "_" + task)}
-        for name in possible.intersection(names):
+        for name in spellings(project, task).intersection(names):
             if name not in state["tasks"]:
                 container = inspect(name)
                 require(container["Config"]["Labels"].get("org.fuin.porelo.project") == project,
@@ -653,17 +699,22 @@ def main():
         watches(state)
     elif action == "resume":
         run("porelo", "task", "stop", OLD)
-        # By logical name, through porelod as its first start was.
-        answer("Start", {"task": "kept", "project": "porelo", "repository": "porelo", "agent": "stub",
-                         "clearance": "deny", "mode": "AGENT"})
-        require(inspect(OLD)["Id"] == state["tasks"][OLD], "logical resume created a new container")
+        # By logical name, through porelod as its first start was: the predecessor's broker key is the
+        # provider's name, which is never lent, so the start asks for a sign-in and creates nothing.
+        with call("Start", {"task": "kept", "project": "porelo", "repository": "porelo", "agent": "stub",
+                            "clearance": "deny", "mode": "AGENT"}) as connection:
+            reply = next(replies(connection))
+        require(str(reply.get("error", "")).endswith(".SignInNeeded"),
+                "the predecessor's stopped task did not ask for a sign-in: "
+                + json.dumps(reply)[:2000].replace(FAKE, "<fake credential>"))
+        require(inspect(OLD)["Id"] == state["tasks"][OLD], "the refused start replaced the old container")
     elif action == "retained":
         retained(state)
         require(session_files(state) == state["sessions"], "resume created a fresh agent session")
         # Whether the resumed agent remembers its first input is shown by the attach that follows:
         # a start opens no session, only an attach does.
     elif action == "new-names":
-        start(state, "porelo", "fresh", "porelo-fresh")
+        start(state, "porelo", "fresh", "porelo_fresh")
         start(state, "upgrade", "fresh", "porelo-upgrade_fresh")
     elif action == "remove-tasks":
         remove_tasks(state)

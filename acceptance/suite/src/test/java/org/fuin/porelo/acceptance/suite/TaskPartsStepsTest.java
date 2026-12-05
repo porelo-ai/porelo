@@ -3,12 +3,15 @@ package org.fuin.porelo.acceptance.suite;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class TaskPartsStepsTest {
 
@@ -223,6 +226,28 @@ class TaskPartsStepsTest {
                 .contains("\"scheme\": \"parked\"")
                 .contains("\"contract\": \"Transport\"")
                 .contains("sys.exit(75)");
+    }
+
+    // Harm: none; the script is only run by the test, with harmless arguments.
+    @Test
+    void theTransportSkipsTheLimitsLinePoreloPrefixesToEveryVerb(@TempDir final Path directory)
+            throws Exception {
+        final Path script = directory.resolve("transport");
+        Files.writeString(script, TaskPartsSteps.transportScript("parked"));
+        final String limits = "services=1.0,machines=1.0,polling=1.0,retries=1.0";
+        assertThat(exit(script, "--limits", limits, "send", "x")).isEqualTo(75);
+        assertThat(exit(script, "--limits", limits, "describe")).isZero();
+        assertThat(exit(script, "--limits", limits, "other")).isEqualTo(64);
+    }
+
+    private static int exit(final Path script, final String... arguments) throws Exception {
+        final List<String> command = new java.util.ArrayList<>(List.of("python3", "-I"));
+        command.add(script.toString());
+        command.addAll(List.of(arguments));
+        final Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
+        process.getOutputStream().close();
+        process.getInputStream().readAllBytes();
+        return process.waitFor();
     }
 
     private static Map<?, ?> parameters(final String request) {

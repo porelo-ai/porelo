@@ -1,0 +1,2 @@
+title: A transport that reaches no host name now runs with no DNS in its network namespace, so on a host whose only nameserver is loopback its messages are deferred or sent instead of held with "Couldn't get any nameserver address"
+type: fixed

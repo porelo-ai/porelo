@@ -113,6 +113,9 @@ final class TransportFence implements CommandRunner {
             for (final String port : ports.isEmpty() ? Set.of("none") : ports) {
                 arguments.addAll(List.of("-T", port));
             }
+            // Without a name to look up the namespace needs no resolver, and pasta would otherwise
+            // read the host's and refuse to start when its only nameserver is loopback.
+            if (!planned.dns()) arguments.addAll(List.of("-D", "none"));
             arguments.addAll(
                     List.of(
                             "-U",
@@ -167,7 +170,7 @@ final class TransportFence implements CommandRunner {
     }
 
     /** What the fence loads and which loopback ports it maps, read before any program is found. */
-    private record Planned(String rules, Set<String> ports, boolean loopbackDns) {}
+    private record Planned(String rules, Set<String> ports, boolean loopbackDns, boolean dns) {}
 
     private Planned planned() {
         // A socket file is reached through the file system, which the namespace does not fence: it
@@ -194,7 +197,8 @@ final class TransportFence implements CommandRunner {
                         && nameservers.stream().allMatch(InetAddress::isLoopbackAddress);
         final Set<String> ports = loopbackPorts(parsed, resolved);
         if (loopbackDns) ports.add("53");
-        return new Planned(rules(resolved, nameservers), ports, loopbackDns);
+        return new Planned(
+                rules(resolved, nameservers), ports, loopbackDns, !nameservers.isEmpty());
     }
 
     /**

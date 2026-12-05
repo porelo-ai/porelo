@@ -231,6 +231,13 @@ Feature: What a task holds is what its start names, through its own endpoint, at
             """
             grep -qs '"event":"queued".*"peer":"outside","detail":"parked"' "${XDG_STATE_HOME:-$HOME/.local/state}/porelo/mail/"{task}"/record/log.jsonl"
             """
+        # The transport's send defers, so the message waits in its queue instead of being held for a person; what
+        # the queue, the hold and the talk log hold is shown if it does not.
+        And within 60 seconds this script about the task exits zero:
+            """
+            d="${XDG_STATE_HOME:-$HOME/.local/state}/porelo/mail/"{task}; ls -R "$d/queue" "$d/hold" 2>&1; porelo talk log {task} 2>&1 | tail -4
+            ls "$d/queue/parked/deferred/" 2>/dev/null | grep -q '\.json$'
+            """
         When the task "reader" is started in "sender" at the waiting push of "sender" for the stub agent with the rights "reply" and left running
         And the task's agent hands its mailbox a message to "outside" saying "reading work stays here"
         And a script runs "porelo talk pass {task}" about the task

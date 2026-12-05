@@ -214,6 +214,27 @@ class TransportFenceTest {
                         "ip6 daddr 2001:db8:0:0:0:0:0:53 tcp dport 53 accept");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"nameserver 127.0.0.53\n", "nameserver 192.0.2.53\n"})
+    void aFenceThatResolvesNoNameGivesTheNamespaceNoDnsAtAll(final String configuration)
+            throws IOException {
+        // Harm: pasta reads the host's resolv.conf for its own DNS setup and dies with "Couldn't
+        // get any nameserver address" on a host whose only resolver is loopback, so a transport
+        // that reaches no name never starts and its message is held instead of deferred.
+        final FakeCommandRunner runner = new FakeCommandRunner();
+
+        fence(runner, List.of(), false, name -> new InetAddress[0], resolvConf(configuration))
+                .run(Command.of("/transport", "send"));
+
+        final Command command = runner.invocations().getFirst();
+        assertThat(command.arguments())
+                .as("no DNS is offered and none is read from the host")
+                .containsSubsequence("-D", "none", "--");
+        assertThat(forwardedPorts(command))
+                .as("loopback DNS is not mapped when no name is looked up")
+                .containsExactly("none");
+    }
+
     @Test
     void pastasOwnNoticesStayOutOfWhatTheTransportSays() {
         // On a host without an IPv6 route, pasta's notice reached the verb's standard error, and
@@ -411,6 +432,8 @@ class TransportFenceTest {
                         "-u",
                         "none",
                         "-T",
+                        "none",
+                        "-D",
                         "none",
                         "-U",
                         "none",

@@ -136,8 +136,11 @@ public final class UpgradeSteps {
         }
     }
 
-    /** Resumes by logical identity, so a second container under the new spelling cannot pass. */
-    @When("the old upgrade task is stopped and resumed by logical name")
+    /**
+     * Stops the predecessor's task and starts it by logical identity, which asks for a sign-in: its
+     * broker's credential is recorded by the provider's name, which is never lent.
+     */
+    @When("the old upgrade task is stopped, its start by logical name asks for a sign-in")
     public void resume() throws IOException {
         run("resume", "");
     }

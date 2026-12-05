@@ -6,7 +6,7 @@ Feature: A kept task made by the predecessor survives a package upgrade
     The baseline must create the old name itself; a renamed candidate container proves nothing.
     This is deliberately outside @slow: selecting not @slow must not silently lose the upgrade proof.
 
-    Scenario: old task state stays with its original container through upgrade, daemon restart and resume
+    Scenario: old task state stays with its original container through upgrade and daemon restart
         Given the pinned predecessor is installed in the isolated upgrade account
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
         And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
@@ -34,6 +34,11 @@ Feature: A kept task made by the predecessor survives a package upgrade
         Then the "stub" agent in container "porelo_kept" reaches work without being asked anything
         When the old task keeps its upgrade witnesses
         And the candidate replaces the predecessor while the old task runs
+        # A use finds its credential only through a record, which the predecessor's vault put does not write and
+        # nothing carries over: the person stores each credential again, as on a machine set up afresh.
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "upgrade-route" of kind "api-key"
+        And the scenario's vault is open to its daemon
         Then the old upgrade task still owns its running container and helpers
         And the old upgrade task can be attached to
         And the old upgrade task's watches and MCP ownership return
@@ -41,8 +46,8 @@ Feature: A kept task made by the predecessor survives a package upgrade
         And the daemon is started again
         Then the old upgrade task still owns its running container and helpers
         And the old upgrade task's watches and MCP ownership return
-        When the old upgrade task is stopped and resumed by logical name
-        Then the resumed upgrade task retains its witnesses
-        And the old upgrade task can be attached to
+        # The predecessor recorded its broker's credential by the provider's name, which is never lent: a stop
+        # ends such a task, and its start by logical name asks for a sign-in instead of resuming it.
+        When the old upgrade task is stopped, its start by logical name asks for a sign-in
         When new upgrade tasks are started with the candidate's names
         Then only the upgrade scenario's tasks are removed

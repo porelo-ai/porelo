@@ -562,7 +562,8 @@ public final class TaskPartsSteps {
 
     /**
      * Returns the transport's script: it describes itself, and answers every send as a failure to
-     * try again later.
+     * try again later. Porelo hands every transport its limits line before the verb, which the
+     * script skips.
      *
      * @param scheme The transport's scheme.
      * @return The script.
@@ -570,7 +571,10 @@ public final class TaskPartsSteps {
     static String transportScript(String scheme) {
         return "#!/usr/bin/python3\n"
                 + "import json, sys\n"
-                + "if sys.argv[1] == \"describe\":\n"
+                + "args = sys.argv[1:]\n"
+                + "if args[:1] == [\"--limits\"]:\n"
+                + "    args = args[2:]\n"
+                + "if args[0] == \"describe\":\n"
                 + "    print(json.dumps({\"adapter\": \""
                 + scheme
                 + "\", \"services\": [{\"name\": \"transport\", \"contract\": \"Transport\","
@@ -579,7 +583,7 @@ public final class TaskPartsSteps {
                 + scheme
                 + "\", \"poll\": False, \"confirms\": \"handover\", \"max_bytes\": 1048576,"
                 + " \"credentials\": [], \"hosts\": [], \"attests\": [], \"secrets\": \"input\"}))\n"
-                + "elif sys.argv[1] == \"send\":\n"
+                + "elif args[0] == \"send\":\n"
                 + "    sys.stdin.read()\n"
                 + "    sys.exit(75)\n"
                 + "else:\n"
