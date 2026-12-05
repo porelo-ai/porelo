@@ -119,22 +119,25 @@ class OrgCardProposalCommandsTest {
                         return machine.runner.run(command);
                     };
             var forge =
-                    new org.fuin.porelo.organization.gittree.CardProposals.Forge() {
+                    new org.fuin.porelo.organization.access.Proposals.Forge() {
                         boolean open;
 
                         public String login() {
                             return "alice";
                         }
 
-                        public java.util.List<
-                                        org.fuin.porelo.organization.gittree.CardProposals.Pull>
+                        public java.util.List<org.fuin.porelo.organization.access.Proposals.Pull>
                                 list() {
-                            return open ? java.util.List.of(read(1)) : java.util.List.of();
+                            return open ? java.util.List.of(pull()) : java.util.List.of();
                         }
 
-                        public org.fuin.porelo.organization.gittree.CardProposals.Pull read(
-                                long number) {
-                            return new org.fuin.porelo.organization.gittree.CardProposals.Pull(
+                        public org.fuin.porelo.organization.access.Proposals.Pull read(
+                                org.fuin.porelo.organization.access.Proposals.Pull listed) {
+                            return pull();
+                        }
+
+                        org.fuin.porelo.organization.access.Proposals.Pull pull() {
+                            return new org.fuin.porelo.organization.access.Proposals.Pull(
                                     1,
                                     "https://forge.example/acme/organization/pulls/1",
                                     "alice",
@@ -151,17 +154,19 @@ class OrgCardProposalCommandsTest {
                             throw new AssertionError("a branch is enough");
                         }
 
-                        public org.fuin.porelo.organization.gittree.CardProposals.Pull open(
+                        public org.fuin.porelo.organization.access.Proposals.Pull open(
                                 String login, boolean fork) {
                             open = true;
                             organization.git(
                                     "update-ref",
                                     "refs/pull/1/head",
                                     organization.git("rev-parse", "refs/heads/porelo-card-alice"));
-                            return read(1);
+                            return pull();
                         }
 
-                        public void close(long number, String comment) {
+                        public void close(
+                                org.fuin.porelo.organization.access.Proposals.Pull pull,
+                                String comment) {
                             open = false;
                         }
                     };

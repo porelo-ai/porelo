@@ -1867,7 +1867,7 @@ A refusal for a rate limit or single sign-on is `cannot-tell`, never missing. It
 
 `porelo org join [--withdraw] [--json]`
 
-Files the card kept at `$XDG_CONFIG_HOME/porelo/identity/card`, signed through its own ssh-agent, or proposes its one commit on main's tip. With no kept card, says to run `porelo identity create` first. Tries main, then branch `porelo-card-<login>` in the organization, and forks only on a refused branch push; GitHub's fork is polled until readable. The token is lent by the vault or declared credentials for the forge.
+Files the card kept at `$XDG_CONFIG_HOME/porelo/identity/card`, signed through its own ssh-agent, or proposes its one commit on main's tip. With no kept card, says to run `porelo identity create` first. Tries main, then branch `porelo-card-<login>` in the organization, and forks only on a refused branch push. The forge is asked through the adapter installed for its instance, which waits for a new fork to read within one call. The token is lent by the vault or declared credentials for the forge, to that adapter alone.
 
 A private repository must be readable. Repeating updates the same open proposal with a new commit on the new main tip. `--withdraw` closes only the person's own proposal with a comment. JSON is `{"state", "pullRequest"}`, where `pullRequest` is a URL or `null`; states are `filed`, `proposed`, `accepted` (the same card is already on main), or `withdrawn`.
 
@@ -1875,7 +1875,7 @@ A private repository must be readable. Repeating updates the same open proposal 
 
 `porelo org person proposals [--json]`
 
-Lists only open pull requests to main from `porelo-card-<login>` opened by forge user `<login>`. JSON is `{"proposals": [{"login", "name", "fingerprint", "pullRequest", "opened", "state", "reason"}]}`, with a pull request URL and forge timestamp. State is `ready`, `stale` (parent differs from main's tip; run join again), or `refused`, with the reason. Each commit is fetched from the organization's pull ref into a scratch clone and judged with TreeWalk.
+Lists only open pull requests to main from `porelo-card-<login>` opened by forge user `<login>`. A listed pull request that cannot be a proposal by what the forge lists of it is passed over without being read: one missing its author, branch, source repository's owner or base branch (as for a deleted account or fork), or whose branch is not its author's card branch. One that can be is read afresh, and refuses the list while the forge does not say one of those fields, its opening time or its head. JSON is `{"proposals": [{"login", "name", "fingerprint", "pullRequest", "opened", "state", "reason"}]}`, with a pull request URL and forge timestamp. State is `ready`, `stale` (parent differs from main's tip; run join again), or `refused`, with the reason. Each commit is fetched from the organization's pull ref into a scratch clone and judged with TreeWalk.
 
 It must be one commit adding only the previously absent `people/<login>.card`, signed by its card's own key, with no predecessor, no key held by another login, and `created <= today <= expires` (UTC). An open proposal grants nothing.
 

@@ -235,6 +235,90 @@ public final class OrganizationAccess {
     }
 
     /**
+     * The organization forge's adapter and what each call to it is lent: the instance's address as
+     * the credential names it and the token. Never shown with the token.
+     *
+     * @param adapter The adapter's name, which finds it in the adapter directories.
+     * @param access The instance's address and the token lent for each call.
+     */
+    public record ForgeReach(String adapter, org.fuin.porelo.build.api.ForgeAccess access) {}
+
+    /**
+     * Finds how the organization's forge is asked through its adapter, with the token {@link
+     * #forgeToken(PoreloContext, ForgeAddress)} selects.
+     *
+     * @param context The machine.
+     * @param address The organization's address.
+     * @return The adapter and its access, or {@code null} when no token can be lent.
+     * @throws org.fuin.porelo.core.credential.CredentialRefusal When no adapter, or more than one,
+     *     answers for the forge's own instance, or the one that answers is at another address.
+     */
+    public static @Nullable ForgeReach forgeReach(
+            final PoreloContext context, final ForgeAddress address) {
+        return reach(new NeedCredentials(context), address, forgeToken(context, address));
+    }
+
+    /**
+     * Finds how the organization's forge is asked to administer it through its adapter, with the
+     * token {@link #adminToken(PoreloContext, ForgeAddress)} selects.
+     *
+     * @param context The machine.
+     * @param address The organization's address.
+     * @return The adapter and its access, or {@code null} when no admin token is declared.
+     * @throws org.fuin.porelo.core.credential.CredentialRefusal When no adapter, or more than one,
+     *     answers for the forge's own instance, or the one that answers is at another address.
+     */
+    public static @Nullable ForgeReach adminReach(
+            final PoreloContext context, final ForgeAddress address) {
+        return reach(new NeedCredentials(context), address, adminToken(context, address));
+    }
+
+    /**
+     * The adapter of the forge's own instance, {@code https://<host>[:<port>]/} exactly: one at
+     * another address, or two that answer for it, are refused, so the token goes to no other host.
+     *
+     * @param needs Where the instances are found.
+     * @param address The organization's address.
+     * @param token The token selected, or {@code null} for none.
+     * @return The adapter and its access, or {@code null} when there is no token.
+     */
+    static @Nullable ForgeReach reach(
+            final NeedCredentials needs, final ForgeAddress address, final @Nullable String token) {
+        if (token == null) {
+            return null;
+        }
+        final String origin = instance(address);
+        final org.fuin.porelo.core.project.ServiceInstance instance =
+                needs.reviewInstance(java.net.URI.create(origin), null);
+        if (!origin.equals(instance.address().toLowerCase(java.util.Locale.ROOT))) {
+            throw new org.fuin.porelo.core.credential.CredentialRefusal(
+                    "INSTANCE_UNKNOWN",
+                    "the forge adapter that answers for " + origin + " is at another address");
+        }
+        return new ForgeReach(
+                instance.adapter(), new org.fuin.porelo.build.api.ForgeAccess(origin, token));
+    }
+
+    /**
+     * Returns the instance address of the organization's forge: its https origin, host and port.
+     *
+     * @param address The organization's address.
+     * @return {@code https://<host>[:<port>]/}, in lower case.
+     */
+    static String instance(final ForgeAddress address) {
+        final java.net.URI forge = address.forge();
+        // https means 443 when it names no port: one instance, written one way.
+        return NeedCredentials.origin(
+                java.net.URI.create(
+                        "https://"
+                                + forge.getHost()
+                                + (forge.getPort() == -1 || forge.getPort() == 443
+                                        ? ""
+                                        : ":" + forge.getPort())
+                                + "/"));
+    }
+
+    /**
      * Says that no admin token is declared for the organization's forge, and how to declare one.
      *
      * @param address The organization's address.

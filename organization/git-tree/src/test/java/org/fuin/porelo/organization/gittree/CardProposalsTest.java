@@ -25,6 +25,7 @@ import org.fuin.porelo.organization.OrganizationWrites.Acting;
 import org.fuin.porelo.organization.OrganizationWrites.Change;
 import org.fuin.porelo.organization.access.CommitSigning;
 import org.fuin.porelo.organization.access.FetchAccess;
+import org.fuin.porelo.organization.access.Proposals;
 import org.fuin.porelo.vault.OpenSshPrivateKey;
 import org.fuin.porelo.vault.PersonCard;
 import org.fuin.porelo.vault.SigningKey;
@@ -164,23 +165,25 @@ class CardProposalsTest {
         }
     }
 
-    class FakeForge implements CardProposals.Forge {
-        final List<CardProposals.Pull> pulls = new ArrayList<>();
+    class FakeForge implements Proposals.Forge {
+        final List<Proposals.Pull> pulls = new ArrayList<>();
         final List<String> closed = new ArrayList<>();
         int forks;
         int opens;
+        boolean closeFails;
         String who = "alice";
 
         public String login() {
             return who;
         }
 
-        public List<CardProposals.Pull> list() {
+        public List<Proposals.Pull> list() {
             return List.copyOf(pulls);
         }
 
-        public CardProposals.Pull read(long number) {
-            CardProposals.Pull pull = pulls.get((int) number - 1);
+        public Proposals.Pull read(Proposals.Pull listed) {
+            long number = listed.number();
+            Proposals.Pull pull = pulls.get((int) number - 1);
             if (pull.sourceOwner().equals("alice")) {
                 git(
                         "fetch",
@@ -188,7 +191,7 @@ class CardProposalsTest {
                         "+refs/heads/" + pull.branch() + ":refs/pull/" + number + "/head");
             }
             String commit = git("rev-parse", "refs/pull/" + number + "/head");
-            return new CardProposals.Pull(
+            return new Proposals.Pull(
                     number,
                     pull.url(),
                     pull.author(),
@@ -211,14 +214,14 @@ class CardProposalsTest {
             return fork.toString();
         }
 
-        public CardProposals.Pull open(String login, boolean fork) {
+        public Proposals.Pull open(String login, boolean fork) {
             opens++;
             long number = pulls.size() + 1;
             String branch = "porelo-card-" + login;
             String source = fork ? dir.resolve("fork.git").toString() : repo.toString();
             git("fetch", source, "+refs/heads/" + branch + ":refs/pull/" + number + "/head");
-            CardProposals.Pull pull =
-                    new CardProposals.Pull(
+            Proposals.Pull pull =
+                    new Proposals.Pull(
                             number,
                             "https://forge.example/acme/org/pulls/" + number,
                             who,
@@ -233,7 +236,14 @@ class CardProposalsTest {
             return pull;
         }
 
-        public void close(long number, String comment) {
+        public void close(Proposals.Pull pull, String comment) {
+            long number = pull.number();
+            if (closeFails) {
+                throw new Refused(
+                        Refused.CANNOT_SAY,
+                        "the forge refused the pull request operation or could not answer",
+                        null);
+            }
             closed.add(number + ":" + comment);
         }
     }
@@ -263,7 +273,7 @@ class CardProposalsTest {
     @Test
     void joinLeavesMainAndEveryGrantUnchanged() throws Exception {
         String before = tip();
-        CardProposals.Result result = service().join(acting("alice"), card("alice"), false);
+        Proposals.Result result = service().join(acting("alice"), card("alice"), false);
         assertThat(result.state()).as("a reader proposes").isEqualTo("proposed");
         assertThat(tip()).as("an open proposal never reaches main").isEqualTo(before);
         TreeModel model = read().model();
@@ -300,7 +310,7 @@ class CardProposalsTest {
     @Test
     void acceptedCommitIsUnchangedAndReadAsThePersonsOwn() throws Exception {
         propose();
-        String commit = forge.read(1).commit();
+        String commit = forge.read(forge.pulls.getFirst()).commit();
         mainAllowed = true;
         assertThat(service().accept(acting("owner"), "alice").state())
                 .as("owner accepts")
@@ -312,6 +322,27 @@ class CardProposalsTest {
         assertThat(pushes.getLast())
                 .as("only the judged commit reaches main")
                 .isEqualTo(commit + ":refs/heads/main");
+    }
+
+    @Test
+    void aCloseFailingAfterTheAcceptanceSaysTheCardIsAcceptedAndOnlyTheCloseFailed()
+            throws Exception {
+        propose();
+        String commit = forge.read(forge.pulls.getFirst()).commit();
+        mainAllowed = true;
+        forge.closeFails = true;
+
+        assertThatThrownBy(() -> service().accept(acting("owner"), "alice"))
+                .isInstanceOfSatisfying(
+                        Refused.class,
+                        refused -> {
+                            assertThat(refused.reason()).isEqualTo(Refused.CANNOT_SAY);
+                            assertThat(refused.getMessage())
+                                    .contains("the card of alice is accepted on main at " + commit)
+                                    .contains("only closing its pull request failed");
+                            assertThat(refused.revision()).isEqualTo(commit);
+                        });
+        assertThat(tip()).as("the card stands on main").isEqualTo(commit);
     }
 
     @Test
@@ -369,7 +400,7 @@ class CardProposalsTest {
     void anotherCommitSignerIsRefusedWithItsReason() throws Exception {
         propose();
         alter(Map.of("people/alice.card", card("alice")), "other");
-        CardProposals.Proposal judged = service().proposals().getFirst();
+        Proposals.Proposal judged = service().proposals().getFirst();
         assertThat(judged.state()).as("another key cannot sign the proposal").isEqualTo("refused");
         assertThat(judged.reason()).as("named reason").contains("card's own key");
     }
@@ -378,7 +409,7 @@ class CardProposalsTest {
     void secondPathIsRefusedWithItsReason() throws Exception {
         propose();
         alter(Map.of("people/alice.card", card("alice"), "unread", "extra"), "alice");
-        CardProposals.Proposal judged = service().proposals().getFirst();
+        Proposals.Proposal judged = service().proposals().getFirst();
         assertThat(judged.state())
                 .as("every path counts, including paths readers ignore")
                 .isEqualTo("refused");
@@ -397,10 +428,10 @@ class CardProposalsTest {
             forge.who = "alice";
             propose();
         }
-        CardProposals.Pull p = forge.pulls.getFirst();
+        Proposals.Pull p = forge.pulls.getFirst();
         forge.pulls.set(
                 0,
-                new CardProposals.Pull(
+                new Proposals.Pull(
                         p.number(),
                         p.url(),
                         "other",
@@ -417,13 +448,13 @@ class CardProposalsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"mallory", ""})
-    void aProposalFromAThirdAccountsForkOrAForkGoneIsNoProposal(String source) throws Exception {
+    @ValueSource(strings = {"mallory"})
+    void aProposalFromAThirdAccountsForkIsNoProposal(String source) throws Exception {
         propose();
-        CardProposals.Pull p = forge.pulls.getFirst();
+        Proposals.Pull p = forge.pulls.getFirst();
         forge.pulls.set(
                 0,
-                new CardProposals.Pull(
+                new Proposals.Pull(
                         p.number(),
                         p.url(),
                         p.author(),
@@ -576,7 +607,7 @@ class CardProposalsTest {
     void aForgeKeyNoLongerListedIsRefusedByTreeWalk() throws Exception {
         propose();
         listed.put("alice", List.of(acting("other").key()));
-        CardProposals.Proposal proposal = service().proposals().getFirst();
+        Proposals.Proposal proposal = service().proposals().getFirst();
         assertThat(proposal.state())
                 .as("forge key binding is judged by the reader")
                 .isEqualTo("refused");
@@ -629,7 +660,7 @@ class CardProposalsTest {
         writes().addCard(new Change(acting("bob"), tip(), "bob"), card("bob"));
         branchAllowed = true;
         propose();
-        String head = forge.read(1).commit();
+        String head = forge.read(forge.pulls.getFirst()).commit();
         assertThat(git("rev-parse", head + "^"))
                 .as("refresh updates the fork the open proposal actually names")
                 .isEqualTo(tip());

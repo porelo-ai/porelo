@@ -29,11 +29,17 @@ public interface Proposals {
         /** Returns the authenticated forge login. */
         String login();
 
-        /** Lists open pull requests, including all pages. */
+        /**
+         * Lists open pull requests, including all pages; one that cannot be a person's proposal by
+         * what the forge lists of it may be left out.
+         */
         List<Pull> list();
 
-        /** Reads one pull request afresh. */
-        Pull read(long number);
+        /**
+         * Reads afresh a pull request this forge listed, opened or read: at its address, never
+         * found again by its number.
+         */
+        Pull read(Pull pull);
 
         /** Forks into this login, waiting until git can read it, and returns its git address. */
         String fork(String login);
@@ -41,8 +47,11 @@ public interface Proposals {
         /** Opens a pull request from the person's branch, in the organization or their fork. */
         Pull open(String login, boolean fork);
 
-        /** Closes a pull request and leaves the reason as a comment. */
-        void close(long number, String comment);
+        /**
+         * Closes a pull request this forge listed, opened or read, at its address, and leaves the
+         * reason as a comment.
+         */
+        void close(Pull pull, String comment);
     }
 
     /** A command's state and its pull request URL, absent when the card was filed directly. */

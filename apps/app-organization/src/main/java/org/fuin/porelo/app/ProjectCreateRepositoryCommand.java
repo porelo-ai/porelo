@@ -1,7 +1,6 @@
 package org.fuin.porelo.app;
 
 import java.io.IOException;
-import java.net.URI;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -242,8 +241,18 @@ public class ProjectCreateRepositoryCommand extends OrgWriting {
     }
 
     static void made(final PoreloContext machine, final ForgeAddress origin, final String name) {
-        final String token = OrganizationAccess.adminToken(machine, origin);
-        if (token == null) {
+        final OrganizationAccess.@Nullable ForgeReach reach;
+        try {
+            reach = OrganizationAccess.adminReach(machine, origin);
+        } catch (org.fuin.porelo.core.credential.CredentialRefusal ex) {
+            throw new Refused(
+                    Refused.CANNOT_SAY,
+                    "no single forge adapter answers for "
+                            + OrganizationAccess.instance(origin)
+                            + ": install the forge's adapter, then ask again with the same --id",
+                    null);
+        }
+        if (reach == null) {
             if (machine.readableCredentials().isEmpty()) {
                 throw new Refused(
                         Refused.VAULT_SHUT,
@@ -252,8 +261,8 @@ public class ProjectCreateRepositoryCommand extends OrgWriting {
             }
             throw new Refused(Refused.CANNOT_SAY, OrganizationAccess.adminMissing(origin), null);
         }
-        final URI forge = origin.forge();
-        new ForgeRepositoryMaker(OrganizationAccess.http(machine))
-                .make(forge, token, origin.organization(), name);
+        new ForgeRepositoryMaker(
+                        reach.adapter(), () -> ReviewAdapter.admin(machine, reach.adapter()))
+                .make(origin.forge(), reach.access(), origin.organization(), name);
     }
 }

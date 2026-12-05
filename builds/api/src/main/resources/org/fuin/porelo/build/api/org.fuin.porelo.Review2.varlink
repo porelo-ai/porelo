@@ -15,7 +15,8 @@
 # api is the instance's address as the credential names it (such as https://github.com/, or https://host/prefix/ for a
 # forge below a path), never ""; the adapter derives its REST base from it (api.github.com for https://github.com/,
 # /api/v3 for a GitHub Enterprise Server, /api/v1 for Forgejo), and a call whose api it cannot place answers Failed
-# before any request, so a token never reaches a host other than its instance's.
+# before any request, so a token never reaches a host other than its instance's. A call whose upstream lies on another
+# host than api's answers Failed before any request, for the same reason.
 interface org.fuin.porelo.Review2
 
 # How the instance grants a token to a person's sign-in; optional function sign-in. It is asked before any token exists,
@@ -40,24 +41,34 @@ method Account(api: string, token: string) -> (id: string, login: string)
 # closed), given exactly when merged or closed. approved is the forge's observed verdict at head, read only, never
 # one this adapter reaches. repository is the https address of the repository the head is read from. account is
 # the forge account the given token stands for (for GitHub what GET /user answers), absent only when the forge
-# does not say.
+# does not say. The opening fields are absent only where the forge does not say: author the login of the account
+# that opened it, authorId that account's id at the forge (for GitHub and Forgejo its numeric id as a decimal string),
+# branch the head branch's name, sourceOwner the owner of the repository the head branch lies in (absent in a list
+# row whose fork is gone; PullRequest of such a pull request answers Failed), baseBranch the base branch's name, openedAt when it was opened, an RFC 3339 time in UTC ending in Z.
 method PullRequest(api: string, token: string, url: string)
     -> (repository: string, head: string, base: string, mergeBase: string, state: (open, merged, closed),
-        approved: bool, mergeCommit: ?string, mergedHead: ?string, decidedAt: ?string, account: ?ForgeAccount)
+        approved: bool, mergeCommit: ?string, mergedHead: ?string, decidedAt: ?string, account: ?ForgeAccount,
+        author: ?string, authorId: ?string, branch: ?string, sourceOwner: ?string, baseBranch: ?string,
+        openedAt: ?string)
 
 # An account at the forge, bounded as review profile 2 bounds porelo/forgeAccountId and porelo/forgeAccountName:
 # id is the forge's id of the account, which a renamed account keeps, 1 to 64 characters (for GitHub its numeric id
 # as a decimal string); login its name as shown, 1 to 256 characters. Neither holds a control character.
 type ForgeAccount (id: string, login: string)
 
-# The open pull request from a branch of the repository upstream names, as the project file names it; absent when
-# none is open. Read only: it opens none.
-method PullRequestOf(api: string, token: string, upstream: string, branch: string) -> (url: ?string)
+# The open pull request into the repository upstream names, as the project file names it, from a branch of the
+# repository the account from owns; from absent, a branch of upstream itself. It matches the owner and the branch
+# together, never the branch alone. Absent when none is open. Read only: it opens none.
+method PullRequestOf(api: string, token: string, upstream: string, branch: string, from: ?string) -> (url: ?string)
 
-# Opens a pull request from a branch of the repository upstream names into its default branch, or answers the one
-# already open from it: url is its https address, opened whether this call opened it. Absent, the title is the
-# subject of the branch's newest commit. A call cut off after the forge opened it finds it open the next time.
-method OpenPullRequest(api: string, token: string, upstream: string, branch: string, title: ?string)
+# Opens a pull request into the default branch of the repository upstream names, from a branch of the repository
+# the account from owns (its fork of upstream; absent, upstream itself), or answers the one already open from that
+# owner's branch, matched by owner and branch together, never by the branch alone: url is its https address, opened
+# whether this call opened it. Absent, the title is the subject of the branch's newest commit. body is its
+# description, absent for none; it passes the text rules of Post's document: UTF-8, at most 1 MiB. A call cut off
+# after the forge opened it finds it open the next time.
+method OpenPullRequest(api: string, token: string, upstream: string, branch: string, title: ?string, from: ?string,
+                       body: ?string)
     -> (url: string, opened: bool)
 
 # One page of a pull request's whole conversation: document is one profile 2 document of porelo/documentKind page,
@@ -94,12 +105,29 @@ method PullRequests(api: string, token: string, upstream: string, state: (open, 
                     author: ?string, cursor: ?string)
     -> (pullRequests: []PullRequestRow, cursor: ?string)
 
-# head is the full commit id of the pull request's head.
-type PullRequestRow (url: string, number: int, title: string, head: string, state: (open, merged, closed))
+# head is the full commit id of the pull request's head. author, authorId, branch, sourceOwner, baseBranch and
+# openedAt are as PullRequest answers them, absent only where the forge does not say.
+type PullRequestRow (
+    url: string,
+    number: int,
+    title: string,
+    head: string,
+    state: (open, merged, closed),
+    author: ?string,
+    authorId: ?string,
+    branch: ?string,
+    sourceOwner: ?string,
+    baseBranch: ?string,
+    openedAt: ?string
+)
 
-# Closes a pull request without merging it; optional function close. One already closed or merged is done. A lost
-# answer is WriteOutcomeUnknown.
-method Close(api: string, token: string, url: string) -> ()
+# Closes a pull request without merging it; optional function close. comment, when given, is posted on the pull
+# request as the token's account before it is closed; it passes the text rules of Post's document: UTF-8, at most
+# 1 MiB. One already closed or merged is done and gets no comment. A call made again after WriteOutcomeUnknown posts
+# no second comment: the adapter skips one its account already posted there with the same text. A lost answer,
+# whether to the comment or to the close after it, is WriteOutcomeUnknown, and Porelo reads the pull request before it
+# closes it again.
+method Close(api: string, token: string, url: string, comment: ?string) -> ()
 
 # Forks the repository upstream names into the account the token stands for, or answers the fork already there;
 # optional function fork. repository is the fork's https address, forked whether this call made it. GitHub answers a

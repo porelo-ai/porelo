@@ -36,7 +36,7 @@ class StubReviewTest {
 
     private static final String TOKEN = "vault-token-7f3a";
 
-    private static final ForgeAccess ACCESS = new ForgeAccess("", TOKEN);
+    private static final ForgeAccess ACCESS = new ForgeAccess("https://forge.example/", TOKEN);
 
     private static final String PR = "https://forge.example/shop/app/pull/42";
 
@@ -105,10 +105,14 @@ class StubReviewTest {
                                     null,
                                     null,
                                     new ReviewFacts.Account(
-                                            StubReader.ACCOUNT_ID, StubReader.ACCOUNT_NAME)));
+                                            StubReader.ACCOUNT_ID, StubReader.ACCOUNT_NAME),
+                                    org.fuin.porelo.build.api.PullRequestOpening.UNKNOWN));
             assertThat(
                             reader.pullRequestOf(
-                                    ACCESS, "git@forge.example:shop/app.git", "porelo/fix-login"))
+                                    ACCESS,
+                                    "git@forge.example:shop/app.git",
+                                    "porelo/fix-login",
+                                    null))
                     .as("the open pull request from the branch")
                     .isEqualTo(PR);
             assertThat(valid(reader.comments(ACCESS, PR, null)))
@@ -239,7 +243,16 @@ class StubReviewTest {
 
         assertThat(stub.describe().service("review").orElseThrow().functions())
                 .as("every review function but the one left out")
-                .containsExactly("account", "sign-in", "read", "open", "comment", "thread-open");
+                .containsExactly(
+                        "account",
+                        "sign-in",
+                        "read",
+                        "open",
+                        "comment",
+                        "thread-open",
+                        "list",
+                        "close",
+                        "fork");
         assertThat(stub.describe().service("build").orElseThrow().functions())
                 .as("the build service untouched")
                 .containsExactly("read-status", "read-log");
@@ -255,10 +268,24 @@ class StubReviewTest {
                                 "porelo/new-work",
                                 fresh));
 
-        assertThat(stub.open(ACCESS, "git@forge.example:shop/app.git", "porelo/fix-login", null))
+        assertThat(
+                        stub.open(
+                                ACCESS,
+                                "git@forge.example:shop/app.git",
+                                "porelo/fix-login",
+                                null,
+                                null,
+                                null))
                 .as("one already open from the branch is found, nothing opened")
                 .isEqualTo(new PullRequest(PR, false));
-        assertThat(stub.open(ACCESS, "git@forge.example:shop/app.git", "porelo/new-work", "T"))
+        assertThat(
+                        stub.open(
+                                ACCESS,
+                                "git@forge.example:shop/app.git",
+                                "porelo/new-work",
+                                "T",
+                                null,
+                                null))
                 .as("one the answers name for the branch is opened")
                 .isEqualTo(new PullRequest(fresh, true));
         assertThatThrownBy(
@@ -267,6 +294,8 @@ class StubReviewTest {
                                         ACCESS,
                                         "git@forge.example:shop/app.git",
                                         "porelo/none",
+                                        null,
+                                        null,
                                         null))
                 .isInstanceOfSatisfying(
                         ForgeReviewRefused.class,

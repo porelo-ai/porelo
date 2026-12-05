@@ -22,7 +22,8 @@ import org.junit.jupiter.api.io.TempDir;
 
 class InstalledReviewReaderTest {
 
-    private static final ForgeAccess ACCESS = new ForgeAccess("", "secret-token");
+    private static final ForgeAccess ACCESS =
+            new ForgeAccess("https://forge.example/", "secret-token");
 
     private static final String OPEN = "https://forge.example/owner/name/pull/1";
 
@@ -64,7 +65,8 @@ class InstalledReviewReaderTest {
                                     null,
                                     null,
                                     null,
-                                    null));
+                                    null,
+                                    PullRequestOpening.UNKNOWN));
             assertThat(reader.pullRequest(ACCESS, "https://forge.example/owner/name/pull/2"))
                     .as("a merged one names its merge commit and the branch it went onto")
                     .satisfies(
@@ -80,10 +82,14 @@ class InstalledReviewReaderTest {
                                         .as("when the forge merged it")
                                         .isEqualTo(java.time.Instant.parse("2026-11-20T10:15:30Z"));
                             });
-            assertThat(reader.pullRequestOf(ACCESS, "git@forge.example:owner/name.git", "porelo/t"))
+            assertThat(
+                            reader.pullRequestOf(
+                                    ACCESS, "git@forge.example:owner/name.git", "porelo/t", null))
                     .as("the open pull request from the branch")
                     .isEqualTo(OPEN);
-            assertThat(reader.pullRequestOf(ACCESS, "git@forge.example:owner/name.git", "other"))
+            assertThat(
+                            reader.pullRequestOf(
+                                    ACCESS, "git@forge.example:owner/name.git", "other", null))
                     .as("none open from another branch")
                     .isNull();
         }
@@ -322,7 +328,14 @@ class InstalledReviewReaderTest {
                 new InstalledReviewReader(java(FakeReviewReader.class), "fake", socket())) {
 
             assertThat(reader.serves("open")).isTrue();
-            assertThat(reader.open(ACCESS, "git@forge.example:owner/name.git", "porelo/t", null))
+            assertThat(
+                            reader.open(
+                                    ACCESS,
+                                    "git@forge.example:owner/name.git",
+                                    "porelo/t",
+                                    null,
+                                    null,
+                                    null))
                     .as("no title given: the adapter takes its own")
                     .isEqualTo(
                             new PullRequest(
@@ -332,7 +345,9 @@ class InstalledReviewReaderTest {
                                     ACCESS,
                                     "git@forge.example:owner/name.git",
                                     "porelo/t",
-                                    "Fix the login"))
+                                    "Fix the login",
+                                    null,
+                                    null))
                     .as("asked again, the open one is answered and nothing is opened")
                     .isEqualTo(
                             new PullRequest(
@@ -351,7 +366,14 @@ class InstalledReviewReaderTest {
 
             assertThat(raw.serves("open")).isFalse();
             assertThatThrownBy(
-                            () -> raw.open(ACCESS, "git@forge.example:owner/name.git", "b", null))
+                            () ->
+                                    raw.open(
+                                            ACCESS,
+                                            "git@forge.example:owner/name.git",
+                                            "b",
+                                            null,
+                                            null,
+                                            null))
                     .isInstanceOfSatisfying(
                             FunctionNotSupported.class,
                             refused -> {
@@ -701,7 +723,7 @@ class InstalledReviewReaderTest {
         try (InstalledReviewReader raw =
                 new InstalledReviewReader(java(RawReviewAdapter.class), "fake", socket())) {
             for (final String branch : new String[] {"evil", "file", "blank", "number", "dots"}) {
-                assertThatThrownBy(() -> raw.pullRequestOf(ACCESS, "git@x:o/n.git", branch))
+                assertThatThrownBy(() -> raw.pullRequestOf(ACCESS, "git@x:o/n.git", branch, null))
                         .as("the address answered for %s", branch)
                         .isInstanceOf(BuildReaderException.class);
             }

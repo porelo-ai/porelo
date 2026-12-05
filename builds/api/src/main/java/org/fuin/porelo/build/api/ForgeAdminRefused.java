@@ -2,6 +2,7 @@ package org.fuin.porelo.build.api;
 
 import java.io.Serial;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The forge would not answer an administration call, or a write's fate is unknown, for a reason
@@ -48,6 +49,21 @@ public final class ForgeAdminRefused extends RuntimeException {
          */
         public String wire() {
             return wire;
+        }
+
+        /**
+         * Returns the reason a wire name stands for.
+         *
+         * @param wire A fully qualified error name.
+         * @return It, or {@code null} when the name is none of these.
+         */
+        static @Nullable Reason of(final @Nullable String wire) {
+            for (final Reason reason : values()) {
+                if (AdminProtocol.error(reason).equals(wire)) {
+                    return reason;
+                }
+            }
+            return null;
         }
     }
 

@@ -297,7 +297,10 @@ class ReviewServerTest {
 
         @Override
         public @Nullable String pullRequestOf(
-                final ForgeAccess access, final String upstream, final String branch) {
+                final ForgeAccess access,
+                final String upstream,
+                final String branch,
+                final @Nullable String from) {
             return null;
         }
 
@@ -312,7 +315,9 @@ class ReviewServerTest {
                 final ForgeAccess access,
                 final String upstream,
                 final String branch,
-                final @Nullable String title) {
+                final @Nullable String title,
+                final @Nullable String from,
+                final @Nullable String body) {
             throw new AssertionError("open was called");
         }
 

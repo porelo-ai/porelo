@@ -16,15 +16,22 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.fuin.porelo.build.api.AdminWriter;
 import org.fuin.porelo.build.api.Build;
 import org.fuin.porelo.build.api.BuildMain;
 import org.fuin.porelo.build.api.BuildReader;
 import org.fuin.porelo.build.api.BuildRefused;
 import org.fuin.porelo.build.api.ConversationPage;
 import org.fuin.porelo.build.api.ForgeAccess;
+import org.fuin.porelo.build.api.ForgeAdminRefused;
 import org.fuin.porelo.build.api.ForgeContracts;
 import org.fuin.porelo.build.api.ForgeReviewRefused;
+import org.fuin.porelo.build.api.ForkedRepository;
 import org.fuin.porelo.build.api.PullRequest;
+import org.fuin.porelo.build.api.PullRequestOpening;
+import org.fuin.porelo.build.api.PullRequestPage;
+import org.fuin.porelo.build.api.PullRequestRow;
+import org.fuin.porelo.build.api.RepositoryCreated;
 import org.fuin.porelo.build.api.ReviewFacts;
 import org.fuin.porelo.build.api.ReviewProtocol;
 import org.fuin.porelo.build.api.ReviewReader;
@@ -97,6 +104,25 @@ import org.jspecify.annotations.Nullable;
  * thread under {@code resolve} and the account - and every page afterwards shows that thread
  * resolved. {@code OpenPullRequest} answers the one {@code openPullRequests} names for the branch
  * as found, else the one {@code opens} names as opened, else refuses as {@code NoSuchPullRequest}.
+ * A key of {@code openPullRequests} and {@code opens} is the branch for one of upstream's own
+ * branches, and {@code <owner>:<branch>} for a branch of that owner's fork: a call names both, and
+ * one never matches the other. {@code PullRequests} answers the rows {@code pullRequests} lists for
+ * the upstream, in the state asked - in every state where {@code everyState} is true, as a broken
+ * adapter would - and, when one is named, by that author, on one page; each row is {@code url},
+ * {@code number}, {@code title}, {@code head}, {@code state} and the opening fields the answers
+ * give. {@code Fork} answers {@code https://<upstream's host>/<account>/<name>}, the account the
+ * one the token stands for, or the address {@code forks} names for the upstream, forked the first
+ * time for that upstream and account. {@code Close} of an open pull request posts its comment, then
+ * closes it: its facts answer closed from then on. One already closed or merged is done with no
+ * comment; a comment the account already posted there with the same text is not posted again, but
+ * on a pull request {@code repeatComments} names, as an adapter would that does not look; a pull
+ * request {@code loseClose} names loses the answer of a close that posted its comment, after the
+ * comment, and one {@code loseCloses} names loses every close's answer before it closes, each
+ * answered {@code WriteOutcomeUnknown}. {@code CreateRepository} answers {@code https://<api's
+ * host>/<organization>/<name>}, created unless {@code repositories} lists {@code
+ * <organization>/<name>}; {@code adminRefuse} refuses it, a reason of {@link
+ * ForgeAdminRefused.Reason}. Each open, close, fork and repository made is written as one line to
+ * {@link #CALLS} beside the answers - the call, what it named and the account, never the token.
  * {@code SignIn} answers the grant {@code signIn} names for the instance's address, with its {@code
  * clientId} where it names one and else the one the person set, and refuses as unreachable for an
  * instance it does not name. The stub describes both services with every function it serves -
@@ -107,7 +133,7 @@ import org.jspecify.annotations.Nullable;
  * every review call, a reason of {@link ForgeReviewRefused.Reason} with its {@code retryAfter} or
  * {@code field}; the {@code token} holds for the review calls too.
  */
-public final class StubReader implements BuildReader, ReviewReader {
+public final class StubReader implements BuildReader, ReviewReader, AdminWriter {
 
     /**
      * The forge a project file names to read builds from this reader, chosen apart from the stub
@@ -123,6 +149,15 @@ public final class StubReader implements BuildReader, ReviewReader {
 
     /** The file beside the answers each {@code Post} is written to, one JSON line each. */
     public static final String POSTS = "review-posts.jsonl";
+
+    /**
+     * The file beside the answers each open, close, fork and repository made is written to, one
+     * JSON line each, never with the token.
+     */
+    public static final String CALLS = "forge-calls.jsonl";
+
+    /** When the stub's forge says a pull request it closed was closed. */
+    public static final Instant CLOSED_AT = Instant.parse("2026-01-02T00:00:00Z");
 
     /**
      * The answers' map from a token, by {@link #tokenKey}, to the forge account it stands for, as
@@ -215,7 +250,13 @@ public final class StubReader implements BuildReader, ReviewReader {
                     "open",
                     "comment",
                     "thread-open",
-                    "thread-resolve");
+                    "thread-resolve",
+                    "list",
+                    "close",
+                    "fork");
+
+    /** The administration functions the stub serves unless its answers leave some out. */
+    static final List<String> ADMIN_FUNCTIONS = List.of("repository-create");
 
     /** The build functions the stub serves unless its answers leave some out. */
     static final List<String> BUILD_FUNCTIONS = List.of("read-status", "read-log");
@@ -243,13 +284,22 @@ public final class StubReader implements BuildReader, ReviewReader {
         } catch (IOException | RuntimeException ex) {
             // No answers yet, or none readable: the stub describes everything it serves.
         }
-        return AdapterDescription.of(
-                FORGE,
-                List.of(),
+        final AdapterDescription.Service review =
                 AdapterDescription.Service.of(
-                        ForgeContracts.REVIEW, List.of("token"), kept(REVIEW_FUNCTIONS, leftOut)),
+                        ForgeContracts.REVIEW, List.of("token"), kept(REVIEW_FUNCTIONS, leftOut));
+        final AdapterDescription.Service build =
                 AdapterDescription.Service.of(
-                        ForgeContracts.BUILD, List.of("token"), kept(BUILD_FUNCTIONS, leftOut)));
+                        ForgeContracts.BUILD, List.of("token"), kept(BUILD_FUNCTIONS, leftOut));
+        final String[] admin = kept(ADMIN_FUNCTIONS, leftOut);
+        return admin.length == 0
+                ? AdapterDescription.of(FORGE, List.of(), review, build)
+                : AdapterDescription.of(
+                        FORGE,
+                        List.of(),
+                        review,
+                        build,
+                        AdapterDescription.Service.of(
+                                ForgeContracts.ADMIN, List.of("token"), admin));
     }
 
     private static String[] kept(final List<String> functions, final List<String> leftOut) {
@@ -297,19 +347,269 @@ public final class StubReader implements BuildReader, ReviewReader {
     }
 
     @Override
-    public PullRequest open(
+    public synchronized PullRequest open(
             final ForgeAccess access,
             final String upstream,
             final String branch,
-            final @Nullable String title) {
+            final @Nullable String title,
+            final @Nullable String from,
+            final @Nullable String body) {
         final Map<?, ?> read = reviews(access);
-        if (read.get("openPullRequests") instanceof Map<?, ?> open && open.get(branch) != null) {
-            return new PullRequest(String.valueOf(open.get(branch)), false);
+        final String key = from == null ? branch : from + ":" + branch;
+        final PullRequest answer;
+        if (read.get("openPullRequests") instanceof Map<?, ?> open && open.get(key) != null) {
+            answer = new PullRequest(String.valueOf(open.get(key)), false);
+        } else if (read.get("opens") instanceof Map<?, ?> opens && opens.get(key) != null) {
+            answer = new PullRequest(String.valueOf(opens.get(key)), true);
+        } else {
+            throw new ForgeReviewRefused(ForgeReviewRefused.Reason.NO_SUCH_PULL_REQUEST);
         }
-        if (read.get("opens") instanceof Map<?, ?> opens && opens.get(branch) != null) {
-            return new PullRequest(String.valueOf(opens.get(branch)), true);
+        final Map<String, Object> line = call("OpenPullRequest", access);
+        line.put("upstream", upstream);
+        line.put("branch", branch);
+        if (from != null) {
+            line.put("from", from);
         }
-        throw new ForgeReviewRefused(ForgeReviewRefused.Reason.NO_SUCH_PULL_REQUEST);
+        if (title != null) {
+            line.put("title", title);
+        }
+        if (body != null) {
+            line.put("body", body);
+        }
+        line.put("url", answer.url());
+        line.put("opened", Boolean.valueOf(answer.opened()));
+        record(line, ForgeReviewRefused.Reason.UNREACHABLE);
+        return answer;
+    }
+
+    @Override
+    public PullRequestPage pullRequests(
+            final ForgeAccess access,
+            final String upstream,
+            final ReviewFacts.State state,
+            final @Nullable String author,
+            final @Nullable String cursor) {
+        if (cursor != null) {
+            throw new IllegalArgumentException("the stub answers one page and no cursor");
+        }
+        final List<PullRequestRow> rows = new ArrayList<>();
+        if (reviews(access).get("pullRequests") instanceof Map<?, ?> all
+                && all.get(upstream) instanceof List<?> listed) {
+            for (final Object each : listed) {
+                if (!(each instanceof Map<?, ?> row)) {
+                    continue;
+                }
+                final String url = text(row.get("url"));
+                final ReviewFacts.State now = closed(url) ? ReviewFacts.State.CLOSED : stateOf(row);
+                if ((now == state || Boolean.TRUE.equals(reviews(access).get("everyState")))
+                        && (author == null || author.equals(row.get("author")))) {
+                    rows.add(
+                            new PullRequestRow(
+                                    url,
+                                    ((Number) java.util.Objects.requireNonNull(row.get("number")))
+                                            .longValue(),
+                                    text(row.get("title")),
+                                    text(row.get("head")),
+                                    now,
+                                    PullRequestOpening.of(row)));
+                }
+            }
+        }
+        return new PullRequestPage(rows, null);
+    }
+
+    private static ReviewFacts.State stateOf(final Map<?, ?> row) {
+        return ReviewFacts.State.valueOf(text(row.get("state")).toUpperCase(java.util.Locale.ROOT));
+    }
+
+    /**
+     * Closes an open pull request after its comment, or is done for one already closed or merged; a
+     * comment the account already posted there with the same text is not posted again.
+     */
+    @Override
+    public synchronized void close(
+            final ForgeAccess access, final String url, final @Nullable String comment) {
+        final ReviewFacts facts = pullRequest(access, url);
+        if (facts.state() != ReviewFacts.State.OPEN) {
+            return;
+        }
+        final String account = postingAccount(access, review(access, url));
+        if (comment != null
+                && (!commented(url, comment, account) || named(access, "repeatComments", url))) {
+            final Map<String, Object> line = call("Comment", access);
+            line.put("url", url);
+            line.put("comment", comment);
+            record(line, ForgeReviewRefused.Reason.UNREACHABLE);
+            if (named(access, "loseClose", url)) {
+                throw new ForgeReviewRefused(ForgeReviewRefused.Reason.WRITE_OUTCOME_UNKNOWN);
+            }
+        }
+        if (named(access, "loseCloses", url)) {
+            throw new ForgeReviewRefused(ForgeReviewRefused.Reason.WRITE_OUTCOME_UNKNOWN);
+        }
+        final Map<String, Object> line = call("Close", access);
+        line.put("url", url);
+        record(line, ForgeReviewRefused.Reason.UNREACHABLE);
+    }
+
+    private boolean named(final ForgeAccess access, final String answer, final String url) {
+        return reviews(access).get(answer) instanceof List<?> urls && urls.contains(url);
+    }
+
+    private boolean commented(final String url, final String comment, final String account) {
+        return called().stream()
+                .anyMatch(
+                        each ->
+                                "Comment".equals(each.get("call"))
+                                        && url.equals(each.get("url"))
+                                        && comment.equals(each.get("comment"))
+                                        && account.equals(each.get("account")));
+    }
+
+    private boolean closed(final String url) {
+        return called().stream()
+                .anyMatch(each -> "Close".equals(each.get("call")) && url.equals(each.get("url")));
+    }
+
+    /**
+     * Forks the upstream into the token's account: {@code https://<upstream's host>/<account>/<its
+     * name>}, forked the first time for that upstream and account.
+     */
+    @Override
+    public synchronized ForkedRepository fork(final ForgeAccess access, final String upstream) {
+        final Map<?, ?> read = reviews(access);
+        final String account = postingAccount(access, read);
+        final String host = host(upstream);
+        final String path = upstream.substring(upstream.lastIndexOf('/') + 1);
+        final String name = path.endsWith(".git") ? path.substring(0, path.length() - 4) : path;
+        if (host == null || name.isBlank()) {
+            throw new ForgeReviewRefused(ForgeReviewRefused.Reason.NO_SUCH_REPOSITORY);
+        }
+        final String repository =
+                read.get("forks") instanceof Map<?, ?> forks && forks.get(upstream) != null
+                        ? text(forks.get(upstream))
+                        : "https://" + host + "/" + account + "/" + name;
+        final boolean forked =
+                called().stream()
+                        .noneMatch(
+                                each ->
+                                        "Fork".equals(each.get("call"))
+                                                && upstream.equals(each.get("upstream"))
+                                                && account.equals(each.get("account")));
+        final Map<String, Object> line = call("Fork", access);
+        line.put("upstream", upstream);
+        line.put("repository", repository);
+        line.put("forked", Boolean.valueOf(forked));
+        record(line, ForgeReviewRefused.Reason.UNREACHABLE);
+        return new ForkedRepository(repository, forked);
+    }
+
+    /**
+     * Makes a repository at the api's host, or answers the one {@code repositories} lists; {@code
+     * adminRefuse} refuses it.
+     */
+    @Override
+    public synchronized RepositoryCreated createRepository(
+            final ForgeAccess access,
+            final String organization,
+            final String name,
+            final boolean isPrivate) {
+        final Object parsed;
+        try {
+            parsed = Json.parseExact(Files.readString(answers, StandardCharsets.UTF_8));
+        } catch (IOException ex) {
+            throw new ForgeAdminRefused(ForgeAdminRefused.Reason.UNREACHABLE);
+        }
+        if (!(parsed instanceof Map<?, ?> read)) {
+            throw new ForgeAdminRefused(ForgeAdminRefused.Reason.UNREACHABLE);
+        }
+        if (read.get("adminRefuse") instanceof Map<?, ?> refuse) {
+            throw new ForgeAdminRefused(
+                    ForgeAdminRefused.Reason.valueOf(text(refuse.get("reason"))));
+        }
+        if (read.get("token") != null && !text(read.get("token")).equals(access.token())) {
+            throw new ForgeAdminRefused(ForgeAdminRefused.Reason.CREDENTIAL_REFUSED);
+        }
+        final String host = host(access.api());
+        if (host == null) {
+            throw new IllegalArgumentException("the stub cannot place the api");
+        }
+        final String full = organization + "/" + name;
+        final boolean created =
+                !(read.get("repositories") instanceof List<?> existing && existing.contains(full))
+                        && called().stream()
+                                .noneMatch(
+                                        each ->
+                                                "CreateRepository".equals(each.get("call"))
+                                                        && full.equals(each.get("repository")));
+        final Map<String, Object> line = new LinkedHashMap<>();
+        line.put("call", "CreateRepository");
+        line.put("repository", full);
+        line.put("private", Boolean.valueOf(isPrivate));
+        line.put("created", Boolean.valueOf(created));
+        try {
+            Files.writeString(
+                    calls(answers),
+                    Json.write(line) + "\n",
+                    StandardCharsets.UTF_8,
+                    StandardOpenOption.CREATE,
+                    StandardOpenOption.APPEND);
+        } catch (IOException ex) {
+            throw new ForgeAdminRefused(ForgeAdminRefused.Reason.UNREACHABLE);
+        }
+        return new RepositoryCreated("https://" + host + "/" + full, created);
+    }
+
+    /**
+     * Returns where each open, close, fork and repository made is written.
+     *
+     * @return The file beside the answers.
+     */
+    public Path calls() {
+        return calls(answers);
+    }
+
+    private static Path calls(final Path answers) {
+        return answers.resolveSibling(CALLS);
+    }
+
+    /** Every call written so far, in order. */
+    private List<Map<?, ?>> called() {
+        return lines(calls(answers));
+    }
+
+    /** A call's line: its name and the account it went out under, never the token. */
+    private Map<String, Object> call(final String name, final ForgeAccess access) {
+        final Map<String, Object> line = new LinkedHashMap<>();
+        line.put("call", name);
+        line.put("account", postingAccount(access, reviews(access)));
+        return line;
+    }
+
+    private void record(final Map<String, Object> line, final ForgeReviewRefused.Reason lost) {
+        try {
+            Files.writeString(
+                    calls(answers),
+                    Json.write(line) + "\n",
+                    StandardCharsets.UTF_8,
+                    StandardOpenOption.CREATE,
+                    StandardOpenOption.APPEND);
+        } catch (IOException ex) {
+            throw new ForgeReviewRefused(lost);
+        }
+    }
+
+    /** The login the lent token stands for: the one {@code accounts} names, else postedAs's. */
+    private String postingAccount(final ForgeAccess access, final Map<?, ?> review) {
+        return text(postingAs(access, review).get("porelo/forgeAccountName"));
+    }
+
+    private static @Nullable String host(final String address) {
+        if (address.contains("://")) {
+            return java.net.URI.create(address).getHost();
+        }
+        final int colon = address.indexOf(':');
+        return colon <= 0 ? null : address.substring(address.lastIndexOf('@', colon) + 1, colon);
     }
 
     @Override
@@ -370,6 +670,10 @@ public final class StubReader implements BuildReader, ReviewReader {
         }
         final Map<String, Object> wire = new LinkedHashMap<>();
         facts.forEach((key, value) -> wire.put(String.valueOf(key), value));
+        if ("open".equals(wire.get("state")) && closed(url)) {
+            wire.put("state", "closed");
+            wire.put("decidedAt", CLOSED_AT.toString());
+        }
         if (!wire.containsKey("account")) {
             // The account a post goes out under, so the facts and the pages name one account.
             final Map<String, Object> as = postingAs(access, review(access, url));
@@ -396,10 +700,14 @@ public final class StubReader implements BuildReader, ReviewReader {
 
     @Override
     public @Nullable String pullRequestOf(
-            final ForgeAccess access, final String upstream, final String branch) {
+            final ForgeAccess access,
+            final String upstream,
+            final String branch,
+            final @Nullable String from) {
         final Map<?, ?> read = reviews(access);
-        return read.get("openPullRequests") instanceof Map<?, ?> open && open.get(branch) != null
-                ? String.valueOf(open.get(branch))
+        final String key = from == null ? branch : from + ":" + branch;
+        return read.get("openPullRequests") instanceof Map<?, ?> open && open.get(key) != null
+                ? String.valueOf(open.get(key))
                 : null;
     }
 
@@ -707,7 +1015,11 @@ public final class StubReader implements BuildReader, ReviewReader {
 
     /** Every post written so far, in order. */
     private List<Map<?, ?>> posted() {
-        final Path file = posts();
+        return lines(posts());
+    }
+
+    /** Every JSON line of a file the stub writes, in order; none when it is not there. */
+    private static List<Map<?, ?>> lines(final Path file) {
         if (!Files.exists(file)) {
             return List.of();
         }

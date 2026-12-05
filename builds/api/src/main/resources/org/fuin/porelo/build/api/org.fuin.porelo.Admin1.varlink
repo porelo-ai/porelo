@@ -22,7 +22,9 @@ method AddDeployKey(api: string, token: string, repository: string, title: strin
 # Removes a deploy key by id; one already gone is done.
 method RemoveDeployKey(api: string, token: string, repository: string, id: string) -> ()
 
-# Creates a repository in an organization, or answers the one already there: url its https address.
+# Creates a repository in an organization, or answers the one already there (created false): url its https address.
+# It is created empty, with no initial commit, and private as asked; its default branch is main where the forge takes
+# one at creation (Forgejo), and on GitHub the first pushed branch becomes the default.
 method CreateRepository(api: string, token: string, organization: string, name: string, private: bool)
     -> (url: string, created: bool)
 

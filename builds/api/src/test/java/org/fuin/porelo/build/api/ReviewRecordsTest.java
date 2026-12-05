@@ -32,7 +32,8 @@ class ReviewRecordsTest {
                                 null,
                                 null,
                                 null,
-                                null));
+                                null,
+                                PullRequestOpening.UNKNOWN));
         assertThat(
                         ReviewFacts.of(
                                         facts(
@@ -263,6 +264,60 @@ class ReviewRecordsTest {
                 .as("%s is no RFC 3339 time in UTC", time)
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("decidedAt");
+    }
+
+    @Test
+    void theOpeningFieldsAreReadAndWrittenAsTheContractSpellsThem() {
+        final Map<String, Object> wire =
+                facts(
+                        Map.of(
+                                "author", "mia",
+                                "authorId", "77",
+                                "branch", "porelo-card-mia",
+                                "sourceOwner", "mia",
+                                "baseBranch", "main",
+                                "openedAt", "2026-11-01T09:00:00Z"));
+        final ReviewFacts read = ReviewFacts.of(wire);
+        assertThat(read.opening())
+                .isEqualTo(
+                        new PullRequestOpening(
+                                "mia",
+                                "77",
+                                "porelo-card-mia",
+                                "mia",
+                                "main",
+                                Instant.parse("2026-11-01T09:00:00Z")));
+        assertThat(read.asMap()).as("written back as read").containsAllEntriesOf(wire);
+        assertThat(ReviewFacts.of(facts(Map.of())).opening())
+                .as("a forge that says nothing of the opening")
+                .isEqualTo(PullRequestOpening.UNKNOWN);
+        assertThat(ReviewFacts.of(facts(Map.of())).asMap())
+                .as("an absent field stays absent on the wire, never \"\"")
+                .doesNotContainKeys(
+                        "author", "authorId", "branch", "sourceOwner", "baseBranch", "openedAt");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "author, ''",
+        "authorId, ''",
+        "sourceOwner, ' '",
+        "branch, '-x'",
+        "branch, 'a..b'",
+        "baseBranch, 'main.lock'",
+        "openedAt, '2026-11-01T09:00:00+01:00'",
+        "openedAt, 'yesterday'"
+    })
+    void anOpeningFieldOutOfItsShapeIsRefused(final String field, final String value) {
+        assertThatThrownBy(() -> ReviewFacts.of(facts(Map.of(field, value))))
+                .as("%s = '%s'", field, value)
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void anOpeningFieldThatIsNoStringIsRefused() {
+        assertThatThrownBy(() -> ReviewFacts.of(facts(Map.of("authorId", 77L))))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     private static Map<String, Object> facts(final Map<String, Object> changed) {

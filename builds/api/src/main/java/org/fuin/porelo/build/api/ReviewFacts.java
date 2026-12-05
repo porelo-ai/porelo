@@ -1,12 +1,10 @@
 package org.fuin.porelo.build.api;
 
 import java.time.Instant;
-import java.time.format.DateTimeParseException;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -24,6 +22,8 @@ import org.jspecify.annotations.Nullable;
  *     null}.
  * @param account The forge account the token the facts were read with stands for, or {@code null}
  *     when the forge does not say.
+ * @param opening Who opened it, from which branch of whose repository, into which branch and when;
+ *     each field absent where the forge does not say.
  */
 public record ReviewFacts(
         String repository,
@@ -35,13 +35,10 @@ public record ReviewFacts(
         @Nullable String mergeCommit,
         @Nullable String mergedHead,
         @Nullable Instant decidedAt,
-        @Nullable Account account) {
+        @Nullable Account account,
+        PullRequestOpening opening) {
 
     private static final String COMMIT = "[0-9a-f]{40}|[0-9a-f]{64}";
-
-    /** RFC 3339 in UTC, as the contract writes a time: a date, a time, its fraction if any, Z. */
-    private static final Pattern UTC =
-            Pattern.compile("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?Z");
 
     /**
      * An account at the forge, bounded as review profile 2 bounds a forge account's id and name.
@@ -131,6 +128,7 @@ public record ReviewFacts(
         Objects.requireNonNull(base, "base");
         Objects.requireNonNull(mergeBase, "mergeBase");
         Objects.requireNonNull(state, "state");
+        Objects.requireNonNull(opening, "opening");
         if (!AdapterText.isRepository(repository)) {
             throw new IllegalArgumentException(
                     "the repository's address is https://<host>[:<port>] and 2 to 8 segments");
@@ -178,6 +176,7 @@ public record ReviewFacts(
         if (account != null) {
             map.put("account", account.asMap());
         }
+        opening.putInto(map);
         return map;
     }
 
@@ -201,23 +200,9 @@ public record ReviewFacts(
                 approved.booleanValue(),
                 optional(map, "mergeCommit"),
                 optional(map, "mergedHead"),
-                time(optional(map, "decidedAt")),
-                Account.of(map.get("account")));
-    }
-
-    /** Reads a time the contract wrote, refusing one that is no RFC 3339 time in UTC. */
-    private static @Nullable Instant time(final @Nullable String text) {
-        if (text == null) {
-            return null;
-        }
-        if (!UTC.matcher(text).matches()) {
-            throw new IllegalArgumentException("decidedAt is no RFC 3339 time in UTC");
-        }
-        try {
-            return Instant.parse(text);
-        } catch (DateTimeParseException ex) {
-            throw new IllegalArgumentException("decidedAt is no RFC 3339 time in UTC", ex);
-        }
+                PullRequestOpening.time(optional(map, "decidedAt"), "decidedAt"),
+                Account.of(map.get("account")),
+                PullRequestOpening.of(map));
     }
 
     private static String text(final Map<String, Object> map, final String name) {

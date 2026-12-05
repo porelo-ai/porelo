@@ -504,7 +504,10 @@ class ForgeDispatchChecksTest {
 
         @Override
         public @Nullable String pullRequestOf(
-                final ForgeAccess access, final String upstream, final String branch) {
+                final ForgeAccess access,
+                final String upstream,
+                final String branch,
+                final @Nullable String from) {
             throw new AssertionError("pullRequestOf was called");
         }
 
@@ -527,12 +530,18 @@ class ForgeDispatchChecksTest {
             return new PullRequestPage(
                     List.of(
                             new PullRequestRow(
-                                    UPSTREAM + "/pull/3", number, "A title", "porelo/t", state)),
+                                    UPSTREAM + "/pull/3",
+                                    number,
+                                    "A title",
+                                    "porelo/t",
+                                    state,
+                                    PullRequestOpening.UNKNOWN)),
                     null);
         }
 
         @Override
-        public void close(final ForgeAccess access, final String url) {
+        public void close(
+                final ForgeAccess access, final String url, final @Nullable String comment) {
             called.add("close " + url);
             leak(url, access.token());
         }

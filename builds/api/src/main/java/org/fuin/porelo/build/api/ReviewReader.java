@@ -56,10 +56,13 @@ public interface ReviewReader {
      * @param access The forge's API and the token lent for this call.
      * @param upstream The repository as the project file names it.
      * @param branch The branch's name, not a ref.
+     * @param from The owner of the repository the branch lies in, matched together with the branch,
+     *     never the branch alone; {@code null} for upstream itself.
      * @return Its https address; {@code null} when none is open from it.
      * @throws ForgeReviewRefused When the forge would not answer.
      */
-    @Nullable String pullRequestOf(ForgeAccess access, String upstream, String branch);
+    @Nullable String pullRequestOf(
+            ForgeAccess access, String upstream, String branch, @Nullable String from);
 
     /**
      * Returns one page of a pull request's whole conversation.
@@ -100,13 +103,17 @@ public interface ReviewReader {
 
     /**
      * Opens a pull request from a branch into the repository's default branch, or answers the one
-     * already open from it, so asking twice opens one; function {@code open}.
+     * already open from that owner's branch, matched by owner and branch together, so asking twice
+     * opens one; function {@code open}.
      *
      * @param access The forge's API and the token lent for this call; it must be allowed to open
      *     one.
      * @param upstream The repository as the project file names it.
      * @param branch The branch's name, such as {@code porelo/fix-login}.
      * @param title Its title, or {@code null} for the subject of the branch's newest commit.
+     * @param from The owner of the fork the branch lies in; {@code null} for upstream itself.
+     * @param body Its description, or {@code null} for none; UTF-8 of at most {@link
+     *     ReviewProtocol#MOST_PAGE_BYTES} bytes, as a post's document.
      * @return The pull request.
      * @throws ForgeReviewRefused When the forge would not answer or not open it.
      */
@@ -114,7 +121,9 @@ public interface ReviewReader {
             final ForgeAccess access,
             final String upstream,
             final String branch,
-            final @Nullable String title) {
+            final @Nullable String title,
+            final @Nullable String from,
+            final @Nullable String body) {
         throw new FunctionNotSupported("open");
     }
 
@@ -186,16 +195,19 @@ public interface ReviewReader {
     }
 
     /**
-     * Closes a pull request without merging it; function {@code close}. One already closed or
-     * merged is done.
+     * Closes a pull request without merging it, posting the comment first as the token's account;
+     * function {@code close}. One already closed or merged is done and gets no comment, and a call
+     * made again posts no comment the account already posted there with the same text.
      *
      * @param access The forge's API and the token lent for this call.
      * @param url The pull request's https address.
+     * @param comment What is said before it is closed, or {@code null} for nothing; UTF-8 of at
+     *     most {@link ReviewProtocol#MOST_PAGE_BYTES} bytes, as a post's document.
      * @throws ForgeReviewRefused When the forge would not close it, or {@link
      *     ForgeReviewRefused.Reason#WRITE_OUTCOME_UNKNOWN} when it was sent and no answer says
-     *     whether it was closed.
+     *     whether it was commented on or closed.
      */
-    default void close(final ForgeAccess access, final String url) {
+    default void close(final ForgeAccess access, final String url, final @Nullable String comment) {
         throw new FunctionNotSupported("close");
     }
 

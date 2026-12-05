@@ -20,7 +20,6 @@
         <!-- Its native test parses every command in an image; picocli reads the commands on its behalf. -->
         <porelo.native.test.skip>false</porelo.native.test.skip>
         <porelo.native.test.exact>org.fuin.porelo,picocli</porelo.native.test.exact>
-        <porelo-forge-clients.version>0.1.0-SNAPSHOT</porelo-forge-clients.version>
     </properties>
 
     <dependencies>
@@ -53,15 +52,10 @@
             <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-organization-git-tree</artifactId>
         </dependency>
+        <!-- A forge is reached only through its adapter, over the build API's contracts. -->
         <dependency>
             <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-forge-client-github</artifactId>
-            <version>${porelo-forge-clients.version}</version>
-        </dependency>
-        <dependency>
-            <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-forge-client-forgejo</artifactId>
-            <version>${porelo-forge-clients.version}</version>
+            <artifactId>porelo-build-api</artifactId>
         </dependency>
         <dependency>
             <groupId>info.picocli</groupId>
@@ -76,6 +70,13 @@
         <dependency>
             <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-testing</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- The stub adapter answers the card proposals' and repository's calls in the tests. -->
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-build-stub</artifactId>
+            <version>${project.version}</version>
             <scope>test</scope>
         </dependency>
 

@@ -102,7 +102,10 @@ public final class OwnPullRequests {
                                 context.limits())) {
                     return Optional.ofNullable(
                             reader.pullRequestOf(
-                                    new ForgeAccess(api, credential.token()), upstream, branch));
+                                    new ForgeAccess(api, credential.token()),
+                                    upstream,
+                                    branch,
+                                    null));
                 } catch (ForgeReviewRefused ex) {
                     throw ex.reason() == ForgeReviewRefused.Reason.CREDENTIAL_REFUSED
                             ? new PlaceUnreadable(

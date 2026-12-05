@@ -22,7 +22,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-import org.fuin.porelo.forge.forgejo.ForgejoClient;
+import org.fuin.porelo.forge.PlantedForgeClient;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -33,10 +33,10 @@ import org.junit.jupiter.api.Test;
  * module's class path also holds the host tool and the hooks, which the baseline never held, so
  * their classes are left out of the import by where they were loaded from; test kits are not in it.
  *
- * <p>The forge clients ({@code org.fuin.porelo.forge..}) and a forge call over {@code
- * java.net.http} are held to the classes that make them today: a build reader and a forge's review
- * live in packages behind a versioned API, and a forge call written into the core again would bring
- * the forge's names back into it. The classes that make a forge call now are the frozen baseline,
+ * <p>No class depends on a forge client ({@code org.fuin.porelo.forge..}): a forge is reached
+ * through its adapter, behind the build API's versioned contracts, and a client written into the
+ * core again would bring the forge's names back into it. A forge call over {@code java.net.http} is
+ * held to the classes that make one today. The classes that make one now are the frozen baseline,
  * kept in {@code src/test/resources/archunit-store}; the store is never written by a run (see
  * {@code archunit.properties}), so a class made clean fails the run until it is taken out of the
  * store by hand, and the baseline only shrinks. A third frozen rule keeps the debt from growing
@@ -66,9 +66,7 @@ class ForgeLayeringTest {
                     "org.fuin.porelo.organization.gittree.ForgeReadKey",
                     "org.fuin.porelo.app.OrganizationAccess",
                     "org.fuin.porelo.app.HostPullRequests",
-                    "org.fuin.porelo.app.HostPullRequestReader",
-                    "org.fuin.porelo.app.ForgeCardProposals",
-                    "org.fuin.porelo.app.ForgeRepositoryMaker");
+                    "org.fuin.porelo.app.HostPullRequestReader");
 
     private static final Set<String> NOT_A_FORGE =
             Stream.of(
@@ -101,8 +99,8 @@ class ForgeLayeringTest {
                     .collect(Collectors.toUnmodifiableSet());
 
     @Test
-    void noNewClassDependsOnAForgeClient() {
-        frozenClients().check(porelo());
+    void noClassDependsOnAForgeClient() {
+        clients().check(porelo());
     }
 
     @Test
@@ -153,18 +151,10 @@ class ForgeLayeringTest {
     }
 
     @Test
-    void theClientsRuleFindsTheClassesOfTheBaselineWhenNothingIsFrozen() {
-        assertThatThrownBy(() -> clients().check(porelo()))
-                .as("the clients rule without its baseline, on every Porelo class")
-                .hasMessageContaining(ForgeRepositoryMaker.class.getName())
-                .hasMessageContaining(ForgeCardProposals.class.getName());
-    }
-
-    @Test
     void theHttpRuleFindsTheClassesOfTheBaselineWhenNothingIsFrozen() {
         assertThatThrownBy(() -> http().check(porelo()))
                 .as("the http rule without its baseline, on every Porelo class")
-                .hasMessageContaining(ForgeRepositoryMaker.class.getName())
+                .hasMessageContaining("HttpForgeDirectory")
                 .hasMessageContaining("HttpForgeAdmin");
     }
 
@@ -179,16 +169,16 @@ class ForgeLayeringTest {
     void theBaselineFailsWhenAClassDependsOnAClassThatCarriesAForgeCall() {
         final JavaClasses planted = poreloWithPlanted();
         assertThatThrownBy(() -> frozenDependents().check(planted))
-                .as("the frozen dependents rule on a new class that holds a ForgeRepositoryMaker")
+                .as("the frozen dependents rule on a new class that holds an OrganizationAccess")
                 .hasMessageContaining(UsesBaselineClass.class.getSimpleName());
     }
 
     @Test
-    void theBaselineFailsWhenAClassUsesAForgeClient() {
+    void aClassThatUsesAForgeClientFails() {
         final JavaClasses planted = poreloWithPlanted();
-        assertThatThrownBy(() -> frozenClients().check(planted))
-                .as("the frozen clients rule on a new class that uses ForgejoClient")
-                .hasMessageContaining(UsesForgejoClient.class.getSimpleName());
+        assertThatThrownBy(() -> clients().check(planted))
+                .as("the clients rule on a new class that uses a forge client")
+                .hasMessageContaining(UsesForgeClient.class.getSimpleName());
     }
 
     @Test
@@ -289,10 +279,6 @@ class ForgeLayeringTest {
                                         || location.matches(planted))
                 .withImportOption(notTheHostToolOrTheHooks())
                 .importPackages("org.fuin.porelo");
-    }
-
-    private static ArchRule frozenClients() {
-        return FreezingArchRule.freeze(clients());
     }
 
     private static ArchRule frozenDependents() {
@@ -404,17 +390,17 @@ class ForgeLayeringTest {
     }
 
     /** A class that uses a forge client. */
-    static final class UsesForgejoClient {
+    static final class UsesForgeClient {
 
-        ForgejoClient client(final HttpClient http) {
-            return new ForgejoClient(URI.create("https://example.invalid/api/v1/"), http);
+        PlantedForgeClient client() {
+            return new PlantedForgeClient();
         }
     }
 
     /** A class that depends on a class that carries a forge call. */
     static final class UsesBaselineClass {
 
-        ForgeRepositoryMaker maker;
+        OrganizationAccess.@org.jspecify.annotations.Nullable ForgeReach reach;
     }
 
     /** A class that calls over java.net.http. */

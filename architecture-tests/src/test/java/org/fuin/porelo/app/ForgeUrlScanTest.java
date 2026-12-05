@@ -46,18 +46,6 @@ class ForgeUrlScanTest {
                                     + "org/fuin/porelo/app/HostPullRequestReader.java",
                             "/api/v1/"),
                     forgeCall(
-                            "apps/app-organization"
-                                    + MAIN
-                                    + "org/fuin/porelo/app/ForgeCardProposals.java",
-                            "api.github.com",
-                            "/api/v1/"),
-                    forgeCall(
-                            "apps/app-organization"
-                                    + MAIN
-                                    + "org/fuin/porelo/app/ForgeRepositoryMaker.java",
-                            "api.github.com",
-                            "/api/v1/"),
-                    forgeCall(
                             "organization/git-tree"
                                     + MAIN
                                     + "org/fuin/porelo/organization/gittree/ForgeReadKey.java",

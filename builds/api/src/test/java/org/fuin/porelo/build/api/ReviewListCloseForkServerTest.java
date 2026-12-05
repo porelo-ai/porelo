@@ -42,7 +42,24 @@ class ReviewListCloseForkServerTest {
                         .hasSize(1);
                 final Map<?, ?> row = (Map<?, ?>) ((List<?>) first.get("pullRequests")).get(0);
                 assertThat(row.keySet().stream().map(String::valueOf).toList())
-                        .containsExactlyInAnyOrder("url", "number", "title", "head", "state");
+                        .containsExactlyInAnyOrder(
+                                "url",
+                                "number",
+                                "title",
+                                "head",
+                                "state",
+                                "author",
+                                "authorId",
+                                "branch",
+                                "sourceOwner",
+                                "baseBranch",
+                                "openedAt");
+                assertThat(row.get("author")).isEqualTo("mia");
+                assertThat(row.get("authorId")).isEqualTo("77");
+                assertThat(row.get("branch")).isEqualTo("porelo-card-mia");
+                assertThat(row.get("sourceOwner")).isEqualTo("mia");
+                assertThat(row.get("baseBranch")).isEqualTo("main");
+                assertThat(row.get("openedAt")).isEqualTo("2026-11-01T09:00:00Z");
                 assertThat(row.get("url")).isEqualTo(UPSTREAM + "/pull/3");
                 assertThat(row.get("number"))
                         .asInstanceOf(
@@ -59,6 +76,16 @@ class ReviewListCloseForkServerTest {
                                 client.call(
                                         ReviewProtocol.CLOSE,
                                         access(Map.of("url", UPSTREAM + "/pull/3"))))
+                        .isEqualTo(Map.of());
+                assertThat(
+                                client.call(
+                                        ReviewProtocol.CLOSE,
+                                        access(
+                                                Map.of(
+                                                        "url",
+                                                        UPSTREAM + "/pull/4",
+                                                        "comment",
+                                                        "Declined."))))
                         .isEqualTo(Map.of());
                 assertThat(client.call(ReviewProtocol.FORK, access(Map.of("upstream", UPSTREAM))))
                         .isEqualTo(
@@ -83,8 +110,100 @@ class ReviewListCloseForkServerTest {
                 .containsExactly(
                         "list MERGED null null",
                         "list OPEN null 2",
-                        "close " + UPSTREAM + "/pull/3",
+                        "close " + UPSTREAM + "/pull/3 null",
+                        "close " + UPSTREAM + "/pull/4 Declined.",
                         "fork " + UPSTREAM);
+    }
+
+    @Test
+    void anUpstreamOnAnotherHostThanTheApiIsFailedAndTheReaderIsNeverCalled() throws IOException {
+        final Lister reader = new Lister(Set.of("read", "open", "list", "close", "fork"));
+        try (BuildServer server = new BuildServer(reader, directory.resolve("r.sock"))) {
+            Thread.ofPlatform().daemon().start(server::serve);
+            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+                for (final String elsewhere :
+                        List.of(
+                                "https://other.example/owner/name",
+                                "git@other.example:owner/name.git",
+                                "ssh://git@other.example/owner/name.git",
+                                "not an address")) {
+                    final Map<String, Map<String, Object>> calls = new LinkedHashMap<>();
+                    calls.put(
+                            ReviewProtocol.PULL_REQUEST_OF,
+                            access(Map.of("upstream", elsewhere, "branch", "porelo/t")));
+                    calls.put(
+                            ReviewProtocol.OPEN_PULL_REQUEST,
+                            access(Map.of("upstream", elsewhere, "branch", "porelo/t")));
+                    calls.put(
+                            ReviewProtocol.PULL_REQUESTS,
+                            access(Map.of("upstream", elsewhere, "state", "open")));
+                    calls.put(ReviewProtocol.FORK, access(Map.of("upstream", elsewhere)));
+                    for (final Map.Entry<String, Map<String, Object>> call : calls.entrySet()) {
+                        assertThatThrownBy(() -> client.call(call.getKey(), call.getValue()))
+                                .as("%s for %s", call.getKey(), elsewhere)
+                                .isInstanceOfSatisfying(
+                                        VarlinkException.class,
+                                        refused ->
+                                                assertThat(refused.getErrorName())
+                                                        .isEqualTo(
+                                                                "org.fuin.porelo.Review2.Failed"));
+                    }
+                }
+                assertThat(
+                                client.call(
+                                        ReviewProtocol.FORK,
+                                        access(Map.of("upstream", "git@FORGE.example:owner/name"))))
+                        .as("git's short form on the api's host, in any case, is the same host")
+                        .containsEntry("forked", Boolean.TRUE);
+            }
+        }
+        assertThat(reader.called)
+                .as("only the call on the api's host reached the reader")
+                .containsExactly("fork git@FORGE.example:owner/name");
+    }
+
+    @Test
+    void aBodyOrACommentPastAPostsBoundIsRefusedBeforeTheReader() throws IOException {
+        final Lister reader = new Lister(Set.of("read", "open", "list", "close", "fork"));
+        final String past = "x".repeat(ReviewProtocol.MOST_PAGE_BYTES + 1);
+        try (BuildServer server = new BuildServer(reader, directory.resolve("r.sock"))) {
+            Thread.ofPlatform().daemon().start(server::serve);
+            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
+                assertThatThrownBy(
+                                () ->
+                                        client.call(
+                                                ReviewProtocol.CLOSE,
+                                                access(
+                                                        Map.of(
+                                                                "url",
+                                                                UPSTREAM + "/pull/3",
+                                                                "comment",
+                                                                past))))
+                        .isInstanceOfSatisfying(
+                                VarlinkException.class,
+                                refused ->
+                                        assertThat(refused.getParameters())
+                                                .containsEntry("parameter", "comment"));
+                assertThatThrownBy(
+                                () ->
+                                        client.call(
+                                                ReviewProtocol.OPEN_PULL_REQUEST,
+                                                access(
+                                                        Map.of(
+                                                                "upstream",
+                                                                UPSTREAM,
+                                                                "branch",
+                                                                "porelo/t",
+                                                                "body",
+                                                                past))))
+                        .isInstanceOfSatisfying(
+                                VarlinkException.class,
+                                refused ->
+                                        assertThat(refused.getParameters())
+                                                .containsEntry("parameter", "body"));
+            }
+        }
+        assertThat(reader.called).as("the reader was never called").isEmpty();
     }
 
     @Test
@@ -244,7 +363,10 @@ class ReviewListCloseForkServerTest {
 
         @Override
         public @Nullable String pullRequestOf(
-                final ForgeAccess access, final String upstream, final String branch) {
+                final ForgeAccess access,
+                final String upstream,
+                final String branch,
+                final @Nullable String from) {
             throw new AssertionError("pullRequestOf was called");
         }
 
@@ -286,15 +408,24 @@ class ReviewListCloseForkServerTest {
                                             3,
                                             "A title",
                                             "porelo/t",
-                                            ReviewFacts.State.MERGED)),
+                                            ReviewFacts.State.MERGED,
+                                            new PullRequestOpening(
+                                                    "mia",
+                                                    "77",
+                                                    "porelo-card-mia",
+                                                    "mia",
+                                                    "main",
+                                                    java.time.Instant.parse(
+                                                            "2026-11-01T09:00:00Z")))),
                             "2")
                     : new PullRequestPage(List.of(), null);
         }
 
         @Override
-        public void close(final ForgeAccess access, final String url) {
+        public void close(
+                final ForgeAccess access, final String url, final @Nullable String comment) {
             refuse(url);
-            called.add("close " + url);
+            called.add("close " + url + " " + comment);
         }
 
         @Override

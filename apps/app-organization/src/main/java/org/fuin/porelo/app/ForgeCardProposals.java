@@ -1,193 +1,127 @@
 package org.fuin.porelo.app;
 
-import java.io.IOException;
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
 import java.util.function.Supplier;
-import org.fuin.porelo.forge.forgejo.ForgejoClient;
-import org.fuin.porelo.forge.forgejo.ForgejoException;
-import org.fuin.porelo.forge.forgejo.model.CreatePullRequestOption;
-import org.fuin.porelo.forge.github.GitHubClient;
-import org.fuin.porelo.forge.github.GitHubException;
-import org.fuin.porelo.forge.github.model.PullsCreateRequest;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.fuin.porelo.build.api.BuildReaderException;
+import org.fuin.porelo.build.api.ForgeAccess;
+import org.fuin.porelo.build.api.ForgeReviewRefused;
+import org.fuin.porelo.build.api.ForkedRepository;
+import org.fuin.porelo.build.api.InstalledReviewReader;
+import org.fuin.porelo.build.api.PullRequestOpening;
+import org.fuin.porelo.build.api.PullRequestPage;
+import org.fuin.porelo.build.api.PullRequestRow;
+import org.fuin.porelo.build.api.ReviewAccount;
+import org.fuin.porelo.build.api.ReviewFacts;
 import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.access.Proposals;
 import org.fuin.porelo.organization.access.Proposals.Pull;
 import org.fuin.porelo.vault.PersonCard;
-import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.jspecify.annotations.Nullable;
 
-/** GitHub and Forgejo pull requests over the token lent for this organization's forge. */
+/**
+ * Card proposals as pull requests, asked of the organization forge's adapter with the token lent
+ * for the organization's forge. Nothing of a forge's own format or address is known here: the
+ * adapter is started for each call, handed the token for that call, and stopped.
+ *
+ * <p>Whatever the adapter answers is checked before it is used or shown: a pull request's address
+ * must be one of the organization's repository, its number the one the address ends in, and a fork
+ * must lie in the acting login's account. A listed pull request that cannot be a person's card
+ * proposal by what its row says - an opening field absent, an author that is no login, a branch
+ * other than that login's card branch - is passed over without being read, so one a stranger opened
+ * or left behind stops no one's; one that can be is read afresh, and a field its read leaves out
+ * refuses. No word of the adapter's reaches a message; a message names only the function Porelo
+ * asked for.
+ */
 final class ForgeCardProposals implements Proposals.Forge {
+
+    /** The most pages of pull requests one state is read in, so a list that never ends is cut. */
+    static final int MOST_PAGES = 100;
+
+    /** The port https means when an address names none. */
+    private static final int HTTPS = 443;
+
     private final ForgeAddress address;
-    private final String token;
-    private final HttpClient client;
-    private final URI api;
-    private final boolean github;
-    private final String repository;
 
-    /** How often a new fork is looked for before joining gives up. */
-    static final int FORK_TRIES = 30;
+    private final String adapter;
 
-    /** The pause between two looks for a new fork. */
-    static final Duration FORK_PAUSE = Duration.ofMillis(250);
+    private final ForgeAccess access;
 
-    /** How long one request to the forge may take. */
-    static final Duration REQUEST = Duration.ofSeconds(10);
+    private final Supplier<InstalledReviewReader> adapters;
 
-    private org.fuin.porelo.wire.LimitFactors limits = org.fuin.porelo.wire.LimitFactors.DEFAULT;
+    /** A pull request's address in the organization's repository, as the forges shape it. */
+    private final Pattern pulls;
 
-    /**
-     * Returns these proposals with their time limits under the account's factors.
-     *
-     * @param factors The factors.
-     * @return These proposals.
-     */
-    ForgeCardProposals limitedBy(final org.fuin.porelo.wire.LimitFactors factors) {
-        this.limits = factors;
-        return this;
-    }
+    /** The login the token stands for, as {@link #login()} last answered it. */
+    private @Nullable String account;
+
+    /** That account's id at the forge, which a renamed account keeps. */
+    private @Nullable String accountId;
 
     /**
-     * Returns how often a new fork is looked for.
+     * Constructor.
      *
-     * @param limits The factors.
-     * @return {@link #FORK_TRIES} under {@code retries}.
+     * @param address The organization's repository.
+     * @param adapter The name of the forge's adapter, for messages.
+     * @param access The forge's instance and the token lent for each call.
+     * @param adapters Starts the adapter for one call; the caller closes it.
      */
-    static int forkTries(final org.fuin.porelo.wire.LimitFactors limits) {
-        return limits.tries(FORK_TRIES);
-    }
-
-    /**
-     * Returns the pause between two looks for a new fork.
-     *
-     * @param limits The factors.
-     * @return {@link #FORK_PAUSE} under {@code retries}.
-     */
-    static Duration forkPause(final org.fuin.porelo.wire.LimitFactors limits) {
-        return limits.retryPause(FORK_PAUSE);
-    }
-
-    /**
-     * Returns how long one request to the forge may take.
-     *
-     * @param limits The factors.
-     * @return {@link #REQUEST} under {@code services}.
-     */
-    static Duration requestLimit(final org.fuin.porelo.wire.LimitFactors limits) {
-        return limits.services(REQUEST);
-    }
-
-    ForgeCardProposals(ForgeAddress address, String token, HttpClient client) {
-        this(
-                address,
-                token,
-                client,
-                "github.com".equalsIgnoreCase(address.forge().getHost())
-                        ? URI.create("https://api.github.com/")
-                        : address.forge().resolve("/api/v1/"));
-    }
-
-    ForgeCardProposals(ForgeAddress address, String token, HttpClient client, URI api) {
-        if (client.followRedirects() != HttpClient.Redirect.NEVER
-                || !token.matches("[\\x21-\\x7e]+")
-                || api.getUserInfo() != null
-                || api.getQuery() != null
-                || api.getFragment() != null
-                || !("https".equals(api.getScheme())
-                        || "http".equals(api.getScheme())
-                                && ("127.0.0.1".equals(api.getHost())
-                                        || "[::1]".equals(api.getHost())))) {
-            throw new Refused(
-                    Refused.USAGE,
-                    "the forge needs a usable token and an HTTPS client that follows no redirects",
-                    null);
-        }
-        this.address = address;
-        this.token = token;
-        this.client = client;
-        this.api = api;
-        github = "github.com".equalsIgnoreCase(address.forge().getHost());
-        repository = "repos/" + address.organization() + "/" + address.repository();
+    ForgeCardProposals(
+            final ForgeAddress address,
+            final String adapter,
+            final ForgeAccess access,
+            final Supplier<InstalledReviewReader> adapters) {
+        this.address = Objects.requireNonNull(address, "address");
+        this.adapter = Objects.requireNonNull(adapter, "adapter");
+        this.access = Objects.requireNonNull(access, "access");
+        this.adapters = Objects.requireNonNull(adapters, "adapters");
+        final URI forge = address.forge();
+        // Forges compare host, owner and repository names without regard to case.
+        this.pulls =
+                Pattern.compile(
+                        "https://"
+                                + Pattern.quote(forge.getHost())
+                                + (port(forge) == HTTPS ? "(?::443)?" : ":" + port(forge))
+                                + "/"
+                                + Pattern.quote(address.organization())
+                                + "/"
+                                + Pattern.quote(address.repository())
+                                + "/pulls?/([1-9][0-9]{0,17})",
+                        Pattern.CASE_INSENSITIVE);
     }
 
     @Override
     public String login() {
-        Object value = request("GET", "user", null, 200).body();
-        if (value instanceof Map<?, ?> fields
-                && fields.get("login") instanceof String login
-                && PersonCard.isLogin(login)) return login;
-        throw failed("the forge returned no usable login; check the lent token");
+        final ReviewAccount answered = asking("account", reader -> reader.account(access));
+        if (!PersonCard.isLogin(answered.login())) {
+            throw failed("the forge returned no usable login; check the lent token");
+        }
+        account = answered.login();
+        accountId = answered.id();
+        return answered.login();
     }
 
     @Override
     public List<Pull> list() {
-        return call(
-                () -> {
-                    final List<Pull> result = new ArrayList<>();
-                    for (int page = 1; page <= 100; page++) {
-                        boolean more;
-                        if (github) {
-                            var listed =
-                                    new GitHubClient(api, client)
-                                            .pulls(
-                                                    token,
-                                                    address.organization(),
-                                                    address.repository(),
-                                                    "open",
-                                                    page,
-                                                    50);
-                            for (var pull : listed.items())
-                                result.add(read(required(pull.number(), "number")));
-                            more = listed.more();
-                        } else {
-                            var listed =
-                                    new ForgejoClient(api, client)
-                                            .pulls(
-                                                    token,
-                                                    address.organization(),
-                                                    address.repository(),
-                                                    "open",
-                                                    page,
-                                                    50);
-                            for (var pull : listed.items())
-                                result.add(read(required(pull.number(), "number")));
-                            more = listed.more();
-                        }
-                        if (!more) return List.copyOf(result);
-                    }
-                    throw failed(
-                            "too many pull requests; narrow the open list on the forge and read again");
-                });
+        final List<Pull> pulls = new ArrayList<>();
+        for (final PullRequestRow row : rows(ReviewFacts.State.OPEN)) {
+            if (proposes(row.opening())) {
+                pulls.add(pull(row.url(), row.number()));
+            }
+        }
+        return List.copyOf(pulls);
     }
 
     @Override
-    public Pull read(long number) {
-        if (number < 1) throw new Refused(Refused.USAGE, "expected a pull request number", null);
-        return call(
-                () ->
-                        github
-                                ? pull(
-                                        new GitHubClient(api, client)
-                                                .pull(
-                                                        token,
-                                                        address.organization(),
-                                                        address.repository(),
-                                                        number))
-                                : pull(
-                                        new ForgejoClient(api, client)
-                                                .pull(
-                                                        token,
-                                                        address.organization(),
-                                                        address.repository(),
-                                                        number)));
+    public Pull read(final Pull pull) {
+        return pull(checked(pull.url(), pull.number()), pull.number());
     }
 
     /**
@@ -199,8 +133,8 @@ final class ForgeCardProposals implements Proposals.Forge {
      * @param login The fork's owner.
      * @return The fork's git address.
      */
-    static String forkUrl(String url, String organization, String login) {
-        for (String before : new String[] {"/", ":"}) {
+    static String forkUrl(final String url, final String organization, final String login) {
+        for (final String before : new String[] {"/", ":"}) {
             final String owner = before + organization + "/";
             final int at = url.lastIndexOf(owner);
             if (at >= 0 && url.indexOf('/', at + owner.length()) < 0) {
@@ -215,173 +149,304 @@ final class ForgeCardProposals implements Proposals.Forge {
     }
 
     @Override
-    public String fork(String login) {
-        if (!PersonCard.isLogin(login))
-            throw new Refused(Refused.USAGE, "expected a forge login", null);
-        request("POST", repository + "/forks", Map.of(), 200, 201, 202, 409, 422);
-        final int tries = forkTries(limits);
-        final Duration pause = forkPause(limits);
-        for (int attempt = 0; attempt < tries; attempt++) {
-            final Reply reply =
-                    request("GET", "repos/" + login + "/" + address.repository(), null, 200, 404);
-            if (reply.status() == 200) {
-                return forkUrl(address.url(), address.organization(), login);
-            }
+    public String fork(final String login) {
+        acting(login);
+        final ForkedRepository fork = asking("fork", reader -> reader.fork(access, address.url()));
+        if (!inAccount(fork.repository(), login)) {
+            throw failed(
+                    "the forge named a fork outside " + login + "'s account; nothing is pushed");
+        }
+        return forkUrl(address.url(), address.organization(), login);
+    }
+
+    @Override
+    public Pull open(final String login, final boolean fork) {
+        acting(login);
+        final String branch = "porelo-card-" + login;
+        final @Nullable String from = fork ? login : null;
+        // One opened by an earlier ask whose answer was lost is found, never opened twice.
+        final @Nullable String already =
+                asking("read", reader -> reader.pullRequestOf(access, address.url(), branch, from));
+        final String url;
+        if (already != null) {
+            url = already;
+        } else {
+            final String title = "Proposed card for " + login;
+            final String body =
+                    "This person's signed first card grants nothing until an organization admin accepts its unchanged commit.";
+            url =
+                    asking(
+                                    "open",
+                                    reader ->
+                                            reader.open(
+                                                    access,
+                                                    address.url(),
+                                                    branch,
+                                                    title,
+                                                    from,
+                                                    body))
+                            .url();
+        }
+        final long number = number(url);
+        return pull(checked(url, number), number);
+    }
+
+    /**
+     * Closes a pull request after the comment, at the address it was listed or read at. A close
+     * whose answer was lost is read before it is asked again, once, and without the comment, which
+     * went with the first ask.
+     */
+    @Override
+    public void close(final Pull pull, final String comment) {
+        final String url = checked(pull.url(), pull.number());
+        @Nullable String saying = comment;
+        for (int attempt = 0; ; attempt++) {
+            final @Nullable String said = saying;
             try {
-                Thread.sleep(pause);
-            } catch (InterruptedException ex) {
-                Thread.currentThread().interrupt();
-                throw failed("fork waiting was interrupted; run porelo org join again");
+                asking(
+                        "close",
+                        reader -> {
+                            reader.close(access, url, said);
+                            return url;
+                        });
+                return;
+            } catch (UnknownOutcome lost) {
+                final ReviewFacts facts = asking("read", reader -> reader.pullRequest(access, url));
+                if (facts.state() != ReviewFacts.State.OPEN) {
+                    return;
+                }
+                if (attempt > 0) {
+                    throw failed(
+                            "the forge did not say whether it closed the pull request; read it on the forge");
+                }
+                saying = null;
             }
         }
-        throw failed("the fork is not readable yet; run porelo org join again");
     }
 
-    @Override
-    public Pull open(String login, boolean fork) {
-        if (!PersonCard.isLogin(login))
-            throw new Refused(Refused.USAGE, "expected a forge login", null);
-        String head = (fork ? login + ":" : "") + "porelo-card-" + login;
-        String title = "Proposed card for " + login;
-        String body =
-                "This person's signed first card grants nothing until an organization admin accepts its unchanged commit.";
-        return call(
-                () ->
-                        github
-                                ? pull(
-                                        new GitHubClient(api, client)
-                                                .createPull(
-                                                        token,
-                                                        address.organization(),
-                                                        address.repository(),
-                                                        new PullsCreateRequest(
-                                                                title, head, null, "main", body,
-                                                                false, false, null)))
-                                : pull(
-                                        new ForgejoClient(api, client)
-                                                .createPull(
-                                                        token,
-                                                        address.organization(),
-                                                        address.repository(),
-                                                        new CreatePullRequestOption(
-                                                                null, null, "main", body, null,
-                                                                head, null, null, title))));
+    /** Refuses a fork or a pull request for any login but the one the token stands for. */
+    private void acting(final String login) {
+        if (!PersonCard.isLogin(login) || !login.equals(account)) {
+            throw new Refused(Refused.USAGE, "expected the forge login the token stands for", null);
+        }
     }
 
-    @Override
-    public void close(long number, String comment) {
-        if (number < 1) throw new Refused(Refused.USAGE, "expected a pull request number", null);
-        request(
-                "POST",
-                repository + "/issues/" + number + "/comments",
-                Map.of("body", comment),
-                200,
-                201);
-        request("PATCH", repository + "/pulls/" + number, Map.of("state", "closed"), 200);
+    /**
+     * Whether a listed pull request can be a person's card proposal by what its row says: opened by
+     * a login from that login's card branch, of its own fork or the organization's repository, into
+     * main. One opened under the token's login by another account, as after a rename, is not the
+     * token's person's.
+     */
+    private boolean proposes(final PullRequestOpening opening) {
+        final @Nullable String author = opening.author();
+        final @Nullable String source = opening.sourceOwner();
+        if (author == null
+                || source == null
+                || opening.branch() == null
+                || opening.baseBranch() == null
+                || !PersonCard.isLogin(author)
+                || !("porelo-card-" + author).equals(opening.branch())
+                || !"main".equals(opening.baseBranch())
+                || !(source.equals(author) || source.equals(address.organization()))) {
+            return false;
+        }
+        final @Nullable String id = opening.authorId();
+        return !(author.equals(account)
+                && id != null
+                && accountId != null
+                && !id.equals(accountId));
     }
 
-    private Pull pull(org.fuin.porelo.forge.github.model.PullRequest pull) {
+    /** Every row in one state, all pages, each one's address, number and state checked. */
+    private List<PullRequestRow> rows(final ReviewFacts.State state) {
+        final List<PullRequestRow> rows = new ArrayList<>();
+        @Nullable String cursor = null;
+        for (int page = 0; page < MOST_PAGES; page++) {
+            final @Nullable String from = cursor;
+            final PullRequestPage read =
+                    asking(
+                            "list",
+                            reader ->
+                                    reader.pullRequests(access, address.url(), state, null, from));
+            for (final PullRequestRow row : read.pullRequests()) {
+                checked(row.url(), row.number());
+                if (row.state() != state) {
+                    throw failed(
+                            "the forge listed a pull request in another state than asked; read the"
+                                    + " list on the forge");
+                }
+                rows.add(row);
+            }
+            cursor = read.cursor();
+            if (cursor == null) {
+                return rows;
+            }
+        }
+        throw failed("too many pull requests; narrow the open list on the forge and read again");
+    }
+
+    /**
+     * A pull request read afresh: the facts the forge gives now, each one this needs required, its
+     * head's repository the source owner's of the organization repository's name at the forge. A
+     * forge that does not say one does not make it empty, and one whose answers disagree is not
+     * believed; the read fails.
+     */
+    private Pull pull(final String url, final long number) {
+        final ReviewFacts facts = asking("read", reader -> reader.pullRequest(access, url));
+        final PullRequestOpening opening = facts.opening();
+        final String source = said(opening.sourceOwner(), "source owner");
+        if (!isHeadRepository(facts.repository(), source)) {
+            throw failed(
+                    "the forge answered a head repository its source owner does not hold; read the"
+                            + " pull request on the forge");
+        }
         return new Pull(
-                pull.number(),
-                url(String.valueOf(pull.htmlUrl())),
-                pull.user().login(),
-                pull.head().ref(),
-                pull.base().ref(),
-                pull.head().sha(),
-                String.valueOf(pull.createdAt()),
-                String.valueOf(pull.state()).equalsIgnoreCase("open"),
-                Boolean.TRUE.equals(pull.merged()),
-                pull.head().repo() == null
-                        ? ""
-                        : required(pull.head().repo().owner().login(), "source owner"));
+                number,
+                url,
+                said(opening.author(), "author"),
+                said(opening.branch(), "branch"),
+                said(opening.baseBranch(), "base branch"),
+                said(facts.head(), "commit"),
+                said(opening.openedAt(), "opening time").toString(),
+                facts.state() == ReviewFacts.State.OPEN,
+                facts.state() == ReviewFacts.State.MERGED,
+                source);
     }
 
-    private Pull pull(org.fuin.porelo.forge.forgejo.model.PullRequest pull) {
-        final var head = required(pull.head(), "head");
-        return new Pull(
-                required(pull.number(), "number"),
-                url(required(pull.htmlUrl(), "URL")),
-                required(required(pull.user(), "user").login(), "login"),
-                required(head.ref(), "branch"),
-                required(required(pull.base(), "base").ref(), "base branch"),
-                required(head.sha(), "commit"),
-                required(pull.createdAt(), "opening time").toString(),
-                "open".equals(pull.state()),
-                Boolean.TRUE.equals(pull.merged()),
-                head.repo() == null
-                        ? ""
-                        : required(
-                                required(head.repo().owner(), "source owner").login(),
-                                "source login"));
+    private static <T> T said(final @Nullable T value, final String field) {
+        if (value == null || value instanceof String text && text.isBlank()) {
+            throw failed(
+                    "the forge does not say the pull request's "
+                            + field
+                            + "; read it on the forge");
+        }
+        return value;
     }
 
-    private static <T> T required(@Nullable T value, String field) {
-        return java.util.Objects.requireNonNull(value, "the forge response must hold " + field);
-    }
-
-    private String url(String text) {
-        URI uri = URI.create(text);
-        if (!"https".equals(uri.getScheme())
-                || uri.getHost() == null
-                || uri.getUserInfo() != null
-                || text.contains(token)) {
+    /** The number an address of the organization's pull requests ends in. */
+    private long number(final String url) {
+        final Matcher matcher = pulls.matcher(url);
+        if (!matcher.matches()) {
             throw failed("the forge returned no usable pull request URL; read it on the forge");
         }
-        return text;
+        return Long.parseLong(matcher.group(1));
     }
 
-    private <T> T call(Supplier<T> operation) {
+    /**
+     * Refuses an address the adapter answered that is not the pull request of that number in the
+     * organization's repository at its forge, in the shape forges give it ({@code .../pull/<n>} or
+     * {@code .../pulls/<n>}, nothing after), or that holds the token.
+     */
+    private String checked(final String url, final long number) {
+        if (number(url) != number || url.contains(access.token())) {
+            throw failed("the forge returned no usable pull request URL; read it on the forge");
+        }
+        return url;
+    }
+
+    /**
+     * Whether an address is the head's repository a pull request names: the source owner's, of the
+     * organization repository's name, at its forge. Forges compare the names without case.
+     */
+    private boolean isHeadRepository(final String repository, final String owner) {
+        final URI uri;
         try {
-            return operation.get();
-        } catch (GitHubException | ForgejoException ex) {
+            uri = new URI(repository);
+        } catch (java.net.URISyntaxException ex) {
+            return false;
+        }
+        final String path = uri.getRawPath() == null ? "" : uri.getRawPath();
+        final String expected = "/" + owner + "/" + address.repository();
+        return atForge(uri)
+                && (path.equalsIgnoreCase(expected) || path.equalsIgnoreCase(expected + ".git"))
+                && uri.getRawQuery() == null
+                && uri.getRawFragment() == null;
+    }
+
+    /** Whether a fork's address is the repository's name in the login's account at the forge. */
+    private boolean inAccount(final String repository, final String login) {
+        final URI uri;
+        try {
+            uri = new URI(repository);
+        } catch (java.net.URISyntaxException ex) {
+            return false;
+        }
+        final String path = uri.getRawPath() == null ? "" : uri.getRawPath().replaceAll("/+$", "");
+        final String expected = "/" + login + "/" + address.repository();
+        // Forges compare account and repository names without regard to case.
+        return atForge(uri)
+                && (path.equalsIgnoreCase(expected) || path.equalsIgnoreCase(expected + ".git"))
+                && uri.getRawQuery() == null
+                && uri.getRawFragment() == null
+                && !repository.contains(access.token());
+    }
+
+    private boolean atForge(final URI uri) {
+        final URI forge = address.forge();
+        return "https".equals(uri.getScheme())
+                && uri.getRawUserInfo() == null
+                && uri.getHost() != null
+                && uri.getHost().equalsIgnoreCase(forge.getHost())
+                && port(uri) == port(forge);
+    }
+
+    /** An https address's port, 443 where it names none. */
+    static int port(final URI uri) {
+        return uri.getPort() == -1 ? HTTPS : uri.getPort();
+    }
+
+    /** Asks the adapter, started for this call alone, and stops it. */
+    private <T> T asking(final String function, final Function<InstalledReviewReader, T> ask) {
+        try (InstalledReviewReader reader = adapters.get()) {
+            return ask.apply(reader);
+        } catch (ForgeReviewRefused ex) {
+            if (ex.reason() == ForgeReviewRefused.Reason.WRITE_OUTCOME_UNKNOWN
+                    && "close".equals(function)) {
+                throw new UnknownOutcome();
+            }
+            throw refused(ex.reason());
+        } catch (FunctionNotSupported ex) {
             throw failed(
-                    "the forge refused the pull request operation or could not answer; check the token and read the forge");
-        } catch (Refused ex) {
+                    "the forge adapter "
+                            + adapter
+                            + " does not serve "
+                            + function
+                            + "; install one that does");
+        } catch (BuildReaderException ex) {
+            // Its words may echo what the adapter was sent: not repeated.
+            throw failed(
+                    "the forge adapter " + adapter + " failed or could not be started; ask again");
+        } catch (Refused | UnknownOutcome ex) {
             throw ex;
         } catch (RuntimeException ex) {
             throw failed("the forge returned an unusable pull request; read it on the forge");
         }
     }
 
-    private record Reply(int status, @Nullable Object body) {}
-
-    private Reply request(String method, String path, @Nullable Object body, int... expected) {
-        try {
-            HttpRequest.Builder request =
-                    HttpRequest.newBuilder(api.resolve(path))
-                            .timeout(requestLimit(limits))
-                            .header("Authorization", "token " + token)
-                            .header("Accept", "application/json")
-                            .header("Content-Type", "application/json");
-            request.method(
-                    method,
-                    body == null
-                            ? HttpRequest.BodyPublishers.noBody()
-                            : HttpRequest.BodyPublishers.ofString(Json.write(body)));
-            HttpResponse<String> response =
-                    client.send(
-                            request.build(),
-                            HttpResponse.BodyHandlers.limiting(
-                                    HttpResponse.BodyHandlers.ofString(), 1024 * 1024));
-            if (java.util.Arrays.stream(expected)
-                    .noneMatch(status -> status == response.statusCode())) {
-                throw failed(
-                        "the forge answered HTTP "
-                                + response.statusCode()
-                                + "; verify that your token can read the organization and fork it");
-            }
-            return new Reply(
-                    response.statusCode(),
-                    response.body().isBlank() ? null : Json.parseExact(response.body()));
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            throw failed("the forge request was interrupted; read it again");
-        } catch (IOException | IllegalArgumentException ex) {
-            throw failed("the forge did not answer usable JSON; check access and read it again");
-        }
+    private static Refused refused(final ForgeReviewRefused.Reason reason) {
+        return switch (reason) {
+            case CREDENTIAL_REFUSED ->
+                    failed("the forge refused the lent token; check the token and ask again");
+            case RATE_LIMITED -> failed("the forge limits how often it is asked; ask again later");
+            case WRITE_OUTCOME_UNKNOWN ->
+                    failed(
+                            "the forge did not say whether the change was made; read the forge and ask again");
+            default ->
+                    failed(
+                            "the forge refused the pull request operation or could not answer; check the token and read the forge");
+        };
     }
 
-    private static Refused failed(String why) {
+    private static Refused failed(final String why) {
         return new Refused(Refused.CANNOT_SAY, why, null);
+    }
+
+    /** A close sent whose answer never came: read before it is sent again. */
+    private static final class UnknownOutcome extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        UnknownOutcome() {
+            super("the close's answer was lost", null, false, false);
+        }
     }
 }

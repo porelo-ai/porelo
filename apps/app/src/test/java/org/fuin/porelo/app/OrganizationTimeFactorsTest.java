@@ -10,24 +10,10 @@ import org.junit.jupiter.api.Test;
 class OrganizationTimeFactorsTest {
 
     @Test
-    void lookingForANewForkAndRefreshingAgainFollowTheRetriesFactor() {
-        final LimitFactors doubled = LimitFactors.parse("retries=2");
-
-        assertThat(ForgeCardProposals.forkTries(doubled)).isEqualTo(60);
-        assertThat(ForgeCardProposals.forkPause(doubled)).isEqualTo(Duration.ofMillis(500));
-        assertThat(OrgRefreshCommand.retry(doubled)).isEqualTo(Duration.ofSeconds(20));
-        assertThat(ForgeCardProposals.forkTries(LimitFactors.DEFAULT)).isEqualTo(30);
-        assertThat(ForgeCardProposals.forkPause(LimitFactors.DEFAULT))
-                .isEqualTo(Duration.ofMillis(250));
-        assertThat(OrgRefreshCommand.retry(LimitFactors.DEFAULT)).isEqualTo(Duration.ofSeconds(10));
-    }
-
-    @Test
-    void aRequestToTheForgeFollowsTheServicesFactor() {
-        assertThat(ForgeCardProposals.requestLimit(LimitFactors.parse("services=2")))
+    void refreshingAgainFollowsTheRetriesFactor() {
+        assertThat(OrgRefreshCommand.retry(LimitFactors.parse("retries=2")))
                 .isEqualTo(Duration.ofSeconds(20));
-        assertThat(ForgeCardProposals.requestLimit(LimitFactors.DEFAULT))
-                .isEqualTo(Duration.ofSeconds(10));
+        assertThat(OrgRefreshCommand.retry(LimitFactors.DEFAULT)).isEqualTo(Duration.ofSeconds(10));
     }
 
     @Test

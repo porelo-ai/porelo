@@ -39,12 +39,7 @@ abstract class OrgProposing extends OrgReading {
                                                 "this machine has no organization: run porelo setup first",
                                                 null));
         ForgeAddress address = ForgeAddress.of(repository);
-        String token = OrganizationAccess.forgeToken(machine, address);
-        if (token == null)
-            throw new Refused(
-                    Refused.CANNOT_SAY,
-                    "no forge token can be lent: unlock the vault or declare a token for this forge, then ask again",
-                    null);
+        final OrganizationAccess.ForgeReach reach = reach(machine, address);
         final @Nullable String trusted = OrgWriting.current(machine, OrgAccess::real);
         String socket = machine.environment().apply(OrganizationAccess.AGENT);
         return OrganizationKeeping.found()
@@ -55,10 +50,38 @@ abstract class OrgProposing extends OrgReading {
                         OrgProposalAccess.lent(machine, address),
                         OrgAccess.real(machine, repository).identities(),
                         CommitSigning.agent(socket == null ? "" : socket),
-                        new ForgeCardProposals(address, token, OrganizationAccess.http(machine))
-                                .limitedBy(machine.limits()),
+                        new ForgeCardProposals(
+                                address,
+                                reach.adapter(),
+                                reach.access(),
+                                () -> ReviewAdapter.started(machine, reach.adapter())),
                         Clock.systemUTC())
                 .standingAt(trusted);
+    }
+
+    /**
+     * The forge's adapter and the token lent to it; none lendable, or no single adapter for the
+     * forge's own instance, is refused before anything is asked.
+     */
+    private static OrganizationAccess.ForgeReach reach(
+            final PoreloContext machine, final ForgeAddress address) {
+        final OrganizationAccess.@Nullable ForgeReach reach;
+        try {
+            reach = OrganizationAccess.forgeReach(machine, address);
+        } catch (org.fuin.porelo.core.credential.CredentialRefusal ex) {
+            throw new Refused(
+                    Refused.CANNOT_SAY,
+                    "no single forge adapter answers for "
+                            + OrganizationAccess.instance(address)
+                            + ": install the forge's adapter, then ask again",
+                    null);
+        }
+        if (reach == null)
+            throw new Refused(
+                    Refused.CANNOT_SAY,
+                    "no forge token can be lent: unlock the vault or declare a token for this forge, then ask again",
+                    null);
+        return reach;
     }
 
     private static Acting acting(PoreloContext machine) throws IOException {

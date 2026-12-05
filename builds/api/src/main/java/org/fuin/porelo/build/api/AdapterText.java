@@ -58,6 +58,68 @@ final class AdapterText {
     }
 
     /**
+     * Tells whether a text passes the rules a post's document passes: UTF-8 of at most {@link
+     * ReviewProtocol#MOST_PAGE_BYTES} bytes. A pull request's body and a closing comment pass them
+     * too.
+     *
+     * @param text The text.
+     * @return {@code true} when it can be written as UTF-8 within the bound.
+     */
+    static boolean isWritable(final String text) {
+        final java.nio.charset.CharsetEncoder encoder =
+                java.nio.charset.StandardCharsets.UTF_8
+                        .newEncoder()
+                        .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                        .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT);
+        try {
+            return encoder.encode(java.nio.CharBuffer.wrap(text)).remaining()
+                    <= ReviewProtocol.MOST_PAGE_BYTES;
+        } catch (java.nio.charset.CharacterCodingException ex) {
+            return false;
+        }
+    }
+
+    /**
+     * Returns the host an address names, in lower case: an {@code https://} or {@code ssh://}
+     * address, or git's short form {@code [user@]host:path}.
+     *
+     * @param address The address.
+     * @return The host, or {@code null} when the address names none.
+     */
+    static @Nullable String host(final String address) {
+        if (address.contains("://")) {
+            try {
+                final String host = new java.net.URI(address).getHost();
+                return host == null || host.isEmpty()
+                        ? null
+                        : host.toLowerCase(java.util.Locale.ROOT);
+            } catch (java.net.URISyntaxException ex) {
+                return null;
+            }
+        }
+        final int colon = address.indexOf(':');
+        if (colon <= 0 || address.indexOf('/') >= 0 && address.indexOf('/') < colon) {
+            return null;
+        }
+        final String host = address.substring(address.lastIndexOf('@', colon) + 1, colon);
+        return host.matches("[A-Za-z0-9.-]{1,253}")
+                ? host.toLowerCase(java.util.Locale.ROOT)
+                : null;
+    }
+
+    /**
+     * Tells whether a repository's address lies on the host of a forge's address.
+     *
+     * @param api The forge's address, as a credential names it.
+     * @param upstream The repository's address.
+     * @return {@code true} when both name a host and it is the same.
+     */
+    static boolean sameHost(final String api, final String upstream) {
+        final String forge = host(api);
+        return forge != null && forge.equals(host(upstream));
+    }
+
+    /**
      * Tells whether a text is a branch name git accepts, as {@code git check-ref-format --branch}
      * does.
      *

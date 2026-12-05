@@ -359,7 +359,7 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
                         final String upstream,
                         final String branch,
                         final @Nullable String title) {
-                    return reader.open(access, upstream, branch, title);
+                    return reader.open(access, upstream, branch, title, null, null);
                 }
             };
         }

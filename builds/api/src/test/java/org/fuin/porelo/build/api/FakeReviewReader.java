@@ -151,7 +151,8 @@ public final class FakeReviewReader implements BuildReader, ReviewReader {
                     null,
                     null,
                     null,
-                    null);
+                    null,
+                    PullRequestOpening.UNKNOWN);
         }
         if (url.endsWith("/2")) {
             return new ReviewFacts(
@@ -164,14 +165,18 @@ public final class FakeReviewReader implements BuildReader, ReviewReader {
                     "d".repeat(40),
                     "main",
                     java.time.Instant.parse("2026-11-20T10:15:30Z"),
-                    null);
+                    null,
+                    PullRequestOpening.UNKNOWN);
         }
         throw new ForgeReviewRefused(ForgeReviewRefused.Reason.NO_SUCH_PULL_REQUEST);
     }
 
     @Override
     public @Nullable String pullRequestOf(
-            final ForgeAccess access, final String upstream, final String branch) {
+            final ForgeAccess access,
+            final String upstream,
+            final String branch,
+            final @Nullable String from) {
         refuseWrongToken(access);
         return "porelo/t".equals(branch) ? OPEN : null;
     }
@@ -247,7 +252,9 @@ public final class FakeReviewReader implements BuildReader, ReviewReader {
             final ForgeAccess access,
             final String upstream,
             final String branch,
-            final @Nullable String title) {
+            final @Nullable String title,
+            final @Nullable String from,
+            final @Nullable String body) {
         refuseWrongToken(access);
         return new PullRequest(
                 "https://forge.example/owner/name/pulls/1#"

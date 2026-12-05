@@ -6,7 +6,9 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
@@ -156,28 +158,42 @@ public final class InstalledReviewReader implements AutoCloseable {
 
     /**
      * Asks the adapter to open a pull request from a branch into the default branch, or to answer
-     * the open one; a call cut off is safe to make again, since the next finds it open.
+     * the one open from that owner's branch; a call cut off is safe to make again, since the next
+     * finds it open.
      *
      * @param access The forge's API and the token, lent for this call.
      * @param upstream The repository as the project file names it.
      * @param branch The branch.
      * @param title Its title, or {@code null} for the subject of the branch's newest commit.
+     * @param from The owner of the fork the branch lies in; {@code null} for upstream itself.
+     * @param body Its description, or {@code null} for none.
      * @return The pull request.
      * @throws FunctionNotSupported When the adapter does not serve {@code open}; nothing is sent.
      * @throws ForgeReviewRefused When the forge would not answer or not open it.
      * @throws BuildReaderException When the adapter failed, or answered without an address.
+     * @throws IllegalArgumentException When the body is no UTF-8 of at most {@link
+     *     ReviewProtocol#MOST_PAGE_BYTES} bytes; nothing is sent.
      */
     public PullRequest open(
             final ForgeAccess access,
             final String upstream,
             final String branch,
-            final @Nullable String title) {
+            final @Nullable String title,
+            final @Nullable String from,
+            final @Nullable String body) {
+        writable(body, "body");
         description().requireServes(SERVICE, "open");
         final Map<String, Object> parameters = parameters(access);
         parameters.put("upstream", upstream);
         parameters.put("branch", branch);
         if (title != null) {
             parameters.put("title", title);
+        }
+        if (from != null) {
+            parameters.put("from", from);
+        }
+        if (body != null) {
+            parameters.put("body", body);
         }
         final Map<String, Object> answer =
                 call(access, ReviewProtocol.OPEN_PULL_REQUEST, parameters);
@@ -292,16 +308,23 @@ public final class InstalledReviewReader implements AutoCloseable {
      * @param access The forge's API and the read token, lent for this call.
      * @param upstream The repository as the project file names it.
      * @param branch The branch's name.
+     * @param from The owner of the repository the branch lies in; {@code null} for upstream itself.
      * @return Its https address; {@code null} when none is open from it.
      * @throws ForgeReviewRefused When the forge would not answer.
      * @throws BuildReaderException When the adapter failed, or answered an address that is not
      *     https and of profile 2's shape.
      */
     public @Nullable String pullRequestOf(
-            final ForgeAccess access, final String upstream, final String branch) {
+            final ForgeAccess access,
+            final String upstream,
+            final String branch,
+            final @Nullable String from) {
         final Map<String, Object> parameters = parameters(access);
         parameters.put("upstream", upstream);
         parameters.put("branch", branch);
+        if (from != null) {
+            parameters.put("from", from);
+        }
         final Object url = call(access, ReviewProtocol.PULL_REQUEST_OF, parameters).get("url");
         if (url == null) {
             return null;
@@ -442,9 +465,146 @@ public final class InstalledReviewReader implements AutoCloseable {
         }
     }
 
+    /**
+     * Asks for one page of a repository's pull requests in one state, newest first.
+     *
+     * @param access The forge's API and the read token, lent for this call.
+     * @param upstream The repository as the project file names it.
+     * @param state Which pull requests.
+     * @param author The login whose pull requests to list; {@code null} for every author's.
+     * @param cursor Where the page starts, as the previous page said; {@code null} for the first.
+     * @return The page.
+     * @throws FunctionNotSupported When the adapter does not serve {@code list}; nothing is sent.
+     * @throws ForgeReviewRefused When the forge would not answer.
+     * @throws BuildReaderException When the adapter failed, or answered something that is no page
+     *     of pull requests.
+     */
+    public PullRequestPage pullRequests(
+            final ForgeAccess access,
+            final String upstream,
+            final ReviewFacts.State state,
+            final @Nullable String author,
+            final @Nullable String cursor) {
+        description().requireServes(SERVICE, "list");
+        final Map<String, Object> parameters = parameters(access);
+        parameters.put("upstream", upstream);
+        parameters.put("state", state.wire());
+        if (author != null) {
+            parameters.put("author", author);
+        }
+        if (cursor != null) {
+            parameters.put("cursor", cursor);
+        }
+        final Map<String, Object> answer = call(access, ReviewProtocol.PULL_REQUESTS, parameters);
+        try {
+            if (!(answer.get("pullRequests") instanceof List<?> listed)) {
+                throw new IllegalArgumentException("pullRequests is not a list");
+            }
+            final List<PullRequestRow> rows = new ArrayList<>();
+            for (final Object each : listed) {
+                rows.add(row(each));
+            }
+            final Object next = answer.get("cursor");
+            if (next != null
+                    && (!(next instanceof String text)
+                            || !AdapterText.isPlain(text, AdapterText.MOST_CURSOR))) {
+                throw new IllegalArgumentException("the cursor is no plain text of its bound");
+            }
+            return new PullRequestPage(rows, (String) next);
+        } catch (IllegalArgumentException ex) {
+            throw new BuildReaderException(
+                    executable
+                            + " answered something that is no page of pull requests: "
+                            + AdapterText.shown(ex.getMessage(), access.token()));
+        }
+    }
+
+    private static PullRequestRow row(final @Nullable Object value) {
+        if (!(value instanceof Map<?, ?> map)
+                || !(map.get("url") instanceof String url)
+                || !(map.get("number") instanceof Number number)
+                || !(map.get("title") instanceof String title)
+                || !(map.get("head") instanceof String head)
+                || !(map.get("state") instanceof String state)) {
+            throw new IllegalArgumentException(
+                    "a row is no object of url, number, title, head and state");
+        }
+        if (!AdapterText.isPullRequest(url)) {
+            throw new IllegalArgumentException("a row's url is no pull request's address");
+        }
+        if (number.longValue() <= 0 || number.doubleValue() != number.longValue()) {
+            throw new IllegalArgumentException("a row's number is not positive");
+        }
+        if (!head.matches("[0-9a-f]{40}|[0-9a-f]{64}")) {
+            throw new IllegalArgumentException("a row's head is not a full commit id");
+        }
+        return new PullRequestRow(
+                url,
+                number.longValue(),
+                title,
+                head,
+                ReviewFacts.State.of(state),
+                PullRequestOpening.of(map));
+    }
+
+    /**
+     * Closes a pull request without merging it, saying the comment first; a call whose answer never
+     * came is {@link ForgeReviewRefused.Reason#WRITE_OUTCOME_UNKNOWN}, and the pull request is read
+     * before it is closed again.
+     *
+     * @param access The forge's API and the write token, lent for this call.
+     * @param url The pull request's https address.
+     * @param comment What is said before it is closed, or {@code null} for nothing.
+     * @throws FunctionNotSupported When the adapter does not serve {@code close}; nothing is sent.
+     * @throws ForgeReviewRefused When the forge would not close it, or its outcome is unknown.
+     * @throws IllegalArgumentException When the comment is no UTF-8 of at most {@link
+     *     ReviewProtocol#MOST_PAGE_BYTES} bytes; nothing is sent.
+     */
+    public void close(final ForgeAccess access, final String url, final @Nullable String comment) {
+        writable(comment, "comment");
+        description().requireServes(SERVICE, "close");
+        final Map<String, Object> parameters = parameters(access);
+        parameters.put("url", url);
+        if (comment != null) {
+            parameters.put("comment", comment);
+        }
+        written(access, ReviewProtocol.CLOSE, parameters);
+    }
+
+    /**
+     * Forks a repository into the account the token stands for, or answers the fork already there.
+     *
+     * @param access The forge's API and the write token, lent for this call.
+     * @param upstream The repository as the project file names it.
+     * @return The fork's https address, and whether this call made it.
+     * @throws FunctionNotSupported When the adapter does not serve {@code fork}; nothing is sent.
+     * @throws ForgeReviewRefused When the forge would not fork it, or its outcome is unknown.
+     * @throws BuildReaderException When the adapter answered no repository's address.
+     */
+    public ForkedRepository fork(final ForgeAccess access, final String upstream) {
+        description().requireServes(SERVICE, "fork");
+        final Map<String, Object> parameters = parameters(access);
+        parameters.put("upstream", upstream);
+        final Map<String, Object> answer = written(access, ReviewProtocol.FORK, parameters);
+        if (!(answer.get("repository") instanceof String repository)
+                || !AdapterText.isRepository(repository)
+                || !(answer.get("forked") instanceof Boolean forked)) {
+            throw new BuildReaderException(executable + " answered a fork without its address");
+        }
+        return new ForkedRepository(repository, forked.booleanValue());
+    }
+
     @Override
     public void close() {
         process.close();
+    }
+
+    /** Refuses a body or a comment a post's document could not be, before anything is sent. */
+    private static void writable(final @Nullable String text, final String name) {
+        if (text != null && (text.isBlank() || !AdapterText.isWritable(text))) {
+            throw new IllegalArgumentException(
+                    "a " + name + " is UTF-8 of 1 to " + ReviewProtocol.MOST_PAGE_BYTES + " bytes");
+        }
     }
 
     private static Map<String, Object> parameters(final ForgeAccess access) {

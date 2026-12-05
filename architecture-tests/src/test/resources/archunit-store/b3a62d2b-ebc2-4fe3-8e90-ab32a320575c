@@ -19,7 +19,6 @@ Class <org.fuin.porelo.app.OrgFetchCommand> depends on <org.fuin.porelo.app.Orga
 Class <org.fuin.porelo.app.OrgFetchCommand> depends on <org.fuin.porelo.organization.gittree.HttpForgeDirectory>
 Class <org.fuin.porelo.app.OrgHostRefreshCommand> depends on <org.fuin.porelo.app.OrganizationAccess>
 Class <org.fuin.porelo.app.OrgProposalAccess> depends on <org.fuin.porelo.app.OrganizationAccess>
-Class <org.fuin.porelo.app.OrgProposing> depends on <org.fuin.porelo.app.ForgeCardProposals>
 Class <org.fuin.porelo.app.OrgProposing> depends on <org.fuin.porelo.app.OrganizationAccess>
 Class <org.fuin.porelo.app.OrgReadKeyCommand$Forge> depends on <org.fuin.porelo.organization.gittree.ForgeReadKey>
 Class <org.fuin.porelo.app.OrgReadKeyCommand$Read> depends on <org.fuin.porelo.organization.gittree.ForgeReadKey>
@@ -27,7 +26,6 @@ Class <org.fuin.porelo.app.OrgReadKeyCommand> depends on <org.fuin.porelo.app.Or
 Class <org.fuin.porelo.app.OrgReadKeyCommand> depends on <org.fuin.porelo.organization.gittree.ForgeReadKey>
 Class <org.fuin.porelo.app.OrgRemoveReadKeyCommand> depends on <org.fuin.porelo.organization.gittree.ForgeReadKey>
 Class <org.fuin.porelo.app.OrgWriting> depends on <org.fuin.porelo.app.OrganizationAccess>
-Class <org.fuin.porelo.app.ProjectCreateRepositoryCommand> depends on <org.fuin.porelo.app.ForgeRepositoryMaker>
 Class <org.fuin.porelo.app.ProjectCreateRepositoryCommand> depends on <org.fuin.porelo.app.OrganizationAccess>
 Class <org.fuin.porelo.app.ProjectShowCommand> depends on <org.fuin.porelo.app.OrganizationAccess>
 Class <org.fuin.porelo.app.ProjectSignCommand> depends on <org.fuin.porelo.app.OrganizationAccess>

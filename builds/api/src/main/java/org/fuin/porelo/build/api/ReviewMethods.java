@@ -16,6 +16,7 @@ import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
+import org.jspecify.annotations.Nullable;
 
 /** The adapter's side of {@link ReviewProtocol#INTERFACE}, served beside the build contract. */
 final class ReviewMethods {
@@ -79,13 +80,12 @@ final class ReviewMethods {
                 ReviewProtocol.INTERFACE,
                 "PullRequestOf",
                 (parameters, replies) -> {
-                    final String upstream = required(parameters, "upstream");
+                    final ForgeAccess access = access(parameters);
+                    final String upstream = upstream(parameters, access);
                     final String branch = required(parameters, "branch");
+                    final String from = optional(parameters, "from");
                     final String url =
-                            answering(
-                                    () ->
-                                            reader.pullRequestOf(
-                                                    access(parameters), upstream, branch));
+                            answering(() -> reader.pullRequestOf(access, upstream, branch, from));
                     final Map<String, Object> answer = new LinkedHashMap<>();
                     if (url != null) {
                         answer.put("url", url);
@@ -121,17 +121,22 @@ final class ReviewMethods {
                 "OpenPullRequest",
                 (parameters, replies) -> {
                     serving(description, "open");
-                    final String upstream = required(parameters, "upstream");
+                    final ForgeAccess access = access(parameters);
+                    final String upstream = upstream(parameters, access);
                     final String branch = required(parameters, "branch");
                     final Object title = parameters.get("title");
+                    final String from = optional(parameters, "from");
+                    final String body = written(parameters, "body");
                     final PullRequest opened =
                             answering(
                                     () ->
                                             reader.open(
-                                                    access(parameters),
+                                                    access,
                                                     upstream,
                                                     branch,
-                                                    title == null ? null : String.valueOf(title)));
+                                                    title == null ? null : String.valueOf(title),
+                                                    from,
+                                                    body));
                     final Map<String, Object> answer = new LinkedHashMap<>();
                     answer.put("url", opened.url());
                     answer.put("opened", Boolean.valueOf(opened.opened()));
@@ -211,7 +216,7 @@ final class ReviewMethods {
                 (parameters, replies) -> {
                     serving(description, "list");
                     final ForgeAccess access = accessAt(parameters);
-                    final String upstream = required(parameters, "upstream");
+                    final String upstream = upstream(parameters, access);
                     final ReviewFacts.State state =
                             Parameters.choice(parameters, "state", ReviewFacts.State.class);
                     final String author = optional(parameters, "author");
@@ -236,6 +241,7 @@ final class ReviewMethods {
                         each.put("title", row.title());
                         each.put("head", row.head());
                         each.put("state", row.state().wire());
+                        row.opening().putInto(each);
                         rows.add(each);
                     }
                     final Map<String, Object> answer = new LinkedHashMap<>();
@@ -253,10 +259,11 @@ final class ReviewMethods {
                     serving(description, "close");
                     final ForgeAccess access = accessAt(parameters);
                     final String url = required(parameters, "url");
+                    final String comment = written(parameters, "comment");
                     answering(
                             access.token(),
                             () -> {
-                                reader.close(access, url);
+                                reader.close(access, url, comment);
                                 return url;
                             });
                     replies.last(Map.of());
@@ -268,7 +275,7 @@ final class ReviewMethods {
                 (parameters, replies) -> {
                     serving(description, "fork");
                     final ForgeAccess access = accessAt(parameters);
-                    final String upstream = required(parameters, "upstream");
+                    final String upstream = upstream(parameters, access);
                     final ForkedRepository fork =
                             answering(access.token(), () -> reader.fork(access, upstream));
                     final Map<String, Object> answer = new LinkedHashMap<>();
@@ -281,6 +288,30 @@ final class ReviewMethods {
     }
 
     private static final String SERVICE = ForgeContracts.REVIEW.name();
+
+    /**
+     * The repository a call names, refused as {@code Failed} before the reader is asked when it
+     * lies on another host than the call's api, so the lent token never reaches another host.
+     */
+    private static String upstream(final Map<String, Object> parameters, final ForgeAccess access) {
+        final String upstream = required(parameters, "upstream");
+        if (!AdapterText.sameHost(access.api(), upstream)) {
+            throw Dispatch.failed(
+                    ReviewProtocol.INTERFACE, "The upstream lies on another host than api");
+        }
+        return upstream;
+    }
+
+    /** A body or a comment, held to the rules of a post's document: UTF-8, at most 1 MiB. */
+    private static @Nullable String written(
+            final Map<String, Object> parameters, final String name) {
+        final String text = optional(parameters, name);
+        if (text != null && !AdapterText.isWritable(text)) {
+            throw new VarlinkException(
+                    "org.varlink.service.InvalidParameter", Map.of("parameter", name));
+        }
+        return text;
+    }
 
     private static void serving(final AdapterDescription description, final String function) {
         BuildServer.serving(description, SERVICE, function);

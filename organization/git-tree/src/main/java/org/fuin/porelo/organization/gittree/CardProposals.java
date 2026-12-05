@@ -89,8 +89,7 @@ public final class CardProposals implements Proposals {
         if (withdraw) {
             if (own == null)
                 throw new Refused(Refused.NOT_FOUND, "no open proposal of yours", null);
-            forge.close(
-                    own.number(), "Withdrawn by the person through porelo org join --withdraw.");
+            forge.close(own, "Withdrawn by the person through porelo org join --withdraw.");
             return new Result("withdrawn", own.url());
         }
         try (TreeRepository clone = TreeRepository.fetch(address, runner, access)) {
@@ -142,19 +141,14 @@ public final class CardProposals implements Proposals {
                 throw new Refused(Refused.REFUSED_STATE, judged.reason(), tip);
             if (clone.pushLeased(address, commit, "refs/heads/main", tip, access)) {
                 if (own != null)
-                    forge.close(
-                            own.number(),
-                            "Filed the person's card directly through porelo org join.");
+                    forge.close(own, "Filed the person's card directly through porelo org join.");
                 return new Result("filed", null);
             }
             if (!clone.mainAt(address, access).equals(tip)) {
                 throw new Refused(Refused.MOVED_ON, "main moved; run porelo org join again", tip);
             }
             final String ref = "refs/heads/porelo-card-" + acting.login();
-            boolean fork =
-                    own != null
-                            && !own.sourceOwner().isEmpty()
-                            && !own.sourceOwner().equals(organization);
+            boolean fork = own != null && !own.sourceOwner().equals(organization);
             if (fork && own != null && !own.sourceOwner().equals(acting.login())) {
                 throw new Refused(
                         Refused.REFUSED_STATE,
@@ -179,8 +173,7 @@ public final class CardProposals implements Proposals {
                             tip);
                 }
             }
-            final Pull pull =
-                    own == null ? forge.open(acting.login(), fork) : forge.read(own.number());
+            final Pull pull = own == null ? forge.open(acting.login(), fork) : forge.read(own);
             return new Result("proposed", pull.url());
         } catch (CardException ex) {
             throw new Refused(Refused.REFUSED_STATE, String.valueOf(ex.getMessage()), null);
@@ -193,7 +186,7 @@ public final class CardProposals implements Proposals {
         final java.util.ArrayList<Proposal> proposals = new java.util.ArrayList<>();
         for (Pull listed : forge.list()) {
             if (!candidate(listed)) continue;
-            final Pull pull = forge.read(listed.number());
+            final Pull pull = forge.read(listed);
             if (!candidate(pull)) continue;
             try (TreeRepository clone = TreeRepository.fetch(address, runner, access)) {
                 final String tip = clone.tip();
@@ -233,12 +226,26 @@ public final class CardProposals implements Proposals {
                         "main moved or the push was refused; read proposals again",
                         tip);
             }
-            if (!forge.read(pull.number()).merged()) {
-                forge.close(
-                        pull.number(),
-                        "Accepted the person's unchanged signed commit "
+            try {
+                if (!forge.read(pull).merged()) {
+                    forge.close(
+                            pull,
+                            "Accepted the person's unchanged signed commit "
+                                    + head
+                                    + " through porelo org person accept.");
+                }
+            } catch (Refused ex) {
+                // The card stands on main: only the pull request is left open.
+                throw new Refused(
+                        ex.reason(),
+                        "the card of "
+                                + login
+                                + " is accepted on main at "
                                 + head
-                                + " through porelo org person accept.");
+                                + "; only closing its pull request failed ("
+                                + ex.getMessage()
+                                + "): close it on the forge",
+                        head);
             }
             return new Result("accepted", pull.url());
         }
@@ -254,8 +261,7 @@ public final class CardProposals implements Proposals {
             final Pull pull =
                     java.util.Objects.requireNonNull(own(login, true), "required proposal exists");
             forge.close(
-                    pull.number(),
-                    "Declined by an organization admin through porelo org person decline.");
+                    pull, "Declined by an organization admin through porelo org person decline.");
             return new Result("declined", pull.url());
         }
     }
@@ -268,7 +274,7 @@ public final class CardProposals implements Proposals {
 
     private boolean candidate(Pull pull) {
         // A proposal comes from the person's own fork or the organization's repository, never from
-        // a third account's fork or one the forge no longer names.
+        // a third account's fork; one whose fork is gone the forge's list leaves out.
         return PersonCard.isLogin(pull.author())
                 && (pull.sourceOwner().equals(pull.author())
                         || pull.sourceOwner().equals(organization))
@@ -282,7 +288,7 @@ public final class CardProposals implements Proposals {
         Pull found = null;
         for (Pull listed : forge.list()) {
             if (candidate(listed) && listed.author().equals(login)) {
-                final Pull fresh = forge.read(listed.number());
+                final Pull fresh = forge.read(listed);
                 if (!candidate(fresh) || !fresh.author().equals(login)) continue;
                 if (found != null)
                     throw new Refused(
