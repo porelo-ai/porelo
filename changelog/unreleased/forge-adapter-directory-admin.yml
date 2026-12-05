@@ -1,0 +1,2 @@
+title: A forge adapter may now serve the directory service (profiles, keys, membership, token reach, repositories, installations, revisions), the administration service (deploy keys, repository creation) and the review service's listing, closing and forking of pull requests, by implementing their interfaces in porelo-build-api
+type: added

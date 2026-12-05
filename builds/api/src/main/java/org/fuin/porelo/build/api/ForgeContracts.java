@@ -26,7 +26,10 @@ public final class ForgeContracts {
                             Function.optional("approve", "Approve"),
                             Function.optional("merge", "Merge"),
                             Function.optional("account", "Account"),
-                            Function.optional("sign-in", "SignIn")));
+                            Function.optional("sign-in", "SignIn"),
+                            Function.optional("list", "PullRequests"),
+                            Function.optional("close", "Close"),
+                            Function.optional("fork", "Fork")));
 
     /** The build service, version 3. */
     public static final ServiceContract BUILD =
@@ -38,8 +41,34 @@ public final class ForgeContracts {
                             Function.mandatory("read-status", "Head", "Build"),
                             Function.optional("read-log", "Build")));
 
+    /** The directory service, version 1: reads about accounts, keys and repositories. */
+    public static final ServiceContract DIRECTORY =
+            new ServiceContract(
+                    "directory",
+                    "Directory",
+                    1,
+                    List.of(
+                            Function.optional("profile", "Profile"),
+                            Function.optional("keys", "Keys"),
+                            Function.optional("membership", "Membership"),
+                            Function.optional("reach", "Reach"),
+                            Function.optional("repositories", "Repositories"),
+                            Function.optional("installation", "Installation"),
+                            Function.optional("revision", "Revision")));
+
+    /** The administration service, version 1: deploy keys and repositories written with a token. */
+    public static final ServiceContract ADMIN =
+            new ServiceContract(
+                    "admin",
+                    "Admin",
+                    1,
+                    List.of(
+                            Function.optional(
+                                    "deploy-keys", "DeployKeys", "AddDeployKey", "RemoveDeployKey"),
+                            Function.optional("repository-create", "CreateRepository")));
+
     /** The services a forge adapter's executable may describe, in a fixed order. */
-    public static final List<ServiceContract> KNOWN = List.of(REVIEW, BUILD);
+    public static final List<ServiceContract> KNOWN = List.of(REVIEW, BUILD, DIRECTORY, ADMIN);
 
     /** The name of Porelo's built-in adapter for git, which has no executable. */
     public static final String BUILT_IN_GIT = "git";

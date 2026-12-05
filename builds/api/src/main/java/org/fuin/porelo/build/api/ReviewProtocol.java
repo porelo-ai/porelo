@@ -50,6 +50,15 @@ public final class ReviewProtocol {
     /** Merges a pull request at its head. */
     public static final String MERGE = INTERFACE + ".Merge";
 
+    /** Returns one page of a repository's pull requests in one state. */
+    public static final String PULL_REQUESTS = INTERFACE + ".PullRequests";
+
+    /** Closes a pull request without merging it. */
+    public static final String CLOSE = INTERFACE + ".Close";
+
+    /** Forks a repository into the token's account, or answers the fork already there. */
+    public static final String FORK = INTERFACE + ".Fork";
+
     /** The error of a call needing a function the adapter does not serve. */
     public static final String NOT_SUPPORTED = INTERFACE + "." + FunctionNotSupported.ERROR;
 

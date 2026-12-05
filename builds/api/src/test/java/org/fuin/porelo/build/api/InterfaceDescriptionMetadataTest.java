@@ -39,7 +39,9 @@ class InterfaceDescriptionMetadataTest {
                 .as("the resource globs of %s", METADATA)
                 .contains(
                         "org/fuin/porelo/build/api/" + BuildProtocol.INTERFACE + ".varlink",
-                        "org/fuin/porelo/build/api/" + ReviewProtocol.INTERFACE + ".varlink");
+                        "org/fuin/porelo/build/api/" + ReviewProtocol.INTERFACE + ".varlink",
+                        "org/fuin/porelo/build/api/" + DirectoryProtocol.INTERFACE + ".varlink",
+                        "org/fuin/porelo/build/api/" + AdminProtocol.INTERFACE + ".varlink");
     }
 
     private static List<Object> globs(final String metadata) throws IOException {

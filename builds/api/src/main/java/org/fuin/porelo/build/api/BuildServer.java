@@ -18,9 +18,10 @@ import org.jspecify.annotations.Nullable;
 /**
  * The adapter's side: binds the socket, answers {@link AdapterProtocol#INTERFACE} with the
  * adapter's describe, and serves each service the describe names - {@link BuildProtocol#INTERFACE}
- * with a {@link BuildReader}, and {@link ReviewProtocol#INTERFACE} when the reader is also a {@link
- * ReviewReader}. A call needing a function the describe does not name is answered {@code
- * NotSupported} without calling the reader.
+ * with a {@link BuildReader}, {@link ReviewProtocol#INTERFACE} when the reader is also a {@link
+ * ReviewReader}, {@link DirectoryProtocol#INTERFACE} when it is also a {@link DirectoryReader} and
+ * {@link AdminProtocol#INTERFACE} when it is also an {@link AdminWriter}. A call needing a function
+ * the describe does not name is answered {@code NotSupported} without calling the reader.
  */
 public class BuildServer implements AutoCloseable {
 
@@ -80,6 +81,24 @@ public class BuildServer implements AutoCloseable {
                                 + " describes a review service it does not implement");
             }
             ReviewMethods.register(server, review, description);
+        }
+        if (description.service(ForgeContracts.DIRECTORY.name()).isPresent()) {
+            if (!(reader instanceof DirectoryReader directory)) {
+                throw new IllegalStateException(
+                        "The adapter "
+                                + description.adapter()
+                                + " describes a directory service it does not implement");
+            }
+            DirectoryMethods.register(server, directory, description);
+        }
+        if (description.service(ForgeContracts.ADMIN.name()).isPresent()) {
+            if (!(reader instanceof AdminWriter admin)) {
+                throw new IllegalStateException(
+                        "The adapter "
+                                + description.adapter()
+                                + " describes an admin service it does not implement");
+            }
+            AdminMethods.register(server, admin, description);
         }
     }
 

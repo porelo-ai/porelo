@@ -27,6 +27,9 @@ public final class ForgeReviewRefused extends RuntimeException {
         /** A submission answers a thread the pull request does not hold. */
         NO_SUCH_THREAD("NoSuchThread"),
 
+        /** The forge knows no repository at that address, or the token may not see it. */
+        NO_SUCH_REPOSITORY("NoSuchRepository"),
+
         /** The forge did not answer, or answered something that is not an answer. */
         UNREACHABLE("Unreachable"),
 

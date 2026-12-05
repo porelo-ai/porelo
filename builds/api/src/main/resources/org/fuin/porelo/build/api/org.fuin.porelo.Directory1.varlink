@@ -1,0 +1,80 @@
+# Version 1 of the directory service: what a forge adapter answers Porelo about the accounts, keys, organizations
+# and repositories of one forge instance. It reads only and changes nothing, so no forge format, address or scope
+# name is spelled in Porelo.
+# As in org.fuin.porelo.Review2: the token comes with each call over the owner-only socket, lent for that call alone,
+# and never appears in an answer or an error; api is the instance's address as the credential names it, never "";
+# a call whose api the adapter cannot place answers Failed before any request. An adapter names this service, its
+# version and the functions it serves in org.fuin.porelo.Adapter1's Describe; this interface has no Describe of its
+# own. Functions, each optional: profile (Profile), keys (Keys), membership (Membership), reach (Reach),
+# repositories (Repositories), installation (Installation), revision (Revision). A call needing a function the
+# adapter does not serve answers NotSupported, before any request to the forge.
+interface org.fuin.porelo.Directory1
+
+# A person's public profile. With a token the adapter may ask the forge's API with it; a forge that answers without
+# one may be asked without it. Without one it reads what the instance shows without a token, and where it cannot
+# (such as a Forgejo profile) it answers CredentialRefused.
+# Absent fields are those the forge does not show.
+method Profile(api: string, token: ?string, login: string) -> (login: string, name: ?string, email: ?string)
+
+# A person's public SSH keys of one kind; only Ed25519 keys, each as "ssh-ed25519 <base64>". With a token the adapter
+# may ask the forge's API with it; a forge that answers without one may be asked without it. Without one it reads
+# what the instance shows without a token, and where it cannot it answers CredentialRefused.
+# authentication: the keys the person signs in with; signing: the keys the forge lists for commit signing. A forge
+# that lists no signing keys leaves kind signing out: such a call answers NotSupported("keys:signing").
+method Keys(api: string, token: ?string, login: string, kind: (authentication, signing)) -> (keys: []string)
+
+# How a person stands in an organization. login absent asks for the account the token stands for.
+method Membership(api: string, token: string, organization: string, login: ?string)
+    -> (role: (owner, member, none))
+
+# How far the token reaches for each thing a move asks of it in an organization, changing nothing; one entry per
+# need, in the order members, administration, contents, workflows. permission is the forge's own name for it,
+# for display only. A refusal for want of the permission is missing; a rate limit or a single sign-on refusal is
+# unknown. The adapter decides which read answers each need.
+method Reach(api: string, token: string, organization: string, repository: string) -> (reach: []TokenReach)
+
+type TokenReach (
+    need: (members, administration, contents, workflows),
+    permission: string,
+    state: (ready, missing, unknown)
+)
+
+# One page of an organization's repositories; cursor absent for the first page, absent in the answer after the
+# last. originalUrl is the address a mirror was made from, absent for one that is no mirror.
+method Repositories(api: string, token: string, organization: string, cursor: ?string)
+    -> (repositories: []Repository, cursor: ?string)
+
+type Repository (name: string, originalUrl: ?string)
+
+# Whether an installation token sees at least one repository; GitHub only (a forge without installations leaves
+# the function out).
+method Installation(api: string, token: string) -> (seesRepositories: bool)
+
+# The newest commit of a repository's default branch, a full commit id; absent for an empty repository. repository
+# is the repository's https or ssh address.
+method Revision(api: string, token: string, repository: string) -> (commit: ?string)
+
+# The forge limits how often it is asked; retryAfter is in seconds, 0 when it did not say.
+error RateLimited(retryAfter: int)
+
+# The forge refused the token: expired, revoked, wrong, or without the scope it needs.
+error CredentialRefused()
+
+# The forge knows no account of that login, or the token may not see it.
+error NoSuchAccount()
+
+# The forge knows no organization of that name, or the token may not see it.
+error NoSuchOrganization()
+
+# The forge knows no repository at that address, or the token may not see it.
+error NoSuchRepository()
+
+# The forge did not answer, or answered something that is not an answer.
+error Unreachable()
+
+# The adapter does not serve the function the call needs; function names it as Describe spells it. Nothing was
+# asked of the forge.
+error NotSupported(function: string)
+
+# The adapter itself failed; message says why, never the token.
+error Failed(message: string)

@@ -1,14 +1,21 @@
 package org.fuin.porelo.build.api;
 
+import static org.fuin.porelo.build.api.Parameters.access;
+import static org.fuin.porelo.build.api.Parameters.accessAt;
+import static org.fuin.porelo.build.api.Parameters.optional;
+import static org.fuin.porelo.build.api.Parameters.required;
+import static org.fuin.porelo.build.api.Parameters.text;
+
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
-import org.jspecify.annotations.Nullable;
 
 /** The adapter's side of {@link ReviewProtocol#INTERFACE}, served beside the build contract. */
 final class ReviewMethods {
@@ -197,6 +204,80 @@ final class ReviewMethods {
                                     "mergeCommit",
                                     answering(() -> reader.merge(access(parameters), url, head))));
                 });
+
+        server.method(
+                ReviewProtocol.INTERFACE,
+                "PullRequests",
+                (parameters, replies) -> {
+                    serving(description, "list");
+                    final ForgeAccess access = accessAt(parameters);
+                    final String upstream = required(parameters, "upstream");
+                    final ReviewFacts.State state =
+                            Parameters.choice(parameters, "state", ReviewFacts.State.class);
+                    final String author = optional(parameters, "author");
+                    final String cursor = optional(parameters, "cursor");
+                    final PullRequestPage page =
+                            answering(
+                                    access.token(),
+                                    () ->
+                                            reader.pullRequests(
+                                                    access, upstream, state, author, cursor));
+                    final List<Object> rows = new ArrayList<>();
+                    for (final PullRequestRow row : page.pullRequests()) {
+                        if (row.number() <= 0) {
+                            throw Dispatch.failed(
+                                    ReviewProtocol.INTERFACE,
+                                    "The adapter answered a pull request number that is not"
+                                            + " positive");
+                        }
+                        final Map<String, Object> each = new LinkedHashMap<>();
+                        each.put("url", row.url());
+                        each.put("number", Long.valueOf(row.number()));
+                        each.put("title", row.title());
+                        each.put("head", row.head());
+                        each.put("state", row.state().wire());
+                        rows.add(each);
+                    }
+                    final Map<String, Object> answer = new LinkedHashMap<>();
+                    answer.put("pullRequests", rows);
+                    if (page.cursor() != null) {
+                        answer.put("cursor", page.cursor());
+                    }
+                    replies.last(answer);
+                });
+
+        server.method(
+                ReviewProtocol.INTERFACE,
+                "Close",
+                (parameters, replies) -> {
+                    serving(description, "close");
+                    final ForgeAccess access = accessAt(parameters);
+                    final String url = required(parameters, "url");
+                    answering(
+                            access.token(),
+                            () -> {
+                                reader.close(access, url);
+                                return url;
+                            });
+                    replies.last(Map.of());
+                });
+
+        server.method(
+                ReviewProtocol.INTERFACE,
+                "Fork",
+                (parameters, replies) -> {
+                    serving(description, "fork");
+                    final ForgeAccess access = accessAt(parameters);
+                    final String upstream = required(parameters, "upstream");
+                    final ForkedRepository fork =
+                            answering(access.token(), () -> reader.fork(access, upstream));
+                    final Map<String, Object> answer = new LinkedHashMap<>();
+                    answer.put(
+                            "repository",
+                            Dispatch.https(ReviewProtocol.INTERFACE, fork.repository()));
+                    answer.put("forked", Boolean.valueOf(fork.forked()));
+                    replies.last(answer);
+                });
     }
 
     private static final String SERVICE = ForgeContracts.REVIEW.name();
@@ -226,25 +307,17 @@ final class ReviewMethods {
         }
     }
 
-    private static ForgeAccess access(final Map<String, Object> parameters) {
+    /**
+     * As {@link #answering(Supplier)}, and any other failure answered as {@code Failed} without the
+     * token, for the list, close and fork functions.
+     */
+    private static <T> T answering(final String token, final Supplier<T> call) {
         try {
-            return new ForgeAccess(text(parameters.get("api")), text(parameters.get("token")));
-        } catch (IllegalArgumentException ex) {
-            throw new VarlinkException(
-                    "org.varlink.service.InvalidParameter", Map.of("parameter", "token"));
+            return answering(call);
+        } catch (VarlinkException ex) {
+            throw ex;
+        } catch (RuntimeException ex) {
+            throw Dispatch.failed(ReviewProtocol.INTERFACE, ex, token);
         }
-    }
-
-    private static String required(final Map<String, Object> parameters, final String name) {
-        final String value = text(parameters.get(name));
-        if (value.isBlank()) {
-            throw new VarlinkException(
-                    "org.varlink.service.InvalidParameter", Map.of("parameter", name));
-        }
-        return value;
-    }
-
-    private static String text(final @Nullable Object value) {
-        return value == null ? "" : String.valueOf(value);
     }
 }

@@ -1,0 +1,52 @@
+# Version 1 of the administration service: the writes Porelo makes at a forge instance beyond a review, with the
+# forge token (the person's or the project's): a repository's deploy keys and a repository created.
+# As in org.fuin.porelo.Review2: the token comes with each call over the owner-only socket, lent for that call alone;
+# api is the instance's address as the credential names it, never ""; a call whose api the adapter cannot place
+# answers Failed before any request. Every write is sent once; a write sent with no answer saying whether it was
+# made is WriteOutcomeUnknown, and Porelo reads before it sends again. No secret value, key or token appears in an
+# answer or an error. An adapter names this service, its version and the functions it serves in
+# org.fuin.porelo.Adapter1's Describe; this interface has no Describe of its own. Functions, each optional:
+# deploy-keys (DeployKeys, AddDeployKey, RemoveDeployKey), repository-create (CreateRepository). A call needing a
+# function the adapter does not serve answers NotSupported, before any request to the forge.
+interface org.fuin.porelo.Admin1
+
+# A repository's deploy keys; every page is read, and a list the forge repeats or does not end is Failed.
+method DeployKeys(api: string, token: string, repository: string) -> (keys: []DeployKey)
+
+type DeployKey (id: string, title: string, key: string, readOnly: bool)
+
+# Adds a deploy key; one with the same key already there is answered as it is, added false.
+method AddDeployKey(api: string, token: string, repository: string, title: string, key: string, readOnly: bool)
+    -> (id: string, added: bool)
+
+# Removes a deploy key by id; one already gone is done.
+method RemoveDeployKey(api: string, token: string, repository: string, id: string) -> ()
+
+# Creates a repository in an organization, or answers the one already there: url its https address.
+method CreateRepository(api: string, token: string, organization: string, name: string, private: bool)
+    -> (url: string, created: bool)
+
+# The forge limits how often it is asked; retryAfter is in seconds, 0 when it did not say.
+error RateLimited(retryAfter: int)
+
+# The forge refused the token: expired, revoked, wrong, or without the scope it needs.
+error CredentialRefused()
+
+# The forge knows no organization of that name, or the token may not see it.
+error NoSuchOrganization()
+
+# The forge knows no repository at that address, or the token may not see it.
+error NoSuchRepository()
+
+# The forge did not answer, or answered something that is not an answer.
+error Unreachable()
+
+# A write was sent and no answer says whether it was made. Porelo reads before it sends it again.
+error WriteOutcomeUnknown()
+
+# The adapter does not serve the function the call needs; function names it as Describe spells it. Nothing was
+# asked of the forge.
+error NotSupported(function: string)
+
+# The adapter itself failed; message says why, never the token.
+error Failed(message: string)

@@ -42,7 +42,10 @@ class ReviewServerTest {
                         ReviewProtocol.APPROVE,
                         ReviewProtocol.MERGE,
                         ReviewProtocol.ACCOUNT,
-                        ReviewProtocol.SIGN_IN);
+                        ReviewProtocol.SIGN_IN,
+                        ReviewProtocol.PULL_REQUESTS,
+                        ReviewProtocol.CLOSE,
+                        ReviewProtocol.FORK);
         try (BuildServer server =
                 new BuildServer(new FakeReviewReader(), directory.resolve("r.sock"))) {
             assertThat(

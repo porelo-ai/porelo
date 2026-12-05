@@ -6,7 +6,8 @@ import org.jspecify.annotations.Nullable;
 /**
  * What a forge adapter implements beside {@link BuildReader} to serve the review service: a pull
  * request's facts, the open one from a branch, its conversation, and the optional functions that
- * open one, write to it, resolve a thread, approve and merge.
+ * open one, write to it, resolve a thread, approve, merge, list a repository's pull requests, close
+ * one and fork a repository.
  *
  * <p>A reader that also implements this is served by {@link BuildMain#run} on the same socket over
  * {@link ReviewProtocol#INTERFACE}; one that does not serves the build service alone. Its {@link
@@ -161,5 +162,56 @@ public interface ReviewReader {
      */
     default void resolve(final ForgeAccess access, final String url, final String thread) {
         throw new FunctionNotSupported("thread-resolve");
+    }
+
+    /**
+     * Returns one page of a repository's pull requests in one state, newest first; function {@code
+     * list}.
+     *
+     * @param access The forge's API and the token lent for this call.
+     * @param upstream The repository as the project file names it.
+     * @param state Which pull requests.
+     * @param author The login whose pull requests to list; {@code null} for every author's.
+     * @param cursor Where the page starts, as the previous page said; {@code null} for the first.
+     * @return The page.
+     * @throws ForgeReviewRefused When the forge would not answer.
+     */
+    default PullRequestPage pullRequests(
+            final ForgeAccess access,
+            final String upstream,
+            final ReviewFacts.State state,
+            final @Nullable String author,
+            final @Nullable String cursor) {
+        throw new FunctionNotSupported("list");
+    }
+
+    /**
+     * Closes a pull request without merging it; function {@code close}. One already closed or
+     * merged is done.
+     *
+     * @param access The forge's API and the token lent for this call.
+     * @param url The pull request's https address.
+     * @throws ForgeReviewRefused When the forge would not close it, or {@link
+     *     ForgeReviewRefused.Reason#WRITE_OUTCOME_UNKNOWN} when it was sent and no answer says
+     *     whether it was closed.
+     */
+    default void close(final ForgeAccess access, final String url) {
+        throw new FunctionNotSupported("close");
+    }
+
+    /**
+     * Forks a repository into the account the token stands for, or answers the fork already there;
+     * function {@code fork}. A fork the forge answers before its contents are there is waited for
+     * until its default branch reads.
+     *
+     * @param access The forge's API and the token lent for this call.
+     * @param upstream The repository as the project file names it.
+     * @return The fork's https address, and whether this call made it.
+     * @throws ForgeReviewRefused When the forge would not fork it, or {@link
+     *     ForgeReviewRefused.Reason#WRITE_OUTCOME_UNKNOWN} when it was sent and no answer says
+     *     whether the fork was made.
+     */
+    default ForkedRepository fork(final ForgeAccess access, final String upstream) {
+        throw new FunctionNotSupported("fork");
     }
 }
