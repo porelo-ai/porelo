@@ -10,15 +10,16 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 import org.fuin.porelo.core.process.CommandException;
+import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.IdentitySource;
 import org.fuin.porelo.organization.OrganizationException;
 import org.fuin.porelo.organization.OrganizationQuestions;
+import org.fuin.porelo.organization.OrganizationUnreachable;
 import org.fuin.porelo.organization.OrganizationWrites;
-import org.fuin.porelo.organization.gittree.CommitSigning;
-import org.fuin.porelo.organization.gittree.FetchAccess;
-import org.fuin.porelo.organization.gittree.ForgeAddress;
-import org.fuin.porelo.organization.gittree.GitTreeStore;
-import org.fuin.porelo.organization.gittree.GitTreeWrites;
+import org.fuin.porelo.organization.access.CommitSigning;
+import org.fuin.porelo.organization.access.FetchAccess;
+import org.fuin.porelo.organization.access.KeptStore;
+import org.fuin.porelo.organization.access.OrganizationKeeping;
 import org.fuin.porelo.organization.gittree.HttpForgeDirectory;
 import org.jspecify.annotations.Nullable;
 import org.yaml.snakeyaml.LoaderOptions;
@@ -76,8 +77,7 @@ final class IdentityOrganization {
      * @param forge The forge a person's keys are listed on, or {@code null} when none is known.
      * @param writes Its writes.
      */
-    record Opened(
-            GitTreeStore store, IdentitySource identities, @Nullable URI forge, Writes writes) {}
+    record Opened(KeptStore store, IdentitySource identities, @Nullable URI forge, Writes writes) {}
 
     /** Opens the store of an address; replaced by a test, which has no forge to ask. */
     @FunctionalInterface
@@ -126,7 +126,7 @@ final class IdentityOrganization {
         final Opened opened = opener.open(context, repository.get());
         try {
             return fetched(repository.get(), opened);
-        } catch (GitTreeStore.Unreachable ex) {
+        } catch (OrganizationUnreachable ex) {
             final Optional<OrganizationQuestions> last = opened.store().last();
             if (last.isEmpty()) {
                 throw cannotSay(ex);
@@ -158,7 +158,7 @@ final class IdentityOrganization {
         final Opened opened = opener.open(context, repository.get());
         try {
             return fetched(repository.get(), opened);
-        } catch (GitTreeStore.Unreachable ex) {
+        } catch (OrganizationUnreachable ex) {
             throw cannotSay(ex);
         }
     }
@@ -197,12 +197,12 @@ final class IdentityOrganization {
         final Opened opened = opener.open(context, repository.get());
         try {
             return fetched(repository.get(), opened);
-        } catch (GitTreeStore.Empty ex) {
+        } catch (OrganizationUnreachable.Empty ex) {
             if (opened.store().last().isPresent()) {
                 throw cannotSay(ex);
             }
             return null;
-        } catch (GitTreeStore.Unreachable ex) {
+        } catch (OrganizationUnreachable ex) {
             throw cannotSay(ex);
         }
     }
@@ -224,7 +224,7 @@ final class IdentityOrganization {
     }
 
     private static String address(final String repository) {
-        return org.fuin.porelo.vault.Userinfo.leftOutOf(repository);
+        return org.fuin.porelo.organization.ForgeAddress.withoutUserinfoIn(repository);
     }
 
     private static IdentityChange.Refused cannotSay(final IOException ex) {
@@ -283,12 +283,12 @@ final class IdentityOrganization {
                                             ex.revision())
                                     : ex)
                     .beforeAnyPush();
-        } catch (GitTreeStore.Unreachable ex) {
+        } catch (OrganizationUnreachable ex) {
             final IdentityChange.Refused lost =
                     new IdentityChange.Refused(
                             69,
                             OrganizationQuestions.Refused.CANNOT_SAY,
-                            ex instanceof GitTreeStore.NotTaken
+                            ex instanceof OrganizationUnreachable.NotTaken
                                     ? ex.getMessage()
                                             + (keptForJoin(keeping)
                                                     ? "; your card is kept: run porelo org join to"
@@ -361,21 +361,23 @@ final class IdentityOrganization {
                         OrganizationAccess.forgeToken(context, origin),
                         OrganizationAccess.http(context));
         return new Opened(
-                GitTreeStore.open(
-                        context.runner(),
-                        repository,
-                        access,
-                        context.paths().xdg().state().resolve("organization")),
+                OrganizationKeeping.found()
+                        .open(
+                                context.runner(),
+                                repository,
+                                access,
+                                context.paths().xdg().state().resolve("organization")),
                 identities,
                 origin.forge(),
                 signing ->
-                        new GitTreeWrites(
-                                context.runner(),
-                                repository,
-                                origin.organization(),
-                                access,
-                                identities,
-                                signing));
+                        OrganizationKeeping.found()
+                                .writes(
+                                        context.runner(),
+                                        repository,
+                                        origin.organization(),
+                                        access,
+                                        identities,
+                                        signing));
     }
 
     /**
@@ -383,7 +385,8 @@ final class IdentityOrganization {
      *
      * @param context The machine.
      * @return The address, or empty when this machine has no organization.
-     * @throws IdentityChange.Refused 64 when the settings name another adapter or do not read.
+     * @throws IdentityChange.Refused 64 when the settings name another adapter, no forge repository
+     *     address, or do not read.
      * @throws IOException When they cannot be read.
      */
     static Optional<String> repository(final PoreloContext context)
@@ -406,6 +409,15 @@ final class IdentityOrganization {
                 && ADAPTER.equals(settings.get("adapter"))
                 && settings.get("settings") instanceof Map<?, ?> own
                 && own.get("repository") instanceof String repository) {
+            try {
+                ForgeAddress.of(repository);
+            } catch (IllegalArgumentException ex) {
+                throw new IdentityChange.Refused(
+                        64,
+                        OrganizationQuestions.Refused.USAGE,
+                        // Its words quote nothing of the address, which may hold a token.
+                        "organization.yml names no forge repository address: " + ex.getMessage());
+            }
             return Optional.of(repository);
         }
         throw new IdentityChange.Refused(

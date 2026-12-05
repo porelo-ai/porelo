@@ -11,7 +11,8 @@ import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
-import org.fuin.porelo.organization.gittree.GitTreeStore.Unreachable;
+import org.fuin.porelo.organization.OrganizationUnreachable;
+import org.fuin.porelo.organization.access.FetchAccess;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -32,8 +33,8 @@ class LentValueRemovedTest {
 
     @Test
     void aProtocolErrorQuotingTheTokenNamesItNot() {
-        final Unreachable unreachable =
-                Unreachable.fromGit(LEAD, "fatal: protocol error: unexpected 'lent-token'\n", LENT);
+        final OrganizationUnreachable unreachable =
+                GitFailures.fromGit(LEAD, "fatal: protocol error: unexpected 'lent-token'\n", LENT);
 
         assertThat(unreachable.getMessage())
                 .doesNotContain(TOKEN)
@@ -42,8 +43,8 @@ class LentValueRemovedTest {
 
     @Test
     void anErrContinuationLineHoldingTheTokenNamesItNot() {
-        final Unreachable unreachable =
-                Unreachable.fromGit(
+        final OrganizationUnreachable unreachable =
+                GitFailures.fromGit(
                         LEAD, "fatal: remote error: ERR first line\nlent-token\n", LENT);
 
         assertThat(unreachable.getMessage()).doesNotContain(TOKEN);
@@ -56,8 +57,8 @@ class LentValueRemovedTest {
                 Base64.getEncoder()
                         .encodeToString(
                                 ("x-access-token:" + token).getBytes(StandardCharsets.UTF_8));
-        final Unreachable unreachable =
-                Unreachable.fromGit(
+        final OrganizationUnreachable unreachable =
+                GitFailures.fromGit(
                         LEAD,
                         "fatal: unexpected 'lent%2Ftoken%2B1'\nfatal: header 'Basic "
                                 + basic
@@ -72,8 +73,8 @@ class LentValueRemovedTest {
 
     @Test
     void lowercasePercentEscapesAreRemovedToo() {
-        final Unreachable unreachable =
-                Unreachable.fromGit(
+        final OrganizationUnreachable unreachable =
+                GitFailures.fromGit(
                         LEAD,
                         "fatal: unexpected 'lent%2ftoken%2b1'\n",
                         FetchAccess.Lease.formsOf("x-access-token", "lent/token+1"));
@@ -83,8 +84,8 @@ class LentValueRemovedTest {
 
     @Test
     void aValueSplitAcrossTheLinesAfterErrNamesNoneOfIt() {
-        final Unreachable unreachable =
-                Unreachable.fromGit(
+        final OrganizationUnreachable unreachable =
+                GitFailures.fromGit(
                         LEAD,
                         "fatal: remote error: first line\nlent-\ntoken\nwhat the forge said next\n",
                         LENT);
@@ -106,11 +107,11 @@ class LentValueRemovedTest {
         final String bare = padded.replace("=", "");
 
         assertThat(
-                        Unreachable.fromGit(LEAD, "fatal: header 'Basic " + padded + "'\n", LENT)
+                        GitFailures.fromGit(LEAD, "fatal: header 'Basic " + padded + "'\n", LENT)
                                 .getMessage())
                 .doesNotContain(bare);
         assertThat(
-                        Unreachable.fromGit(LEAD, "fatal: header 'Basic " + bare + "'\n", LENT)
+                        GitFailures.fromGit(LEAD, "fatal: header 'Basic " + bare + "'\n", LENT)
                                 .getMessage())
                 .doesNotContain(bare);
     }
@@ -175,7 +176,7 @@ class LentValueRemovedTest {
                                         dir.resolve("organization.git").toString(),
                                         quoting,
                                         access))
-                .isInstanceOf(Unreachable.class)
+                .isInstanceOf(OrganizationUnreachable.class)
                 .hasMessageStartingWith(LEAD)
                 .hasMessageNotContaining(TOKEN);
     }

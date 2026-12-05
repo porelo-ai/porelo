@@ -19,7 +19,7 @@ import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
-import org.fuin.porelo.organization.gittree.FetchAccess;
+import org.fuin.porelo.organization.access.FetchAccess;
 import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;

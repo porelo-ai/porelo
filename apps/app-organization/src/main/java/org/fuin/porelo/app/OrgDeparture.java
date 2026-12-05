@@ -41,7 +41,7 @@ record OrgDeparture(
         final Map<String, @Nullable Object> answer = new LinkedHashMap<>();
         answer.put(
                 "organization",
-                org.fuin.porelo.organization.gittree.ForgeAddress.of(repository).organization());
+                org.fuin.porelo.organization.ForgeAddress.of(repository).organization());
         answer.put("login", login);
         answer.put("left", left);
         answer.put("stillListed", stillListed);

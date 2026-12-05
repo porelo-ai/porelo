@@ -22,7 +22,11 @@ import org.fuin.porelo.core.project.ProjectReader;
 import org.fuin.porelo.core.project.SnippetFiles;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.OrganizationQuestions.SigningKey;
+import org.fuin.porelo.organization.OrganizationUnreachable;
 import org.fuin.porelo.organization.OrganizationWrites;
+import org.fuin.porelo.organization.access.CommitSigning;
+import org.fuin.porelo.organization.access.FetchAccess;
+import org.fuin.porelo.organization.access.ProjectFiles;
 import org.fuin.porelo.vault.CardException;
 import org.fuin.porelo.vault.PersonCard;
 import org.fuin.porelo.vault.RegistryText;
@@ -33,16 +37,7 @@ import org.jspecify.annotations.Nullable;
  * its admins, and changed by a signed commit. A project's own repository may hold other files too,
  * by other signers, so only the newest commit that changed this file is judged.
  */
-public final class ProjectFile {
-
-    /** It was read. */
-    public static final String READ = "read";
-
-    /** The repository could not be reached or could not say. */
-    public static final String CANNOT_SAY = "cannot-say";
-
-    /** It is there and is not to be believed. */
-    public static final String REFUSED = "refused";
+public final class ProjectFile implements ProjectFiles {
 
     private static final String PATH = "project.yml";
 
@@ -53,78 +48,6 @@ public final class ProjectFile {
     private static final Set<String> REPOSITORY_ROLES = Set.of(ADMIN, "developer");
 
     /** What a signing adds, as only a commit that changes the file is judged. */
-
-    /**
-     * What a read found.
-     *
-     * @param state {@link #READ}, {@link #CANNOT_SAY} or {@link #REFUSED}.
-     * @param revision The project repository's tip, or {@code null} unless read.
-     * @param project The file, or {@code null} unless read.
-     * @param why Why it is refused, or {@code null}.
-     * @param signer The key the newest change is signed by, or {@code null} when it has none that
-     *     verifies.
-     * @param renames The file's keys still under an old name, read alike; none unless read.
-     */
-    public record Read(
-            String state,
-            @Nullable String revision,
-            @Nullable Project project,
-            @Nullable String why,
-            @Nullable String signer,
-            List<String> renames) {
-
-        /**
-         * Constructor.
-         *
-         * @param state What the read found.
-         * @param revision The tip read.
-         * @param project The file.
-         * @param why Why it is refused.
-         * @param signer The key of the newest change.
-         * @param renames The keys under an old name.
-         */
-        public Read {
-            renames = renames == null ? List.of() : List.copyOf(renames);
-        }
-
-        /** What a read found, with nothing to rename. */
-        public Read(
-                final String state,
-                final @Nullable String revision,
-                final @Nullable Project project,
-                final @Nullable String why,
-                final @Nullable String signer) {
-            this(state, revision, project, why, signer, List.of());
-        }
-
-        /** What a read found, with no signer to name. */
-        public Read(
-                final String state,
-                final @Nullable String revision,
-                final @Nullable Project project,
-                final @Nullable String why) {
-            this(state, revision, project, why, null);
-        }
-    }
-
-    /**
-     * What an admin reads before signing the file anew.
-     *
-     * @param read What a read of it found.
-     * @param revision The project repository's tip, which a signing names, or {@code null} when it
-     *     could not be reached.
-     * @param text The file as it stands, or {@code null} when there is none that can be shown.
-     * @param blocked What a signature would not change, or {@code null} when one would do.
-     */
-    public record Look(
-            Read read,
-            @Nullable String revision,
-            @Nullable String text,
-            @Nullable String blocked) {}
-
-    /** A repository file and the newest change whose signature takes responsibility for it. */
-    public record RepositoryLook(Look look, @Nullable String change) {}
-
     private final CommandRunner runner;
 
     private final FetchAccess access;
@@ -161,10 +84,11 @@ public final class ProjectFile {
      * @return What was found; a failure to reach the repository is never read as an empty project.
      * @throws IOException When something unexpected happened.
      */
+    @Override
     public Read read(final String address, final List<SigningKey> keys) throws IOException {
         try (TreeRepository clone = TreeRepository.fetch(address, runner, access)) {
             return judged(clone, keys, address);
-        } catch (GitTreeStore.Unreachable | CommandException ex) {
+        } catch (OrganizationUnreachable | CommandException ex) {
             return new Read(CANNOT_SAY, null, null, null);
         }
     }
@@ -642,13 +566,14 @@ public final class ProjectFile {
      * @return What was found, with the file's text.
      * @throws IOException When something unexpected happened.
      */
+    @Override
     public Look look(final String address, final List<SigningKey> keys, final String project)
             throws IOException {
         try (TreeRepository clone = TreeRepository.fetch(address, runner, access)) {
             final String tip = clone.tip();
             final Read read = judged(clone, keys, address);
             return new Look(read, tip, shown(clone, tip), blocked(clone, tip, project));
-        } catch (GitTreeStore.Unreachable | CommandException ex) {
+        } catch (OrganizationUnreachable | CommandException ex) {
             return new Look(new Read(CANNOT_SAY, null, null, null), null, null, null);
         }
     }
@@ -667,6 +592,7 @@ public final class ProjectFile {
      *     not make the file read.
      * @throws IOException When something unexpected happened; the change may have been made.
      */
+    @Override
     public OrganizationWrites.Written sign(
             final OrganizationWrites.Change change,
             final String address,
@@ -687,6 +613,7 @@ public final class ProjectFile {
      * @throws IOException When the repository cannot be read or the change cannot be made.
      * @throws Refused When the key may not sign, the tip moved, or the file is absent.
      */
+    @Override
     public OrganizationWrites.Written signRepositoryFile(
             final OrganizationWrites.Change change,
             final String address,
@@ -709,6 +636,7 @@ public final class ProjectFile {
      * @throws Refused {@code usage} when it is no checkout of this account.
      * @throws IOException When something unexpected happened.
      */
+    @Override
     public Read readCheckout(
             final Path checkout,
             final String address,
@@ -734,6 +662,7 @@ public final class ProjectFile {
      *     when it has no main.
      * @throws IOException When a signature cannot be checked.
      */
+    @Override
     public RepositoryLook lookCheckout(final Path checkout, final List<SigningKey> keys)
             throws IOException {
         try (TreeRepository clone =
@@ -762,6 +691,7 @@ public final class ProjectFile {
      *     the forge does not or no file.
      * @throws IOException When something unexpected happened; the change may have been made.
      */
+    @Override
     public OrganizationWrites.Written signCheckout(
             final OrganizationWrites.Change change,
             final Path checkout,
@@ -839,7 +769,7 @@ public final class ProjectFile {
                             change.acting().login(),
                             REPOSITORY_PATH);
             if (!clone.push(upstream, access)) {
-                throw new GitTreeStore.Unreachable(
+                throw new OrganizationUnreachable(
                         "the repository did not take the change: fetch, read again and sign again");
             }
             // The forge holds it now; a checkout the person moved meanwhile gets it by a fetch.
@@ -930,8 +860,7 @@ public final class ProjectFile {
                             change.acting().login(),
                             path);
             if (!clone.push(address, access)) {
-                throw new GitTreeStore.Unreachable(
-                        "the project repository did not take the change");
+                throw new OrganizationUnreachable("the project repository did not take the change");
             }
             if (PATH.equals(path)) {
                 remember(address, OffsetDateTime.parse(clone.dated(commit)).toInstant());
@@ -950,11 +879,12 @@ public final class ProjectFile {
      * @return The text and signature at the default branch, or {@code cannot-say} if unreachable.
      * @throws IOException When a signature cannot be checked.
      */
+    @Override
     public RepositoryLook lookRepositoryFile(final String address, final List<SigningKey> keys)
             throws IOException {
         try (TreeRepository clone = fetch(address, REPOSITORY_PATH)) {
             return looked(clone, keys);
-        } catch (GitTreeStore.Unreachable | CommandException ex) {
+        } catch (OrganizationUnreachable | CommandException ex) {
             return new RepositoryLook(
                     new Look(new Read(CANNOT_SAY, null, null, null), null, null, null), null);
         }
@@ -1075,6 +1005,7 @@ public final class ProjectFile {
      *     anything else.
      * @throws IOException When something unexpected happened; the change may have been made.
      */
+    @Override
     public OrganizationWrites.Written found(
             final OrganizationWrites.Change change, final String address, final String text)
             throws IOException {
@@ -1094,7 +1025,7 @@ public final class ProjectFile {
                 }
                 throw new Refused(
                         Refused.EXISTS, "the project's repository holds something", clone.tip());
-            } catch (GitTreeStore.Empty ex) {
+            } catch (OrganizationUnreachable.Empty ex) {
                 throw new Refused(Refused.EXISTS, "the project's repository holds something", null);
             } catch (CardException ex) {
                 throw new IOException(ex.getMessage(), ex);
@@ -1111,7 +1042,7 @@ public final class ProjectFile {
                             acting,
                             change.acting().login());
             if (!clone.push(address, access)) {
-                throw new GitTreeStore.Unreachable(
+                throw new OrganizationUnreachable(
                         "the project repository did not take the first commit");
             }
             return new OrganizationWrites.Written(commit, change.id(), false);

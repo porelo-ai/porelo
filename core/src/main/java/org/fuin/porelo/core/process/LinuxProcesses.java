@@ -1,4 +1,4 @@
-package org.fuin.porelo.organization.gittree;
+package org.fuin.porelo.core.process;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;

@@ -7,6 +7,7 @@ import java.io.StringWriter;
 import java.nio.file.Path;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
+import org.fuin.porelo.organization.OrganizationUnreachable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import picocli.CommandLine;
@@ -77,7 +78,7 @@ class OrgCardProposalCommandsTest {
         if (line.getCommand() instanceof OrgProposing command) {
             command.proposals =
                     ignored -> {
-                        throw new org.fuin.porelo.organization.gittree.GitTreeStore.Unreachable(
+                        throw new OrganizationUnreachable(
                                 "cannot fetch the organization repository");
                     };
         }
@@ -171,9 +172,9 @@ class OrgCardProposalCommandsTest {
                             runner,
                             organization.repo.toString(),
                             "acme",
-                            org.fuin.porelo.organization.gittree.FetchAccess.NONE,
+                            org.fuin.porelo.organization.access.FetchAccess.NONE,
                             machine.forge,
-                            new org.fuin.porelo.organization.gittree.CommitSigning(
+                            new org.fuin.porelo.organization.access.CommitSigning(
                                     java.util.Map.of(), files),
                             forge,
                             java.time.Clock.fixed(

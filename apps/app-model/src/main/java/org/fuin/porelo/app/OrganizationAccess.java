@@ -9,8 +9,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.UnaryOperator;
 import org.fuin.porelo.core.credential.Credential;
-import org.fuin.porelo.organization.gittree.FetchAccess;
-import org.fuin.porelo.organization.gittree.ForgeAddress;
+import org.fuin.porelo.organization.ForgeAddress;
+import org.fuin.porelo.organization.access.FetchAccess;
 import org.fuin.porelo.vault.VaultEntry;
 import org.jspecify.annotations.Nullable;
 

@@ -31,6 +31,12 @@
 
         <!-- compile -->
 
+        <!-- The organization's adapter: the program is composed here, and the areas find it
+             through organization-access. -->
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-organization-git-tree</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-app-base</artifactId>

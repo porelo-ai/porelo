@@ -2,8 +2,8 @@ package org.fuin.porelo.organization.gittree;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import org.fuin.porelo.organization.gittree.GitTreeStore.Unreachable;
-import org.fuin.porelo.organization.gittree.GitTreeStore.Unreachable.Cause;
+import org.fuin.porelo.organization.OrganizationUnreachable;
+import org.fuin.porelo.organization.OrganizationUnreachable.Cause;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -16,8 +16,8 @@ class UnreachableCauseTest {
 
     @Test
     void aRefusedKeyIsNamedWithGitsOwnWords() {
-        final Unreachable unreachable =
-                Unreachable.fromGit(
+        final OrganizationUnreachable unreachable =
+                GitFailures.fromGit(
                         LEAD,
                         "git@forge.example.org: Permission denied (publickey).\n"
                                 + "fatal: Could not read from remote repository.\n");
@@ -34,7 +34,7 @@ class UnreachableCauseTest {
     @Test
     void gitsLinesReadAsSeparateClauses() {
         assertThat(
-                        Unreachable.fromGit(
+                        GitFailures.fromGit(
                                         LEAD,
                                         "error: unable to read askpass response from '/bin/false'\n"
                                                 + "fatal: could not read Username\n")
@@ -46,7 +46,7 @@ class UnreachableCauseTest {
     @Test
     void anAddressCutAtTheEndKeepsNoneOfItsUserInformation() {
         final String said =
-                Unreachable.fromGit(
+                GitFailures.fromGit(
                                 LEAD,
                                 "fatal: "
                                         + "x".repeat(370)
@@ -59,7 +59,7 @@ class UnreachableCauseTest {
     @Test
     void whatTheServerAnsweredIsNeverQuoted() {
         assertThat(
-                        Unreachable.fromGit(
+                        GitFailures.fromGit(
                                         LEAD,
                                         "fatal: invalid server response; got 'the-lent-token'\n")
                                 .getMessage())
@@ -69,7 +69,7 @@ class UnreachableCauseTest {
     @Test
     void anUntrustedHostKeyIsNamed() {
         assertThat(
-                        Unreachable.fromGit(
+                        GitFailures.fromGit(
                                         LEAD,
                                         "No ED25519 host key is known for forge.example.org.\n"
                                                 + "Host key verification failed.\n")
@@ -81,7 +81,7 @@ class UnreachableCauseTest {
     @Test
     void noNetworkIsNamed() {
         assertThat(
-                        Unreachable.fromGit(
+                        GitFailures.fromGit(
                                         LEAD,
                                         "ssh: Could not resolve hostname forge.example.org:"
                                                 + " Temporary failure in name resolution\n")
@@ -89,7 +89,7 @@ class UnreachableCauseTest {
                 .as("an unresolved name is no network")
                 .isEqualTo(Cause.NO_NETWORK);
         assertThat(
-                        Unreachable.fromGit(
+                        GitFailures.fromGit(
                                         LEAD,
                                         "ssh: connect to host forge.example.org port 22:"
                                                 + " Connection timed out\n")
@@ -100,8 +100,8 @@ class UnreachableCauseTest {
 
     @Test
     void whatTheForgeSaidNeverReachesTheWords() {
-        final Unreachable unreachable =
-                Unreachable.fromGit(
+        final OrganizationUnreachable unreachable =
+                GitFailures.fromGit(
                         LEAD,
                         "remote: token ghx_secret_value is not valid\n"
                                 + "fatal: Authentication failed for"
@@ -124,7 +124,8 @@ class UnreachableCauseTest {
 
     @Test
     void nothingGitSaidLeavesTheLeadAlone() {
-        final Unreachable unreachable = Unreachable.fromGit(LEAD, "remote: only the forge\n");
+        final OrganizationUnreachable unreachable =
+                GitFailures.fromGit(LEAD, "remote: only the forge\n");
         assertThat(unreachable.said()).as("no words of git's").isNull();
         assertThat(unreachable.getMessage()).as("the lead alone").isEqualTo(LEAD);
         assertThat(unreachable.cause()).as("no cause to tell").isEqualTo(Cause.UNREACHABLE);
@@ -132,7 +133,7 @@ class UnreachableCauseTest {
 
     @Test
     void longWordsAreCut() {
-        final String said = Unreachable.fromGit(LEAD, "fatal: " + "x".repeat(2000)).said();
+        final String said = GitFailures.fromGit(LEAD, "fatal: " + "x".repeat(2000)).said();
         assertThat(said).as("a display is not flooded").isNotNull();
         assertThat(said.length()).as("cut").isLessThanOrEqualTo(400);
     }

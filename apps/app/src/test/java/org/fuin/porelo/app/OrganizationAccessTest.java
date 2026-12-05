@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.fuin.porelo.core.credential.CredentialRegistry;
-import org.fuin.porelo.organization.gittree.ForgeAddress;
+import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.vault.VaultEntry;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;

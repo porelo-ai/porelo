@@ -22,9 +22,13 @@ import org.fuin.porelo.organization.IdentitySource;
 import org.fuin.porelo.organization.Organization;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
+import org.fuin.porelo.organization.OrganizationUnreachable;
 import org.fuin.porelo.organization.OrganizationWrites.Acting;
 import org.fuin.porelo.organization.OrganizationWrites.Change;
 import org.fuin.porelo.organization.OrganizationWrites.Written;
+import org.fuin.porelo.organization.access.CommitSigning;
+import org.fuin.porelo.organization.access.FetchAccess;
+import org.fuin.porelo.organization.access.RepositoryState;
 import org.fuin.porelo.vault.HostCard;
 import org.fuin.porelo.vault.OpenSshPrivateKey;
 import org.fuin.porelo.vault.PersonCard;
@@ -585,7 +589,7 @@ class GitTreeWritesTest {
                                                 change("mia", "carol", "hand-on"),
                                                 handedOn("mia", "carol", "mia")))
                 .as("the same id may be asked again")
-                .isInstanceOf(GitTreeStore.Unreachable.class);
+                .isInstanceOf(OrganizationUnreachable.class);
 
         assertThat(tip()).isEqualTo(before);
     }
@@ -1391,7 +1395,7 @@ class GitTreeWritesTest {
 
         assertThat(GitTreeWrites.repositoryState(bare.toString(), runner, FetchAccess.NONE))
                 .as("nothing in it")
-                .isEqualTo(GitTreeWrites.RepositoryState.EMPTY);
+                .isEqualTo(RepositoryState.EMPTY);
         assertThat(
                         runner.runOrFail(
                                         org.fuin.porelo.core.process.Command.of(
@@ -1403,7 +1407,7 @@ class GitTreeWritesTest {
 
         assertThat(GitTreeWrites.repositoryState(bare.toString(), runner, FetchAccess.NONE))
                 .as("the founding filled it")
-                .isEqualTo(GitTreeWrites.RepositoryState.HOLDS);
+                .isEqualTo(RepositoryState.HOLDS);
         assertThatThrownBy(
                         () ->
                                 founding(bare)
@@ -1420,7 +1424,7 @@ class GitTreeWritesTest {
         final Path gone = dir.resolve("gone.git");
         assertThat(GitTreeWrites.repositoryState(gone.toString(), runner, FetchAccess.NONE))
                 .as("nothing there")
-                .isEqualTo(GitTreeWrites.RepositoryState.NOT_THERE);
+                .isEqualTo(RepositoryState.NOT_THERE);
         assertThatThrownBy(() -> founding(gone).createOrganization(first, card("mia", "mia")))
                 .as("and a founding finds nothing there")
                 .isInstanceOfSatisfying(
@@ -1444,7 +1448,7 @@ class GitTreeWritesTest {
                                         strict,
                                         FetchAccess.NONE))
                 .as("what tells it from any other failure to read")
-                .isInstanceOf(GitTreeStore.Unreachable.class)
+                .isInstanceOf(OrganizationUnreachable.class)
                 .hasMessageContaining("Host key verification failed");
     }
 
@@ -1598,7 +1602,7 @@ class GitTreeWritesTest {
                         new CommitSigning(Map.of(), Map.of()));
         assertThatThrownBy(() -> answering.createOrganization(first, card("mia", "mia")))
                 .as("a forge that says nothing has said no repository is there")
-                .isInstanceOf(GitTreeStore.Unreachable.class);
+                .isInstanceOf(OrganizationUnreachable.class);
     }
 
     @Test
@@ -1646,7 +1650,7 @@ class GitTreeWritesTest {
                                                 dir.resolve("empty-state"))
                                         .read(forge))
                 .as("a first card can be prepared for it")
-                .isInstanceOf(GitTreeStore.Empty.class);
+                .isInstanceOf(OrganizationUnreachable.Empty.class);
         assertThatThrownBy(
                         () ->
                                 GitTreeStore.at(
@@ -1657,8 +1661,8 @@ class GitTreeWritesTest {
                                                 FetchAccess.NONE,
                                                 dir.resolve("gone-state"))
                                         .read(forge))
-                .isInstanceOf(GitTreeStore.Unreachable.class)
-                .isNotInstanceOf(GitTreeStore.Empty.class);
+                .isInstanceOf(OrganizationUnreachable.class)
+                .isNotInstanceOf(OrganizationUnreachable.Empty.class);
     }
 
     @Test

@@ -16,7 +16,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
-import org.fuin.porelo.organization.gittree.GitTreeStore;
+import org.fuin.porelo.organization.OrganizationUnreachable;
+import org.fuin.porelo.organization.access.KeptStore;
 import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
@@ -122,8 +123,7 @@ public class OrgRefreshCommand extends OrgReading {
                             if (!repository.equals(OrgAccess.repository(machine).orElse(null)))
                                 return outcome("superseded");
                             final OrgAccess.Opened opened = opener.open(machine, repository);
-                            final Optional<GitTreeStore.Checked> last =
-                                    opened.store().lastChecked();
+                            final Optional<KeptStore.Checked> last = opened.store().lastChecked();
                             if (last.isPresent()
                                     && last.orElseThrow().checkedAt() != null
                                     && !String.valueOf(last.orElseThrow().checkedAt())
@@ -151,7 +151,7 @@ public class OrgRefreshCommand extends OrgReading {
                                         read.whole() ? null : OrgAccess.StaleWhy.incomplete(read));
                                 if (!read.whole()) throw failed();
                                 return outcome(result);
-                            } catch (GitTreeStore.Unreachable ex) {
+                            } catch (OrganizationUnreachable ex) {
                                 // Git's own lines only: what the forge said is left out of them.
                                 receipt(receipt, "failed", OrgAccess.StaleWhy.of(ex));
                                 throw failed();

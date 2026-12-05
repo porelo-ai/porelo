@@ -20,6 +20,8 @@ import org.fuin.porelo.organization.IdentitySource;
 import org.fuin.porelo.organization.Organization;
 import org.fuin.porelo.organization.OrganizationException;
 import org.fuin.porelo.organization.OrganizationQuestions;
+import org.fuin.porelo.organization.OrganizationUnreachable;
+import org.fuin.porelo.organization.access.FetchAccess;
 import org.fuin.porelo.vault.HostCard;
 import org.fuin.porelo.vault.OpenSshPrivateKey;
 import org.fuin.porelo.vault.PersonCard;
@@ -3856,8 +3858,8 @@ class GitTreeStoreTest {
                                                         PersonCard.fingerprint(key("alice"))),
                                                 taken))
                 .as("a host's admin must not be shown a slow forge as something to judge")
-                .isInstanceOf(GitTreeStore.Unreachable.class);
-        assertThatThrownBy(() -> store.read(forge)).isInstanceOf(GitTreeStore.Unreachable.class);
+                .isInstanceOf(OrganizationUnreachable.class);
+        assertThatThrownBy(() -> store.read(forge)).isInstanceOf(OrganizationUnreachable.class);
     }
 
     @org.junit.jupiter.api.Test

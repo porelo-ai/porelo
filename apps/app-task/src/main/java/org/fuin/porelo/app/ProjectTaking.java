@@ -11,9 +11,10 @@ import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.organization.OrganizationQuestions;
-import org.fuin.porelo.organization.gittree.CommitSigning;
-import org.fuin.porelo.organization.gittree.FetchAccess;
-import org.fuin.porelo.organization.gittree.ProjectFile;
+import org.fuin.porelo.organization.access.CommitSigning;
+import org.fuin.porelo.organization.access.FetchAccess;
+import org.fuin.porelo.organization.access.OrganizationKeeping;
+import org.fuin.porelo.organization.access.ProjectFiles;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -256,30 +257,31 @@ public final class ProjectTaking {
             final @Nullable String homeserver,
             final @Nullable String room)
             throws Refused, IOException {
-        final ProjectFile file =
-                new ProjectFile(
-                        context.runner(),
-                        fetching,
-                        CommitSigning.agent(""),
-                        context.paths().projects().projectFileMemory());
+        final ProjectFiles file =
+                OrganizationKeeping.found()
+                        .projectFiles(
+                                context.runner(),
+                                fetching,
+                                CommitSigning.agent(""),
+                                context.paths().projects().projectFileMemory());
         final Path clone = context.paths().projects().organizationClone(name);
         final java.util.concurrent.atomic.AtomicReference<@Nullable String> was =
                 new java.util.concurrent.atomic.AtomicReference<>();
         // Judged under the lock as well: a start judged older must not place over a newer one.
-        final ProjectFile.Read read =
+        final ProjectFiles.Read read =
                 FileLocks.holding(
                         context.paths().projects().organizationCloneLock(name),
                         () -> {
-                            ProjectFile.Read judged = file.read(from, questionKeys(keys));
+                            ProjectFiles.Read judged = file.read(from, questionKeys(keys));
                             for (int left = tries - 1;
-                                    left > 0 && ProjectFile.CANNOT_SAY.equals(judged.state());
+                                    left > 0 && ProjectFiles.CANNOT_SAY.equals(judged.state());
                                     left--) {
                                 judged = file.read(from, questionKeys(keys));
                             }
                             final String revision = judged.revision();
                             final OrganizationProjects.Placed before = projects.find(name);
                             was.set(before == null ? null : before.revision());
-                            if (ProjectFile.READ.equals(judged.state())
+                            if (ProjectFiles.READ.equals(judged.state())
                                     && revision != null
                                     && namesItself(judged, name)) {
                                 fill(clone, from, revision, fetching, tries);
@@ -299,13 +301,13 @@ public final class ProjectTaking {
                             }
                             return judged;
                         });
-        if (ProjectFile.REFUSED.equals(read.state())) {
+        if (ProjectFiles.REFUSED.equals(read.state())) {
             throw new Refused(
                     65,
                     OrganizationQuestions.Refused.REFUSED_STATE,
                     name + " is not started: " + read.why());
         }
-        if (!ProjectFile.READ.equals(read.state()) || read.revision() == null) {
+        if (!ProjectFiles.READ.equals(read.state()) || read.revision() == null) {
             throw cannotSay(name);
         }
         if (!namesItself(read, name)) {
@@ -351,7 +353,7 @@ public final class ProjectTaking {
     private void applied(
             final String name,
             final String address,
-            final ProjectFile.Read read,
+            final ProjectFiles.Read read,
             final @Nullable String was) {
         final String revision = String.valueOf(read.revision());
         if (revision.equals(was)) {
@@ -371,7 +373,7 @@ public final class ProjectTaking {
                         + (signer == null ? "" : ", signed by " + signer));
     }
 
-    private static boolean namesItself(final ProjectFile.Read read, final String name) {
+    private static boolean namesItself(final ProjectFiles.Read read, final String name) {
         final Project project = read.project();
         return project != null && name.equals(project.name());
     }

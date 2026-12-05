@@ -3,10 +3,10 @@ package org.fuin.porelo.app;
 import java.io.IOException;
 import java.util.Optional;
 import java.util.UUID;
+import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
+import org.fuin.porelo.organization.OrganizationUnreachable;
 import org.fuin.porelo.organization.OrganizationWrites;
-import org.fuin.porelo.organization.gittree.ForgeAddress;
-import org.fuin.porelo.organization.gittree.GitTreeStore;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -182,7 +182,7 @@ final class OrgCreating {
             written = opened.create(change, card);
         } catch (Refused ex) {
             throw needingToken(address, ex);
-        } catch (GitTreeStore.Unreachable ex) {
+        } catch (OrganizationUnreachable ex) {
             throw OrgAccess.unreached(
                     ex,
                     "the organization cannot be reached, and it may have been filled: ask"

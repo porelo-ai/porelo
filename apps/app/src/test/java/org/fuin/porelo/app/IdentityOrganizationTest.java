@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import java.io.IOException;
 import java.nio.file.Path;
 import org.fuin.porelo.organization.OrganizationQuestions;
-import org.fuin.porelo.organization.gittree.FetchAccess;
+import org.fuin.porelo.organization.access.FetchAccess;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

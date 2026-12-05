@@ -12,7 +12,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
-import org.fuin.porelo.organization.gittree.GitTreeStore;
+import org.fuin.porelo.organization.OrganizationUnreachable;
 import org.fuin.porelo.organization.gittree.GitTreeWrites;
 import org.fuin.porelo.organization.gittree.HttpForgeDirectory;
 import org.fuin.porelo.organization.gittree.HttpForgeDirectory.TokenAccount;
@@ -42,7 +42,8 @@ class OrgCreateCheckTest {
 
     private boolean shut;
 
-    private GitTreeWrites.RepositoryState state = GitTreeWrites.RepositoryState.EMPTY;
+    private org.fuin.porelo.organization.access.RepositoryState state =
+            org.fuin.porelo.organization.access.RepositoryState.EMPTY;
 
     private @Nullable IOException unreachable;
 
@@ -70,7 +71,7 @@ class OrgCreateCheckTest {
 
     private class StandIn implements OrgCreateCheck.Forge {
         @Override
-        public GitTreeWrites.RepositoryState repository() throws IOException {
+        public org.fuin.porelo.organization.access.RepositoryState repository() throws IOException {
             if (unreachable != null) {
                 throw unreachable;
             }
@@ -138,11 +139,11 @@ class OrgCreateCheckTest {
         }
 
         @Override
-        public GitTreeWrites.RepositoryState repository() throws IOException {
+        public org.fuin.porelo.organization.access.RepositoryState repository() throws IOException {
             return GitTreeWrites.repositoryState(
                     bare.toString(),
                     new org.fuin.porelo.core.process.ProcessCommandRunner(),
-                    org.fuin.porelo.organization.gittree.FetchAccess.NONE);
+                    org.fuin.porelo.organization.access.FetchAccess.NONE);
         }
 
         @Override
@@ -162,14 +163,14 @@ class OrgCreateCheckTest {
             final org.fuin.porelo.vault.PersonCard card = OrgWriting.ownCard(machine);
             final org.fuin.porelo.vault.AgentKey key =
                     OrgWriting.served(socket, card.fingerprint());
-            final org.fuin.porelo.organization.gittree.CommitSigning signing =
-                    org.fuin.porelo.organization.gittree.CommitSigning.agent(socket);
+            final org.fuin.porelo.organization.access.CommitSigning signing =
+                    org.fuin.porelo.organization.access.CommitSigning.agent(socket);
             return new OrgWriting.Session(
                     new GitTreeWrites(
                             machine.runner(),
                             bare.toString(),
                             "acme",
-                            org.fuin.porelo.organization.gittree.FetchAccess.NONE,
+                            org.fuin.porelo.organization.access.FetchAccess.NONE,
                             this,
                             signing),
                     new org.fuin.porelo.organization.OrganizationWrites.Acting(
@@ -386,7 +387,7 @@ class OrgCreateCheckTest {
 
     @Test
     void theTextSaysEachNeedAndItsNextStep() {
-        state = GitTreeWrites.RepositoryState.NOT_THERE;
+        state = org.fuin.porelo.organization.access.RepositoryState.NOT_THERE;
 
         assertThat(check(SSH)).as("what it said: %s", registry.err).isZero();
 
@@ -521,7 +522,8 @@ class OrgCreateCheckTest {
         final OrgCreateCheck.Forge order =
                 new StandIn() {
                     @Override
-                    public GitTreeWrites.RepositoryState repository() throws IOException {
+                    public org.fuin.porelo.organization.access.RepositoryState repository()
+                            throws IOException {
                         asked.add("repository");
                         return super.repository();
                     }
@@ -619,14 +621,14 @@ class OrgCreateCheckTest {
 
     @Test
     void aHostKeyNotTrustedNamesTrustHost() {
-        unreachable = new GitTreeStore.Unreachable("Host key verification failed");
+        unreachable = new OrganizationUnreachable("Host key verification failed");
 
         says("host-key", "missing", "porelo credentials trust-host github.com");
     }
 
     @Test
     void aRepositoryThatCannotBeReadSaysWhatMayRead() {
-        unreachable = new GitTreeStore.Unreachable("cannot read");
+        unreachable = new OrganizationUnreachable("cannot read");
 
         says("repository", "missing", "your key may read it");
         says("repository", "missing", "the token may read it", HTTPS);
@@ -634,14 +636,14 @@ class OrgCreateCheckTest {
 
     @Test
     void aRepositoryNotThereIsMissing() {
-        state = GitTreeWrites.RepositoryState.NOT_THERE;
+        state = org.fuin.porelo.organization.access.RepositoryState.NOT_THERE;
 
         says("repository", "missing", "make it on the forge");
     }
 
     @Test
     void aRepositoryThatHoldsSomethingIsNotEmpty() {
-        state = GitTreeWrites.RepositoryState.HOLDS;
+        state = org.fuin.porelo.organization.access.RepositoryState.HOLDS;
 
         says("empty", "missing", "name an empty one");
         assertThat(String.valueOf(need("empty").get("next")))

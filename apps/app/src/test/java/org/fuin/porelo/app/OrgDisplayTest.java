@@ -15,7 +15,8 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
-import org.fuin.porelo.organization.gittree.FetchAccess;
+import org.fuin.porelo.organization.OrganizationUnreachable;
+import org.fuin.porelo.organization.access.FetchAccess;
 import org.fuin.porelo.organization.gittree.GitTreeOffline;
 import org.fuin.porelo.organization.gittree.GitTreeStore;
 import org.fuin.porelo.wire.Json;
@@ -759,7 +760,7 @@ class OrgDisplayTest {
         unreachable = true;
         assertThatThrownBy(() -> new GitTreeOffline(store, machine.forge).check("build", "pin", ""))
                 .as("no host grant from kept state")
-                .isInstanceOf(GitTreeStore.Unreachable.class);
+                .isInstanceOf(OrganizationUnreachable.class);
         assertThat(fetches.get()).as("a host checks now").isEqualTo(1);
     }
 
@@ -806,7 +807,7 @@ class OrgDisplayTest {
                             throw new AssertionError("stale authority reached project creation");
                         },
                         FetchAccess.NONE,
-                        org.fuin.porelo.organization.gittree.CommitSigning.agent(""),
+                        org.fuin.porelo.organization.access.CommitSigning.agent(""),
                         dir.resolve("project-memory"));
         final var session =
                 new OrgWriting.Session(

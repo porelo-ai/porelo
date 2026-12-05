@@ -45,8 +45,8 @@ final class FollowFixture {
     @org.jspecify.annotations.Nullable String centralDiff;
     boolean noReadKeyAddedAnswer, noSigners, noForge;
     int advanceCount, verifyCount, copyCount, processReads;
-    final org.fuin.porelo.organization.gittree.LinuxProcesses processes =
-            new org.fuin.porelo.organization.gittree.LinuxProcesses(
+    final org.fuin.porelo.core.process.LinuxProcesses processes =
+            new org.fuin.porelo.core.process.LinuxProcesses(
                     path -> {
                         if (path.toString().endsWith("boot_id"))
                             return "12345678-1234-1234-1234-123456789abc";

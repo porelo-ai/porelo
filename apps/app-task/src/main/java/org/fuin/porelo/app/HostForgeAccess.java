@@ -7,7 +7,7 @@ import java.util.regex.Pattern;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.organization.OrganizationQuestions;
-import org.fuin.porelo.organization.gittree.FetchAccess;
+import org.fuin.porelo.organization.access.FetchAccess;
 import org.jspecify.annotations.Nullable;
 
 /**

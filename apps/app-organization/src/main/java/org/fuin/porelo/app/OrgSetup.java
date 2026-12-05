@@ -16,8 +16,8 @@ import org.fuin.porelo.organization.Organization;
 import org.fuin.porelo.organization.OrganizationException;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
-import org.fuin.porelo.organization.gittree.GitTreeStore;
-import org.fuin.porelo.organization.gittree.ProjectFile;
+import org.fuin.porelo.organization.OrganizationUnreachable;
+import org.fuin.porelo.organization.access.OrganizationKeeping;
 import org.fuin.porelo.vault.AgentKey;
 import org.fuin.porelo.vault.SshAgentClient;
 import org.fuin.porelo.vault.VaultException;
@@ -146,9 +146,7 @@ public final class OrgSetup {
         final Map<String, @Nullable Object> answer = new LinkedHashMap<>();
         answer.put("name", state.describe().name());
         answer.put("revision", state.revision());
-        answer.put(
-                "address",
-                org.fuin.porelo.organization.gittree.ForgeAddress.withoutUserinfo(named));
+        answer.put("address", org.fuin.porelo.organization.ForgeAddress.withoutUserinfo(named));
         answer.put("login", login);
         return answer;
     }
@@ -186,7 +184,7 @@ public final class OrgSetup {
 
     private static Path seen(final PoreloContext machine, final Path checkout) throws IOException {
         final Path absolute = checkout.toAbsolutePath().normalize();
-        ProjectFile.checkoutMain(machine.runner(), absolute);
+        OrganizationKeeping.found().checkoutMain(machine.runner(), absolute);
         return absolute;
     }
 
@@ -269,12 +267,12 @@ public final class OrgSetup {
         final OrgAccess.Opened opened = opener.open(machine, named);
         try {
             return opened.store().read(opened.identities());
-        } catch (GitTreeStore.Empty ex) {
+        } catch (OrganizationUnreachable.Empty ex) {
             throw new Refused(
                     Refused.CANNOT_SAY,
                     "that repository is empty: its first owner fills it with porelo org create",
                     null);
-        } catch (GitTreeStore.Unreachable ex) {
+        } catch (OrganizationUnreachable ex) {
             throw OrgAccess.unreached(ex, "the organization cannot be reached", named);
         } catch (CommandException ex) {
             throw new Refused(Refused.CANNOT_SAY, "the organization did not answer in time", null);

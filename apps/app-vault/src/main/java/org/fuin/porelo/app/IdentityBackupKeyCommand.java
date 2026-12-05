@@ -15,7 +15,7 @@ import java.util.function.BooleanSupplier;
 import org.fuin.porelo.organization.Organization;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.organization.OrganizationWrites;
-import org.fuin.porelo.organization.gittree.CommitSigning;
+import org.fuin.porelo.organization.access.CommitSigning;
 import org.fuin.porelo.vault.CardException;
 import org.fuin.porelo.vault.OpenSshPrivateKey;
 import org.fuin.porelo.vault.PersonCard;

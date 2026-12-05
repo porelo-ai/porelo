@@ -16,16 +16,16 @@ import org.fuin.porelo.forge.forgejo.model.CreatePullRequestOption;
 import org.fuin.porelo.forge.github.GitHubClient;
 import org.fuin.porelo.forge.github.GitHubException;
 import org.fuin.porelo.forge.github.model.PullsCreateRequest;
+import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
-import org.fuin.porelo.organization.gittree.CardProposals;
-import org.fuin.porelo.organization.gittree.CardProposals.Pull;
-import org.fuin.porelo.organization.gittree.ForgeAddress;
+import org.fuin.porelo.organization.access.Proposals;
+import org.fuin.porelo.organization.access.Proposals.Pull;
 import org.fuin.porelo.vault.PersonCard;
 import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
 
 /** GitHub and Forgejo pull requests over the token lent for this organization's forge. */
-final class ForgeCardProposals implements CardProposals.Forge {
+final class ForgeCardProposals implements Proposals.Forge {
     private final ForgeAddress address;
     private final String token;
     private final HttpClient client;

@@ -6,11 +6,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.IdentitySource;
 import org.fuin.porelo.organization.Organization;
 import org.fuin.porelo.organization.OrganizationQuestions;
-import org.fuin.porelo.organization.gittree.ForgeAddress;
-import org.fuin.porelo.organization.gittree.TreeServices;
+import org.fuin.porelo.organization.access.OrganizationKeeping;
 import org.fuin.porelo.vault.PersonCard;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
@@ -211,7 +211,7 @@ public class OrgCommand extends OrgReading {
         row.put("address", card == null ? null : card.address());
         row.put("ssh_port", card == null ? null : card.sshPort());
         row.put("ssh_host_key", card == null ? null : card.sshHostKey());
-        row.put("services", card == null ? null : TreeServices.of(card));
+        row.put("services", card == null ? null : OrganizationKeeping.found().services(card));
         row.put(
                 "admins",
                 host.admins().stream()

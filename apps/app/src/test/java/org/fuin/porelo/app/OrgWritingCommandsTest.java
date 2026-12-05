@@ -17,6 +17,7 @@ import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.organization.Organization;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
+import org.fuin.porelo.organization.OrganizationUnreachable;
 import org.fuin.porelo.organization.OrganizationWrites;
 import org.fuin.porelo.organization.gittree.ProjectFile;
 import org.fuin.porelo.vault.HostCard;
@@ -163,9 +164,8 @@ class OrgWritingCommandsTest {
                                 KEY,
                                 new org.fuin.porelo.organization.gittree.ProjectFile(
                                         new ProcessCommandRunner(),
-                                        org.fuin.porelo.organization.gittree.FetchAccess.NONE,
-                                        org.fuin.porelo.organization.gittree.CommitSigning.agent(
-                                                ""),
+                                        org.fuin.porelo.organization.access.FetchAccess.NONE,
+                                        org.fuin.porelo.organization.access.CommitSigning.agent(""),
                                         dir.resolve("memory"))));
         return line.execute(arguments);
     }
@@ -368,7 +368,7 @@ class OrgWritingCommandsTest {
         refusing =
                 new Refused(
                         Refused.CANNOT_SAY,
-                        org.fuin.porelo.organization.gittree.GitTreeWrites.COULD_NOT_JUDGE
+                        org.fuin.porelo.organization.access.Refusals.COULD_NOT_JUDGE
                                 + "judge this change: see whether this person's forge token is"
                                 + " set",
                         REVISION);
@@ -412,7 +412,7 @@ class OrgWritingCommandsTest {
             refusing =
                     new Refused(
                             Refused.CANNOT_SAY,
-                            org.fuin.porelo.organization.gittree.GitTreeWrites.COULD_NOT_JUDGE
+                            org.fuin.porelo.organization.access.Refusals.COULD_NOT_JUDGE
                                     + "judge this change: see whether this person's forge token"
                                     + " is set",
                             REVISION);
@@ -457,11 +457,15 @@ class OrgWritingCommandsTest {
 
     @Test
     void gitsWordsInARefusalNeverCarryTheUserInformationOfAnAddress() throws Exception {
+        // The command leaves user information out itself, whatever the adapter's words hold.
+        final String said =
+                "fatal: unable to access 'https://alice:hunter2@forge.example/org.git/':"
+                        + " The requested URL returned error: 403";
         failing =
-                org.fuin.porelo.organization.gittree.GitTreeStore.Unreachable.fromGit(
-                        "cannot read the organization's repository",
-                        "fatal: unable to access 'https://alice:hunter2@forge.example/org.git/':"
-                                + " The requested URL returned error: 403\n");
+                new OrganizationUnreachable(
+                        "cannot read the organization's repository: " + said,
+                        OrganizationUnreachable.Cause.KEY_REFUSED,
+                        said);
 
         assertThat(run("org", "owner", "add", "alice", "--json", "--id", "keep-me")).isEqualTo(69);
 
@@ -475,11 +479,14 @@ class OrgWritingCommandsTest {
     void aStoreThatCannotBeReachedSaysWhichStepFailedAndWhatGitSaid() throws Exception {
         // Without git's words a person cannot tell a missing right to push from a forge that did
         // not answer, and asking again with the same id fails alike.
+        final String said =
+                "fatal: could not read Username for 'https://forge.example': terminal prompts"
+                        + " disabled";
         failing =
-                org.fuin.porelo.organization.gittree.GitTreeStore.Unreachable.fromGit(
-                        "cannot read the organization's repository",
-                        "fatal: could not read Username for 'https://forge.example': terminal"
-                                + " prompts disabled\n");
+                new OrganizationUnreachable(
+                        "cannot read the organization's repository: " + said,
+                        OrganizationUnreachable.Cause.KEY_REFUSED,
+                        said);
 
         assertThat(run("org", "owner", "add", "alice", "--json", "--id", "keep-me")).isEqualTo(69);
 
@@ -498,7 +505,7 @@ class OrgWritingCommandsTest {
                             dir.resolve("gone").toString(),
                             "acme",
                             "forge.example",
-                            org.fuin.porelo.organization.gittree.FetchAccess.NONE,
+                            org.fuin.porelo.organization.access.FetchAccess.NONE,
                             dir.resolve("gone-state"))
                     .read(new NoForge());
         } catch (IOException ex) {

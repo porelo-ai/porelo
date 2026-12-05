@@ -17,8 +17,9 @@ import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.OrganizationQuestions.SigningKey;
 import org.fuin.porelo.organization.OrganizationWrites;
-import org.fuin.porelo.organization.gittree.CommitSigning;
-import org.fuin.porelo.organization.gittree.ProjectFile;
+import org.fuin.porelo.organization.access.CommitSigning;
+import org.fuin.porelo.organization.access.OrganizationKeeping;
+import org.fuin.porelo.organization.access.ProjectFiles;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
@@ -136,7 +137,8 @@ public class ProjectSignRepositoryFileCommand extends OrgWriting {
             // it.
             checkoutMoved =
                     !written.again()
-                            && !ProjectFile.checkoutMain(machine.runner(), here())
+                            && !OrganizationKeeping.found()
+                                    .checkoutMain(machine.runner(), here())
                                     .equals(written.revision());
             return written;
         }
@@ -173,10 +175,10 @@ public class ProjectSignRepositoryFileCommand extends OrgWriting {
                             + " --project-checkout PROJECT=PATH",
                     null);
         }
-        final String origin = ProjectFile.checkoutOrigin(machine.runner(), here());
+        final String origin = OrganizationKeeping.found().checkoutOrigin(machine.runner(), here());
         final Map<String, Signers> signers =
                 organization.of(machine, organizationCheckout, settings.projects().keySet());
-        final ProjectFile files = reading(machine);
+        final ProjectFiles files = reading(machine);
         final List<String> found = new ArrayList<>();
         final java.util.Set<String> upstreams = new java.util.TreeSet<>();
         @Nullable Target target = null;
@@ -185,16 +187,16 @@ public class ProjectSignRepositoryFileCommand extends OrgWriting {
             if (named == null) {
                 continue;
             }
-            final ProjectFile.Read read =
+            final ProjectFiles.Read read =
                     files.readCheckout(
                             each.getValue(), named.address(), named.keys(), each.getKey());
             final Project judged = read.project();
-            if (!ProjectFile.READ.equals(read.state()) || judged == null) {
+            if (!ProjectFiles.READ.equals(read.state()) || judged == null) {
                 throw new Refused(
                         Refused.REFUSED_STATE,
                         "the project file in the checkout of "
                                 + each.getKey()
-                                + (ProjectFile.CANNOT_SAY.equals(read.state())
+                                + (ProjectFiles.CANNOT_SAY.equals(read.state())
                                         ? " cannot be read"
                                         : " is not believed: " + read.why()),
                         null);
@@ -232,12 +234,13 @@ public class ProjectSignRepositoryFileCommand extends OrgWriting {
         return target;
     }
 
-    private static ProjectFile reading(final PoreloContext machine) {
-        return new ProjectFile(
-                machine.runner(),
-                OrganizationAccess.lent(machine),
-                CommitSigning.agent(""),
-                OrgAccess.projectFiles(machine));
+    private static ProjectFiles reading(final PoreloContext machine) {
+        return OrganizationKeeping.found()
+                .projectFiles(
+                        machine.runner(),
+                        OrganizationAccess.lent(machine),
+                        CommitSigning.agent(""),
+                        OrgAccess.projectFiles(machine));
     }
 
     /** Reads the organization's checkout as a machine reads its organization, fetching nothing. */
@@ -282,7 +285,7 @@ public class ProjectSignRepositoryFileCommand extends OrgWriting {
 
     private Map<String, @Nullable Object> lookKept(final PoreloContext machine) throws IOException {
         final Target target = kept(machine);
-        final ProjectFile.RepositoryLook shown =
+        final ProjectFiles.RepositoryLook shown =
                 reading(machine).lookCheckout(here(), target.keys());
         return looked(shown);
     }
@@ -327,15 +330,15 @@ public class ProjectSignRepositoryFileCommand extends OrgWriting {
 
     private Map<String, @Nullable Object> look(final PoreloContext machine) throws IOException {
         final Target target = target(machine);
-        final ProjectFile.RepositoryLook shown =
+        final ProjectFiles.RepositoryLook shown =
                 reading(machine).lookRepositoryFile(target.address(), target.keys());
         return looked(shown);
     }
 
-    private Map<String, @Nullable Object> looked(final ProjectFile.RepositoryLook shown) {
-        final ProjectFile.Look look = shown.look();
-        final ProjectFile.Read read = look.read();
-        if (ProjectFile.CANNOT_SAY.equals(read.state())) {
+    private Map<String, @Nullable Object> looked(final ProjectFiles.RepositoryLook shown) {
+        final ProjectFiles.Look look = shown.look();
+        final ProjectFiles.Read read = look.read();
+        if (ProjectFiles.CANNOT_SAY.equals(read.state())) {
             throw new Refused(Refused.CANNOT_SAY, "the repository cannot be reached", null);
         }
         final Map<String, @Nullable Object> answer = new LinkedHashMap<>();

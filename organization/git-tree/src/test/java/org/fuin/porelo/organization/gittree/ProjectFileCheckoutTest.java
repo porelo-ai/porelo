@@ -20,6 +20,8 @@ import org.fuin.porelo.organization.OrganizationQuestions.SigningKey;
 import org.fuin.porelo.organization.OrganizationWrites.Acting;
 import org.fuin.porelo.organization.OrganizationWrites.Change;
 import org.fuin.porelo.organization.OrganizationWrites.Written;
+import org.fuin.porelo.organization.access.CommitSigning;
+import org.fuin.porelo.organization.access.FetchAccess;
 import org.fuin.porelo.vault.OpenSshPrivateKey;
 import org.fuin.porelo.vault.PersonCard;
 import org.junit.jupiter.api.BeforeEach;

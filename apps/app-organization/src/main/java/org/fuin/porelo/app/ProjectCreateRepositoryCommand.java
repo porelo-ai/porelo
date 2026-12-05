@@ -7,11 +7,11 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.function.UnaryOperator;
 import org.fuin.porelo.core.project.Repository;
+import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
+import org.fuin.porelo.organization.OrganizationUnreachable;
 import org.fuin.porelo.organization.OrganizationWrites;
-import org.fuin.porelo.organization.gittree.ForgeAddress;
-import org.fuin.porelo.organization.gittree.GitTreeStore;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
@@ -170,7 +170,7 @@ public class ProjectCreateRepositoryCommand extends OrgWriting {
                     throw refused;
                 }
             }
-        } catch (GitTreeStore.Unreachable ex) {
+        } catch (OrganizationUnreachable ex) {
             throw new Refused(
                     Refused.CANNOT_SAY,
                     "the project's repository did not take its first commit, or cannot be reached:"

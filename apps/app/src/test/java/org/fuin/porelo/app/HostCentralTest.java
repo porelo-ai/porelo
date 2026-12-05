@@ -79,7 +79,7 @@ class HostCentralTest {
         final var central =
                 reader(
                         taking(),
-                        new org.fuin.porelo.organization.gittree.LinuxProcesses(
+                        new org.fuin.porelo.core.process.LinuxProcesses(
                                 path -> {
                                     throw new java.io.IOException("no such process");
                                 }));
@@ -104,9 +104,8 @@ class HostCentralTest {
         return "123 (follow (worker) name)) " + state + " " + "0 ".repeat(18) + start + " 0\n";
     }
 
-    private static org.fuin.porelo.organization.gittree.LinuxProcesses processes(
-            Map<Path, String> files) {
-        return new org.fuin.porelo.organization.gittree.LinuxProcesses(
+    private static org.fuin.porelo.core.process.LinuxProcesses processes(Map<Path, String> files) {
+        return new org.fuin.porelo.core.process.LinuxProcesses(
                 path -> {
                     final String value = files.get(path);
                     if (value == null) throw new java.nio.file.NoSuchFileException(path.toString());
@@ -168,7 +167,7 @@ class HostCentralTest {
         }
         final var processReader =
                 damage.equals("unreadable")
-                        ? new org.fuin.porelo.organization.gittree.LinuxProcesses(
+                        ? new org.fuin.porelo.core.process.LinuxProcesses(
                                 path -> {
                                     throw new java.nio.file.AccessDeniedException(path.toString());
                                 })
@@ -249,7 +248,7 @@ class HostCentralTest {
     @ValueSource(strings = {"io", "argument", "security"})
     void aMissingProcessDiagnosticNeverPrintsNull(String failure) throws Exception {
         final var processes =
-                new org.fuin.porelo.organization.gittree.LinuxProcesses(
+                new org.fuin.porelo.core.process.LinuxProcesses(
                         path -> {
                             switch (failure) {
                                 case "io" -> throw new java.io.IOException();
@@ -344,7 +343,7 @@ class HostCentralTest {
     }
 
     private HostCentral reader(
-            String content, org.fuin.porelo.organization.gittree.LinuxProcesses processes)
+            String content, org.fuin.porelo.core.process.LinuxProcesses processes)
             throws Exception {
         Files.writeString(directory.resolve("alpha.json"), content);
         return new HostCentral(

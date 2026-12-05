@@ -8,7 +8,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.organization.OrganizationQuestions;
-import org.fuin.porelo.organization.gittree.FetchAccess;
+import org.fuin.porelo.organization.access.FetchAccess;
 import org.fuin.porelo.organization.gittree.GitTreeStore;
 import org.fuin.porelo.organization.gittree.ProjectFile;
 import org.junit.jupiter.api.AfterEach;
@@ -92,8 +92,8 @@ class OrgLeaveCommandTest {
                                     new ProjectFile(
                                             machine.runner,
                                             FetchAccess.NONE,
-                                            org.fuin.porelo.organization.gittree.CommitSigning
-                                                    .agent("unused"),
+                                            org.fuin.porelo.organization.access.CommitSigning.agent(
+                                                    "unused"),
                                             OrgAccess.projectFiles(context)));
         }
         line.getSubcommands().values().forEach(this::seams);
@@ -121,7 +121,7 @@ class OrgLeaveCommandTest {
                         "acme",
                         FetchAccess.NONE,
                         machine.forge,
-                        new org.fuin.porelo.organization.gittree.CommitSigning(Map.of(), keys));
+                        new org.fuin.porelo.organization.access.CommitSigning(Map.of(), keys));
         return (org.fuin.porelo.organization.OrganizationWrites)
                 java.lang.reflect.Proxy.newProxyInstance(
                         getClass().getClassLoader(),
@@ -339,7 +339,7 @@ class OrgLeaveCommandTest {
                                 new ProjectFile(
                                         machine.runner,
                                         FetchAccess.NONE,
-                                        org.fuin.porelo.organization.gittree.CommitSigning.agent(
+                                        org.fuin.porelo.organization.access.CommitSigning.agent(
                                                 "unused"),
                                         OrgAccess.projectFiles(context)));
 

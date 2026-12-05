@@ -6,8 +6,9 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.OrganizationWrites;
-import org.fuin.porelo.organization.gittree.CommitSigning;
-import org.fuin.porelo.organization.gittree.ProjectFile;
+import org.fuin.porelo.organization.access.CommitSigning;
+import org.fuin.porelo.organization.access.OrganizationKeeping;
+import org.fuin.porelo.organization.access.ProjectFiles;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
@@ -28,7 +29,7 @@ public class ProjectSignCommand extends ProjectRepositoryCommand.Changing {
     /** Reads the file; replaced by a test, which has no forge to read it from. */
     @FunctionalInterface
     interface Looks {
-        ProjectFile.Look of(
+        ProjectFiles.Look of(
                 PoreloContext machine, String address, ProjectRepositoryCommand.Place place)
                 throws IOException;
     }
@@ -41,7 +42,8 @@ public class ProjectSignCommand extends ProjectRepositoryCommand.Changing {
 
     Looks looks =
             (machine, address, place) ->
-                    new ProjectFile(
+                    OrganizationKeeping.found()
+                            .projectFiles(
                                     machine.runner(),
                                     OrganizationAccess.lent(machine),
                                     CommitSigning.agent(""),
@@ -74,9 +76,9 @@ public class ProjectSignCommand extends ProjectRepositoryCommand.Changing {
                                                 "a project admin may change this",
                                                 null));
         final ProjectRepositoryCommand.Place place = places.of(machine, project, login);
-        final ProjectFile.Look look = looks.of(machine, place.address(), place);
-        final ProjectFile.Read read = look.read();
-        if (ProjectFile.CANNOT_SAY.equals(read.state())) {
+        final ProjectFiles.Look look = looks.of(machine, place.address(), place);
+        final ProjectFiles.Read read = look.read();
+        if (ProjectFiles.CANNOT_SAY.equals(read.state())) {
             throw new Refused(Refused.CANNOT_SAY, "the project repository cannot be reached", null);
         }
         final Map<String, @Nullable Object> answer = new LinkedHashMap<>();
@@ -93,7 +95,7 @@ public class ProjectSignCommand extends ProjectRepositoryCommand.Changing {
 
     @Override
     OrganizationWrites.Written make(
-            final ProjectFile file,
+            final ProjectFiles file,
             final OrganizationWrites.Change change,
             final ProjectRepositoryCommand.Place place)
             throws IOException {
@@ -125,7 +127,7 @@ public class ProjectSignCommand extends ProjectRepositoryCommand.Changing {
                         + answer.get("revision");
         if (answer.get("blocked") != null) {
             line("A signature would not do: " + answer.get("blocked"));
-        } else if (ProjectFile.REFUSED.equals(answer.get("state"))) {
+        } else if (ProjectFiles.REFUSED.equals(answer.get("state"))) {
             line("Having read it: " + signing);
         } else {
             line("If another machine refuses it as older, having read it: " + signing);

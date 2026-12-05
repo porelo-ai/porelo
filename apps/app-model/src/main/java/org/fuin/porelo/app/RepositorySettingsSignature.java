@@ -10,7 +10,8 @@ import java.util.List;
 import java.util.regex.Pattern;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.organization.OrganizationQuestions;
-import org.fuin.porelo.organization.gittree.RepositoryFileJudge;
+import org.fuin.porelo.organization.access.OrganizationKeeping;
+import org.fuin.porelo.organization.access.RepositoryVerdict;
 import org.fuin.porelo.wire.Directories;
 import org.jspecify.annotations.Nullable;
 
@@ -117,16 +118,17 @@ public final class RepositorySettingsSignature {
                                                 key.revokedSince()))
                         .toList();
         final Path taken = takenFile(context, project, repository);
-        final RepositoryFileJudge.Verdict verdict;
+        final RepositoryVerdict verdict;
         try {
             verdict =
-                    RepositoryFileJudge.judgeStanding(
-                            mirror,
-                            context.runner(),
-                            branch,
-                            ImageChoice.FILE,
-                            lastTaken(taken),
-                            keys);
+                    OrganizationKeeping.found()
+                            .judgeStanding(
+                                    mirror,
+                                    context.runner(),
+                                    branch,
+                                    ImageChoice.FILE,
+                                    lastTaken(taken),
+                                    keys);
         } catch (IOException ex) {
             throw new ProjectException(
                     "Cannot judge the signatures of "
@@ -138,7 +140,7 @@ public final class RepositorySettingsSignature {
                     ex);
         }
         switch (verdict.state()) {
-            case RepositoryFileJudge.UNSIGNED -> {
+            case RepositoryVerdict.UNSIGNED -> {
                 final String commit = verdict.commit() == null ? "" : verdict.commit();
                 throw new Unsigned(
                         ImageChoice.FILE,
@@ -156,7 +158,7 @@ public final class RepositorySettingsSignature {
                                 + " on that day. A person who may sign it signs it anew with a"
                                 + " commit of their own");
             }
-            case RepositoryFileJudge.REWRITTEN ->
+            case RepositoryVerdict.REWRITTEN ->
                     throw new Unsigned(
                             ImageChoice.FILE,
                             "",
@@ -167,7 +169,7 @@ public final class RepositorySettingsSignature {
                                     + " this machine took last: it was rewritten. A person who"
                                     + " may sign it signs the file anew with a commit of their"
                                     + " own");
-            case RepositoryFileJudge.TAKEN -> {
+            case RepositoryVerdict.TAKEN -> {
                 if (verdict.commit() != null) {
                     remember(taken, verdict.commit());
                 }

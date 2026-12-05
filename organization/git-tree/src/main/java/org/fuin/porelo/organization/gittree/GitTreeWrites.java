@@ -1,5 +1,7 @@
 package org.fuin.porelo.organization.gittree;
 
+import static org.fuin.porelo.organization.access.Refusals.COULD_NOT_JUDGE;
+
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -14,7 +16,11 @@ import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.organization.IdentitySource;
 import org.fuin.porelo.organization.Organization;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
+import org.fuin.porelo.organization.OrganizationUnreachable;
 import org.fuin.porelo.organization.OrganizationWrites;
+import org.fuin.porelo.organization.access.CommitSigning;
+import org.fuin.porelo.organization.access.FetchAccess;
+import org.fuin.porelo.organization.access.RepositoryState;
 import org.fuin.porelo.vault.CardException;
 import org.fuin.porelo.vault.HostCard;
 import org.fuin.porelo.vault.PersonCard;
@@ -26,24 +32,6 @@ import org.jspecify.annotations.Nullable;
  * refused by everyone who reads it. The refusals named before that walk only say why more plainly.
  */
 public final class GitTreeWrites implements OrganizationWrites {
-
-    /**
-     * How the two refusals begin that a forge's silence about its people gives: the ones a person's
-     * token decides, and a shut vault may be why it was not lent.
-     */
-    public static final String COULD_NOT_JUDGE =
-            "the forge could not say enough of its people's keys and owners to ";
-
-    /**
-     * Says whether a refusal is one the forge's silence about its people gave.
-     *
-     * @param refused The refusal.
-     * @return Whether it is.
-     */
-    public static boolean couldNotJudge(final Refused refused) {
-        return Refused.CANNOT_SAY.equals(refused.reason())
-                && String.valueOf(refused.getMessage()).startsWith(COULD_NOT_JUDGE);
-    }
 
     /** What a change does to the files, given what was accepted. */
     @FunctionalInterface
@@ -435,22 +423,12 @@ public final class GitTreeWrites implements OrganizationWrites {
                             change.acting().login());
             judged(clone, List.of(commit), "", TreeModel.empty(), change.acting().login());
             if (!clone.push(address, access)) {
-                throw new GitTreeStore.NotTaken();
+                throw new OrganizationUnreachable.NotTaken();
             }
             return new Written(commit, change.id(), false);
         } catch (CardException ex) {
             throw new IOException(ex.getMessage(), ex);
         }
-    }
-
-    /** What a repository holds, for the founding of an organization or a project's. */
-    public enum RepositoryState {
-        /** It is there and holds nothing: a founding can fill it. */
-        EMPTY,
-        /** It holds something. */
-        HOLDS,
-        /** It is not there, or may not be seen. */
-        NOT_THERE
     }
 
     /**
@@ -491,7 +469,7 @@ public final class GitTreeWrites implements OrganizationWrites {
                 return new Written(made.orElseThrow(), change.id(), true);
             }
             throw new Refused(Refused.EXISTS, "the repository is not empty", record.commit());
-        } catch (GitTreeStore.Empty ex) {
+        } catch (OrganizationUnreachable.Empty ex) {
             throw new Refused(Refused.EXISTS, "the repository is not empty", null);
         } catch (CardException ex) {
             throw new IOException(ex.getMessage(), ex);
@@ -702,7 +680,7 @@ public final class GitTreeWrites implements OrganizationWrites {
                         Refused.USAGE, "this --id named another change", made.orElseThrow());
             }
             return Optional.of(new Written(made.orElseThrow(), change.id(), true));
-        } catch (GitTreeStore.Empty ex) {
+        } catch (OrganizationUnreachable.Empty ex) {
             return Optional.empty();
         } catch (CardException ex) {
             throw new IOException(ex.getMessage(), ex);
@@ -1389,7 +1367,7 @@ public final class GitTreeWrites implements OrganizationWrites {
                 throw new Refused(Refused.MOVED_ON, "the organization has moved on", now);
             }
         }
-        throw new GitTreeStore.NotTaken();
+        throw new OrganizationUnreachable.NotTaken();
     }
 
     private TreeRecord walk(final TreeRepository clone) throws IOException {

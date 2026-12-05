@@ -1,4 +1,4 @@
-package org.fuin.porelo.organization.gittree;
+package org.fuin.porelo.organization.access;
 
 import java.util.List;
 import java.util.Map;

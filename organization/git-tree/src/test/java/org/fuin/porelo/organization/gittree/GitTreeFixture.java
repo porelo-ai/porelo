@@ -18,6 +18,7 @@ import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.organization.IdentitySource;
 import org.fuin.porelo.organization.OfflineOrganization;
 import org.fuin.porelo.organization.OrganizationQuestions;
+import org.fuin.porelo.organization.access.FetchAccess;
 import org.fuin.porelo.organization.contract.OfflineFixture;
 import org.fuin.porelo.organization.contract.OrganizationFixture;
 import org.fuin.porelo.vault.HostCard;

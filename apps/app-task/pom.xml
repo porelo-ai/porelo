@@ -42,7 +42,7 @@
         </dependency>
         <dependency>
             <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-organization-git-tree</artifactId>
+            <artifactId>porelo-organization-access</artifactId>
         </dependency>
         <dependency>
             <groupId>org.fuin.porelo</groupId>

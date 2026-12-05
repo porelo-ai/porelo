@@ -7,10 +7,10 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
+import org.fuin.porelo.organization.OrganizationUnreachable;
 import org.fuin.porelo.organization.OrganizationWrites;
-import org.fuin.porelo.organization.gittree.ForgeAddress;
-import org.fuin.porelo.organization.gittree.GitTreeStore;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
@@ -123,7 +123,7 @@ class OrgCreatingTest {
 
     @Test
     void anUnreachableStoreSaysToAskAgainWithTheIdAndIsNotSettled() {
-        failing = new GitTreeStore.Unreachable("down");
+        failing = new OrganizationUnreachable("down");
 
         assertThatThrownBy(() -> creating.create(new OrgCreating.Request(ADDRESS, "first", false)))
                 .isInstanceOfSatisfying(

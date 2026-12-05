@@ -6,10 +6,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
-import org.fuin.porelo.organization.gittree.ForgeAddress;
-import org.fuin.porelo.organization.gittree.GitTreeStore;
-import org.fuin.porelo.organization.gittree.GitTreeWrites;
+import org.fuin.porelo.organization.OrganizationUnreachable;
+import org.fuin.porelo.organization.access.OrganizationKeeping;
+import org.fuin.porelo.organization.access.RepositoryState;
 import org.fuin.porelo.organization.gittree.HttpForgeDirectory;
 import org.fuin.porelo.vault.PersonCard;
 import org.jspecify.annotations.Nullable;
@@ -44,7 +45,7 @@ final class OrgCreateCheck {
          * @return What it holds.
          * @throws IOException When it cannot be asked.
          */
-        GitTreeWrites.RepositoryState repository() throws IOException;
+        RepositoryState repository() throws IOException;
 
         /**
          * Reports whether the vault that may hold the token is shut, so the token cannot be read.
@@ -124,12 +125,13 @@ final class OrgCreateCheck {
             }
 
             @Override
-            public GitTreeWrites.RepositoryState repository() throws IOException {
-                return GitTreeWrites.repositoryState(
-                        address,
-                        machine.runner(),
-                        OrganizationAccess.lent(
-                                machine, machine.environment().apply("SSH_AUTH_SOCK")));
+            public RepositoryState repository() throws IOException {
+                return OrganizationKeeping.found()
+                        .repositoryState(
+                                address,
+                                machine.runner(),
+                                OrganizationAccess.lent(
+                                        machine, machine.environment().apply("SSH_AUTH_SOCK")));
             }
 
             @Override
@@ -444,10 +446,10 @@ final class OrgCreateCheck {
             final Forge forge,
             final List<Map<String, String>> needs)
             throws IOException {
-        final GitTreeWrites.RepositoryState state;
+        final RepositoryState state;
         try {
             state = forge.repository();
-        } catch (GitTreeStore.Unreachable ex) {
+        } catch (OrganizationUnreachable ex) {
             final Refused said = OrgAccess.unreached(ex, "the repository cannot be read", address);
             if (Refused.UNKNOWN_HOST_KEY.equals(said.reason())) {
                 needs.add(
@@ -472,7 +474,7 @@ final class OrgCreateCheck {
         if (ssh) {
             needs.add(need("host-key", READY, "the forge's ssh host key is trusted", ""));
         }
-        if (state == GitTreeWrites.RepositoryState.NOT_THERE) {
+        if (state == RepositoryState.NOT_THERE) {
             needs.add(
                     need(
                             "repository",
@@ -484,7 +486,7 @@ final class OrgCreateCheck {
         }
         needs.add(need("repository", READY, "it can be read", ""));
         needs.add(
-                state == GitTreeWrites.RepositoryState.EMPTY
+                state == RepositoryState.EMPTY
                         ? need("empty", READY, "it holds nothing", "")
                         : need(
                                 "empty",

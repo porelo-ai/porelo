@@ -1,4 +1,4 @@
-package org.fuin.porelo.vault;
+package org.fuin.porelo.organization;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -39,22 +39,22 @@ class UserinfoTest {
             })
     void all_up_to_the_last_at_is_left_out_but_a_leading_scheme(
             final String word, final String left) {
-        assertThat(Userinfo.leftOutOf(word)).isEqualTo(left);
-        assertThat(Userinfo.leftOutOf("said " + word + " here"))
+        assertThat(ForgeAddress.withoutUserinfoIn(word)).isEqualTo(left);
+        assertThat(ForgeAddress.withoutUserinfoIn("said " + word + " here"))
                 .isEqualTo("said " + left + " here");
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"'", "\"", ")", ".", ",", "?", "#", ";", "]", ">"})
     void punctuation_after_the_host_keeps_no_token(final String after) {
-        assertThat(Userinfo.leftOutOf("'https://user:tok3n@forge.example.org" + after))
+        assertThat(ForgeAddress.withoutUserinfoIn("'https://user:tok3n@forge.example.org" + after))
                 .isEqualTo("forge.example.org" + after);
     }
 
     @Test
     void two_urls_in_a_word_keep_no_secret() {
         assertThat(
-                        Userinfo.leftOutOf(
+                        ForgeAddress.withoutUserinfoIn(
                                 "https://u:t@k/x@forge.example.org/r,u2:s3@192.0.2.1:o/r"
                                         + " https://a.example.org/r,https://user:tok3n@b.example.org/r"))
                 .doesNotContain("t@k", "s3", "tok3n", "user", "u2")
@@ -64,6 +64,6 @@ class UserinfoTest {
     @Test
     void a_word_without_an_at_is_as_it_was() {
         final String text = "git said https://forge.example.org/r.git: 'ref://x', 50% done\n";
-        assertThat(Userinfo.leftOutOf(text)).isEqualTo(text);
+        assertThat(ForgeAddress.withoutUserinfoIn(text)).isEqualTo(text);
     }
 }

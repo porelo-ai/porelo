@@ -15,7 +15,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.credential.Credential;
-import org.fuin.porelo.organization.gittree.ForgeAddress;
+import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.vault.VaultEntry;
 import org.jspecify.annotations.Nullable;

@@ -26,18 +26,18 @@ final class ProjectMeasurements {
     private final ProjectRuntime runtime;
     private final Clock clock;
     private final ProjectPublication publication;
-    private final org.fuin.porelo.organization.gittree.LinuxProcesses processes;
-    private org.fuin.porelo.organization.gittree.LinuxProcesses.@Nullable Identity takingProcess;
+    private final org.fuin.porelo.core.process.LinuxProcesses processes;
+    private org.fuin.porelo.core.process.LinuxProcesses.@Nullable Identity takingProcess;
 
     ProjectMeasurements(ProjectFiles files, ProjectRuntime runtime, Clock clock) {
-        this(files, runtime, clock, new org.fuin.porelo.organization.gittree.LinuxProcesses());
+        this(files, runtime, clock, new org.fuin.porelo.core.process.LinuxProcesses());
     }
 
     ProjectMeasurements(
             ProjectFiles files,
             ProjectRuntime runtime,
             Clock clock,
-            org.fuin.porelo.organization.gittree.LinuxProcesses processes) {
+            org.fuin.porelo.core.process.LinuxProcesses processes) {
         this.processes = processes;
         this.files = files;
         this.runtime = runtime;

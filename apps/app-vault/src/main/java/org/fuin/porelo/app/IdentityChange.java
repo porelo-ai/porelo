@@ -16,7 +16,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.organization.OrganizationWrites;
-import org.fuin.porelo.organization.gittree.CommitSigning;
+import org.fuin.porelo.organization.access.CommitSigning;
 import org.fuin.porelo.vault.AgentKey;
 import org.fuin.porelo.vault.PersonCard;
 import org.fuin.porelo.vault.SshAgentClient;
@@ -126,7 +126,8 @@ final class IdentityChange {
 
         /** The words, never {@code null}, and never an address with its userinfo. */
         String words() {
-            return org.fuin.porelo.vault.Userinfo.leftOutOf(String.valueOf(getMessage()));
+            return org.fuin.porelo.organization.ForgeAddress.withoutUserinfoIn(
+                    String.valueOf(getMessage()));
         }
 
         /** What nobody expected, to keep its trace, or {@code null}. */

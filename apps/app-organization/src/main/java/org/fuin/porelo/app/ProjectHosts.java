@@ -8,7 +8,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.fuin.porelo.organization.OrganizationQuestions;
-import org.fuin.porelo.organization.gittree.GitTreeStore;
+import org.fuin.porelo.organization.access.KeptStore;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -61,7 +61,7 @@ public final class ProjectHosts {
         try {
             final Optional<String> repository = OrgAccess.repository(context);
             if (repository.isPresent()) {
-                final Optional<GitTreeStore.Checked> last =
+                final Optional<KeptStore.Checked> last =
                         opener.open(context, repository.orElseThrow()).store().lastChecked();
                 // A kept read that waits has not read what came after, a placement too.
                 complete = last.isPresent() && last.orElseThrow().answers().waiting().isEmpty();

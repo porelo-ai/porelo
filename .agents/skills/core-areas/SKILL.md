@@ -22,10 +22,15 @@ The command line and the daemon's logic are modules by area, `app-<area>`, submo
 | the organization's commands: `org`, `project member\|repository\|address\|create-repository\|show`, `setup --organization` | `app-organization` | - | - | - |
 | the command line, `doctor`, `setup` | `app` | `MachineMethods` | `50-machine` | - |
 
-- **The modules' dependencies are the boundaries**: `base` depends on no area, `model` on `base` and `organization/git-tree`,
-  `agents` on `base`; `vault`, `messaging` and `egress` on `base` and `model` and not on each other (`egress` also on
-  `agents`); `task` on all of those and `organization/git-tree`; `project` on `task` and `messaging`; `gate` on `messaging`;
-  `organization` on `base`, `model`, `organization/api` and `organization/git-tree`.
+- **The modules' dependencies are the boundaries**: `base` depends on no area, `model` on `base`, `organization/api` and
+  `organization/access`, `agents` on `base`; `vault`, `messaging` and `egress` on `base` and `model` and not on each other
+  (`egress` also on `agents`); `task` on all of those and `organization/access`; `project` on `task` and `messaging`;
+  `gate` on `messaging`; `organization` on `base`, `model`, `organization/api` and `organization/access`.
+- **Only `app` and `host` declare `organization/git-tree`**: they compose the program, and every area reaches the
+  organization's adapter through `organization/access` (`OrganizationKeeping.found()`, exactly one adapter, checked at
+  start). `vault` and `organization` still declare it for the forge directory's clients alone (`HttpForgeDirectory`,
+  `ForgeReadKey`) until the forge directory moves behind the API; `CompositionBoundaryTest` holds both lists, which only
+  shrink.
 - **A test that finds the repository's root from its module goes up two levels from `apps/app`** -
   `Path.of("").toAbsolutePath().getParent().getParent()`, or `Path.of("..", "..")`. Moved under `apps/`, a test that
   went up one level searched `apps/` alone: `NullMarkedPackagesTest` and `RealAccountTest` still passed that way

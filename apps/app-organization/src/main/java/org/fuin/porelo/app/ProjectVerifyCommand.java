@@ -19,7 +19,8 @@ import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.OrganizationQuestions.SigningKey;
-import org.fuin.porelo.organization.gittree.ProjectFile;
+import org.fuin.porelo.organization.access.OrganizationKeeping;
+import org.fuin.porelo.organization.access.ProjectFiles;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
@@ -66,10 +67,10 @@ public class ProjectVerifyCommand extends OrgReading {
         if (!Files.isDirectory(repository, LinkOption.NOFOLLOW_LINKS)) {
             throw new Refused(Refused.USAGE, "--repository names no directory", null);
         }
-        final ProjectFile.Read read =
-                ProjectFile.standing(machine.runner(), repository, keys(signers));
+        final ProjectFiles.Read read =
+                OrganizationKeeping.found().standing(machine.runner(), repository, keys(signers));
         final Project project = read.project();
-        if (!ProjectFile.READ.equals(read.state()) || project == null) {
+        if (!ProjectFiles.READ.equals(read.state()) || project == null) {
             throw new Refused(
                     Refused.REFUSED_STATE,
                     read.why() == null ? "the project's file cannot be read" : read.why(),

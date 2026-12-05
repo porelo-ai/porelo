@@ -12,58 +12,15 @@ import org.fuin.porelo.organization.Organization;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.OrganizationWrites.Acting;
+import org.fuin.porelo.organization.access.CommitSigning;
+import org.fuin.porelo.organization.access.FetchAccess;
+import org.fuin.porelo.organization.access.Proposals;
 import org.fuin.porelo.vault.CardException;
 import org.fuin.porelo.vault.PersonCard;
 import org.jspecify.annotations.Nullable;
 
 /** A person's own signed first card, waiting outside main until an admin accepts its commit. */
-public final class CardProposals {
-    /** The forge's pull request; its commit is fetched from the organization's own pull ref. */
-    public record Pull(
-            long number,
-            String url,
-            String author,
-            String branch,
-            String base,
-            String commit,
-            String opened,
-            boolean open,
-            boolean merged,
-            String sourceOwner) {}
-
-    /** What the forge alone knows; git and TreeWalk judge everything the proposal carries. */
-    public interface Forge {
-        /** Returns the authenticated forge login. */
-        String login();
-
-        /** Lists open pull requests, including all pages. */
-        List<Pull> list();
-
-        /** Reads one pull request afresh. */
-        Pull read(long number);
-
-        /** Forks into this login, waiting until git can read it, and returns its git address. */
-        String fork(String login);
-
-        /** Opens a pull request from the person's branch, in the organization or their fork. */
-        Pull open(String login, boolean fork);
-
-        /** Closes a pull request and leaves the reason as a comment. */
-        void close(long number, String comment);
-    }
-
-    /** A command's state and its pull request URL, absent when the card was filed directly. */
-    public record Result(String state, @Nullable String pullRequest) {}
-
-    /** A judged proposal, with a reason when it is stale or refused. */
-    public record Proposal(
-            String login,
-            String name,
-            String fingerprint,
-            Pull pullRequest,
-            String state,
-            String reason) {}
-
+public final class CardProposals implements Proposals {
     private final CommandRunner runner;
     private final String address;
     private final String organization;
@@ -112,6 +69,7 @@ public final class CardProposals {
     }
 
     /** Returns a service whose fetched tips must contain the revision already trusted here. */
+    @Override
     public CardProposals standingAt(@Nullable String revision) {
         return new CardProposals(
                 runner, address, organization, access, identities, signing, forge, clock, revision);
@@ -121,6 +79,7 @@ public final class CardProposals {
      * Files the kept card or proposes its own commit; withdrawing closes only this person's
      * proposal.
      */
+    @Override
     public Result join(Acting acting, String text, boolean withdraw) throws IOException {
         if (!forge.login().equals(acting.login())) {
             throw new Refused(
@@ -229,6 +188,7 @@ public final class CardProposals {
     }
 
     /** Judges every own-branch, own-author proposal on a fresh main. */
+    @Override
     public List<Proposal> proposals() throws IOException {
         final java.util.ArrayList<Proposal> proposals = new java.util.ArrayList<>();
         for (Pull listed : forge.list()) {
@@ -252,6 +212,7 @@ public final class CardProposals {
     }
 
     /** Checks the admin afresh, judges again, and fast-forwards the unchanged person's commit. */
+    @Override
     public Result accept(Acting acting, String login) throws IOException {
         try (TreeRepository clone = TreeRepository.fetch(address, runner, access)) {
             final String tip = clone.tip();
@@ -284,6 +245,7 @@ public final class CardProposals {
     }
 
     /** Checks the admin afresh before closing a person's proposal with a comment. */
+    @Override
     public Result decline(Acting acting, String login) throws IOException {
         try (TreeRepository clone = TreeRepository.fetch(address, runner, access)) {
             final TreeRecord before = walk(clone);

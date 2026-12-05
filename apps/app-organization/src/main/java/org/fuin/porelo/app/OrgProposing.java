@@ -4,12 +4,13 @@ import java.io.IOException;
 import java.time.Clock;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
+import org.fuin.porelo.organization.OrganizationUnreachable;
 import org.fuin.porelo.organization.OrganizationWrites.Acting;
-import org.fuin.porelo.organization.gittree.CardProposals;
-import org.fuin.porelo.organization.gittree.CommitSigning;
-import org.fuin.porelo.organization.gittree.ForgeAddress;
-import org.fuin.porelo.organization.gittree.GitTreeStore;
+import org.fuin.porelo.organization.access.CommitSigning;
+import org.fuin.porelo.organization.access.OrganizationKeeping;
+import org.fuin.porelo.organization.access.Proposals;
 import org.fuin.porelo.vault.PersonCard;
 import org.jspecify.annotations.Nullable;
 
@@ -17,7 +18,7 @@ import org.jspecify.annotations.Nullable;
 abstract class OrgProposing extends OrgReading {
     @FunctionalInterface
     interface Opening {
-        CardProposals open(PoreloContext machine) throws IOException;
+        Proposals open(PoreloContext machine) throws IOException;
     }
 
     @FunctionalInterface
@@ -28,7 +29,7 @@ abstract class OrgProposing extends OrgReading {
     Opening proposals = OrgProposing::real;
     Actor actor = OrgProposing::acting;
 
-    private static CardProposals real(PoreloContext machine) throws IOException {
+    private static Proposals real(PoreloContext machine) throws IOException {
         String repository =
                 OrgAccess.repository(machine)
                         .orElseThrow(
@@ -46,7 +47,8 @@ abstract class OrgProposing extends OrgReading {
                     null);
         final @Nullable String trusted = OrgWriting.current(machine, OrgAccess::real);
         String socket = machine.environment().apply(OrganizationAccess.AGENT);
-        return new CardProposals(
+        return OrganizationKeeping.found()
+                .proposals(
                         machine.runner(),
                         repository,
                         address.organization(),
@@ -77,10 +79,10 @@ abstract class OrgProposing extends OrgReading {
     final Map<String, @Nullable Object> answer(PoreloContext machine) throws IOException {
         try {
             return proposed(machine);
-        } catch (GitTreeStore.Unreachable ex) {
+        } catch (OrganizationUnreachable ex) {
             throw new Refused(
                     Refused.CANNOT_SAY,
-                    ex instanceof GitTreeStore.NotTaken
+                    ex instanceof OrganizationUnreachable.NotTaken
                             ? ex.getMessage() + ": ask again"
                             : ForgeAddress.withoutUserinfoIn(String.valueOf(ex.getMessage()))
                                     + "; a change may have been made: ask again",
@@ -97,7 +99,7 @@ abstract class OrgProposing extends OrgReading {
      */
     abstract Map<String, @Nullable Object> proposed(PoreloContext machine) throws IOException;
 
-    static Map<String, @Nullable Object> result(CardProposals.Result result) {
+    static Map<String, @Nullable Object> result(Proposals.Result result) {
         Map<String, @Nullable Object> answer = new LinkedHashMap<>();
         answer.put("state", result.state());
         answer.put("pullRequest", result.pullRequest());

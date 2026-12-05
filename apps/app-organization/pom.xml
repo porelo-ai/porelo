@@ -44,6 +44,13 @@
         </dependency>
         <dependency>
             <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-organization-access</artifactId>
+        </dependency>
+        <!-- Only for the forge directory's clients it still calls, until the forge directory moves
+             behind the API: every other part of the organization is reached through
+             organization-access. CompositionBoundaryTest holds both. -->
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-organization-git-tree</artifactId>
         </dependency>
         <dependency>

@@ -18,6 +18,9 @@ import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
+import org.fuin.porelo.organization.OrganizationUnreachable;
+import org.fuin.porelo.organization.access.CommitSigning;
+import org.fuin.porelo.organization.access.FetchAccess;
 import org.fuin.porelo.vault.CardException;
 import org.fuin.porelo.vault.PersonCard;
 import org.fuin.porelo.vault.RegistryText;
@@ -299,7 +302,7 @@ final class TreeRepository implements AutoCloseable {
      * @param address The repository.
      * @param access What the question may use.
      * @return Its commit, or "" when it has no main.
-     * @throws GitTreeStore.Unreachable When it does not answer.
+     * @throws OrganizationUnreachable When it does not answer.
      */
     String mainAt(final String address, final FetchAccess access) throws IOException {
         try (FetchAccess.Lease lease = access.lend(address)) {
@@ -307,7 +310,7 @@ final class TreeRepository implements AutoCloseable {
             arguments.addAll(List.of("ls-remote", "--", address, BRANCH));
             final CommandResult asked = git(lease, arguments);
             if (!asked.successful()) {
-                throw GitTreeStore.Unreachable.fromGit(
+                throw GitFailures.fromGit(
                         "the repository cannot be reached", asked.standardError(), lease.lent());
             }
             return asked.standardOutput()
@@ -387,7 +390,7 @@ final class TreeRepository implements AutoCloseable {
                 if (!head.successful()
                         || ref.isEmpty()
                         || !clone.git("check-ref-format", ref).successful()) {
-                    throw new GitTreeStore.Unreachable(
+                    throw new OrganizationUnreachable(
                             "the repository cannot name its default branch");
                 }
                 clone.branch = ref;
@@ -438,7 +441,7 @@ final class TreeRepository implements AutoCloseable {
                             null);
                 }
                 if (!asked.successful()) {
-                    throw GitTreeStore.Unreachable.fromGit(
+                    throw GitFailures.fromGit(
                             "cannot read the organization's repository",
                             asked.standardError(),
                             lease.lent());
@@ -477,10 +480,11 @@ final class TreeRepository implements AutoCloseable {
                             branch + ":" + branch));
             final CommandResult fetched = git(lease, arguments);
             if (!fetched.successful() && NO_BRANCH.matcher(fetched.standardError()).find()) {
-                throw new GitTreeStore.Empty("the organization's repository holds nothing yet");
+                throw new OrganizationUnreachable.Empty(
+                        "the organization's repository holds nothing yet");
             }
             if (!fetched.successful()) {
-                throw GitTreeStore.Unreachable.fromGit(
+                throw GitFailures.fromGit(
                         "cannot read the organization's repository",
                         fetched.standardError(),
                         lease.lent());
@@ -920,7 +924,7 @@ final class TreeRepository implements AutoCloseable {
                 new ArrayList<>(
                         List.of(
                                 "-c",
-                                "user.signingkey=" + signing.signingKey(key),
+                                "user.signingkey=" + signingKey(signing, key),
                                 "commit-tree",
                                 "-S"));
         if (!parent.isEmpty()) {
@@ -951,6 +955,12 @@ final class TreeRepository implements AutoCloseable {
             written(git("update-ref", branch, commit, parent));
         }
         return commit;
+    }
+
+    /** What git is told to sign with: the key's own file, or the key itself through the agent. */
+    private static String signingKey(final CommitSigning signing, final String key) {
+        final Path file = signing.keyFiles().get(key);
+        return file == null ? "key::" + key : file.toAbsolutePath().toString();
     }
 
     /**
@@ -994,7 +1004,7 @@ final class TreeRepository implements AutoCloseable {
                             address,
                             "+refs/pull/" + number + "/head:refs/porelo/proposal"));
             if (!git(lease, arguments).successful()) {
-                throw new GitTreeStore.Unreachable("the proposal's commit cannot be fetched");
+                throw new OrganizationUnreachable("the proposal's commit cannot be fetched");
             }
         }
         return tip("refs/porelo/proposal");
@@ -1029,7 +1039,7 @@ final class TreeRepository implements AutoCloseable {
             arguments.addAll(List.of("ls-remote", "--", address, ref));
             final CommandResult result = git(lease, arguments);
             if (!result.successful())
-                throw new GitTreeStore.Unreachable("the remote branch cannot be read");
+                throw new OrganizationUnreachable("the remote branch cannot be read");
             return result.standardOutput()
                     .lines()
                     .map(line -> line.split("\t", 2)[0])
@@ -1164,8 +1174,7 @@ final class TreeRepository implements AutoCloseable {
         try {
             return git(lease.environment(), arguments.toArray(String[]::new));
         } catch (final CommandException ex) {
-            throw ex.withStandardError(
-                    GitTreeStore.Unreachable.without(ex.standardError(), lease.lent()));
+            throw ex.withStandardError(GitFailures.without(ex.standardError(), lease.lent()));
         }
     }
 

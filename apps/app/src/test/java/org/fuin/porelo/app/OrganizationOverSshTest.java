@@ -14,7 +14,7 @@ import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
-import org.fuin.porelo.organization.gittree.CommitSigning;
+import org.fuin.porelo.organization.access.CommitSigning;
 import org.fuin.porelo.organization.gittree.ProjectFile;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;

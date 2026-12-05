@@ -948,7 +948,7 @@ class ProjectInventoryTest {
                         + ",\"taking_since\":\"2026-11-09T10:01:00Z\",\"taking_pid\":123,\"taking_pid_start\":456,\"taking_boot\":\"12345678-1234-1234-1234-123456789abc\"");
         final var live = new java.util.concurrent.atomic.AtomicBoolean(true);
         inventory.followProcesses =
-                new org.fuin.porelo.organization.gittree.LinuxProcesses(
+                new org.fuin.porelo.core.process.LinuxProcesses(
                         path -> {
                             if (path.toString().endsWith("boot_id"))
                                 return "12345678-1234-1234-1234-123456789abc";

@@ -51,7 +51,7 @@ final class HostFollow {
                 clock,
                 err,
                 central,
-                new org.fuin.porelo.organization.gittree.LinuxProcesses());
+                new org.fuin.porelo.core.process.LinuxProcesses());
     }
 
     HostFollow(
@@ -61,7 +61,7 @@ final class HostFollow {
             Clock clock,
             PrintWriter err,
             ProjectMigration.Central central,
-            org.fuin.porelo.organization.gittree.LinuxProcesses processes) {
+            org.fuin.porelo.core.process.LinuxProcesses processes) {
         context = new FollowContext(host, files, runtime, clock, err, processes);
         this.central = central;
     }

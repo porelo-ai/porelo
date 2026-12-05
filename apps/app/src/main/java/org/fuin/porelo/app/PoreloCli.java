@@ -1,6 +1,9 @@
 package org.fuin.porelo.app;
 
+import java.io.PrintStream;
 import java.util.concurrent.Callable;
+import java.util.function.Supplier;
+import org.fuin.porelo.organization.access.OrganizationKeeping;
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
@@ -187,6 +190,12 @@ public class PoreloCli implements Callable<Integer> {
             System.exit(ScannerImportWorker.run(args, System.in, System.out, System.err));
             return;
         }
+        // The organization's adapter this binary was composed with: exactly one, or nothing runs.
+        final int refused = refusedStart(args, OrganizationKeeping::found, System.err);
+        if (refused != 0) {
+            System.exit(refused);
+            return;
+        }
         HostForgeAddress.install();
         // The first opening of a vault in this process moves what an older Porelo kept in it.
         PoreloContext.onOpening(OldForgeEntries.hook());
@@ -209,6 +218,32 @@ public class PoreloCli implements Callable<Integer> {
                     "porelo: the current directory no longer exists - cd to one that "
                             + "does. Nothing was read or written.");
             System.exit(2);
+        }
+    }
+
+    /**
+     * Checks that this program was composed with exactly one organization adapter, the one the
+     * areas reach the organization through. The scanner import worker reads no organization and is
+     * not asked.
+     *
+     * @param args The program's arguments.
+     * @param finding Finds the one adapter, or refuses naming those found.
+     * @param err Where a refusal is said.
+     * @return {@code 0} to go on, or {@code 70} when the adapter is missing or not the only one.
+     */
+    static int refusedStart(
+            final String[] args,
+            final Supplier<OrganizationKeeping> finding,
+            final PrintStream err) {
+        if (args.length > 0 && ScannerImportWorker.MODE.equals(args[0])) {
+            return 0;
+        }
+        try {
+            finding.get();
+            return 0;
+        } catch (final IllegalStateException ex) {
+            err.println("porelo: " + ex.getMessage());
+            return 70;
         }
     }
 

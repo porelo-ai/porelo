@@ -156,6 +156,35 @@ class OrganizationYamlTest {
         }
     }
 
+    /**
+     * Harm guarded: a hand-edited address that is no forge repository's, read as one by the
+     * organization's commands or the vault's, or quoted back with the token it may hold.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"/srv/git/o.git", "https://u:tok@h/o/r"})
+    void anAddressThatNamesNoForgeRepositoryIsRefusedWithoutQuotingIt(final String address)
+            throws Exception {
+        final PoreloContext context = context();
+        final Path file = context.paths().xdg().config().resolve("organization.yml");
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, "adapter: git\nsettings:\n  repository: " + address + "\n");
+
+        final Throwable organization = catchThrowable(() -> OrgAccess.repository(context));
+        final Throwable vault = catchThrowable(() -> IdentityOrganization.repository(context));
+
+        assertThat(organization).isInstanceOf(Refused.class);
+        assertThat(((Refused) organization).reason()).as("exits 64").isEqualTo(Refused.USAGE);
+        assertThat(vault).isInstanceOf(IdentityChange.Refused.class);
+        assertThat(((IdentityChange.Refused) vault).code()).isEqualTo(64);
+        for (final Throwable refused : List.of(organization, vault)) {
+            assertThat(refused.getMessage())
+                    .contains("organization.yml names no forge repository address")
+                    .doesNotContain(address)
+                    .doesNotContain("tok")
+                    .doesNotContain("/srv/git");
+        }
+    }
+
     @Test
     void theBuildFileKeepsItsComments() throws Exception {
         roundTrip(Files.readString(Path.of("src/test/resources/yaml/build.yml")));

@@ -13,7 +13,6 @@ import java.util.Map;
 import java.util.Optional;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
-import org.fuin.porelo.organization.gittree.GitTreeWrites;
 import org.fuin.porelo.organization.gittree.HttpForgeDirectory;
 import org.fuin.porelo.organization.gittree.HttpForgeDirectory.TokenAccount;
 import org.fuin.porelo.organization.gittree.HttpForgeDirectory.TokenState;
@@ -292,8 +291,9 @@ class MoveWithoutTerminalTest {
                 (context, address) ->
                         new OrgCreateCheck.Forge() {
                             @Override
-                            public GitTreeWrites.RepositoryState repository() {
-                                return GitTreeWrites.RepositoryState.EMPTY;
+                            public org.fuin.porelo.organization.access.RepositoryState
+                                    repository() {
+                                return org.fuin.porelo.organization.access.RepositoryState.EMPTY;
                             }
 
                             @Override

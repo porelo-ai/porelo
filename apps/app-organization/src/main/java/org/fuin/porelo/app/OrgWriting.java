@@ -9,14 +9,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
+import org.fuin.porelo.organization.OrganizationUnreachable;
 import org.fuin.porelo.organization.OrganizationWrites;
-import org.fuin.porelo.organization.gittree.CommitSigning;
-import org.fuin.porelo.organization.gittree.FetchAccess;
-import org.fuin.porelo.organization.gittree.ForgeAddress;
-import org.fuin.porelo.organization.gittree.GitTreeStore;
-import org.fuin.porelo.organization.gittree.GitTreeWrites;
-import org.fuin.porelo.organization.gittree.ProjectFile;
+import org.fuin.porelo.organization.access.CommitSigning;
+import org.fuin.porelo.organization.access.FetchAccess;
+import org.fuin.porelo.organization.access.OrganizationKeeping;
+import org.fuin.porelo.organization.access.ProjectFiles;
+import org.fuin.porelo.organization.access.Refusals;
 import org.fuin.porelo.vault.AgentKey;
 import org.fuin.porelo.vault.CardException;
 import org.fuin.porelo.vault.PersonCard;
@@ -43,7 +44,7 @@ public abstract class OrgWriting extends OrgReading {
             OrganizationWrites writes,
             OrganizationWrites.Acting acting,
             AgentKey key,
-            ProjectFile files) {}
+            ProjectFiles files) {}
 
     /** Opens the changes; replaced by a test, which has no agent or forge. */
     @FunctionalInterface
@@ -102,10 +103,10 @@ public abstract class OrgWriting extends OrgReading {
             written = write(machine, opened, change);
         } catch (Refused ex) {
             throw shutVaultNamed(machine, ex);
-        } catch (GitTreeStore.Unreachable ex) {
+        } catch (OrganizationUnreachable ex) {
             throw new Refused(
                     Refused.CANNOT_SAY,
-                    (ex instanceof GitTreeStore.NotTaken
+                    (ex instanceof OrganizationUnreachable.NotTaken
                                     ? ex.getMessage() + ": ask again with --id "
                                     : ForgeAddress.withoutUserinfoIn(
                                                     String.valueOf(ex.getMessage()))
@@ -130,7 +131,7 @@ public abstract class OrgWriting extends OrgReading {
      */
     private static Refused shutVaultNamed(final PoreloContext machine, final Refused refused)
             throws IOException {
-        if (!GitTreeWrites.couldNotJudge(refused)
+        if (!Refusals.couldNotJudge(refused)
                 || machine.readableCredentials().isPresent()
                 || OrgAccess.repository(machine)
                         .map(at -> OrganizationAccess.forgeToken(machine, ForgeAddress.of(at)))
@@ -274,17 +275,22 @@ public abstract class OrgWriting extends OrgReading {
         final FetchAccess pushing = OrganizationAccess.lent(machine, String.valueOf(socket));
         final CommitSigning signing = CommitSigning.agent(String.valueOf(socket));
         return new Session(
-                new GitTreeWrites(
-                        machine.runner(),
-                        repository,
-                        ForgeAddress.of(repository).organization(),
-                        pushing,
-                        opened.identities(),
-                        signing),
+                OrganizationKeeping.found()
+                        .writes(
+                                machine.runner(),
+                                repository,
+                                ForgeAddress.of(repository).organization(),
+                                pushing,
+                                opened.identities(),
+                                signing),
                 new OrganizationWrites.Acting(card.login(), own),
                 key,
-                new ProjectFile(
-                        machine.runner(), pushing, signing, OrgAccess.projectFiles(machine)));
+                OrganizationKeeping.found()
+                        .projectFiles(
+                                machine.runner(),
+                                pushing,
+                                signing,
+                                OrgAccess.projectFiles(machine)));
     }
 
     /**

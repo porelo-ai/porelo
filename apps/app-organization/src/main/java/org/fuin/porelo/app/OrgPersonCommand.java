@@ -5,7 +5,6 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.fuin.porelo.organization.OrganizationWrites;
-import org.fuin.porelo.organization.gittree.CardProposals;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
@@ -85,7 +84,8 @@ public class OrgPersonCommand {
                     proposals.open(machine).proposals().stream().map(Proposals::proposal).toList());
         }
 
-        private static Map<String, Object> proposal(CardProposals.Proposal proposal) {
+        private static Map<String, Object> proposal(
+                org.fuin.porelo.organization.access.Proposals.Proposal proposal) {
             Map<String, Object> answer = new LinkedHashMap<>();
             answer.put("login", proposal.login());
             answer.put("name", proposal.name());
@@ -121,8 +121,10 @@ public class OrgPersonCommand {
         @Parameters(paramLabel = "LOGIN", description = "The person's login.")
         private String login = "";
 
-        abstract CardProposals.Result decide(
-                CardProposals proposals, OrganizationWrites.Acting acting, String login)
+        abstract org.fuin.porelo.organization.access.Proposals.Result decide(
+                org.fuin.porelo.organization.access.Proposals proposals,
+                OrganizationWrites.Acting acting,
+                String login)
                 throws IOException;
 
         @Override
@@ -140,8 +142,10 @@ public class OrgPersonCommand {
             description = "Accepts a ready proposed card as an organization admin.")
     public static class Accept extends Decision {
         @Override
-        CardProposals.Result decide(
-                CardProposals proposals, OrganizationWrites.Acting acting, String login)
+        org.fuin.porelo.organization.access.Proposals.Result decide(
+                org.fuin.porelo.organization.access.Proposals proposals,
+                OrganizationWrites.Acting acting,
+                String login)
                 throws IOException {
             return proposals.accept(acting, login);
         }
@@ -155,8 +159,10 @@ public class OrgPersonCommand {
             description = "Declines a proposed card as an organization admin.")
     public static class Decline extends Decision {
         @Override
-        CardProposals.Result decide(
-                CardProposals proposals, OrganizationWrites.Acting acting, String login)
+        org.fuin.porelo.organization.access.Proposals.Result decide(
+                org.fuin.porelo.organization.access.Proposals proposals,
+                OrganizationWrites.Acting acting,
+                String login)
                 throws IOException {
             return proposals.decline(acting, login);
         }

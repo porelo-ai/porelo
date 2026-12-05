@@ -20,7 +20,7 @@ import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.organization.IdentitySource;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
-import org.fuin.porelo.organization.gittree.FetchAccess;
+import org.fuin.porelo.organization.access.FetchAccess;
 import org.fuin.porelo.organization.gittree.GitTreeStore;
 import org.fuin.porelo.organization.gittree.ProjectFile;
 import org.fuin.porelo.vault.HostCard;
@@ -476,6 +476,28 @@ class OrgReadingCommandsTest {
         assertThat(answer().get("reason")).isEqualTo("usage");
     }
 
+    /**
+     * Harm guarded: a hand-edited organization.yml whose address is no forge repository's, refused
+     * by a command with words that name neither the file nor anything else a person could fix, or
+     * that quote a token the address holds.
+     */
+    @Test
+    void anAddressInTheSettingsThatNamesNoForgeRepositoryIsRefusedNamingTheFile() throws Exception {
+        organizationYml("adapter: git\nsettings:\n  repository: https://user:secret@host/x\n");
+
+        assertThat(run("org", "person", "proposals", "--json")).isEqualTo(64);
+
+        assertThat(answer().get("reason")).isEqualTo("usage");
+        assertThat(String.valueOf(answer().get("words")))
+                .contains("organization.yml")
+                .contains("no forge repository address");
+        assertThat(out + err.toString())
+                .as("nothing of the address is quoted")
+                .doesNotContain("secret")
+                .doesNotContain("user")
+                .doesNotContain("host/x");
+    }
+
     @Test
     void aCardIsAnsweredWholeAsFiledWithItsState() throws Exception {
         organizationYml(ORGANIZATION_YML);
@@ -626,8 +648,8 @@ class OrgReadingCommandsTest {
 
     @Test
     void theForgeIsAskedWithTheTokenDeclaredForTheOrganizationAndNoOther() throws Exception {
-        final org.fuin.porelo.organization.gittree.ForgeAddress origin =
-                org.fuin.porelo.organization.gittree.ForgeAddress.of(
+        final org.fuin.porelo.organization.ForgeAddress origin =
+                org.fuin.porelo.organization.ForgeAddress.of(
                         "git@forge.example.org:acme/organization.git");
         assertThat(OrganizationAccess.forgeToken(context(), origin))
                 .as("none declared or held")
@@ -649,7 +671,7 @@ class OrgReadingCommandsTest {
         assertThat(
                         OrganizationAccess.forgeToken(
                                 context(),
-                                org.fuin.porelo.organization.gittree.ForgeAddress.of(
+                                org.fuin.porelo.organization.ForgeAddress.of(
                                         "ssh://git@forge.example.org:2222/acme/organization.git")))
                 .as("an address with a port is another server")
                 .isNull();
@@ -1379,8 +1401,7 @@ class OrgReadingCommandsTest {
                                 new ProjectFile(
                                         runner,
                                         FetchAccess.NONE,
-                                        org.fuin.porelo.organization.gittree.CommitSigning.agent(
-                                                ""),
+                                        org.fuin.porelo.organization.access.CommitSigning.agent(""),
                                         dir.resolve("memory")));
         out.getBuffer().setLength(0);
 

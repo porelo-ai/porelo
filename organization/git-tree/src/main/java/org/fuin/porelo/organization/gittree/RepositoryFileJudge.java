@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.organization.OrganizationQuestions.SigningKey;
+import org.fuin.porelo.organization.access.RepositoryVerdict;
 import org.fuin.porelo.vault.CardException;
 import org.fuin.porelo.vault.PersonCard;
 import org.jspecify.annotations.Nullable;
@@ -16,28 +17,6 @@ import org.jspecify.annotations.Nullable;
  * newest change on a first read. A signature names responsibility without reading the file's text.
  */
 public final class RepositoryFileJudge {
-
-    /** A verdict's state. */
-    public static final String TAKEN = "taken";
-
-    /** A verdict's state. */
-    public static final String UNSIGNED = "unsigned";
-
-    /** A verdict's state. */
-    public static final String ABSENT = "absent";
-
-    /** A verdict's state. */
-    public static final String REWRITTEN = "rewritten";
-
-    /**
-     * What the signatures and history prove.
-     *
-     * @param state {@link #TAKEN}, {@link #UNSIGNED}, {@link #ABSENT} or {@link #REWRITTEN}.
-     * @param commit The commit taken or refused, or {@code null} for absent or rewritten history.
-     * @param signer The refused signer's fingerprint, or "" when there is no verified signature or
-     *     no refusal of a signature.
-     */
-    public record Verdict(String state, @Nullable String commit, String signer) {}
 
     private RepositoryFileJudge() {}
 
@@ -53,7 +32,7 @@ public final class RepositoryFileJudge {
      * @return What may be taken, or the first refusal.
      * @throws IOException When the history cannot be read or judged.
      */
-    public static Verdict judgeStanding(
+    public static RepositoryVerdict judgeStanding(
             final java.nio.file.Path gitDirectory,
             final org.fuin.porelo.core.process.CommandRunner runner,
             final String branch,
@@ -80,7 +59,7 @@ public final class RepositoryFileJudge {
      * @throws IOException When a signature's allowed-signers file cannot be written.
      * @throws CardException When the repository's history cannot be read whole.
      */
-    static Verdict judge(
+    static RepositoryVerdict judge(
             final TreeRepository repository,
             final String branch,
             final String path,
@@ -89,10 +68,10 @@ public final class RepositoryFileJudge {
             throws IOException {
         final String tip = repository.tip(branch);
         if (lastTaken != null && !repository.hasAncestor(tip, lastTaken)) {
-            return new Verdict(REWRITTEN, null, "");
+            return new RepositoryVerdict(RepositoryVerdict.REWRITTEN, null, "");
         }
         if (repository.object(tip, path).isEmpty()) {
-            return new Verdict(ABSENT, null, "");
+            return new RepositoryVerdict(RepositoryVerdict.ABSENT, null, "");
         }
         final List<Map.Entry<String, String>> line = repository.lineAfter(tip, lastTaken);
         final Set<String> signedAnew = repository.signingAnew(tip, path);
@@ -102,16 +81,16 @@ public final class RepositoryFileJudge {
                     return signed(repository, step.getKey(), keys);
                 }
             }
-            return new Verdict(ABSENT, null, "");
+            return new RepositoryVerdict(RepositoryVerdict.ABSENT, null, "");
         }
-        Verdict verdict = new Verdict(TAKEN, lastTaken, "");
+        RepositoryVerdict verdict = new RepositoryVerdict(RepositoryVerdict.TAKEN, lastTaken, "");
         for (int each = 0; each < line.size(); each++) {
             final Map.Entry<String, String> step = line.get(each);
             if (!touches(repository, step, path, signedAnew)) {
                 continue;
             }
             verdict = signed(repository, step.getKey(), keys);
-            if (UNSIGNED.equals(verdict.state())) {
+            if (RepositoryVerdict.UNSIGNED.equals(verdict.state())) {
                 // A person who may sign takes on the file as it stands with a signature anew: the
                 // changes before it, unsigned ones among them, are what they read and vouched for.
                 // Without this, one unsigned change after a take refused the file for good.
@@ -120,7 +99,9 @@ public final class RepositoryFileJudge {
                     return verdict;
                 }
                 each = vouched;
-                verdict = new Verdict(TAKEN, line.get(vouched).getKey(), "");
+                verdict =
+                        new RepositoryVerdict(
+                                RepositoryVerdict.TAKEN, line.get(vouched).getKey(), "");
             }
         }
         return verdict;
@@ -149,21 +130,21 @@ public final class RepositoryFileJudge {
         for (int later = from + 1; later < line.size(); later++) {
             final String commit = line.get(later).getKey();
             if (signedAnew.contains(commit)
-                    && TAKEN.equals(signed(repository, commit, keys).state())) {
+                    && RepositoryVerdict.TAKEN.equals(signed(repository, commit, keys).state())) {
                 return later;
             }
         }
         return -1;
     }
 
-    private static Verdict signed(
+    private static RepositoryVerdict signed(
             final TreeRepository repository, final String commit, final List<SigningKey> keys)
             throws IOException {
         final String signer;
         try {
             signer = repository.signer(commit);
         } catch (CardException ex) {
-            return new Verdict(UNSIGNED, commit, "");
+            return new RepositoryVerdict(RepositoryVerdict.UNSIGNED, commit, "");
         }
         final LocalDate day = OffsetDateTime.parse(repository.dated(commit)).toLocalDate();
         final boolean allowed =
@@ -177,7 +158,8 @@ public final class RepositoryFileJudge {
                                                 && !day.isBefore(row.validFrom())
                                                 && day.isBefore(row.validUntil()));
         return allowed
-                ? new Verdict(TAKEN, commit, "")
-                : new Verdict(UNSIGNED, commit, PersonCard.fingerprint(signer));
+                ? new RepositoryVerdict(RepositoryVerdict.TAKEN, commit, "")
+                : new RepositoryVerdict(
+                        RepositoryVerdict.UNSIGNED, commit, PersonCard.fingerprint(signer));
     }
 }

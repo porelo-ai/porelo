@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -39,6 +40,7 @@ class OrganizationBoundaryTest {
                     "egress",
                     "gate",
                     "hooks",
+                    "organization/access",
                     "organization/api",
                     "providers",
                     "runtime",
@@ -49,6 +51,28 @@ class OrganizationBoundaryTest {
     /** A host's forge port, which a host's card names: of a host's reach, not of how it is kept. */
     private static final String FORGE_PORT = "forgeGitPort";
 
+    /**
+     * The forms a forge hands out for a repository, which a forge address names: of where the
+     * organization is, not of how it is kept. Each is allowed in its one file alone, named by its
+     * path under the API's sources, the longer form taken out first.
+     */
+    private static final Map<Path, List<String>> FORGE_ADDRESS_FORMS =
+            Map.of(
+                    Path.of("organization/ForgeAddress.java"),
+                    List.of("ssh://git@", "git@", ".git"));
+
+    /** The code of an API type with its comments, and the words its file may name, taken out. */
+    static String code(final Path file, final String source) {
+        String code =
+                source.replaceAll("(?s)/\\*.*?\\*/", "")
+                        .replaceAll("//[^\\n]*", "")
+                        .replace(FORGE_PORT, "");
+        for (final String form : FORGE_ADDRESS_FORMS.getOrDefault(file, List.of())) {
+            code = code.replace(form, "");
+        }
+        return code;
+    }
+
     /** What may name the adapter's state outside it: nothing. */
     private static final Set<String> WRITERS = Set.of();
 
@@ -58,6 +82,11 @@ class OrganizationBoundaryTest {
                     "git|commit|\\bblob|java\\.nio\\.file|java\\.io\\.File|java\\.util\\.function"
                             + "|CommandRunner|\\bProcess\\b|org\\.fuin\\.porelo\\.(vault|core)",
                     Pattern.CASE_INSENSITIVE);
+
+    /** The API's sources, by package: what an exemption's path is relative to. */
+    private static Path apiRoot() {
+        return root().resolve("organization/api/src/main/java/org/fuin/porelo");
+    }
 
     private static Path root() {
         return Path.of("").toAbsolutePath().getParent().getParent();
@@ -139,11 +168,7 @@ class OrganizationBoundaryTest {
         assertThat(types).as("the API's types are found").hasSizeGreaterThan(3);
         final List<String> naming = new ArrayList<>();
         for (final Path type : types) {
-            final String code =
-                    Files.readString(type)
-                            .replaceAll("(?s)/\\*.*?\\*/", "")
-                            .replaceAll("//[^\\n]*", "")
-                            .replace(FORGE_PORT, "");
+            final String code = code(apiRoot().relativize(type), Files.readString(type));
             if (HOW_IT_IS_KEPT.matcher(code).find()) {
                 naming.add(root().relativize(type).toString());
             }
@@ -160,6 +185,52 @@ class OrganizationBoundaryTest {
         assertThat(HOW_IT_IS_KEPT.matcher("import java.io.File;").find()).isTrue();
         assertThat(HOW_IT_IS_KEPT.matcher("import java.util.function.Supplier;").find()).isTrue();
         assertThat(HOW_IT_IS_KEPT.matcher("record Person(String login) {}").find()).isFalse();
+    }
+
+    @Test
+    void a_forge_address_form_is_allowed_in_the_forge_address_alone() {
+        final String forms = "\"ssh://git@\" + HOST, \"git@\" + HOST, \"x.git\"";
+        assertThat(
+                        HOW_IT_IS_KEPT
+                                .matcher(code(Path.of("organization/ForgeAddress.java"), forms))
+                                .find())
+                .isFalse();
+        assertThat(
+                        HOW_IT_IS_KEPT
+                                .matcher(
+                                        code(
+                                                Path.of("organization/Organization.java"),
+                                                "\"refs/x.git\""))
+                                .find())
+                .as("a .git in another API file")
+                .isTrue();
+        assertThat(
+                        HOW_IT_IS_KEPT
+                                .matcher(
+                                        code(
+                                                Path.of("organization/Organization.java"),
+                                                "\"git@\" + HOST"))
+                                .find())
+                .as("a git@ in another API file")
+                .isTrue();
+        assertThat(
+                        HOW_IT_IS_KEPT
+                                .matcher(
+                                        code(
+                                                Path.of("organization/ForgeAddress.java"),
+                                                "String gitRef;"))
+                                .find())
+                .as("any other word of git in the forge address")
+                .isTrue();
+        assertThat(
+                        HOW_IT_IS_KEPT
+                                .matcher(
+                                        code(
+                                                Path.of("organization/other/ForgeAddress.java"),
+                                                "\"git@\" + HOST, \"x.git\""))
+                                .find())
+                .as("a file of the same name in another package")
+                .isTrue();
     }
 
     @Test

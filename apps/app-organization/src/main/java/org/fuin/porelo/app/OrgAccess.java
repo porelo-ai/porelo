@@ -16,12 +16,14 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
 import org.fuin.porelo.core.process.CommandException;
+import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.IdentitySource;
 import org.fuin.porelo.organization.OrganizationException;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
-import org.fuin.porelo.organization.gittree.ForgeAddress;
-import org.fuin.porelo.organization.gittree.GitTreeStore;
+import org.fuin.porelo.organization.OrganizationUnreachable;
+import org.fuin.porelo.organization.access.KeptStore;
+import org.fuin.porelo.organization.access.OrganizationKeeping;
 import org.fuin.porelo.organization.gittree.HttpForgeDirectory;
 import org.fuin.porelo.vault.CardException;
 import org.fuin.porelo.vault.PersonCard;
@@ -54,7 +56,7 @@ final class OrgAccess {
      * @param store The store.
      * @param identities Who says whose keys are whose.
      */
-    record Opened(GitTreeStore store, IdentitySource identities) {}
+    record Opened(KeptStore store, IdentitySource identities) {}
 
     /**
      * Says why a forge was not reached where ssh gave its reason: a person cannot get from "cannot
@@ -129,7 +131,7 @@ final class OrgAccess {
      * words where it wrote any, and when it was tried.
      *
      * @param cause {@code kept}, {@code incomplete}, {@code failed}, or a {@link
-     *     GitTreeStore.Unreachable.Cause}'s word.
+     *     OrganizationUnreachable.Cause}'s word.
      * @param said Git's own lines, never the forge's, or {@code null}.
      * @param at When the check was tried, or {@code null}.
      */
@@ -155,7 +157,7 @@ final class OrgAccess {
             return new StaleWhy("failed", null, Instant.now().toString());
         }
 
-        static StaleWhy of(final GitTreeStore.Unreachable unreachable) {
+        static StaleWhy of(final OrganizationUnreachable unreachable) {
             return new StaleWhy(
                     unreachable.cause().word(), unreachable.said(), Instant.now().toString());
         }
@@ -211,11 +213,11 @@ final class OrgAccess {
             return refresh(context, opener);
         }
         final Opened opened = opener.open(context, repository.orElseThrow());
-        final Optional<GitTreeStore.Checked> last = opened.store().lastChecked();
+        final Optional<KeptStore.Checked> last = opened.store().lastChecked();
         if (last.isEmpty()) {
             return fetched(context, repository.orElseThrow(), opened, true);
         }
-        final GitTreeStore.Checked kept = last.orElseThrow();
+        final KeptStore.Checked kept = last.orElseThrow();
         return new Reading(
                 kept.answers(),
                 null,
@@ -281,8 +283,8 @@ final class OrgAccess {
                                                             null))
                             : opened.store().read(opened.identities());
             return new Reading(answers, opened.identities());
-        } catch (GitTreeStore.Unreachable ex) {
-            final GitTreeStore.Checked last =
+        } catch (OrganizationUnreachable ex) {
+            final KeptStore.Checked last =
                     opened.store()
                             .lastChecked()
                             .orElseThrow(
@@ -314,11 +316,12 @@ final class OrgAccess {
                     Refused.USAGE, "the organization's address in the settings is none", null);
         }
         return new Opened(
-                GitTreeStore.open(
-                        context.runner(),
-                        repository,
-                        OrganizationAccess.lent(context),
-                        state(context)),
+                OrganizationKeeping.found()
+                        .open(
+                                context.runner(),
+                                repository,
+                                OrganizationAccess.lent(context),
+                                state(context)),
                 lazy(
                         () ->
                                 new HttpForgeDirectory(
@@ -589,7 +592,8 @@ final class OrgAccess {
      *
      * @param context The machine.
      * @return The address, or empty when this machine has no organization.
-     * @throws Refused When the settings name another adapter or do not read.
+     * @throws Refused When the settings name another adapter, no forge repository address, or do
+     *     not read.
      * @throws IOException When they cannot be read.
      */
     static Optional<String> repository(final PoreloContext context) throws IOException {
@@ -610,6 +614,15 @@ final class OrgAccess {
                 && ADAPTER.equals(settings.get("adapter"))
                 && settings.get("settings") instanceof Map<?, ?> own
                 && own.get("repository") instanceof String repository) {
+            try {
+                ForgeAddress.of(repository);
+            } catch (IllegalArgumentException ex) {
+                // Its words quote nothing of the address, which may hold a token.
+                throw new Refused(
+                        Refused.USAGE,
+                        "organization.yml names no forge repository address: " + ex.getMessage(),
+                        null);
+            }
             return Optional.of(repository);
         }
         throw new Refused(Refused.USAGE, "organization.yml names no adapter this Porelo has", null);

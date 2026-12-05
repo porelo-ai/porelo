@@ -31,7 +31,7 @@ final class FollowContext {
     final ProjectRuntime runtime;
     final Clock clock;
     final PrintWriter err;
-    final org.fuin.porelo.organization.gittree.LinuxProcesses processes;
+    final org.fuin.porelo.core.process.LinuxProcesses processes;
     Instant deadline;
 
     FollowContext(
@@ -40,13 +40,7 @@ final class FollowContext {
             ProjectRuntime runtime,
             Clock clock,
             PrintWriter err) {
-        this(
-                host,
-                files,
-                runtime,
-                clock,
-                err,
-                new org.fuin.porelo.organization.gittree.LinuxProcesses());
+        this(host, files, runtime, clock, err, new org.fuin.porelo.core.process.LinuxProcesses());
     }
 
     FollowContext(
@@ -55,7 +49,7 @@ final class FollowContext {
             ProjectRuntime runtime,
             Clock clock,
             PrintWriter err,
-            org.fuin.porelo.organization.gittree.LinuxProcesses processes) {
+            org.fuin.porelo.core.process.LinuxProcesses processes) {
         this.processes = processes;
         this.host = host;
         this.files = files;

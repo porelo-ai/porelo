@@ -12,13 +12,13 @@ import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.project.AddressForm;
+import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.OfflineOrganization;
 import org.fuin.porelo.organization.OrganizationException;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
-import org.fuin.porelo.organization.gittree.FetchAccess;
-import org.fuin.porelo.organization.gittree.ForgeAddress;
-import org.fuin.porelo.organization.gittree.GitTreeOffline;
-import org.fuin.porelo.organization.gittree.GitTreeStore;
+import org.fuin.porelo.organization.OrganizationUnreachable;
+import org.fuin.porelo.organization.access.FetchAccess;
+import org.fuin.porelo.organization.access.OrganizationKeeping;
 import org.fuin.porelo.organization.gittree.HttpForgeDirectory;
 import org.fuin.porelo.vault.CardException;
 import org.fuin.porelo.vault.PersonCard;
@@ -85,7 +85,7 @@ public class OrgFetchCommand extends OrgReading {
             return new LinkedHashMap<>(
                     fetcher.open(machine, address, access)
                             .check(host, pinned, since == null ? "" : since));
-        } catch (GitTreeStore.Unreachable | CommandException ex) {
+        } catch (OrganizationUnreachable | CommandException ex) {
             // Never a stale state: a host acts on this answer. A forge whose host key does not
             // match the pin ends here as well.
             throw new Refused(Refused.CANNOT_SAY, "the organization cannot be reached", since);
@@ -103,14 +103,18 @@ public class OrgFetchCommand extends OrgReading {
     /** The store for a host: its own read key, and the forge's public list with no credential. */
     private static OfflineOrganization real(
             final PoreloContext context, final String address, final FetchAccess access) {
-        return new GitTreeOffline(
-                GitTreeStore.open(
-                        context.runner(),
-                        address,
-                        access,
-                        context.paths().xdg().state().resolve("organization-host")),
-                new HttpForgeDirectory(
-                        ForgeAddress.of(address).forge(), null, OrganizationAccess.http(context)));
+        return OrganizationKeeping.found()
+                .offline(
+                        OrganizationKeeping.found()
+                                .open(
+                                        context.runner(),
+                                        address,
+                                        access,
+                                        context.paths().xdg().state().resolve("organization-host")),
+                        new HttpForgeDirectory(
+                                ForgeAddress.of(address).forge(),
+                                null,
+                                OrganizationAccess.http(context)));
     }
 
     private static Refused usage(final String words) {

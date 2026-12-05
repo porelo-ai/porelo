@@ -12,8 +12,9 @@ import org.fuin.porelo.core.project.ProjectReader;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
-import org.fuin.porelo.organization.gittree.CommitSigning;
-import org.fuin.porelo.organization.gittree.ProjectFile;
+import org.fuin.porelo.organization.access.CommitSigning;
+import org.fuin.porelo.organization.access.OrganizationKeeping;
+import org.fuin.porelo.organization.access.ProjectFiles;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
@@ -36,14 +37,15 @@ public class ProjectShowCommand extends OrgReading {
     /** Reads a project's own file; replaced by a test, which has no forge to read it from. */
     @FunctionalInterface
     interface Files {
-        ProjectFile.Read read(
+        ProjectFiles.Read read(
                 PoreloContext machine, String address, List<OrganizationQuestions.SigningKey> keys)
                 throws IOException;
     }
 
     Files files =
             (machine, address, keys) ->
-                    new ProjectFile(
+                    OrganizationKeeping.found()
+                            .projectFiles(
                                     machine.runner(),
                                     OrganizationAccess.lent(machine),
                                     CommitSigning.agent(""),
@@ -208,7 +210,7 @@ public class ProjectShowCommand extends OrgReading {
             return answer;
         }
         final List<OrganizationQuestions.SigningKey> keys = state.signingKeys(project);
-        final ProjectFile.Read read =
+        final ProjectFiles.Read read =
                 files.read(
                         machine,
                         OrgAccess.reached(
@@ -235,8 +237,8 @@ public class ProjectShowCommand extends OrgReading {
 
     /** The admin whose signature makes the file read: without them it stands refused. */
     private static @Nullable String signer(
-            final ProjectFile.Read read, final List<OrganizationQuestions.SigningKey> keys) {
-        if (!ProjectFile.READ.equals(read.state())) {
+            final ProjectFiles.Read read, final List<OrganizationQuestions.SigningKey> keys) {
+        if (!ProjectFiles.READ.equals(read.state())) {
             return null;
         }
         return keys.stream()

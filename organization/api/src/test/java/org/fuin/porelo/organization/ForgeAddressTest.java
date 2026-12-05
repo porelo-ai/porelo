@@ -1,4 +1,4 @@
-package org.fuin.porelo.organization.gittree;
+package org.fuin.porelo.organization;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -43,11 +43,28 @@ class ForgeAddressTest {
                 "/srv/git/o.git",
                 "https://forge.example.org/acme/o.git\u001b[2J",
             })
-    void an_address_of_another_form_is_refused_and_named_without_controls(final String address) {
+    void an_address_of_another_form_is_refused_without_quoting_it(final String address) {
         assertThatThrownBy(() -> ForgeAddress.of(address))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("is not https://HOST/ORG/REPO")
+                .hasMessageNotContaining(address)
                 .hasMessageNotContaining("\u001b");
+    }
+
+    /** Harm guarded: a token in an address that is refused, printed where a person reads it. */
+    @ParameterizedTest
+    @CsvSource({
+        "https://user:secret@host/x, user, secret",
+        "https://a@b@host/x, a@, b@",
+    })
+    void a_refused_address_says_nothing_of_its_user_part(
+            final String address, final String user, final String secret) {
+        assertThatThrownBy(() -> ForgeAddress.of(address))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageNotContaining(address)
+                .hasMessageNotContaining(user)
+                .hasMessageNotContaining(secret)
+                .hasMessageNotContaining("host/x");
     }
 
     @Test

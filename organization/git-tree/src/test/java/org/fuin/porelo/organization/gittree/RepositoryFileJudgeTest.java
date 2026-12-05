@@ -14,6 +14,7 @@ import java.util.Map;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.organization.OrganizationQuestions.SigningKey;
+import org.fuin.porelo.organization.access.RepositoryVerdict;
 import org.fuin.porelo.vault.OpenSshPrivateKey;
 import org.fuin.porelo.vault.PersonCard;
 import org.jspecify.annotations.Nullable;
@@ -142,11 +143,11 @@ class RepositoryFileJudgeTest {
         return List.of(row("alice", "admin"), row("carol", "developer"));
     }
 
-    private RepositoryFileJudge.Verdict judge(final @Nullable String lastTaken) throws IOException {
+    private RepositoryVerdict judge(final @Nullable String lastTaken) throws IOException {
         return judge(lastTaken, rows());
     }
 
-    private RepositoryFileJudge.Verdict judge(
+    private RepositoryVerdict judge(
             final @Nullable String lastTaken, final List<SigningKey> allowed) throws IOException {
         try (TreeRepository repository = TreeRepository.standing(repo.resolve(".git"), runner)) {
             return RepositoryFileJudge.judge(repository, BRANCH, PATH, lastTaken, allowed);
@@ -154,15 +155,13 @@ class RepositoryFileJudgeTest {
     }
 
     private void unsigned(
-            final RepositoryFileJudge.Verdict verdict,
-            final String commit,
-            final @Nullable String signer)
+            final RepositoryVerdict verdict, final String commit, final @Nullable String signer)
             throws IOException {
         assertThat(verdict)
                 .as("refuse the offending commit and identify only its signing fingerprint")
                 .isEqualTo(
-                        new RepositoryFileJudge.Verdict(
-                                RepositoryFileJudge.UNSIGNED,
+                        new RepositoryVerdict(
+                                RepositoryVerdict.UNSIGNED,
                                 commit,
                                 signer == null ? "" : PersonCard.fingerprint(key(signer))));
     }
@@ -175,7 +174,7 @@ class RepositoryFileJudgeTest {
 
         assertThat(judge(null))
                 .as("the first read judges only the newest file change and records it, not the tip")
-                .isEqualTo(new RepositoryFileJudge.Verdict(RepositoryFileJudge.TAKEN, newest, ""));
+                .isEqualTo(new RepositoryVerdict(RepositoryVerdict.TAKEN, newest, ""));
     }
 
     @Test
@@ -223,7 +222,7 @@ class RepositoryFileJudgeTest {
 
         assertThat(judge(taken))
                 .as("unrelated signatures cannot block the developer's settings change")
-                .isEqualTo(new RepositoryFileJudge.Verdict(RepositoryFileJudge.TAKEN, newest, ""));
+                .isEqualTo(new RepositoryVerdict(RepositoryVerdict.TAKEN, newest, ""));
     }
 
     @Test
@@ -268,7 +267,7 @@ class RepositoryFileJudgeTest {
 
         assertThat(judge(null, List.of(valid)))
                 .as("the validity start is inclusive and the commit's own date is used")
-                .isEqualTo(new RepositoryFileJudge.Verdict(RepositoryFileJudge.TAKEN, newest, ""));
+                .isEqualTo(new RepositoryVerdict(RepositoryVerdict.TAKEN, newest, ""));
     }
 
     @Test
@@ -287,8 +286,7 @@ class RepositoryFileJudgeTest {
 
         assertThat(judge(taken))
                 .as("an allowed newest signature cannot excuse discarding the accepted history")
-                .isEqualTo(
-                        new RepositoryFileJudge.Verdict(RepositoryFileJudge.REWRITTEN, null, ""));
+                .isEqualTo(new RepositoryVerdict(RepositoryVerdict.REWRITTEN, null, ""));
     }
 
     @Test
@@ -297,8 +295,7 @@ class RepositoryFileJudgeTest {
 
         assertThat(judge("0".repeat(40)))
                 .as("losing the accepted object must not fall back to judging the newest change")
-                .isEqualTo(
-                        new RepositoryFileJudge.Verdict(RepositoryFileJudge.REWRITTEN, null, ""));
+                .isEqualTo(new RepositoryVerdict(RepositoryVerdict.REWRITTEN, null, ""));
     }
 
     @Test
@@ -312,7 +309,7 @@ class RepositoryFileJudgeTest {
 
         assertThat(judge(taken))
                 .as("the merge's first-parent difference is the change the developer signed")
-                .isEqualTo(new RepositoryFileJudge.Verdict(RepositoryFileJudge.TAKEN, newest, ""));
+                .isEqualTo(new RepositoryVerdict(RepositoryVerdict.TAKEN, newest, ""));
     }
 
     @Test
@@ -325,14 +322,14 @@ class RepositoryFileJudgeTest {
 
         assertThat(judge(taken))
                 .as("ancestry includes every parent even though changes follow the first parent")
-                .isEqualTo(new RepositoryFileJudge.Verdict(RepositoryFileJudge.TAKEN, newest, ""));
+                .isEqualTo(new RepositoryVerdict(RepositoryVerdict.TAKEN, newest, ""));
     }
 
     @Test
     void aFileNeverThereIsAbsent() throws Exception {
         assertThat(judge(null))
                 .as("no repository settings are taken when the branch has no file")
-                .isEqualTo(new RepositoryFileJudge.Verdict(RepositoryFileJudge.ABSENT, null, ""));
+                .isEqualTo(new RepositoryVerdict(RepositoryVerdict.ABSENT, null, ""));
     }
 
     @Test
@@ -343,7 +340,7 @@ class RepositoryFileJudgeTest {
 
         assertThat(judge(taken))
                 .as("a removed file must never reuse settings from an older commit")
-                .isEqualTo(new RepositoryFileJudge.Verdict(RepositoryFileJudge.ABSENT, null, ""));
+                .isEqualTo(new RepositoryVerdict(RepositoryVerdict.ABSENT, null, ""));
     }
 
     @Test
@@ -353,7 +350,7 @@ class RepositoryFileJudgeTest {
 
         assertThat(judge(taken, List.of()))
                 .as("an unchanged accepted file keeps its commit even when its signer is gone")
-                .isEqualTo(new RepositoryFileJudge.Verdict(RepositoryFileJudge.TAKEN, taken, ""));
+                .isEqualTo(new RepositoryVerdict(RepositoryVerdict.TAKEN, taken, ""));
     }
 
     @Test
@@ -363,7 +360,7 @@ class RepositoryFileJudgeTest {
 
         assertThat(judge(null))
                 .as("a developer may take responsibility for the file on its first read")
-                .isEqualTo(new RepositoryFileJudge.Verdict(RepositoryFileJudge.TAKEN, newest, ""));
+                .isEqualTo(new RepositoryVerdict(RepositoryVerdict.TAKEN, newest, ""));
     }
 
     @Test
@@ -373,7 +370,7 @@ class RepositoryFileJudgeTest {
 
         assertThat(judge(taken))
                 .as("a signature naming the file advances the taken commit without changing bytes")
-                .isEqualTo(new RepositoryFileJudge.Verdict(RepositoryFileJudge.TAKEN, newest, ""));
+                .isEqualTo(new RepositoryVerdict(RepositoryVerdict.TAKEN, newest, ""));
     }
 
     @Test
@@ -394,7 +391,7 @@ class RepositoryFileJudgeTest {
         final String anew = commit("alice", SIGNS_ANEW);
 
         assertThat(judge(taken))
-                .isEqualTo(new RepositoryFileJudge.Verdict(RepositoryFileJudge.TAKEN, anew, ""));
+                .isEqualTo(new RepositoryVerdict(RepositoryVerdict.TAKEN, anew, ""));
     }
 
     @Test
@@ -417,8 +414,7 @@ class RepositoryFileJudgeTest {
         try (TreeRepository repository = TreeRepository.standing(mirror, runner)) {
             assertThat(RepositoryFileJudge.judge(repository, BRANCH, PATH, null, rows()))
                     .as("a mirror's default branch may differ from main and its symbolic HEAD")
-                    .isEqualTo(
-                            new RepositoryFileJudge.Verdict(RepositoryFileJudge.TAKEN, newest, ""));
+                    .isEqualTo(new RepositoryVerdict(RepositoryVerdict.TAKEN, newest, ""));
         }
     }
 }

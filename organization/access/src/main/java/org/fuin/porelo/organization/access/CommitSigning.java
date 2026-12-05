@@ -1,4 +1,4 @@
-package org.fuin.porelo.organization.gittree;
+package org.fuin.porelo.organization.access;
 
 import java.nio.file.Path;
 import java.util.Map;
@@ -20,11 +20,5 @@ public record CommitSigning(Map<String, String> environment, Map<String, Path> k
      */
     public static CommitSigning agent(final String socket) {
         return new CommitSigning(Map.of("SSH_AUTH_SOCK", socket), Map.of());
-    }
-
-    /** What git is told to sign with. */
-    String signingKey(final String key) {
-        final Path file = keyFiles.get(key);
-        return file == null ? "key::" + key : file.toAbsolutePath().toString();
     }
 }

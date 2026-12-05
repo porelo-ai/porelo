@@ -523,8 +523,8 @@ public final class ProjectInventory {
     org.fuin.porelo.wire.RootOwnedFile.Attributes centralAttributes = HostCentral.ATTRIBUTES;
 
     /** Reads the follow process identity; another reader only in a test. */
-    org.fuin.porelo.organization.gittree.LinuxProcesses followProcesses =
-            new org.fuin.porelo.organization.gittree.LinuxProcesses();
+    org.fuin.porelo.core.process.LinuxProcesses followProcesses =
+            new org.fuin.porelo.core.process.LinuxProcesses();
 
     /**
      * Constructor with the context to read from.

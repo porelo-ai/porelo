@@ -16,6 +16,7 @@ import org.fuin.porelo.organization.OrganizationQuestions;
 import org.fuin.porelo.organization.OrganizationQuestions.Refused;
 import org.fuin.porelo.organization.OrganizationQuestions.SigningKey;
 import org.fuin.porelo.organization.OrganizationWrites;
+import org.fuin.porelo.organization.access.ProjectFiles;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
@@ -78,9 +79,7 @@ public class ProjectRepositoryCommand {
         abstract String project();
 
         abstract OrganizationWrites.Written make(
-                org.fuin.porelo.organization.gittree.ProjectFile file,
-                OrganizationWrites.Change change,
-                Place place)
+                ProjectFiles file, OrganizationWrites.Change change, Place place)
                 throws IOException;
     }
 

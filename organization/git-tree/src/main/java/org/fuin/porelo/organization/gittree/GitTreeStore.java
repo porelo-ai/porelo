@@ -19,9 +19,13 @@ import java.util.Optional;
 import java.util.Set;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.process.CommandRunner;
+import org.fuin.porelo.organization.ForgeAddress;
 import org.fuin.porelo.organization.IdentitySource;
 import org.fuin.porelo.organization.OrganizationException;
 import org.fuin.porelo.organization.OrganizationQuestions;
+import org.fuin.porelo.organization.OrganizationUnreachable;
+import org.fuin.porelo.organization.access.FetchAccess;
+import org.fuin.porelo.organization.access.KeptStore;
 import org.fuin.porelo.vault.CardException;
 import org.jspecify.annotations.Nullable;
 
@@ -30,223 +34,7 @@ import org.jspecify.annotations.Nullable;
  * directory it keeps a trust record, so that a later read goes on from what an earlier one
  * accepted, and refuses a tip that does not continue it: an older state served again, or a fork.
  */
-public final class GitTreeStore {
-
-    /** The repository could not be reached: the one failure {@link #last} is an answer to. */
-    public static class Unreachable extends IOException {
-
-        private static final long serialVersionUID = 1L;
-
-        /** Why it was not reached, as a named value a person's display renders. */
-        public enum Cause {
-            /** Ssh did not trust the forge's host key. */
-            HOST_KEY("host-key"),
-            /** The forge refused the key or the credential offered. */
-            KEY_REFUSED("key-refused"),
-            /** The forge's name was not resolved, or no connection came about. */
-            NO_NETWORK("no-network"),
-            /** Git did not end in time. */
-            TIMEOUT("timeout"),
-            /** Anything else. */
-            UNREACHABLE("unreachable");
-
-            private final String word;
-
-            Cause(final String word) {
-                this.word = word;
-            }
-
-            /**
-             * Returns its name in an answer.
-             *
-             * @return The word.
-             */
-            public String word() {
-                return word;
-            }
-        }
-
-        private final Cause cause;
-
-        private final @Nullable String said;
-
-        /**
-         * Creates one with no word of git's.
-         *
-         * @param message What a person reads.
-         */
-        public Unreachable(final String message) {
-            this(message, Cause.UNREACHABLE, null);
-        }
-
-        /**
-         * Creates one with its cause and git's own lines.
-         *
-         * @param message What a person reads.
-         * @param cause Why.
-         * @param said Git's own lines, cleaned, or {@code null}.
-         */
-        public Unreachable(final String message, final Cause cause, final @Nullable String said) {
-            super(message);
-            this.cause = cause;
-            this.said = said;
-        }
-
-        /**
-         * Creates one from what git wrote on its standard error, keeping only git's own lines.
-         *
-         * @param lead What a person reads before git's words.
-         * @param standardError What git wrote.
-         * @return It.
-         */
-        public static Unreachable fromGit(final String lead, final String standardError) {
-            return fromGit(lead, standardError, java.util.Set.of());
-        }
-
-        /**
-         * Creates one from what git wrote on its standard error, first clearing every value lent to
-         * that git run, then keeping only git's own lines.
-         *
-         * @param lead What a person reads before git's words.
-         * @param standardError What git wrote.
-         * @param lent What the run was lent, in each form it may be said, as {@link
-         *     FetchAccess.Lease#lent()} names it.
-         * @return It.
-         */
-        public static Unreachable fromGit(
-                final String lead,
-                final String standardError,
-                final java.util.Collection<String> lent) {
-            // What was lent goes first, by value: git quotes the forge in more shapes than any
-            // filter of its lines knows. The filter stays as a second layer. User information is
-            // left out before the words are cut: a cut through an address would leave its user and
-            // secret without the '@' that marks them.
-            final String own =
-                    org.fuin.porelo.vault.RegistryText.printable(
-                            ForgeAddress.withoutUserinfoIn(
-                                    joinedWithout(
-                                            TreeRepository.gitsOwnWords(standardError), lent)));
-            if (own.isEmpty()) {
-                return new Unreachable(lead);
-            }
-            final String said = own.length() > SAID ? own.substring(0, SAID) : own;
-            return new Unreachable(lead + ": " + said, causeOf(said), said);
-        }
-
-        private static final int SAID = 400;
-
-        /**
-         * Joins git's lines with the lent values taken out of the whole text, so that a value git
-         * wrapped across two lines is found as well as one on a line.
-         */
-        private static String joinedWithout(
-                final String lines, final java.util.Collection<String> lent) {
-            final String flat = lines.replace("\r", "");
-            final String unbroken = flat.replace("\n", "");
-            final String cleared = withoutLent(unbroken, lent);
-            return cleared.equals(unbroken) ? withoutLent(flat, lent).replace("\n", "; ") : cleared;
-        }
-
-        /**
-         * Returns what git wrote with every lent value taken out, its lines kept.
-         *
-         * @param standardError What git wrote.
-         * @param lent What the run was lent.
-         * @return The text without them.
-         */
-        static String without(final String standardError, final java.util.Collection<String> lent) {
-            final String unbroken = standardError.replace("\r", "").replace("\n", "");
-            final String cleared = withoutLent(unbroken, lent);
-            return cleared.equals(unbroken) ? withoutLent(standardError, lent) : cleared;
-        }
-
-        /** Stands where a value lent to git was. */
-        private static final String REMOVED = "[a lent value]";
-
-        /**
-         * Removes every lent value from what git wrote, the longest first, so that no form of a
-         * value is left half removed by a shorter one inside it.
-         */
-        private static String withoutLent(
-                final String standardError, final java.util.Collection<String> lent) {
-            String said = standardError;
-            for (final String value :
-                    lent.stream()
-                            .filter(each -> !each.isBlank())
-                            .sorted(java.util.Comparator.comparingInt(String::length).reversed())
-                            .toList()) {
-                said = said.replace(value, REMOVED);
-            }
-            return said;
-        }
-
-        private static Cause causeOf(final String said) {
-            if (said.contains("Host key verification failed")
-                    || said.contains("REMOTE HOST IDENTIFICATION HAS CHANGED")) {
-                return Cause.HOST_KEY;
-            }
-            if (said.contains("Permission denied")
-                    || said.contains("Authentication failed")
-                    || said.contains("could not read Username")
-                    || said.contains("The requested URL returned error: 401")
-                    || said.contains("The requested URL returned error: 403")) {
-                return Cause.KEY_REFUSED;
-            }
-            if (said.contains("Could not resolve host")
-                    || said.contains("Network is unreachable")
-                    || said.contains("No route to host")
-                    || said.contains("Connection refused")
-                    || said.contains("Connection timed out")
-                    || said.contains("Failed to connect")) {
-                return Cause.NO_NETWORK;
-            }
-            return Cause.UNREACHABLE;
-        }
-
-        /**
-         * Returns why.
-         *
-         * @return The cause.
-         */
-        public Cause cause() {
-            return cause;
-        }
-
-        /**
-         * Returns git's own lines, never the forge's.
-         *
-         * @return Them, or {@code null} when there are none.
-         */
-        public @Nullable String said() {
-            return said;
-        }
-    }
-
-    /** The repository was reached and did not take a push, or the answer that it did was lost. */
-    public static final class NotTaken extends Unreachable {
-
-        private static final long serialVersionUID = 1L;
-
-        NotTaken() {
-            super(
-                    "the organization's repository did not take the change: see whether this person"
-                            + " may push there. It may have been made all the same");
-        }
-    }
-
-    /**
-     * The repository was reached and holds nothing yet: a person may still prepare a first card for
-     * it. Anyone with no use for that goes on treating it as unreachable, since nothing can be
-     * read.
-     */
-    public static final class Empty extends Unreachable {
-
-        private static final long serialVersionUID = 1L;
-
-        Empty(final String message) {
-            super(message);
-        }
-    }
+public final class GitTreeStore implements KeptStore {
 
     private static final String RECORD = "trust-record.json";
 
@@ -358,27 +146,16 @@ public final class GitTreeStore {
      *
      * @param identities Who says whose keys are whose.
      * @return The answers, at the commit the walk reached.
-     * @throws Unreachable When it cannot be fetched.
+     * @throws OrganizationUnreachable When it cannot be fetched.
      * @throws IOException When it cannot be read, or the record cannot be kept.
      * @throws OrganizationException When its history proves nothing.
      * @throws OrganizationQuestions.Refused When it does not continue the record, or no owner can
      *     be proven since the founder's key is no longer listed. A single change nobody allowed is
      *     not thrown: it is among the answers' refusals.
      */
+    @Override
     public OrganizationQuestions read(final IdentitySource identities) throws IOException {
         return walk(identities, null);
-    }
-
-    /** Whether a display refresh still belongs to the configured organization. */
-    @FunctionalInterface
-    public interface Current {
-        /**
-         * Checks that the requesting display's organization is still configured.
-         *
-         * @return Whether it is still current.
-         * @throws IOException When the settings cannot be checked.
-         */
-        boolean check() throws IOException;
     }
 
     /**
@@ -391,6 +168,7 @@ public final class GitTreeStore {
      * @return A fresh answer, or empty for an obsolete request.
      * @throws IOException When the source or the settings cannot be read.
      */
+    @Override
     public Optional<OrganizationQuestions> refresh(IdentitySource identities, Current current)
             throws IOException {
         final TreeReadLock.Read<Optional<OrganizationQuestions>> refreshing =
@@ -419,6 +197,7 @@ public final class GitTreeStore {
      * @throws OrganizationException When its history proves nothing, does not continue the record,
      *     or the revision is not on its line or could not be reached.
      */
+    @Override
     public OrganizationQuestions read(final IdentitySource identities, final String revision)
             throws IOException {
         return walk(identities, revision);
@@ -438,6 +217,7 @@ public final class GitTreeStore {
      * @throws OrganizationQuestions.Refused When it is no checkout of this account, or it does not
      *     continue the record.
      */
+    @Override
     public OrganizationQuestions readCheckout(final Path checkout, final IdentitySource identities)
             throws IOException {
         return walk(
@@ -460,17 +240,10 @@ public final class GitTreeStore {
      * @return The answers, or empty when no usable record is kept.
      * @throws IOException When the record cannot be read.
      */
+    @Override
     public Optional<OrganizationQuestions> last() throws IOException {
         return lastChecked().map(Checked::answers);
     }
-
-    /**
-     * A locally validated kept value; neither field grants authority for a decision.
-     *
-     * @param answers What the record kept.
-     * @param checkedAt Its complete check time, or null when unknown.
-     */
-    public record Checked(OrganizationQuestions answers, @Nullable Instant checkedAt) {}
 
     /**
      * Reads the checked kept value and its timestamp from the same file, without waiting for a
@@ -479,6 +252,7 @@ public final class GitTreeStore {
      * @return The value, or empty when the record fails its checks or is absent.
      * @throws IOException When it cannot be read.
      */
+    @Override
     public Optional<Checked> lastChecked() throws IOException {
         final List<String> warnings = new ArrayList<>();
         final TreeRecord kept = kept(warnings);
@@ -541,9 +315,9 @@ public final class GitTreeStore {
             return answers(walked, warnings, whole);
         } catch (CommandException ex) {
             // Git did not end in time: a forge that hangs says nothing of the state.
-            throw new Unreachable(
+            throw new OrganizationUnreachable(
                     "the organization's repository did not answer in time",
-                    Unreachable.Cause.TIMEOUT,
+                    OrganizationUnreachable.Cause.TIMEOUT,
                     null);
         } catch (CardException ex) {
             throw new OrganizationException(ex.getMessage(), ex);
@@ -558,7 +332,7 @@ public final class GitTreeStore {
      * @param pin The fingerprints of the keys it holds for its admins.
      * @param since The revision taken last, or "" before the first.
      * @return The answers, at the commit the walk reached.
-     * @throws Unreachable When it cannot be fetched.
+     * @throws OrganizationUnreachable When it cannot be fetched.
      * @throws IOException When it cannot be read, or the record cannot be kept.
      * @throws OrganizationQuestions.Refused When it refuses: an older state, a commit not signed
      *     for the pin, or a walk that cannot reach what was taken.
@@ -622,9 +396,9 @@ public final class GitTreeStore {
             return answers(walked, warnings);
         } catch (CommandException ex) {
             // Git did not end in time: a forge that hangs says nothing of the state.
-            throw new Unreachable(
+            throw new OrganizationUnreachable(
                     "the organization's repository did not answer in time",
-                    Unreachable.Cause.TIMEOUT,
+                    OrganizationUnreachable.Cause.TIMEOUT,
                     null);
         } catch (CardException ex) {
             throw new OrganizationException(ex.getMessage(), ex);

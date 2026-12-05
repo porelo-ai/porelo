@@ -130,7 +130,7 @@ public final class FollowCredential implements AutoCloseable {
                 socket,
                 vaultShut,
                 lending,
-                org.fuin.porelo.organization.gittree.FetchAccess.Lease.formsOf(
+                org.fuin.porelo.organization.access.FetchAccess.Lease.formsOf(
                         // The helper's own default when the record names no user.
                         user == null ? "x-access-token" : user, secret));
     }
