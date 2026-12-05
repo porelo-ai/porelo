@@ -805,7 +805,7 @@ final class FollowPeople {
                                             false));
                 }
             }
-        } catch (org.fuin.porelo.organization.gittree.HttpForgeAdmin.Refusal ex) {
+        } catch (LocalForge.Refusal ex) {
             throw new HostRefusal(
                     69,
                     java.util.Objects.requireNonNull(
@@ -828,7 +828,7 @@ final class FollowPeople {
                     }
                 }
             }
-        } catch (org.fuin.porelo.organization.gittree.HttpForgeAdmin.Refusal ex) {
+        } catch (LocalForge.Refusal ex) {
             throw new HostRefusal(
                     69,
                     java.util.Objects.requireNonNull(

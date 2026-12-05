@@ -1,4 +1,4 @@
-package org.fuin.porelo.organization.gittree;
+package org.fuin.porelo.host;
 
 import static org.assertj.core.api.Assertions.*;
 
@@ -8,7 +8,7 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
-class HttpForgeDeadlineTest {
+class LocalForgeDeadlineTest {
     private static final char[] TOKEN = "fixture-private-token".toCharArray();
 
     @Test
@@ -16,16 +16,15 @@ class HttpForgeDeadlineTest {
         final AtomicInteger called = new AtomicInteger();
         final Instant now = Instant.parse("2026-11-09T00:00:00Z");
         try (var forge =
-                new HttpForgeAdmin(
+                new LocalForge(
                                 (method, path, authorization, body) -> {
                                     called.incrementAndGet();
                                     throw new AssertionError("expired");
                                 },
-                                TOKEN,
-                                false)
+                                TOKEN)
                         .until(Clock.fixed(now, ZoneOffset.UTC), now)) {
             assertThatThrownBy(() -> forge.request("GET", "/orgs/alpha", null, 200))
-                    .isInstanceOf(HttpForgeAdmin.Refusal.class)
+                    .isInstanceOf(LocalForge.Refusal.class)
                     .hasMessageNotContaining("fixture-private-token");
             assertThat(called).hasValue(0);
         }
@@ -36,7 +35,7 @@ class HttpForgeDeadlineTest {
         final CountDownLatch interrupted = new CountDownLatch(1);
         final Instant now = Instant.now();
         try (var forge =
-                new HttpForgeAdmin(
+                new LocalForge(
                                 (method, path, authorization, body) -> {
                                     try {
                                         Thread.sleep(10000);
@@ -46,11 +45,10 @@ class HttpForgeDeadlineTest {
                                         throw new IOException("interrupted");
                                     }
                                 },
-                                TOKEN,
-                                false)
+                                TOKEN)
                         .until(Clock.fixed(now, ZoneOffset.UTC), now.plusSeconds(1))) {
             assertThatThrownBy(() -> forge.request("GET", "/orgs/alpha", null, 200))
-                    .isInstanceOf(HttpForgeAdmin.Refusal.class);
+                    .isInstanceOf(LocalForge.Refusal.class);
             assertThat(interrupted.await(2, TimeUnit.SECONDS)).isTrue();
         }
     }
@@ -60,16 +58,15 @@ class HttpForgeDeadlineTest {
         final Instant now = Instant.parse("2026-11-09T00:00:00Z");
         final Clock clock = Clock.fixed(now, ZoneOffset.UTC);
         try (var forge =
-                new HttpForgeAdmin(
+                new LocalForge(
                                 (method, path, authorization, body) -> {
                                     throw new AssertionError("extended");
                                 },
-                                TOKEN,
-                                false)
+                                TOKEN)
                         .until(clock, now)
                         .until(clock, now.plusSeconds(60))) {
             assertThatThrownBy(() -> forge.request("GET", "/orgs/alpha", null, 200))
-                    .isInstanceOf(HttpForgeAdmin.Refusal.class);
+                    .isInstanceOf(LocalForge.Refusal.class);
         }
     }
 }

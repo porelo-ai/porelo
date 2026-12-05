@@ -10,7 +10,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
-import org.fuin.porelo.organization.gittree.HttpForgeAdmin;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine;
@@ -78,7 +77,7 @@ final class HostProject implements Callable<Integer> {
         this(
                 files,
                 new ProjectRuntime(files, limits),
-                (origin, token) -> HttpForgeAdmin.central(java.net.URI.create(origin), token),
+                new HostForgeAdapters(files, limits)::open,
                 ProjectLock::acquire);
     }
 
@@ -215,7 +214,7 @@ final class HostProject implements Callable<Integer> {
                     try (AutoCloseable lock = locking.acquire(records.conf(), descriptor)) {
                         final Map<String, String> values = records.values(records.conf(), 69);
                         if (send || !runtime.forgeGone(values, records.conf())) {
-                            try (HttpForgeAdmin forge = runtime.forge(values, records.conf())) {
+                            try (LocalForge forge = runtime.forge(values, records.conf())) {
                                 final ProjectPoolKey pool = new ProjectPoolKey(files);
                                 changed = send ? pool.send(forge) : pool.withdraw(forge);
                             }
@@ -353,7 +352,7 @@ final class HostProject implements Callable<Integer> {
                                             Path.of(arguments.get(3)),
                                             arguments.get(4));
                 } else {
-                    try (HttpForgeAdmin forge = runtime.forge(values, records.conf())) {
+                    try (LocalForge forge = runtime.forge(values, records.conf())) {
                         final ProjectRegistration registration =
                                 new ProjectRegistration(files, runtime);
                         final ProjectMigration migration =
@@ -409,7 +408,7 @@ final class HostProject implements Callable<Integer> {
                 }
             }
             return diagnostic(err, ex.getMessage(), ex.exitCode());
-        } catch (HttpForgeAdmin.Refusal ex) {
+        } catch (LocalForge.Refusal ex) {
             if (inherited && action.equals("remove") && ex.exitCode() == 65) {
                 if (!failureOutput(out, project, Map.of())) {
                     return 73;

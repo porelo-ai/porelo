@@ -16,7 +16,6 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.organization.gittree.HttpForgeAdmin;
 
 /** Root's full-ref comparison with central before a project can be removed. */
 final class ProjectCentralCheck {
@@ -132,29 +131,10 @@ final class ProjectCentralCheck {
             }
             final Map<String, String> urls = new HashMap<>();
             try (var forge = runtime.open(files.at("/run/porelo-forge/git.sock"), localToken)) {
-                for (Map<?, ?> repository : forge.listing("/orgs/" + project + "/repos")) {
-                    if (!(repository.get("name") instanceof String name)
-                            || badField(name)
-                            || repository.get("original_url") != null
-                                    && !(repository.get("original_url") instanceof String)) {
-                        throw new HostRefusal(
-                                69,
-                                "the forge sent invalid JSON for /api/v1/orgs/"
-                                        + project
-                                        + "/repos");
-                    }
-                    final String url =
-                            repository.get("original_url") instanceof String value ? value : "";
-                    if (badField(url)) {
-                        throw new HostRefusal(
-                                69,
-                                "the forge sent invalid JSON for /api/v1/orgs/"
-                                        + project
-                                        + "/repos");
-                    }
-                    urls.put(name, url);
+                for (LocalForge.Repository repository : forge.repositories(project)) {
+                    urls.put(repository.name(), repository.originalUrl());
                 }
-            } catch (HttpForgeAdmin.Refusal ex) {
+            } catch (LocalForge.Refusal ex) {
                 throw new HostRefusal(
                         69,
                         java.util.Objects.requireNonNull(
@@ -243,10 +223,6 @@ final class ProjectCentralCheck {
             Arrays.fill(central, '\0');
             Arrays.fill(localToken, '\0');
         }
-    }
-
-    private static boolean badField(String text) {
-        return text.chars().anyMatch(value -> value == '\t' || value == '\r' || value == '\n');
     }
 
     private static char[] centralToken(InputStream input) throws IOException {

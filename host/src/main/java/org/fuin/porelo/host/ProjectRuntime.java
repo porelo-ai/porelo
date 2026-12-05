@@ -13,7 +13,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import org.fuin.porelo.organization.gittree.HttpForgeAdmin;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.SystemProgram;
 import org.jspecify.annotations.Nullable;
@@ -53,10 +52,10 @@ final class ProjectRuntime {
 
     @FunctionalInterface
     interface ForgeFactory {
-        HttpForgeAdmin open(Path path, char[] token);
+        LocalForge open(Path path, char[] token);
 
-        default HttpForgeAdmin unauthenticated(Path path) {
-            return HttpForgeAdmin.unauthenticated(path);
+        default LocalForge unauthenticated(Path path) {
+            return LocalForge.unauthenticated(path);
         }
     }
 
@@ -84,14 +83,14 @@ final class ProjectRuntime {
                 ProjectRuntime::command,
                 ProjectRuntime::program,
                 ProjectRuntime::isSocket,
-                HttpForgeAdmin::new,
+                LocalForge::new,
                 ProjectRuntime::transfer,
                 new HostFiles(),
                 HostLimits.DEFAULT.under(limits));
     }
 
     ProjectRuntime(ProjectFiles files, Commands commands, Programs programs) {
-        this(files, commands, programs, ProjectRuntime::isSocket, HttpForgeAdmin::new);
+        this(files, commands, programs, ProjectRuntime::isSocket, LocalForge::new);
     }
 
     private static HostPrograms.Result command(
@@ -142,7 +141,7 @@ final class ProjectRuntime {
                 ProjectRuntime::command,
                 ProjectRuntime::program,
                 files::isSocket,
-                HttpForgeAdmin::new,
+                LocalForge::new,
                 ProjectRuntime::transfer,
                 files,
                 host);
@@ -235,12 +234,12 @@ final class ProjectRuntime {
         final ForgeFactory bounded =
                 new ForgeFactory() {
                     @Override
-                    public HttpForgeAdmin open(Path socket, char[] token) {
+                    public LocalForge open(Path socket, char[] token) {
                         return forgeFactory.open(socket, token).until(clock, deadline);
                     }
 
                     @Override
-                    public HttpForgeAdmin unauthenticated(Path socket) {
+                    public LocalForge unauthenticated(Path socket) {
                         return forgeFactory.unauthenticated(socket).until(clock, deadline);
                     }
                 };
@@ -713,7 +712,7 @@ final class ProjectRuntime {
         }
     }
 
-    HttpForgeAdmin open(Path socket, char[] token) {
+    LocalForge open(Path socket, char[] token) {
         return forgeFactory.open(socket, token);
     }
 
@@ -756,7 +755,7 @@ final class ProjectRuntime {
         return value.toCharArray();
     }
 
-    HttpForgeAdmin forge(Map<String, String> values, Path conf) throws IOException {
+    LocalForge forge(Map<String, String> values, Path conf) throws IOException {
         final String account =
                 ProjectRecords.setting(values, "account", ProjectRecords.ACCOUNT, conf, 69);
         final Path socket =
@@ -777,7 +776,7 @@ final class ProjectRuntime {
         if (socket == null) {
             return true;
         }
-        try (HttpForgeAdmin forge = forgeFactory.unauthenticated(socket)) {
+        try (LocalForge forge = forgeFactory.unauthenticated(socket)) {
             return !forge.answers();
         }
     }
@@ -985,10 +984,10 @@ final class ProjectRuntime {
     static final class Session implements AutoCloseable {
         private final String account;
         private final String name;
-        private final HttpForgeAdmin client;
+        private final LocalForge client;
         private final ProjectRuntime runtime;
 
-        Session(String account, String name, HttpForgeAdmin client, ProjectRuntime runtime) {
+        Session(String account, String name, LocalForge client, ProjectRuntime runtime) {
             this.account = account;
             this.name = name;
             this.client = client;
@@ -1002,7 +1001,7 @@ final class ProjectRuntime {
         void dropMatching(String identity, java.util.function.Predicate<String> selected) {
             try {
                 client.dropMatching(identity, selected);
-            } catch (HttpForgeAdmin.Refusal ex) {
+            } catch (LocalForge.Refusal ex) {
                 throw new HostRefusal(
                         69,
                         java.util.Objects.requireNonNull(
@@ -1010,14 +1009,14 @@ final class ProjectRuntime {
             }
         }
 
-        HttpForgeAdmin forge() {
+        LocalForge forge() {
             return client;
         }
 
         List<String> drop(String identity, @Nullable Set<String> names) {
             try {
                 return client.dropNamed(identity, names);
-            } catch (HttpForgeAdmin.Refusal ex) {
+            } catch (LocalForge.Refusal ex) {
                 throw new HostRefusal(
                         69,
                         java.util.Objects.requireNonNull(
@@ -1032,7 +1031,7 @@ final class ProjectRuntime {
                         identity,
                         200,
                         Map.of("login_name", identity, "source_id", 0, "prohibit_login", true));
-            } catch (HttpForgeAdmin.Refusal ex) {
+            } catch (LocalForge.Refusal ex) {
                 throw new HostRefusal(
                         69,
                         java.util.Objects.requireNonNull(

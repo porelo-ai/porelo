@@ -20,7 +20,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.fuin.porelo.organization.gittree.TestForgeAdmin;
 import org.fuin.porelo.wire.Json;
 import org.fuin.porelo.wire.TestPrograms;
 
@@ -204,7 +203,6 @@ final class HostTaskFixture {
                                     adminBuffers.add(token);
                                     return TestForgeAdmin.create(
                                             token,
-                                            false,
                                             (method, path, authorization, body) ->
                                                     response(method, path),
                                             () -> closed++);

@@ -15,6 +15,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
+import org.fuin.porelo.wire.ChosenEnvironment;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.varlink.VarlinkClient;
 import org.fuin.porelo.wire.varlink.VarlinkException;
@@ -187,10 +188,11 @@ final class AdapterProcess implements AutoCloseable {
         final Process process;
         try {
             Files.deleteIfExists(socket);
-            process =
-                    new ProcessBuilder(InstalledBuildReader.command(executable, socket, limits))
-                            .redirectErrorStream(true)
-                            .start();
+            final ProcessBuilder builder =
+                    new ProcessBuilder(InstalledBuildReader.command(executable, socket, limits));
+            builder.environment().clear();
+            builder.environment().putAll(ChosenEnvironment.base(System.getenv()));
+            process = builder.redirectErrorStream(true).start();
         } catch (IOException ex) {
             throw new BuildReaderException(
                     "Cannot start " + executable + ": " + ex.getMessage(), ex);

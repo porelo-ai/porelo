@@ -14,7 +14,7 @@
     <dependencies>
         <dependency>
             <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-organization-git-tree</artifactId>
+            <artifactId>porelo-build-api</artifactId>
         </dependency>
         <dependency>
             <groupId>org.fuin.porelo</groupId>
@@ -36,6 +36,14 @@
             <groupId>info.picocli</groupId>
             <artifactId>picocli-codegen</artifactId>
             <scope>provided</scope>
+        </dependency>
+
+        <!-- test: the installed adapter connection is driven by the forge stub. -->
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-build-stub</artifactId>
+            <version>${porelo.version}</version>
+            <scope>test</scope>
         </dependency>
 
         <!-- test: the host tool's push driven by the person's command line, as HostPushIntegrationTest and

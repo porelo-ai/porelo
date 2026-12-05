@@ -5,12 +5,15 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
-import org.fuin.porelo.organization.gittree.HttpForgeAdmin;
+import org.fuin.porelo.build.api.BuildReaderException;
+import org.fuin.porelo.build.api.DeployKey;
+import org.fuin.porelo.build.api.DeployKeyAdded;
+import org.fuin.porelo.build.api.ForgeAdminRefused;
+import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.jspecify.annotations.Nullable;
 
 /** Migration and taking a repository off preserve deploy-key recovery information. */
@@ -26,7 +29,7 @@ final class ProjectMigration {
 
     @FunctionalInterface
     interface Central {
-        HttpForgeAdmin open(String origin, char[] token);
+        CentralForge open(String origin, char[] token);
     }
 
     ProjectMigration(ProjectFiles files, ProjectRuntime runtime, Central central) {
@@ -36,7 +39,7 @@ final class ProjectMigration {
         this.central = central;
     }
 
-    void migrate(HttpForgeAdmin forge, String project, String supplied) throws IOException {
+    void migrate(LocalForge forge, String project, String supplied) throws IOException {
         final Object parsed =
                 ProjectRecords.json(
                         supplied, "migration requires a JSON request on standard input", 64);
@@ -73,7 +76,7 @@ final class ProjectMigration {
                         "the project's recorded central address differs; keeping the existing repository");
             }
             final String publicKey = publicKey(manifest.directory(), address.repository());
-            try (HttpForgeAdmin api = central.open(address.origin(), token)) {
+            try (CentralForge api = central.open(address.origin(), token)) {
                 if (ProjectReadKeys.id(item) > 0
                         && !carriedKeyStands(api, address, publicKey, item)) {
                     item.put("key_id", 0L);
@@ -81,6 +84,8 @@ final class ProjectMigration {
                 if (ProjectReadKeys.id(item) == 0) {
                     deployKey(api, project, address, publicKey, item, manifest);
                 }
+            } catch (ForgeAdminRefused | BuildReaderException | FunctionNotSupported ex) {
+                throw CentralForge.refusal(ex);
             }
             final String route = "/repos/" + project + "/" + address.repository();
             Object local = forge.request("GET", route, null, 200, 404);
@@ -108,8 +113,7 @@ final class ProjectMigration {
                         201);
                 local = forge.request("GET", route, null, 200);
             }
-            if (!(local instanceof Map<?, ?> record)
-                    || !address.https().equals(record.get("original_url"))) {
+            if (!address.https().equals(LocalForge.originalUrl(local))) {
                 throw new HostRefusal(
                         69, "the local forge has no migration from the project's central address");
             }
@@ -213,73 +217,26 @@ final class ProjectMigration {
         return ProjectRecords.signingKey(files.text(publicPath, false).strip(), "signing key", 65);
     }
 
-    /** Whether central still holds the carried key; false when it answers 404 for it. */
+    /** A complete adapter list is the sole source of deploy-key identity. */
     private static boolean carriedKeyStands(
-            HttpForgeAdmin api,
+            CentralForge api,
             ProjectAddress address,
             String publicKey,
-            Map<String, @Nullable Object> item)
-            throws IOException {
-        final long keyId = ProjectReadKeys.id(item);
-        final Object answer =
-                api.request(
-                        "GET",
-                        "/repos/" + address.owner() + "/" + address.repository() + "/keys/" + keyId,
-                        null,
-                        200,
-                        404);
-        if (answer == null) {
-            // A 404 and an empty answer read alike here: the key list must agree that it is gone.
-            final String route = "/repos/" + address.owner() + "/" + address.repository() + "/keys";
-            final Set<String> seen = new HashSet<>();
-            for (int page = 1; ; page++) {
-                if (page > 100) {
-                    throw new HostRefusal(69, "the central forge listed too many deploy keys");
-                }
-                final Object listed =
-                        api.request(
-                                "GET",
-                                route + "?page=" + page + "&per_page=50&limit=50",
-                                null,
-                                200);
-                if (!(listed instanceof List<?> keys)
-                        || keys.stream()
-                                .anyMatch(
-                                        key ->
-                                                !(key instanceof Map<?, ?> entry)
-                                                        || Long.valueOf(keyId)
-                                                                .equals(entry.get("id")))) {
+            Map<String, @Nullable Object> item) {
+        final String keyId = Long.toString(ProjectReadKeys.id(item));
+        for (DeployKey held : api.list(address)) {
+            if (held.id().equals(keyId)) {
+                if (!held.readOnly() || !publicKey.equals(held.key())) {
                     throw new HostRefusal(
-                            69,
-                            "the central forge gave no clear answer whether the read key is kept");
+                            69, "the central forge confirmed no matching read-only deploy key");
                 }
-                if (keys.isEmpty()) {
-                    break;
-                }
-                if (!seen.add(ProjectRecords.pythonJson(keys, false))) {
-                    throw new HostRefusal(69, "the central forge repeated a deploy-key page");
-                }
+                return true;
             }
-            return false;
         }
-        if (!(answer instanceof Map<?, ?> value)
-                || !Long.valueOf(keyId).equals(value.get("id"))
-                || !Boolean.TRUE.equals(value.get("read_only"))
-                || !publicKey.equals(value.get("key"))) {
-            throw new HostRefusal(
-                    69, "the central forge confirmed no matching read-only deploy key");
-        }
-        return true;
+        return false;
     }
 
-    private void deployKey(
-            HttpForgeAdmin api,
-            String project,
-            ProjectAddress address,
-            String publicKey,
-            Map<String, @Nullable Object> item,
-            ProjectReadKeys.Manifest manifest)
-            throws IOException {
+    private String title(String project) throws IOException {
         final ProjectRecords records = new ProjectRecords(files);
         final String host =
                 ProjectRecords.setting(
@@ -288,79 +245,120 @@ final class ProjectMigration {
                         "[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?",
                         records.conf(),
                         69);
-        final String title = "porelo host " + host + " project " + project;
-        final String route = "/repos/" + address.owner() + "/" + address.repository() + "/keys";
-        final List<Map<?, ?>> existing = new ArrayList<>();
-        final List<Map<?, ?>> stale = new ArrayList<>();
-        final Set<String> seen = new HashSet<>();
-        boolean finished = false;
-        for (int page = 1; page <= 100; page++) {
-            final Object answer =
-                    api.request(
-                            "GET", route + "?page=" + page + "&per_page=50&limit=50", null, 200);
-            if (!(answer instanceof List<?> entries)
-                    || entries.stream().anyMatch(value -> !(value instanceof Map<?, ?>))) {
-                throw new HostRefusal(69, "the central forge answered malformed deploy keys");
-            }
-            if (entries.isEmpty()) {
-                finished = true;
-                break;
-            }
-            if (!seen.add(ProjectRecords.pythonJson(entries, false))) {
-                throw new HostRefusal(69, "the central forge repeated a deploy-key page");
-            }
-            for (Object entry : entries) {
-                final Map<?, ?> value = (Map<?, ?>) entry;
-                if (publicKey.equals(value.get("key"))) {
-                    existing.add(value);
-                }
-                if (title.equals(value.get("title")) && !publicKey.equals(value.get("key"))) {
-                    stale.add(value);
-                }
-            }
+        return "porelo host " + host + " project " + project;
+    }
+
+    private static void ownReadKey(DeployKey held, String title) {
+        if (!held.readOnly() || !title.equals(held.title())) {
+            throw new HostRefusal(
+                    65,
+                    "the central forge holds a key with write access or under another title; keeping it");
         }
-        if (!finished) {
-            throw new HostRefusal(69, "the central forge did not finish listing deploy keys");
-        }
-        for (Map<?, ?> value : stale) {
-            if (!Boolean.TRUE.equals(value.get("read_only"))
-                    || !(value.get("id") instanceof Long id)
-                    || id <= 0) {
+    }
+
+    private void deployKey(
+            CentralForge api,
+            String project,
+            ProjectAddress address,
+            String publicKey,
+            Map<String, @Nullable Object> item,
+            ProjectReadKeys.Manifest manifest)
+            throws IOException {
+        final String title = title(project);
+        final List<DeployKey> listed = api.list(address);
+        final List<DeployKey> existing =
+                listed.stream().filter(key -> publicKey.equals(key.key())).toList();
+        final List<DeployKey> stale =
+                listed.stream()
+                        .filter(key -> title.equals(key.title()) && !publicKey.equals(key.key()))
+                        .toList();
+        // Validate the whole snapshot before deleting even the first stale key.
+        for (DeployKey held : listed) {
+            if (title.equals(held.title()) && !held.readOnly()) {
                 throw new HostRefusal(
-                        65,
-                        "the central forge holds a key with write access under this host's title; keeping it");
+                        publicKey.equals(held.key()) ? 69 : 65,
+                        publicKey.equals(held.key())
+                                ? "the central forge confirmed no matching read-only deploy key"
+                                : "the central forge holds a key with write access under this host's title; keeping it");
             }
         }
-        for (Map<?, ?> value : stale) {
-            api.request("DELETE", route + "/" + value.get("id"), null, 204);
+        for (DeployKey held : stale) {
+            ownReadKey(held, title);
+            remove(api, address, held, false, project + "/" + address.repository());
         }
-        final Object made =
-                existing.size() == 1
-                        ? existing.getFirst()
-                        : existing.isEmpty()
-                                ? api.request(
-                                        "POST",
-                                        route,
-                                        ProjectRecords.object(
-                                                "title",
-                                                title,
-                                                "key",
-                                                publicKey,
-                                                "read_only",
-                                                true),
-                                        201)
-                                : null;
-        if (!(made instanceof Map<?, ?> value)
-                || !(value.get("id") instanceof Long id)
-                || id <= 0
-                || !Boolean.TRUE.equals(value.get("read_only"))
-                || !publicKey.equals(value.get("key"))) {
+        final DeployKey made;
+        if (existing.size() == 1) {
+            made = existing.getFirst();
+        } else if (existing.isEmpty()) {
+            @Nullable String id = null;
+            try {
+                final DeployKeyAdded added = api.add(address, title, publicKey);
+                id = added.id();
+            } catch (ForgeAdminRefused refused) {
+                if (refused.reason() != ForgeAdminRefused.Reason.WRITE_OUTCOME_UNKNOWN)
+                    throw refused;
+            }
+            // A cut-off add is never resent; one list settles it, or the outcome stays unknown.
+            final @Nullable String expected = id;
+            final List<DeployKey> matching =
+                    api.settle(address).stream()
+                            .filter(
+                                    key ->
+                                            publicKey.equals(key.key())
+                                                    && title.equals(key.title())
+                                                    && key.readOnly()
+                                                    && (expected == null
+                                                            || expected.equals(key.id())))
+                            .toList();
+            if (matching.size() != 1) {
+                if (id == null)
+                    throw new ForgeAdminRefused(ForgeAdminRefused.Reason.WRITE_OUTCOME_UNKNOWN);
+                throw new HostRefusal(
+                        69, "the central forge confirmed no matching read-only deploy key");
+            }
+            made = matching.getFirst();
+        } else {
+            throw new HostRefusal(
+                    69, "the central forge confirmed no matching read-only deploy key");
+        }
+        if (!made.readOnly() || !publicKey.equals(made.key())) {
+            throw new HostRefusal(
+                    69, "the central forge confirmed no matching read-only deploy key");
+        }
+        final long id;
+        try {
+            id = Long.parseLong(made.id());
+        } catch (NumberFormatException ex) {
             throw new HostRefusal(
                     69, "the central forge confirmed no matching read-only deploy key");
         }
         item.put("key_id", id);
-        item.put("title", value.get("title") instanceof String text ? text : title);
+        item.put("title", made.title());
         keys.writeManifest(manifest);
+    }
+
+    private static void remove(
+            CentralForge api,
+            ProjectAddress address,
+            DeployKey held,
+            boolean confirm,
+            String name) {
+        boolean unknown = false;
+        try {
+            api.remove(address, held.id());
+        } catch (ForgeAdminRefused refused) {
+            if (refused.reason() != ForgeAdminRefused.Reason.WRITE_OUTCOME_UNKNOWN) throw refused;
+            unknown = true;
+        }
+        if (confirm || unknown) {
+            final boolean remains =
+                    api.settle(address).stream().anyMatch(key -> held.id().equals(key.id()));
+            if (remains) {
+                if (unknown)
+                    throw new ForgeAdminRefused(ForgeAdminRefused.Reason.WRITE_OUTCOME_UNKNOWN);
+                throw new HostRefusal(69, "the central forge still holds the read key of " + name);
+            }
+        }
     }
 
     void organizationOrigin(String origin, String what) throws IOException {
@@ -384,8 +382,7 @@ final class ProjectMigration {
     }
 
     Map<String, @Nullable Object> takeOff(
-            HttpForgeAdmin forge, String account, String project, String supplied)
-            throws IOException {
+            LocalForge forge, String account, String project, String supplied) throws IOException {
         final Object parsed =
                 ProjectRecords.json(
                         supplied,
@@ -433,37 +430,33 @@ final class ProjectMigration {
         }
         final List<Map<String, @Nullable Object>> left = new ArrayList<>();
         if (item != null && ProjectReadKeys.id(item) > 0) {
-            if (request.get("token") == null) {
-                left.add(
-                        ProjectRecords.object(
-                                "address",
-                                ProjectReadKeys.address(item),
-                                "title",
-                                item.getOrDefault("title", "porelo-host-" + project)));
-            } else {
+            boolean removed = false;
+            final String recordedTitle =
+                    (String) item.getOrDefault("title", "porelo-host-" + project);
+            if (request.get("token") != null) {
                 final ProjectAddress address = ProjectAddress.parse(ProjectReadKeys.address(item));
                 organizationOrigin(address.origin(), "taking off");
-                final String route =
-                        "/repos/"
-                                + address.owner()
-                                + "/"
-                                + address.repository()
-                                + "/keys/"
-                                + ProjectReadKeys.id(item);
                 final char[] token = ((String) request.get("token")).toCharArray();
-                try (HttpForgeAdmin api = central.open(address.origin(), token)) {
-                    api.request("DELETE", route, null, 204, 404);
-                    if (api.request("GET", route, null, 200, 404) != null) {
-                        throw new HostRefusal(
-                                69,
-                                "the central forge still holds the read key of "
-                                        + project
-                                        + "/"
-                                        + name);
+                try (CentralForge api = central.open(address.origin(), token)) {
+                    final String id = Long.toString(ProjectReadKeys.id(item));
+                    for (DeployKey held : api.list(address)) {
+                        if (id.equals(held.id())) {
+                            ownReadKey(held, recordedTitle);
+                            remove(api, address, held, true, project + "/" + name);
+                            removed = true;
+                            break;
+                        }
                     }
+                } catch (ForgeAdminRefused | BuildReaderException | FunctionNotSupported ex) {
+                    throw CentralForge.refusal(ex);
                 } finally {
                     Arrays.fill(token, '\0');
                 }
+            }
+            if (!removed) {
+                left.add(
+                        ProjectRecords.object(
+                                "address", ProjectReadKeys.address(item), "title", recordedTitle));
             }
         }
         if (found instanceof Map<?, ?> local) {
@@ -478,7 +471,7 @@ final class ProjectMigration {
         if (files.exists(arrivals)) {
             files.delete(arrivals);
         }
-        if (item != null) {
+        if (item != null && left.isEmpty()) {
             for (String suffix : List.of(".pub", "")) {
                 files.delete(
                         manifest.directory()

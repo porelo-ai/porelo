@@ -1,4 +1,4 @@
-package org.fuin.porelo.organization.gittree;
+package org.fuin.porelo.host;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -6,13 +6,13 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 
-class HttpForgeAdminBufferTest {
+class LocalForgeBufferTest {
     @Test
     void authorizationUsesAClearableBufferUntilAnApiRequiresAString() {
         final AtomicReference<Object> sent = new AtomicReference<>();
         final char[] token = "fixture-token".toCharArray();
         try (var api =
-                new HttpForgeAdmin(
+                new LocalForge(
                         (method, path, authorization, body) -> {
                             sent.set(authorization);
                             assertThat((Object) authorization)
@@ -23,10 +23,9 @@ class HttpForgeAdminBufferTest {
                                     .containsExactly(
                                             "token fixture-token"
                                                     .getBytes(StandardCharsets.US_ASCII));
-                            return new HttpForgeAdmin.Answer(204, new byte[0]);
+                            return new LocalForge.Answer(204, new byte[0]);
                         },
-                        token,
-                        false)) {
+                        token)) {
             api.request("DELETE", "/orgs/alpha", null, 204);
         }
         assertThat((byte[]) sent.get())

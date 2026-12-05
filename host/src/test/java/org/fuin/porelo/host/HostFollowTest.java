@@ -83,9 +83,7 @@ class HostFollowTest {
                         f.runtime,
                         f.clock,
                         new PrintWriter(f.journal, true),
-                        (origin, token) ->
-                                org.fuin.porelo.organization.gittree.TestForgeAdmin.create(
-                                        token, true, f.project::centralExchange));
+                        (origin, token) -> f.project.central(token));
         refused(
                 () -> follow.run("follow", Map.of(), new ByteArrayInputStream(new byte[0])),
                 69,

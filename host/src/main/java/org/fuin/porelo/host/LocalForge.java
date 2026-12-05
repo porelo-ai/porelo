@@ -1,16 +1,11 @@
-package org.fuin.porelo.organization.gittree;
+package org.fuin.porelo.host;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.math.BigInteger;
-import java.net.ProxySelector;
 import java.net.StandardProtocolFamily;
-import java.net.URI;
 import java.net.UnixDomainSocketAddress;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
 import java.nio.channels.Channels;
 import java.nio.channels.SocketChannel;
@@ -24,10 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Flow;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -37,12 +29,11 @@ import org.fuin.porelo.wire.JsonException;
 import org.jspecify.annotations.Nullable;
 
 /** Forgejo administration (https://forgejo.org/docs/latest/user/api-usage/), without redirects. */
-public final class HttpForgeAdmin implements AutoCloseable {
+public final class LocalForge implements AutoCloseable {
     private static final int LIMIT = 1024 * 1024;
     private static final Duration TIMEOUT = Duration.ofSeconds(30);
     private final Transport transport;
     private final char[] token;
-    private final boolean central;
     private java.time.Clock clock = java.time.Clock.systemUTC();
     private java.time.@Nullable Instant deadline;
 
@@ -62,21 +53,20 @@ public final class HttpForgeAdmin implements AutoCloseable {
     }
 
     /** A local administrator talks only to this Unix socket, with no proxy or TCP fallback. */
-    public HttpForgeAdmin(Path socket, char[] token) {
+    public LocalForge(Path socket, char[] token) {
         this(socket, token, TIMEOUT);
     }
 
     /** Probe a local forge without needing a token from a possibly stopped container. */
-    public static HttpForgeAdmin unauthenticated(Path socket) {
-        return new HttpForgeAdmin(
+    public static LocalForge unauthenticated(Path socket) {
+        return new LocalForge(
                 (method, path, authorization, body) ->
                         unix(socket, method, path, authorization, body, TIMEOUT, true));
     }
 
-    private HttpForgeAdmin(Transport transport) {
+    private LocalForge(Transport transport) {
         this.transport = transport;
         token = new char[0];
-        central = false;
     }
 
     /** Any HTTP status means the forge is present; no authorization is sent. */
@@ -113,30 +103,14 @@ public final class HttpForgeAdmin implements AutoCloseable {
         return "/orgs/" + project + "/actions/secrets";
     }
 
-    HttpForgeAdmin(Path socket, char[] token, Duration timeout) {
+    LocalForge(Path socket, char[] token, Duration timeout) {
         this(
                 (method, path, authorization, body) ->
                         unix(socket, method, path, authorization, body, timeout),
-                token,
-                false);
+                token);
     }
 
-    /**
-     * A central forge is asked at its validated origin; plain HTTP is allowed on literal loopback.
-     */
-    public static HttpForgeAdmin central(URI origin, char[] token) {
-        final String base =
-                origin.toString().equals("https://github.com")
-                        ? "https://api.github.com"
-                        : checkedOrigin(origin) + "/api/v1";
-        return new HttpForgeAdmin(tcp(URI.create(base), TIMEOUT), token, true);
-    }
-
-    HttpForgeAdmin(URI base, char[] token, Duration timeout) {
-        this(tcp(base, timeout), token, false);
-    }
-
-    HttpForgeAdmin(Transport transport, char[] token, boolean central) {
+    LocalForge(Transport transport, char[] token) {
         if (token.length < 1 || token.length > 4096) {
             throw new IllegalArgumentException("Expected one printable forge token");
         }
@@ -147,11 +121,10 @@ public final class HttpForgeAdmin implements AutoCloseable {
         }
         this.transport = transport;
         this.token = token.clone();
-        this.central = central;
     }
 
     /** Set the enclosing operation's deadline before this client is used. */
-    public HttpForgeAdmin until(java.time.Clock clock, java.time.Instant deadline) {
+    public LocalForge until(java.time.Clock clock, java.time.Instant deadline) {
         this.clock = clock;
         if (this.deadline == null || deadline.isBefore(this.deadline)) {
             this.deadline = deadline;
@@ -230,13 +203,7 @@ public final class HttpForgeAdmin implements AutoCloseable {
                     69,
                     person
                             ? "Forgejo admin API did not answer valid JSON on its private socket"
-                            : central
-                                    ? "the central forge did not answer the deploy-key request"
-                                    : "the forge did not answer "
-                                            + method
-                                            + " "
-                                            + path
-                                            + ": IOException");
+                            : "the forge did not answer " + method + " " + path + ": IOException");
         } finally {
             Arrays.fill(bytes, (byte) 0);
             Arrays.fill(authorization, (byte) 0);
@@ -247,7 +214,7 @@ public final class HttpForgeAdmin implements AutoCloseable {
                             .anyMatch(code -> code == answer.status());
             if (!accepted || answer.body().length > LIMIT) {
                 throw new Refusal(
-                        person || central || answer.status() >= 500 ? 69 : 65,
+                        person || answer.status() >= 500 ? 69 : 65,
                         person
                                 ? "Forgejo admin API answered HTTP "
                                         + answer.status()
@@ -255,21 +222,17 @@ public final class HttpForgeAdmin implements AutoCloseable {
                                         + method
                                         + " "
                                         + path.substring("/admin/users/".length())
-                                : central
-                                        ? "the central forge refused the deploy-key request (HTTP "
-                                                + answer.status()
-                                                + ")"
-                                        : "the forge answered HTTP "
-                                                + answer.status()
-                                                + " for "
-                                                + method
-                                                + " "
-                                                + path);
+                                : "the forge answered HTTP "
+                                        + answer.status()
+                                        + " for "
+                                        + method
+                                        + " "
+                                        + path);
             }
             if (person
                     ? answer.status() == 204
                     : answer.status() == 404
-                            || answer.body().length == 0 && (central || !method.equals("GET"))) {
+                            || answer.body().length == 0 && !method.equals("GET")) {
                 return null;
             }
             final Object parsed;
@@ -283,14 +246,12 @@ public final class HttpForgeAdmin implements AutoCloseable {
                 parsed = person ? Json.parseNumberTypes(text) : Json.parseExact(text);
             } catch (JsonException | java.nio.charset.CharacterCodingException ex) {
                 throw new Refusal(
-                        person || central ? 69 : 65,
+                        person ? 69 : 65,
                         person
                                 ? "Forgejo admin API did not answer valid JSON on its private socket"
-                                : central
-                                        ? "the central forge answered malformed deploy-key JSON"
-                                        : "the forge sent invalid JSON for " + method + " " + path);
+                                : "the forge sent invalid JSON for " + method + " " + path);
             }
-            if (parsed == null && !central && !person) {
+            if (parsed == null && !person) {
                 throw new Refusal(
                         65, "the forge sent no identity or list for " + method + " " + path);
             }
@@ -388,6 +349,91 @@ public final class HttpForgeAdmin implements AutoCloseable {
         throw new Refusal(65, "the forge did not finish listing " + path + " in 100 pages");
     }
 
+    static boolean integral(@Nullable Object value) {
+        return value instanceof java.math.BigInteger
+                || value instanceof Long
+                || value instanceof Integer
+                || value instanceof Short
+                || value instanceof Byte;
+    }
+
+    List<Map<String, @Nullable Object>> pages(String route, String field) {
+        final List<Map<String, @Nullable Object>> result = new ArrayList<>();
+        final Set<Object> seen = new HashSet<>();
+        for (Map<?, ?> row : listing(route)) {
+            final Object value = row.get(field);
+            final boolean valid =
+                    field.equals("id")
+                            ? value instanceof Number n
+                                    && integral(value)
+                                    && (n instanceof java.math.BigInteger big
+                                            ? big.signum() > 0
+                                            : n.longValue() > 0)
+                            : value instanceof String text
+                                    && text.matches("[A-Za-z0-9_][A-Za-z0-9_.-]{0,95}");
+            if (!valid
+                    || !seen.add(
+                            java.util.Objects.requireNonNull(
+                                    value, "A validated page entry has its identity"))) {
+                throw new HostRefusal(69, "Forgejo answered an invalid or repeated page entry");
+            }
+            result.add(HostJson.object(row));
+        }
+        return result;
+    }
+
+    /** A local repository's migration address, read only on the private socket. */
+    record Repository(String name, String originalUrl) {}
+
+    static @Nullable Object originalUrl(@Nullable Object row) {
+        return row instanceof Map<?, ?> fields ? fields.get("original_url") : null;
+    }
+
+    static String api(long port) {
+        return "http://127.0.0.1:" + port + "/api/v1";
+    }
+
+    List<Repository> repositories(String project) {
+        final List<Repository> result = new ArrayList<>();
+        for (Map<?, ?> row : listing("/orgs/" + project + "/repos")) {
+            if (!(row.get("name") instanceof String name)
+                    || badField(name)
+                    || row.get("original_url") != null
+                            && !(row.get("original_url") instanceof String)) {
+                throw invalidRepositories(project);
+            }
+            final String address = row.get("original_url") instanceof String text ? text : "";
+            if (badField(address)) throw invalidRepositories(project);
+            result.add(new Repository(name, address));
+        }
+        return result;
+    }
+
+    List<Repository> pushRepositories(String project) {
+        final List<Repository> result = new ArrayList<>();
+        for (var row : pages("/orgs/" + project + "/repos", "name")) {
+            if (!(row.get("name") instanceof String name)
+                    || !name.matches(ProjectRecords.REPOSITORY)
+                    || !(row.get("original_url") instanceof String address)
+                    || !address.matches("https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/[^\\s?#@]+")) {
+                throw new HostRefusal(
+                        65, project + ": a repository has no valid central address to push to");
+            }
+            result.add(new Repository(name, address));
+        }
+        result.sort(java.util.Comparator.comparing(Repository::name));
+        return result;
+    }
+
+    private static HostRefusal invalidRepositories(String project) {
+        return new HostRefusal(
+                69, "the forge sent invalid JSON for /api/v1/orgs/" + project + "/repos");
+    }
+
+    private static boolean badField(String text) {
+        return text.chars().anyMatch(value -> value == '\t' || value == '\r' || value == '\n');
+    }
+
     private static String canonical(Object value) {
         if (value instanceof Map<?, ?> map) {
             final Map<String, @Nullable Object> sorted = new java.util.TreeMap<>();
@@ -417,7 +463,7 @@ public final class HttpForgeAdmin implements AutoCloseable {
 
     @Override
     public String toString() {
-        return "HttpForgeAdmin[credential withheld]";
+        return "LocalForge[credential withheld]";
     }
 
     @FunctionalInterface
@@ -430,82 +476,6 @@ public final class HttpForgeAdmin implements AutoCloseable {
     }
 
     record Answer(int status, byte[] body) {}
-
-    private static String checkedOrigin(URI origin) {
-        final boolean loopback =
-                "http".equals(origin.getScheme())
-                        && Set.of("127.0.0.1", "[::1]").contains(origin.getHost());
-        if (!("https".equals(origin.getScheme()) || loopback)
-                || origin.getHost() == null
-                || origin.getRawUserInfo() != null
-                || origin.getRawQuery() != null
-                || origin.getRawFragment() != null
-                || !(origin.getRawPath().isEmpty() || origin.getRawPath().equals("/"))) {
-            throw new IllegalArgumentException("Expected a credential-free HTTPS forge origin");
-        }
-        return origin.getScheme() + "://" + origin.getRawAuthority();
-    }
-
-    private static Transport tcp(URI base, Duration timeout) {
-        checkedOrigin(URI.create(base.getScheme() + "://" + base.getRawAuthority()));
-        final HttpClient client =
-                HttpClient.newBuilder()
-                        .followRedirects(HttpClient.Redirect.NEVER)
-                        .proxy(
-                                new ProxySelector() {
-                                    @Override
-                                    public List<java.net.Proxy> select(URI uri) {
-                                        return List.of(java.net.Proxy.NO_PROXY);
-                                    }
-
-                                    @Override
-                                    public void connectFailed(
-                                            URI uri,
-                                            java.net.SocketAddress address,
-                                            IOException error) {}
-                                })
-                        .connectTimeout(timeout)
-                        .build();
-        return new Transport() {
-            @Override
-            public Answer request(String method, String path, byte[] authorization, byte[] body)
-                    throws IOException {
-                final HttpRequest request =
-                        HttpRequest.newBuilder(URI.create(base + path))
-                                .timeout(timeout)
-                                // HttpRequest's header API requires an immutable String.
-                                .header(
-                                        "Authorization",
-                                        new String(authorization, StandardCharsets.US_ASCII))
-                                .header("Content-Type", "application/json")
-                                .method(
-                                        method,
-                                        body.length == 0
-                                                ? HttpRequest.BodyPublishers.noBody()
-                                                : HttpRequest.BodyPublishers.ofByteArray(body))
-                                .build();
-                final CompletableFuture<HttpResponse<byte[]>> pending =
-                        client.sendAsync(request, info -> new Bounded());
-                try {
-                    final HttpResponse<byte[]> response =
-                            pending.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
-                    return new Answer(response.statusCode(), response.body());
-                } catch (ExecutionException | TimeoutException ex) {
-                    pending.cancel(true);
-                    throw new IOException("Forge response unavailable");
-                } catch (InterruptedException ex) {
-                    pending.cancel(true);
-                    Thread.currentThread().interrupt();
-                    throw new IOException("Forge request interrupted");
-                }
-            }
-
-            @Override
-            public void close() {
-                client.shutdownNow();
-            }
-        };
-    }
 
     private static Answer unix(
             Path path,
@@ -689,51 +659,5 @@ public final class HttpForgeAdmin implements AutoCloseable {
             bytes.write(character);
         }
         throw new IOException("HTTP line exceeds limit");
-    }
-
-    private static final class Bounded implements HttpResponse.BodySubscriber<byte[]> {
-        private final CompletableFuture<byte[]> result = new CompletableFuture<>();
-        private final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        private Flow.@Nullable Subscription subscription;
-
-        @Override
-        public CompletionStage<byte[]> getBody() {
-            return result;
-        }
-
-        @Override
-        public void onSubscribe(Flow.Subscription value) {
-            subscription = value;
-            value.request(Long.MAX_VALUE);
-        }
-
-        @Override
-        public void onNext(List<ByteBuffer> items) {
-            if (result.isDone()) {
-                return;
-            }
-            for (ByteBuffer item : items) {
-                if (item.remaining() > LIMIT - bytes.size()) {
-                    if (subscription != null) {
-                        subscription.cancel();
-                    }
-                    result.completeExceptionally(new IOException("Forge response exceeds limit"));
-                    return;
-                }
-                final byte[] part = new byte[item.remaining()];
-                item.get(part);
-                bytes.writeBytes(part);
-            }
-        }
-
-        @Override
-        public void onError(Throwable error) {
-            result.completeExceptionally(new IOException("Forge response unavailable"));
-        }
-
-        @Override
-        public void onComplete() {
-            result.complete(bytes.toByteArray());
-        }
     }
 }

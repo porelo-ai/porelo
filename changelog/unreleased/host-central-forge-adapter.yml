@@ -1,0 +1,2 @@
+title: "Host migrations keep central deploy keys through installed forge adapters, report rate limits and uncertain writes, and refuse taking off a key that no longer reads only under this host's title"
+type: changed

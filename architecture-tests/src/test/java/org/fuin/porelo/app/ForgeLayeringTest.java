@@ -59,10 +59,7 @@ class ForgeLayeringTest {
      * java.net.http}, so it shrinks as the baseline does.
      */
     /** The classes that carry a forge call today, which nothing new may depend on. */
-    private static final Set<String> CARRIERS =
-            Set.of(
-                    "org.fuin.porelo.organization.gittree.HttpForgeAdmin",
-                    "org.fuin.porelo.app.OrganizationAccess");
+    private static final Set<String> CARRIERS = Set.of("org.fuin.porelo.app.OrganizationAccess");
 
     private static final Set<String> NOT_A_FORGE =
             Stream.of(
@@ -138,8 +135,8 @@ class ForgeLayeringTest {
         assertThat(porelo.contain(ForgeRepositoryMaker.class))
                 .as("a class of the organization's commands is imported")
                 .isTrue();
-        assertThat(porelo.contain("org.fuin.porelo.organization.gittree.HttpForgeAdmin"))
-                .as("a class of the git tree, outside the apps' package, is imported")
+        assertThat(porelo.contain("org.fuin.porelo.host.LocalForge"))
+                .as("the host's socket client, outside the apps' package, is imported")
                 .isTrue();
         assertThat(porelo.contain("org.fuin.porelo.supervisor.VaultProxy"))
                 .as("a class of the supervisor is imported")
@@ -150,8 +147,7 @@ class ForgeLayeringTest {
     void theHttpRuleFindsTheClassesOfTheBaselineWhenNothingIsFrozen() {
         assertThatThrownBy(() -> http().check(porelo()))
                 .as("the http rule without its baseline, on every Porelo class")
-                .hasMessageContaining("OrganizationAccess")
-                .hasMessageContaining("HttpForgeAdmin");
+                .hasMessageContaining("OrganizationAccess");
     }
 
     @Test

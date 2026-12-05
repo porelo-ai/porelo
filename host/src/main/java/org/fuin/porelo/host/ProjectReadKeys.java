@@ -169,7 +169,7 @@ final class ProjectReadKeys {
                     || id(item) <= 0
                     || !ProjectAddress.parse(address(item))
                             .https()
-                            .equals(repository.get("original_url"))) {
+                            .equals(LocalForge.originalUrl(repository))) {
                 throw new HostRefusal(
                         69,
                         project

@@ -32,9 +32,7 @@ final class HostFollow {
                 runtime,
                 Clock.systemUTC(),
                 err,
-                (origin, token) ->
-                        org.fuin.porelo.organization.gittree.HttpForgeAdmin.central(
-                                java.net.URI.create(origin), token));
+                new HostForgeAdapters(new ProjectFiles(), runtime.limits())::open);
     }
 
     HostFollow(

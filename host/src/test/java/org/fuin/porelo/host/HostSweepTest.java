@@ -21,7 +21,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.fuin.porelo.organization.gittree.TestForgeAdmin;
 import org.fuin.porelo.wire.Json;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -197,7 +196,6 @@ class HostSweepTest {
                             opened++;
                             return TestForgeAdmin.create(
                                     token,
-                                    false,
                                     (method, path, authorization, body) -> {
                                         assertThat(authorization)
                                                 .as(

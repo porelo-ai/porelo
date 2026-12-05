@@ -1,4 +1,4 @@
-package org.fuin.porelo.organization.gittree;
+package org.fuin.porelo.host;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -12,11 +12,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-class HttpForgePoolKeyTest {
+class LocalForgePoolKeyTest {
     @Test
     void anUnauthenticatedProbeCannotBeUsedForAnAdministrativeRequest() {
-        try (var forge =
-                HttpForgeAdmin.unauthenticated(java.nio.file.Path.of("/fixture/http.sock"))) {
+        try (var forge = LocalForge.unauthenticated(java.nio.file.Path.of("/fixture/http.sock"))) {
             assertThatThrownBy(() -> forge.sendPoolKey("alpha", "fixture key"))
                     .as("an unauthenticated client has no mutation capability")
                     .isInstanceOf(IllegalStateException.class);
@@ -27,7 +26,7 @@ class HttpForgePoolKeyTest {
     @ValueSource(ints = {200, 302, 401, 403, 404, 503})
     void anyHttpAnswerMeansTheForgeIsPresentWithoutSendingACredential(int status) {
         try (var forge =
-                new HttpForgeAdmin(
+                new LocalForge(
                         (method, path, authorization, body) -> {
                             assertThat(method).as("presence is a read").isEqualTo("GET");
                             assertThat(path)
@@ -37,11 +36,10 @@ class HttpForgePoolKeyTest {
                                     .as("the presence probe never authenticates")
                                     .isEmpty();
                             assertThat(body).as("the presence probe sends no body").isEmpty();
-                            return new HttpForgeAdmin.Answer(
+                            return new LocalForge.Answer(
                                     status, "not JSON".getBytes(StandardCharsets.UTF_8));
                         },
-                        "fixture-token".toCharArray(),
-                        false)) {
+                        "fixture-token".toCharArray())) {
             assertThat(forge.answers())
                     .as("HTTP %s still answers; JSON is irrelevant", status)
                     .isTrue();
@@ -51,12 +49,11 @@ class HttpForgePoolKeyTest {
     @Test
     void aTransportFailureMeansTheForgeDoesNotAnswer() {
         try (var forge =
-                new HttpForgeAdmin(
+                new LocalForge(
                         (method, path, authorization, body) -> {
                             throw new IOException("fixture failure");
                         },
-                        "fixture-token".toCharArray(),
-                        false)) {
+                        "fixture-token".toCharArray())) {
             assertThat(forge.answers()).as("a stopped forge cannot answer").isFalse();
         }
     }
@@ -65,7 +62,7 @@ class HttpForgePoolKeyTest {
     void theSharedClientListsAllSecretPagesAndMutatesOnlyThePoolSecret() {
         final List<String> calls = new ArrayList<>();
         try (var forge =
-                new HttpForgeAdmin(
+                new LocalForge(
                         (method, path, authorization, body) -> {
                             calls.add(method + " " + path);
                             if (method.equals("GET")) {
@@ -75,7 +72,7 @@ class HttpForgePoolKeyTest {
                                                 : path.endsWith("page=2")
                                                         ? "[{\"name\":\"PORELO_POOL_SSH\"}]"
                                                         : "[]";
-                                return new HttpForgeAdmin.Answer(
+                                return new LocalForge.Answer(
                                         200, json.getBytes(StandardCharsets.UTF_8));
                             }
                             if (method.equals("PUT")) {
@@ -89,10 +86,9 @@ class HttpForgePoolKeyTest {
                             } else {
                                 assertThat(body).as("DELETE needs no key value").isEmpty();
                             }
-                            return new HttpForgeAdmin.Answer(204, new byte[0]);
+                            return new LocalForge.Answer(204, new byte[0]);
                         },
-                        "fixture-token".toCharArray(),
-                        false)) {
+                        "fixture-token".toCharArray())) {
             assertThat(forge.holdsPoolKey("alpha")).as("a later page cannot hide the key").isTrue();
             forge.sendPoolKey("alpha", "fixture private key\n");
             forge.withdrawPoolKey("alpha");
@@ -111,12 +107,11 @@ class HttpForgePoolKeyTest {
     @ValueSource(strings = {"../alpha", "alpha/other", "alpha?query", "-alpha", "alpha-"})
     void poolSecretPathsCannotEscapeTheProject(String project) {
         try (var forge =
-                new HttpForgeAdmin(
+                new LocalForge(
                         (method, path, authorization, body) -> {
                             throw new AssertionError("invalid projects reach no forge");
                         },
-                        "fixture-token".toCharArray(),
-                        false)) {
+                        "fixture-token".toCharArray())) {
             assertThatThrownBy(() -> forge.sendPoolKey(project, "fixture key"))
                     .as("the new public method validates its route component")
                     .isInstanceOf(IllegalArgumentException.class);

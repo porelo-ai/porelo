@@ -24,7 +24,6 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
-import org.fuin.porelo.organization.gittree.HttpForgeAdmin;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -127,7 +126,7 @@ final class FollowProjects {
             final var forge = optionalObject(services.get("forge"));
             final Object port = forge.get("git_port");
             if (port instanceof Number n
-                    && integral(port)
+                    && LocalForge.integral(port)
                     && n.longValue() >= 1
                     && n.longValue() <= 65535
                     && (!(port instanceof java.math.BigInteger big) || big.bitLength() <= 16)) {
@@ -153,7 +152,7 @@ final class FollowProjects {
                                     "address",
                                     "http://127.0.0.1:" + port + "/",
                                     "api",
-                                    "http://127.0.0.1:" + port + "/api/v1",
+                                    LocalForge.api(((Number) port).longValue()),
                                     "logs",
                                     "failure");
                 } catch (HostRefusal ex) {
@@ -1124,7 +1123,7 @@ final class FollowProjects {
                     takeNamed(project, item, token, entries, applied);
                     try {
                         protect(project, item, HostFollow.admin(applied));
-                    } catch (HttpForgeAdmin.Refusal | HostRefusal ex) {
+                    } catch (LocalForge.Refusal | HostRefusal ex) {
                         errors.add(String.valueOf(ex.getMessage()));
                     }
                 } finally {
@@ -1209,7 +1208,7 @@ final class FollowProjects {
         for (String name : names) {
             try {
                 forgeMembers(name, projects.get(name), applied, previous, people);
-            } catch (HttpForgeAdmin.Refusal | HostRefusal ex) {
+            } catch (LocalForge.Refusal | HostRefusal ex) {
                 errors.add(name + ": " + ex.getMessage());
             }
         }
@@ -1254,7 +1253,7 @@ final class FollowProjects {
         try (var session = c.runtime.session(admin, "read:organization")) {
             try {
                 session.forge().request("GET", "/orgs/" + name, null, 200);
-            } catch (HttpForgeAdmin.Refusal ex) {
+            } catch (LocalForge.Refusal ex) {
                 if (ex.exitCode() == 65) {
                     // The in-process removal may already have deleted the organization.
                     if (project == null) {
@@ -1342,30 +1341,8 @@ final class FollowProjects {
                 people.accounts());
     }
 
-    static List<Map<String, @Nullable Object>> pages(
-            HttpForgeAdmin forge, String route, String field) {
-        final List<Map<String, @Nullable Object>> result = new ArrayList<>();
-        final Set<Object> seen = new HashSet<>();
-        for (Map<?, ?> row : forge.listing(route)) {
-            final Object value = row.get(field);
-            final boolean valid =
-                    field.equals("id")
-                            ? value instanceof Number n
-                                    && integral(value)
-                                    && (n instanceof java.math.BigInteger big
-                                            ? big.signum() > 0
-                                            : n.longValue() > 0)
-                            : value instanceof String text
-                                    && text.matches("[A-Za-z0-9_][A-Za-z0-9_.-]{0,95}");
-            if (!valid
-                    || !seen.add(
-                            java.util.Objects.requireNonNull(
-                                    value, "A validated page entry has its identity"))) {
-                throw new HostRefusal(69, "Forgejo answered an invalid or repeated page entry");
-            }
-            result.add(object(row));
-        }
-        return result;
+    static List<Map<String, @Nullable Object>> pages(LocalForge forge, String route, String field) {
+        return forge.pages(route, field);
     }
 
     private void pushConfigs(
@@ -1383,18 +1360,9 @@ final class FollowProjects {
                     optionalObject(optionalObject(progress.get().get(project)).get("file"));
             final var declared = optionalObject(file.get("repositories"));
             try (var session = c.runtime.session(admin, "read:organization,read:repository")) {
-                final var repos = pages(session.forge(), "/orgs/" + project + "/repos", "name");
-                repos.sort(java.util.Comparator.comparing(row -> string(row.get("name"))));
-                for (var row : repos) {
-                    if (!(row.get("name") instanceof String name)
-                            || !name.matches(ProjectRecords.REPOSITORY)
-                            || !(row.get("original_url") instanceof String address)
-                            || !address.matches(
-                                    "https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/[^\\s?#@]+")) {
-                        throw new HostRefusal(
-                                65,
-                                project + ": a repository has no valid central address to push to");
-                    }
+                for (var row : session.forge().pushRepositories(project)) {
+                    final String name = row.name();
+                    final String address = row.originalUrl();
                     final var keys =
                             declared.entrySet().stream()
                                     .filter(
@@ -1513,14 +1481,6 @@ final class FollowProjects {
                 List.of());
     }
 
-    private static boolean integral(@Nullable Object value) {
-        return value instanceof java.math.BigInteger
-                || value instanceof Long
-                || value instanceof Integer
-                || value instanceof Short
-                || value instanceof Byte;
-    }
-
     static boolean same(@Nullable Object found, @Nullable Object wanted) {
         if (wanted instanceof List<?> list) {
             final Object value = found == null ? List.of() : found;
@@ -1634,7 +1594,7 @@ final class FollowProjects {
                                         + ": main's review is "
                                         + review);
                     }
-                } catch (HttpForgeAdmin.Refusal | HostRefusal ex) {
+                } catch (LocalForge.Refusal | HostRefusal ex) {
                     failed.add(
                             name
                                     + "/"

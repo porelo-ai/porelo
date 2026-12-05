@@ -1,0 +1,135 @@
+package org.fuin.porelo.host;
+
+import static org.assertj.core.api.Assertions.*;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import org.fuin.porelo.build.api.BuildMain;
+import org.fuin.porelo.build.api.DeployKey;
+import org.fuin.porelo.build.api.ForgeAdminRefused;
+import org.fuin.porelo.build.stub.StubReader;
+import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.wire.LimitFactors;
+import org.fuin.porelo.wire.adapter.AdapterDescription;
+import org.junit.jupiter.api.Test;
+
+/** Exercises selection, handshake, and token lending through the installed forge adapter path. */
+class HostForgeConnectTest {
+    private static final String TOKEN = "central-test-token";
+    private static final String ORIGIN = "https://forge.example.org";
+    private static final ProjectAddress ADDRESS = ProjectAddress.parse(ProjectFixture.ADDRESS);
+
+    @Test
+    void connect_lends_the_token_only_in_parameters_to_the_build_stub() throws Exception {
+        final Path root = Files.createTempDirectory(Path.of("target").toAbsolutePath(), "connect-");
+        final Path directory = Files.createDirectories(root.resolve("adapters/stub-forge"));
+        final Path answers =
+                Files.writeString(
+                        directory.resolve("answers.json"),
+                        Json.write(
+                                Map.of(
+                                        "token",
+                                        TOKEN,
+                                        "deployKeys",
+                                        Map.of(
+                                                ORIGIN + "/acme/code",
+                                                List.of(
+                                                        Map.of(
+                                                                "id",
+                                                                "7",
+                                                                "title",
+                                                                "host",
+                                                                "key",
+                                                                ProjectFixture.KEY,
+                                                                "readOnly",
+                                                                true))))));
+        final Path executable =
+                Files.writeString(
+                        directory.resolve("adapter"),
+                        "#!/bin/sh\nexec '"
+                                + Path.of(System.getProperty("java.home"), "bin/java")
+                                + "' -cp '"
+                                + System.getProperty(
+                                        "surefire.test.class.path",
+                                        System.getProperty("java.class.path"))
+                                + "' '"
+                                + DescribedStub.class.getName()
+                                + "' '"
+                                + answers
+                                + "' \"$@\"\n");
+        Files.setAttribute(executable, "unix:mode", 0700);
+        final HostForgeAdapters adapters =
+                new HostForgeAdapters(
+                        directory.getParent(),
+                        Path.of(
+                                "target",
+                                "s-" + java.util.UUID.randomUUID().toString().substring(0, 6)),
+                        path -> new HostForgeAdapters.FileOwner(0, 0700),
+                        LimitFactors.DEFAULT);
+        try (CentralForge forge = adapters.open(ORIGIN, TOKEN.toCharArray())) {
+            assertThat(forge.list(ADDRESS))
+                    .as("the selected adapter receives the token in its call parameters")
+                    .containsExactly(new DeployKey("7", "host", ProjectFixture.KEY, true));
+            final var added = forge.add(ADDRESS, "another read key", ProjectFixture.KEY);
+            forge.remove(ADDRESS, added.id());
+        }
+        try (CentralForge forge = adapters.open(ORIGIN, "wrong-marker".toCharArray())) {
+            assertThatThrownBy(() -> forge.list(ADDRESS))
+                    .as("the stub rejects a different parameter token")
+                    .isInstanceOfSatisfying(
+                            ForgeAdminRefused.class,
+                            refused ->
+                                    assertThat(refused.reason())
+                                            .as("the real adapter enforces its parameter token")
+                                            .isEqualTo(
+                                                    ForgeAdminRefused.Reason.CREDENTIAL_REFUSED));
+        }
+        assertThat(Files.readAllLines(directory.resolve("transport.jsonl")))
+                .as(
+                        "describe and both serve processes checked their real arguments and environment")
+                .contains("describe", "serve");
+        assertThat(Files.readString(directory.resolve("deploy-key-writes.jsonl")))
+                .as("the stub's actual write log contains no credential")
+                .doesNotContain(TOKEN);
+    }
+
+    /**
+     * The stub has no git addresses by default; this fixture describes one installable instance.
+     */
+    public static final class DescribedStub {
+        /**
+         * Runs the unmodified stub behind an instance description and observes its process inputs.
+         */
+        public static void main(String[] args) throws Exception {
+            if (Arrays.stream(args).anyMatch(value -> value.contains(TOKEN))
+                    || System.getenv().values().stream().anyMatch(value -> value.contains(TOKEN))) {
+                throw new AssertionError("the token escaped its call parameters");
+            }
+            final Path answers = Path.of(args[0]);
+            final String[] arguments = Arrays.copyOfRange(args, 1, args.length);
+            final var leading = LimitFactors.leading(arguments);
+            final String mode = arguments[leading.next()];
+            Files.writeString(
+                    answers.resolveSibling("transport.jsonl"),
+                    mode + "\n",
+                    java.nio.file.StandardOpenOption.CREATE,
+                    java.nio.file.StandardOpenOption.APPEND);
+            final StubReader stub = new StubReader(answers);
+            if (mode.equals("describe")) {
+                final var description = stub.describe();
+                System.out.println(
+                        Json.write(
+                                new AdapterDescription(
+                                                description.adapter(),
+                                                description.services(),
+                                                List.of(ORIGIN + "/"))
+                                        .asMap()));
+            } else {
+                BuildMain.run(stub, arguments);
+            }
+        }
+    }
+}

@@ -34,15 +34,9 @@ class ForgeUrlScanTest {
      */
     private static final Map<String, Known> KNOWN =
             Map.ofEntries(
-                    forgeCall(
-                            "organization/git-tree"
-                                    + MAIN
-                                    + "org/fuin/porelo/organization/gittree/HttpForgeAdmin.java",
-                            "api.github.com"),
                     entry(
-                            "host" + MAIN + "org/fuin/porelo/host/ProjectCentralCheck.java",
-                            "a forge call through HttpForgeAdmin (the organization's repositories"
-                                    + " by its API); the mark is in the words of a refusal",
+                            "host" + MAIN + "org/fuin/porelo/host/LocalForge.java",
+                            "the host's local forge over its private Unix socket only",
                             "/api/v1/"),
                     entry(
                             "host" + MAIN + "org/fuin/porelo/host/ForgeRoutes.java",
@@ -61,10 +55,6 @@ class ForgeUrlScanTest {
 
     /** What a known file holds and what it does with it. */
     private record Known(List<String> marks, String reason) {}
-
-    private static Map.Entry<String, Known> forgeCall(final String file, final String... marks) {
-        return entry(file, "a forge call", marks);
-    }
 
     private static Map.Entry<String, Known> entry(
             final String file, final String reason, final String... marks) {
@@ -94,8 +84,8 @@ class ForgeUrlScanTest {
         assertThat(found)
                 .as("the scan of this repository")
                 .containsEntry(
-                        "organization/git-tree/src/main/java/org/fuin/porelo/organization/gittree/ForgeReadKey.java",
-                        List.of("api.github.com"));
+                        "host/src/main/java/org/fuin/porelo/host/LocalForge.java",
+                        List.of("/api/v1/"));
     }
 
     @Test

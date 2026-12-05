@@ -26,7 +26,7 @@ class CompositionBoundaryTest {
     private static final String GIT_ADAPTER = "porelo-organization-git-tree";
 
     /** The modules that compose the program and so put the Git adapter on its class path. */
-    private static final Set<String> COMPOSITION = Set.of("apps/app", "host");
+    private static final Set<String> COMPOSITION = Set.of("apps/app");
 
     /** The areas that still declare the Git adapter: none; only composition does. */
     private static final Set<String> STILL_DECLARING = Set.of();

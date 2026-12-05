@@ -11,7 +11,7 @@ import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.*;
-import org.fuin.porelo.organization.gittree.TestForgeAdmin;
+import org.fuin.porelo.build.api.*;
 import org.fuin.porelo.wire.Json;
 
 /**
@@ -43,7 +43,13 @@ final class ProjectFixture implements AutoCloseable {
     final List<String> centralCalls = new CopyOnWriteArrayList<>();
     final Map<Long, String> centralOwners = new ConcurrentHashMap<>();
     long nextKeyId = 100;
-    final Map<String, Reply> centralReplies = new ConcurrentHashMap<>();
+    RuntimeException centralFailure;
+    RuntimeException addFailure;
+    UnaryOperator<CentralForge> centralSession = api -> api;
+    boolean unknownAdd;
+    boolean unknownRemove;
+    boolean applyUnknown = true;
+    Consumer<Boolean> adding = readOnly -> {};
     final Map<String, Reply> replies = new ConcurrentHashMap<>();
     final Map<String, List<List<Object>>> pages = new ConcurrentHashMap<>();
     final Map<String, Object> protectedBranches = new ConcurrentHashMap<>();
@@ -113,8 +119,7 @@ final class ProjectFixture implements AutoCloseable {
                         path -> true,
                         new ProjectRuntime.ForgeFactory() {
                             @Override
-                            public org.fuin.porelo.organization.gittree.HttpForgeAdmin open(
-                                    Path path, char[] token) {
+                            public LocalForge open(Path path, char[] token) {
                                 assertThat(path)
                                         .as(
                                                 "the local admin transport is bound to the forge's Unix socket")
@@ -123,19 +128,17 @@ final class ProjectFixture implements AutoCloseable {
                                 return realSocket
                                         // A short test socket fits the 108-byte limit; the runtime
                                         // path is checked above.
-                                        ? new org.fuin.porelo.organization.gittree.HttpForgeAdmin(
+                                        ? new LocalForge(
                                                 socketOverride == null ? path : socketOverride,
                                                 token)
                                         : TestForgeAdmin.create(
-                                                token, false, ProjectFixture.this::localExchange);
+                                                token, ProjectFixture.this::localExchange);
                             }
 
                             @Override
-                            public org.fuin.porelo.organization.gittree.HttpForgeAdmin
-                                    unauthenticated(Path path) {
+                            public LocalForge unauthenticated(Path path) {
                                 return TestForgeAdmin.create(
                                         ADMIN_TOKEN.toCharArray(),
-                                        false,
                                         ProjectFixture.this::localExchange);
                             }
                         },
@@ -171,75 +174,101 @@ final class ProjectFixture implements AutoCloseable {
         return responseBytes(response(call));
     }
 
-    TestForgeAdmin.Response centralExchange(
-            String method, String raw, byte[] authorization, byte[] body) {
-        final URI uri = URI.create("http://fixture" + raw);
-        final String path = "/api/v1" + uri.getPath();
-        centralCalls.add(method + " " + path);
-        assertThat(new String(authorization, StandardCharsets.US_ASCII))
-                .as("central alone receives its token")
-                .isEqualTo("token " + CENTRAL_TOKEN);
-        final Object request = parseBody(body);
-        final Reply reply;
-        final String withQuery = method + " " + path + "?" + uri.getQuery();
-        if (centralReplies.containsKey(withQuery)) {
-            reply = centralReplies.get(withQuery);
-        } else if (centralReplies.containsKey(method + " " + path)) {
-            reply = centralReplies.get(method + " " + path);
-        } else {
-            reply = centralKeyReply(method, path, uri.getQuery(), request);
-        }
-        return responseBytes(reply);
-    }
+    CentralForge central(char[] token) {
+        final String supplied = new String(token);
+        return new CentralForge(
+                () -> {
+                    assertThat(supplied)
+                            .as("no local forge credential reaches central")
+                            .isNotIn(ADMIN_TOKEN, PUBLISHER_TOKEN, READ_TOKEN);
+                    if (!CENTRAL_TOKEN.equals(supplied)) {
+                        throw new ForgeAdminRefused(ForgeAdminRefused.Reason.CREDENTIAL_REFUSED);
+                    }
+                    return new CentralForge.Admin() {
+                        private List<Map<String, Object>> mine(ProjectAddress address) {
+                            return centralKeys.stream()
+                                    .filter(
+                                            item ->
+                                                    (address.owner() + "/" + address.repository())
+                                                            .equals(
+                                                                    centralOwners.getOrDefault(
+                                                                            ((Number)
+                                                                                            item
+                                                                                                    .get(
+                                                                                                            "id"))
+                                                                                    .longValue(),
+                                                                            "acme/code")))
+                                    .toList();
+                        }
 
-    /**
-     * Deploy keys belong to one repository each, with ids unique across all, as at a real forge.
-     */
-    private synchronized Reply centralKeyReply(
-            String method, String path, String query, Object request) {
-        final String[] parts = path.substring("/api/v1/repos/".length()).split("/");
-        final String repository = parts[0] + "/" + parts[1];
-        final boolean one = parts.length > 3;
-        final List<Map<String, Object>> mine =
-                centralKeys.stream()
-                        .filter(
-                                item ->
-                                        repository.equals(
-                                                centralOwners.getOrDefault(
-                                                        ((Number) item.get("id")).longValue(),
-                                                        "acme/code")))
-                        .toList();
-        if (method.equals("POST")) {
-            final Map<String, Object> made = copy((Map<?, ?>) request);
-            final long id = nextKeyId++;
-            made.put("id", id);
-            centralKeys.add(made);
-            centralOwners.put(id, repository);
-            return new Reply(201, made);
-        }
-        final Map<String, Object> found =
-                !one
-                        ? null
-                        : mine.stream()
-                                .filter(
+                        @Override
+                        public List<DeployKey> list(ProjectAddress address) {
+                            centralCalls.add(
+                                    "list " + address.owner() + "/" + address.repository());
+                            if (centralFailure != null) throw centralFailure;
+                            return mine(address).stream()
+                                    .map(
+                                            item ->
+                                                    new DeployKey(
+                                                            item.get("id").toString(),
+                                                            (String) item.get("title"),
+                                                            (String) item.get("key"),
+                                                            Boolean.TRUE.equals(
+                                                                    item.get("read_only"))))
+                                    .toList();
+                        }
+
+                        @Override
+                        public DeployKeyAdded add(
+                                ProjectAddress address,
+                                String title,
+                                String key,
+                                boolean readOnly) {
+                            centralCalls.add("add " + address.owner() + "/" + address.repository());
+                            adding.accept(readOnly);
+                            if (addFailure != null) throw addFailure;
+                            final long id = nextKeyId++;
+                            if (!unknownAdd || applyUnknown) {
+                                centralKeys.add(
+                                        new LinkedHashMap<>(
+                                                Map.of(
+                                                        "id",
+                                                        id,
+                                                        "title",
+                                                        title,
+                                                        "key",
+                                                        key,
+                                                        "read_only",
+                                                        readOnly)));
+                                centralOwners.put(id, address.owner() + "/" + address.repository());
+                            }
+                            if (unknownAdd)
+                                throw new ForgeAdminRefused(
+                                        ForgeAdminRefused.Reason.WRITE_OUTCOME_UNKNOWN);
+                            return new DeployKeyAdded(Long.toString(id), true);
+                        }
+
+                        @Override
+                        public void remove(ProjectAddress address, String id) {
+                            centralCalls.add(
+                                    "remove "
+                                            + address.owner()
+                                            + "/"
+                                            + address.repository()
+                                            + " "
+                                            + id);
+                            if (!holdDeployKey && (!unknownRemove || applyUnknown)) {
+                                centralKeys.removeIf(
                                         item ->
-                                                ((Number) item.get("id")).longValue()
-                                                        == Long.parseLong(parts[3]))
-                                .findFirst()
-                                .orElse(null);
-        if (method.equals("GET")) {
-            if (one) {
-                return new Reply(found == null ? 404 : 200, found);
-            }
-            return new Reply(200, query.startsWith("page=1&") ? List.copyOf(mine) : List.of());
-        }
-        if (found == null) {
-            return new Reply(404, null);
-        }
-        if (!holdDeployKey) {
-            centralKeys.remove(found);
-        }
-        return new Reply(204, null);
+                                                id.equals(item.get("id").toString())
+                                                        && mine(address).contains(item));
+                            }
+                            if (unknownRemove)
+                                throw new ForgeAdminRefused(
+                                        ForgeAdminRefused.Reason.WRITE_OUTCOME_UNKNOWN);
+                        }
+                    };
+                });
     }
 
     private static TestForgeAdmin.Response responseBytes(Reply reply) {
@@ -381,10 +410,7 @@ final class ProjectFixture implements AutoCloseable {
 
     HostProject project() {
         return new HostProject(
-                files,
-                runtime,
-                (origin, token) -> TestForgeAdmin.create(token, true, this::centralExchange),
-                locking);
+                files, runtime, (origin, token) -> centralSession.apply(central(token)), locking);
     }
 
     Answer runInput(String action, String input, String... args) {

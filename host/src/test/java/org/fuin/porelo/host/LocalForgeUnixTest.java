@@ -1,4 +1,4 @@
-package org.fuin.porelo.organization.gittree;
+package org.fuin.porelo.host;
 
 import static org.assertj.core.api.Assertions.*;
 
@@ -15,7 +15,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 @Timeout(10)
-class HttpForgeUnixTest {
+class LocalForgeUnixTest {
     static final String TOKEN = "unix-fixture-admin-token";
     Path directory;
     Path socket;
@@ -88,7 +88,7 @@ class HttpForgeUnixTest {
     void aPresenceProbeOmitsAuthorizationAndDoesNotNeedTheResponseBody(int status)
             throws Exception {
         reply("HTTP/1.1 " + status + " Probe\r\nContent-Length: 100\r\n\r\n", 0);
-        try (var api = HttpForgeAdmin.unauthenticated(socket)) {
+        try (var api = LocalForge.unauthenticated(socket)) {
             assertThat(api.answers())
                     .as("any complete HTTP headers prove the forge is present")
                     .isTrue();
@@ -108,7 +108,7 @@ class HttpForgeUnixTest {
     void bothFixedLengthAndChunkedRepliesAreReadThroughTheUnixSocket(String framing)
             throws Exception {
         reply("HTTP/1.1 200 OK\r\n" + framing, 0);
-        try (var api = new HttpForgeAdmin(socket, TOKEN.toCharArray(), Duration.ofSeconds(2))) {
+        try (var api = new LocalForge(socket, TOKEN.toCharArray(), Duration.ofSeconds(2))) {
             assertThat(api.request("GET", "/orgs/alpha", null, 200))
                     .as("Unix framing reaches the JSON validator whole")
                     .isEqualTo(Map.of());
@@ -131,11 +131,11 @@ class HttpForgeUnixTest {
             })
     void truncatedOversizedAndAmbiguousUnixRepliesRefuseTheOperation(String framing) {
         reply("HTTP/1.1 200 OK\r\n" + framing, 0);
-        try (var api = new HttpForgeAdmin(socket, TOKEN.toCharArray(), Duration.ofSeconds(2))) {
+        try (var api = new LocalForge(socket, TOKEN.toCharArray(), Duration.ofSeconds(2))) {
             assertThatThrownBy(() -> api.request("GET", "/test", null, 200))
                     .as("incomplete framing never becomes a successful reply")
                     .isInstanceOfSatisfying(
-                            HttpForgeAdmin.Refusal.class,
+                            LocalForge.Refusal.class,
                             error ->
                                     assertThat(error.exitCode())
                                             .as("a failed transport is unavailable")
@@ -151,7 +151,7 @@ class HttpForgeUnixTest {
                         + TOKEN
                         + "\r\nContent-Length: 0\r\n\r\n",
                 0);
-        try (var api = new HttpForgeAdmin(socket, TOKEN.toCharArray(), Duration.ofSeconds(2))) {
+        try (var api = new LocalForge(socket, TOKEN.toCharArray(), Duration.ofSeconds(2))) {
             assertThatThrownBy(() -> api.request("GET", "/test", null, 200))
                     .as("redirect refusal cannot expose or resend a credential")
                     .hasMessageContaining("HTTP 302")
@@ -166,10 +166,10 @@ class HttpForgeUnixTest {
     void aStalledUnixBodyIsBoundedByTheWholeRequestDeadline() {
         reply("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{", 5000);
         final long begin = System.nanoTime();
-        try (var api = new HttpForgeAdmin(socket, TOKEN.toCharArray(), Duration.ofMillis(150))) {
+        try (var api = new LocalForge(socket, TOKEN.toCharArray(), Duration.ofMillis(150))) {
             assertThatThrownBy(() -> api.request("GET", "/test", null, 200))
                     .as("headers do not end the response deadline")
-                    .isInstanceOf(HttpForgeAdmin.Refusal.class);
+                    .isInstanceOf(LocalForge.Refusal.class);
         }
         assertThat(Duration.ofNanos(System.nanoTime() - begin))
                 .as("a stalled private forge cannot hold the root helper forever")

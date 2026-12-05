@@ -10,7 +10,6 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.organization.gittree.HttpForgeAdmin;
 import org.jspecify.annotations.Nullable;
 
 /** Project registration, rollback and resumable removal of just its own forge identities. */
@@ -41,7 +40,7 @@ final class ProjectRegistration {
     }
 
     Map<String, @Nullable Object> add(
-            HttpForgeAdmin forge,
+            LocalForge forge,
             String account,
             String project,
             String admin,
@@ -203,12 +202,11 @@ final class ProjectRegistration {
                             final int code =
                                     ex instanceof HostRefusal refusal
                                             ? refusal.exitCode()
-                                            : ex instanceof HttpForgeAdmin.Refusal refusal
+                                            : ex instanceof LocalForge.Refusal refusal
                                                     ? refusal.exitCode()
                                                     : 69;
                             final String cause =
-                                    ex instanceof HostRefusal
-                                                    || ex instanceof HttpForgeAdmin.Refusal
+                                    ex instanceof HostRefusal || ex instanceof LocalForge.Refusal
                                             ? ex.getMessage()
                                             : ex.getClass().getSimpleName();
                             throw new HostRefusal(
@@ -239,16 +237,16 @@ final class ProjectRegistration {
                 publisher);
     }
 
-    private static void cleanup(HttpForgeAdmin forge, String path, String name, List<String> left) {
+    private static void cleanup(LocalForge forge, String path, String name, List<String> left) {
         try {
             forge.request("DELETE", path, null, 204);
-        } catch (HttpForgeAdmin.Refusal ex) {
+        } catch (LocalForge.Refusal ex) {
             left.add(name);
         }
     }
 
     private void publisherSecret(
-            HttpForgeAdmin forge,
+            LocalForge forge,
             String account,
             String project,
             String publisher,
@@ -269,7 +267,7 @@ final class ProjectRegistration {
         }
     }
 
-    private void settings(HttpForgeAdmin forge, String project, ProjectCancellation cancellation)
+    private void settings(LocalForge forge, String project, ProjectCancellation cancellation)
             throws IOException {
         final Map<String, String> units = new LinkedHashMap<>();
         units.put("repo.code", "write");
@@ -341,7 +339,7 @@ final class ProjectRegistration {
     }
 
     Map<String, @Nullable Object> remove(
-            HttpForgeAdmin forge,
+            LocalForge forge,
             String account,
             String project,
             String publisher,

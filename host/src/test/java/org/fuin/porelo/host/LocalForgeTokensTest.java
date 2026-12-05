@@ -1,4 +1,4 @@
-package org.fuin.porelo.organization.gittree;
+package org.fuin.porelo.host;
 
 import static org.assertj.core.api.Assertions.*;
 
@@ -14,14 +14,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-class HttpForgeAdminTokensTest {
+class LocalForgeTokensTest {
     @FunctionalInterface
     private interface Requests {
         Object send(String method, String route, int expected, Object body) throws IOException;
     }
 
-    private static HttpForgeAdmin client(Requests replies) {
-        return new HttpForgeAdmin(
+    private static LocalForge client(Requests replies) {
+        return new LocalForge(
                 (method, path, authorization, body) -> {
                     Object value =
                             replies.send(
@@ -32,23 +32,21 @@ class HttpForgeAdminTokensTest {
                                             ? null
                                             : org.fuin.porelo.wire.Json.parseExact(
                                                     new String(body, StandardCharsets.UTF_8)));
-                    return new HttpForgeAdmin.Answer(
+                    return new LocalForge.Answer(
                             method.equals("DELETE") ? 204 : 200,
                             value == null
                                     ? new byte[0]
                                     : org.fuin.porelo.wire.Json.write(value)
                                             .getBytes(StandardCharsets.UTF_8));
                 },
-                "fixture-admin-token".toCharArray(),
-                false);
+                "fixture-admin-token".toCharArray());
     }
 
     private static Object answer(java.io.InputStream input, int expected) {
         try (var api =
-                new HttpForgeAdmin(
-                        (method, path, authorization, body) -> HttpForgeAdmin.answer(input),
-                        "fixture-admin-token".toCharArray(),
-                        false)) {
+                new LocalForge(
+                        (method, path, authorization, body) -> LocalForge.answer(input),
+                        "fixture-admin-token".toCharArray())) {
             return api.requestUser(
                     expected == 204 ? "DELETE" : "GET", "alice/tokens", expected, null);
         }
@@ -57,18 +55,17 @@ class HttpForgeAdminTokensTest {
     @Test
     void anEmptyRevocationReplyCannotCompleteAPersonLock() {
         try (var api =
-                new HttpForgeAdmin(
+                new LocalForge(
                         (method, path, authorization, body) ->
-                                new HttpForgeAdmin.Answer(200, new byte[0]),
-                        "fixture-admin-token".toCharArray(),
-                        false)) {
+                                new LocalForge.Answer(200, new byte[0]),
+                        "fixture-admin-token".toCharArray())) {
             assertThatThrownBy(
                             () ->
                                     api.requestUser(
                                             "PATCH", "alice", 200, Map.of("prohibit_login", true)))
                     .as("a person lock stays pending when the forge gives no JSON confirmation")
                     .isInstanceOfSatisfying(
-                            HttpForgeAdmin.Refusal.class,
+                            LocalForge.Refusal.class,
                             error ->
                                     assertThat(error.exitCode())
                                             .as("the service did not answer")
@@ -79,7 +76,7 @@ class HttpForgeAdminTokensTest {
     @Test
     void everyPageIsReadBeforeDeletionInNumericOrder() throws Exception {
         final List<String> calls = new ArrayList<>();
-        final HttpForgeAdmin client =
+        final LocalForge client =
                 client(
                         (method, route, expected, body) -> {
                             calls.add(method + " " + route);
@@ -129,7 +126,7 @@ class HttpForgeAdminTokensTest {
                         })) {
             assertThatThrownBy(() -> api.dropNamed("porelo-alice", Set.of("task")))
                     .as("ambiguous IDs cannot authorize deletion or hide an expired token")
-                    .isInstanceOf(HttpForgeAdmin.Refusal.class)
+                    .isInstanceOf(LocalForge.Refusal.class)
                     .hasMessage("Forgejo repeated a page of access tokens");
         }
         assertThat(calls).as("no deletion follows an ambiguous page").containsExactly("GET");
@@ -138,7 +135,7 @@ class HttpForgeAdminTokensTest {
     @Test
     void aRepeatedPageIsRefusedBeforeAnyDeletion() {
         final List<String> calls = new ArrayList<>();
-        final HttpForgeAdmin client =
+        final LocalForge client =
                 client(
                         (method, route, expected, body) -> {
                             calls.add(method);
@@ -146,7 +143,7 @@ class HttpForgeAdminTokensTest {
                         });
         assertThatThrownBy(() -> client.dropNamed("porelo-alice", Set.of("task")))
                 .as("a broken pager cannot loop or partially delete")
-                .isInstanceOf(HttpForgeAdmin.Refusal.class)
+                .isInstanceOf(LocalForge.Refusal.class)
                 .hasMessage("Forgejo repeated a page of access tokens");
         assertThat(calls).as("only pages were requested").containsExactly("GET", "GET");
     }
@@ -164,20 +161,20 @@ class HttpForgeAdminTokensTest {
                 "[{\"id\":\"1\"}]"
             })
     void invalidTokenListsAreRefusedBeforeAnyDeletion(String json) {
-        final HttpForgeAdmin client =
+        final LocalForge client =
                 client(
                         (method, route, expected, body) ->
                                 org.fuin.porelo.wire.Json.parseNumberTypes(json));
         assertThatThrownBy(() -> client.dropNamed("porelo-alice", Set.of("task")))
                 .as("Python requires positive integer IDs, excluding booleans and floats")
-                .isInstanceOf(HttpForgeAdmin.Refusal.class)
+                .isInstanceOf(LocalForge.Refusal.class)
                 .hasMessage("Forgejo answered no valid access-token list");
     }
 
     @Test
     void unknownTokenNamesAreRefusedForANamedSweepButRevokedForALock() throws Exception {
         final List<String> calls = new ArrayList<>();
-        final HttpForgeAdmin client =
+        final LocalForge client =
                 client(
                         (method, route, expected, body) -> {
                             calls.add(method + " " + route);
@@ -189,7 +186,7 @@ class HttpForgeAdminTokensTest {
                         });
         assertThatThrownBy(() -> client.dropNamed("alice", Set.of("porelo-task-one")))
                 .as("a named deletion refuses malformed names instead of treating them as absence")
-                .isInstanceOf(HttpForgeAdmin.Refusal.class)
+                .isInstanceOf(LocalForge.Refusal.class)
                 .hasMessage("Forgejo answered no valid access-token name");
         client.dropNamed("alice", null);
         assertThat(calls)
@@ -226,7 +223,7 @@ class HttpForgeAdminTokensTest {
     void malformedOrTruncatedFramingIsRefused(String response) {
         assertThatThrownBy(() -> answer(stream(response), 200))
                 .as("unframed or oversized data never becomes a partial token list")
-                .isInstanceOf(HttpForgeAdmin.Refusal.class);
+                .isInstanceOf(LocalForge.Refusal.class);
     }
 
     @Test
@@ -266,10 +263,10 @@ class HttpForgeAdminTokensTest {
                                                 }),
                                         200))
                 .as("invalid UTF-8 is not silently repaired")
-                .isInstanceOf(HttpForgeAdmin.Refusal.class);
+                .isInstanceOf(LocalForge.Refusal.class);
         assertThatThrownBy(() -> answer(stream("HTTP/1.1 200 OK\r\n\r\n{"), 200))
                 .as("malformed JSON fails before tokens can be examined")
-                .isInstanceOf(HttpForgeAdmin.Refusal.class);
+                .isInstanceOf(LocalForge.Refusal.class);
     }
 
     @ParameterizedTest
@@ -281,7 +278,7 @@ class HttpForgeAdminTokensTest {
                 "alice/../../other"
             })
     void routesCannotLeaveTheLocallyConstructedAdminPath(String route) {
-        final HttpForgeAdmin client =
+        final LocalForge client =
                 client(
                         (method, target, expected, body) -> {
                             throw new AssertionError("Invalid routes reach no transport");
@@ -300,7 +297,7 @@ class HttpForgeAdminTokensTest {
     @ValueSource(strings = {"[]", "{}"})
     void unhashableTokenNamesStopANamedSweepInsteadOfBecomingAbsence(String name) {
         final List<String> calls = new ArrayList<>();
-        final HttpForgeAdmin client =
+        final LocalForge client =
                 client(
                         (method, route, expected, body) -> {
                             calls.add(method);
@@ -316,7 +313,7 @@ class HttpForgeAdminTokensTest {
                         });
         assertThatThrownBy(() -> client.dropNamed("porelo-alice", Set.of("porelo-task-one")))
                 .as("Python cannot test an unhashable name against its due-name set either")
-                .isInstanceOf(HttpForgeAdmin.Refusal.class)
+                .isInstanceOf(LocalForge.Refusal.class)
                 .hasMessage("Forgejo answered no valid access-token name");
         assertThat(calls)
                 .as("the malformed name stops the call before any token is deleted")

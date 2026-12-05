@@ -9,7 +9,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
-import org.fuin.porelo.organization.gittree.HttpForgeAdmin;
 
 /** Distribute the pool's run key under the project helper's existing exclusive lock. */
 final class ProjectPoolKey {
@@ -19,7 +18,7 @@ final class ProjectPoolKey {
         this.files = files;
     }
 
-    List<String> send(HttpForgeAdmin forge) throws IOException {
+    List<String> send(LocalForge forge) throws IOException {
         final Path key = files.at("/var/lib/porelo-host/pool/run-key");
         final String secret = readKey(files);
         final byte[] bytes = secret.getBytes(StandardCharsets.UTF_8);
@@ -53,7 +52,7 @@ final class ProjectPoolKey {
                 .replace('\r', '\n');
     }
 
-    List<String> withdraw(HttpForgeAdmin forge) throws IOException {
+    List<String> withdraw(LocalForge forge) throws IOException {
         final List<String> changed = new ArrayList<>();
         for (String project : projects()) {
             if (forge.holdsPoolKey(project)) {

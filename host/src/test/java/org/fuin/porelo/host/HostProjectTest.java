@@ -989,7 +989,7 @@ class HostProjectTest {
         assertThat(migrate(ADDRESS).code()).as("the project can be migrated again").isZero();
         assertThat(host.centralCalls)
                 .as("the old key is deleted before replacement")
-                .contains("DELETE /api/v1/repos/acme/code/keys/1");
+                .contains("remove acme/code 1");
     }
 
     @Test
@@ -1004,8 +1004,7 @@ class HostProjectTest {
         assertThat(answer.code()).as(answer.err()).isZero();
         assertThat(host.centralCalls)
                 .as("central is asked for the carried key, then given it again")
-                .containsSubsequence(
-                        "GET /api/v1/repos/acme/code/keys/1", "POST /api/v1/repos/acme/code/keys");
+                .containsSubsequence("list acme/code", "add acme/code");
         assertThat(host.centralKeys)
                 .as("the carried public key is registered once, read-only")
                 .singleElement()
@@ -1026,107 +1025,35 @@ class HostProjectTest {
     }
 
     @ParameterizedTest
-    @ValueSource(
-            strings = {
-                "read-only-false",
-                "other-key",
-                "other-id",
-                "a-list",
-                "forbidden",
-                "empty-but-listed"
-            })
+    @ValueSource(strings = {"write-key", "other-key", "forbidden"})
     void aCarriedKeyCentralAnswersWrongIsRefused(String wrong) throws Exception {
         host.add();
         host.readKeys();
-        final Object reply =
-                switch (wrong) {
-                    case "read-only-false" -> carried(1L, KEY, false);
-                    case "other-key" -> carried(1L, "ssh-ed25519 another-public-key", true);
-                    case "other-id" -> carried(2L, KEY, true);
-                    case "a-list" -> List.of(carried(1L, KEY, true));
-                    default -> null;
-                };
-        host.centralReplies.put(
-                "GET /api/v1/repos/acme/code/keys/1",
-                new ProjectFixture.Reply(wrong.equals("forbidden") ? 403 : 200, reply));
-        if (wrong.equals("empty-but-listed")) {
-            // An empty answer reads like a 404; the key list still holds the key, so it is kept.
-            host.centralKeys.add(carried(1L, KEY, true));
+        switch (wrong) {
+            case "write-key" -> host.centralKeys.getFirst().put("read_only", false);
+            case "other-key" -> host.centralKeys.getFirst().put("key", "other");
+            default ->
+                    host.centralFailure =
+                            new org.fuin.porelo.build.api.ForgeAdminRefused(
+                                    org.fuin.porelo.build.api.ForgeAdminRefused.Reason
+                                            .CREDENTIAL_REFUSED);
         }
         final String before = Files.readString(host.manifest());
         refused(migrate(ADDRESS), 69, "central");
         assertThat(Files.readString(host.manifest())).as("manifest unchanged").isEqualTo(before);
         assertThat(host.centralCalls)
-                .as("nothing is registered or deleted at central")
-                .noneMatch(call -> call.startsWith("POST") || call.startsWith("DELETE"));
-    }
-
-    private static final String CARRIED = "GET /api/v1/repos/acme/code/keys/1";
-    private static final String LIST = "GET /api/v1/repos/acme/code/keys?";
-    private static final String PAGE = "page=%d&per_page=50&limit=50";
-
-    private void carriedGone() throws Exception {
-        host.add();
-        host.readKeys();
-        host.centralKeys.clear();
-        host.centralReplies.put(CARRIED, new ProjectFixture.Reply(404, null));
-    }
-
-    private void unchanged(String before) throws Exception {
-        assertThat(Files.readString(host.manifest())).as("manifest unchanged").isEqualTo(before);
-        assertThat(host.centralCalls)
-                .as("nothing is registered or deleted at central")
-                .noneMatch(call -> call.startsWith("POST") || call.startsWith("DELETE"));
-    }
-
-    @Test
-    void aCarriedIdOnTheSecondListPageIsKept() throws Exception {
-        carriedGone();
-        host.centralReplies.put(
-                LIST + PAGE.formatted(1),
-                new ProjectFixture.Reply(200, List.of(carried(7L, "other", true))));
-        host.centralReplies.put(
-                LIST + PAGE.formatted(2),
-                new ProjectFixture.Reply(200, List.of(carried(1L, KEY, true))));
-        final String before = Files.readString(host.manifest());
-        refused(migrate(ADDRESS), 69, "central");
-        unchanged(before);
-    }
-
-    @Test
-    void aRepeatedListPageRefusesTheCarriedKeyCheck() throws Exception {
-        carriedGone();
-        for (int page = 1; page <= 2; page++) {
-            host.centralReplies.put(
-                    LIST + PAGE.formatted(page),
-                    new ProjectFixture.Reply(200, List.of(carried(7L, "other", true))));
-        }
-        final String before = Files.readString(host.manifest());
-        refused(migrate(ADDRESS), 69, "repeated");
-        unchanged(before);
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"status-500", "not-a-list", "entry-not-a-map"})
-    void aMalformedKeyListRefusesTheCarriedKeyCheck(String wrong) throws Exception {
-        carriedGone();
-        host.centralReplies.put(
-                LIST + PAGE.formatted(1),
-                switch (wrong) {
-                    case "status-500" -> new ProjectFixture.Reply(500, null);
-                    case "not-a-list" -> new ProjectFixture.Reply(200, Map.of("keys", List.of()));
-                    default -> new ProjectFixture.Reply(200, List.of("text"));
-                });
-        final String before = Files.readString(host.manifest());
-        refused(migrate(ADDRESS), 69, "central");
-        unchanged(before);
+                .as("nothing changes at central")
+                .allMatch(call -> call.startsWith("list"));
     }
 
     @Test
     void aFailedRegistrationAfterTheResetLeavesTheManifestUnchanged() throws Exception {
-        carriedGone();
-        host.centralReplies.put(
-                "POST /api/v1/repos/acme/code/keys", new ProjectFixture.Reply(500, null));
+        host.add();
+        host.readKeys();
+        host.centralKeys.clear();
+        host.addFailure =
+                new org.fuin.porelo.build.api.ForgeAdminRefused(
+                        org.fuin.porelo.build.api.ForgeAdminRefused.Reason.UNREACHABLE);
         final String before = Files.readString(host.manifest());
         refused(migrate(ADDRESS), 69, "central");
         assertThat(Files.readString(host.manifest())).as("manifest unchanged").isEqualTo(before);
@@ -1175,7 +1102,7 @@ class HostProjectTest {
         refused(migrate(ADDRESS), 65, "write access");
         assertThat(host.centralCalls)
                 .as("no delete of a writable key")
-                .noneMatch(call -> call.startsWith("DELETE"));
+                .noneMatch(call -> call.startsWith("remove"));
     }
 
     @ParameterizedTest
@@ -1392,9 +1319,7 @@ class HostProjectTest {
         assertThat(answer.code()).as(answer.err()).isZero();
         assertThat(host.centralCalls)
                 .as("central deletion is confirmed before local deletion")
-                .containsExactly(
-                        "DELETE /api/v1/repos/acme/code/keys/1",
-                        "GET /api/v1/repos/acme/code/keys/1");
+                .containsExactly("list acme/code", "remove acme/code 1", "list acme/code");
         assertThat(Files.readString(host.manifest()))
                 .as("the durable manifest loses only this repository")
                 .isEqualTo("[]\n");

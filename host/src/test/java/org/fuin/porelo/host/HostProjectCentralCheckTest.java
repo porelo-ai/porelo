@@ -8,7 +8,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.time.Duration;
 import java.util.*;
-import org.fuin.porelo.organization.gittree.TestForgeAdmin;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -129,7 +128,6 @@ class HostProjectCentralCheckTest {
                             assertThat(new String(credential)).isEqualTo(ADMIN_TOKEN);
                             return TestForgeAdmin.create(
                                     credential,
-                                    false,
                                     (method, path, auth, body) -> {
                                         apiCalls++;
                                         assertThat(method).isEqualTo("GET");

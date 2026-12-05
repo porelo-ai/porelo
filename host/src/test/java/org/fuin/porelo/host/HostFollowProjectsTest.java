@@ -358,9 +358,7 @@ class HostFollowProjectsTest {
             final var projects =
                     new FollowProjects(
                             f.context(),
-                            (origin, token) ->
-                                    org.fuin.porelo.organization.gittree.TestForgeAdmin.create(
-                                            token, true, f.project::centralExchange),
+                            (origin, token) -> f.project.central(token),
                             () -> HostJson.object(f.progress()));
             assertThatThrownBy(
                             () ->
@@ -537,9 +535,7 @@ class HostFollowProjectsTest {
             final var projects =
                     new FollowProjects(
                             f.context(),
-                            (origin, token) ->
-                                    org.fuin.porelo.organization.gittree.TestForgeAdmin.create(
-                                            token, true, f.project::centralExchange),
+                            (origin, token) -> f.project.central(token),
                             () -> HostJson.object(f.progress()));
             assertThatThrownBy(
                             () ->
@@ -570,12 +566,12 @@ class HostFollowProjectsTest {
                         f.clock,
                         new PrintWriter(f.journal, true),
                         (origin, token) ->
-                                org.fuin.porelo.organization.gittree.TestForgeAdmin.create(
-                                        token,
-                                        true,
-                                        (method, path, authorization, body) -> {
+                                new CentralForge(
+                                        () -> {
                                             attempted.set(true);
-                                            throw new IOException("central unavailable");
+                                            throw new org.fuin.porelo.build.api.ForgeAdminRefused(
+                                                    org.fuin.porelo.build.api.ForgeAdminRefused
+                                                            .Reason.UNREACHABLE);
                                         }),
                         f.processes);
         follow.run(

@@ -1,4 +1,4 @@
-package org.fuin.porelo.organization.gittree;
+package org.fuin.porelo.host;
 
 import java.io.IOException;
 
@@ -18,21 +18,20 @@ public final class TestForgeAdmin {
     public record Response(int status, byte[] body) {}
 
     /** Wrap the production validation around a supplied exchange. */
-    public static HttpForgeAdmin create(char[] token, boolean central, Exchange exchange) {
-        return create(token, central, exchange, () -> {});
+    public static LocalForge create(char[] token, Exchange exchange) {
+        return create(token, exchange, () -> {});
     }
 
     /** Observe transport disposal as well as requests. */
-    public static HttpForgeAdmin create(
-            char[] token, boolean central, Exchange exchange, Runnable close) {
-        return new HttpForgeAdmin(
-                new HttpForgeAdmin.Transport() {
+    public static LocalForge create(char[] token, Exchange exchange, Runnable close) {
+        return new LocalForge(
+                new LocalForge.Transport() {
                     @Override
-                    public HttpForgeAdmin.Answer request(
+                    public LocalForge.Answer request(
                             String method, String path, byte[] authorization, byte[] body)
                             throws IOException {
                         final Response reply = exchange.request(method, path, authorization, body);
-                        return new HttpForgeAdmin.Answer(reply.status(), reply.body());
+                        return new LocalForge.Answer(reply.status(), reply.body());
                     }
 
                     @Override
@@ -40,7 +39,6 @@ public final class TestForgeAdmin {
                         close.run();
                     }
                 },
-                token,
-                central);
+                token);
     }
 }

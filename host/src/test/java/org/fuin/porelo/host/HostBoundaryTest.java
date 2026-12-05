@@ -16,7 +16,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Guards what the host's own program names of Porelo: the wire, the process identities of {@code
- * core}, and the organization's forge administration. Harm: root's program reaching into the
+ * core}, and the installed forge adapter client. Harm: root's program reaching into the
  * applications or their environment-derived paths, or into the organization's adapter beyond the
  * forge's administration, so that what runs as root grows with every area.
  */
@@ -34,7 +34,15 @@ class HostBoundaryTest {
     private static final Set<String> PACKAGES = Set.of("wire", "host", "core.process");
 
     /** The single classes the host may name in packages it may not otherwise. */
-    private static final Set<String> CLASSES = Set.of("organization.gittree.HttpForgeAdmin");
+    private static final Set<String> CLASSES =
+            Set.of(
+                    "build.api.InstalledAdminWriter",
+                    "build.api.ForgeAccess",
+                    "build.api.DeployKey",
+                    "build.api.DeployKeyAdded",
+                    "build.api.ForgeAdminRefused",
+                    "build.api.BuildReaderException",
+                    "core.project.AddressInstance");
 
     /** What a source names that the host may not. */
     static List<String> beyond(final String source) {
@@ -54,7 +62,7 @@ class HostBoundaryTest {
     }
 
     @Test
-    void the_host_names_only_the_wire_core_processes_and_the_forge_administration()
+    void the_host_names_only_the_wire_core_processes_and_the_forge_adapter_client()
             throws IOException {
         final Path main = Path.of("src/main/java").toAbsolutePath();
         final Set<String> beyond = new TreeSet<>();
@@ -76,7 +84,7 @@ class HostBoundaryTest {
     void the_check_finds_a_class_of_another_package() {
         assertThat(beyond("import org.fuin.porelo.wire.Json;")).isEmpty();
         assertThat(beyond("import org.fuin.porelo.core.process.LinuxProcesses;")).isEmpty();
-        assertThat(beyond("x = new org.fuin.porelo.organization.gittree.HttpForgeAdmin(s, t);"))
+        assertThat(beyond("x = new org.fuin.porelo.build.api.InstalledAdminWriter(e, n, s);"))
                 .isEmpty();
         assertThat(beyond("import org.fuin.porelo.core.project.Project;"))
                 .containsExactly("core.project.Project");

@@ -134,7 +134,7 @@ class HostPushAdapterTest {
                                         ? Path.of(name)
                                         : Path.of("/usr/bin", name);
                             },
-                            org.fuin.porelo.organization.gittree.HttpForgeAdmin::new,
+                            LocalForge::new,
                             (argv, input, output, env, timeout) -> {
                                 final var result =
                                         commands.run(argv, input.readAllBytes(), env, timeout);

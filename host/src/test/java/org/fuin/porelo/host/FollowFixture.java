@@ -9,7 +9,6 @@ import java.nio.file.*;
 import java.time.*;
 import java.util.*;
 import java.util.function.*;
-import org.fuin.porelo.organization.gittree.TestForgeAdmin;
 
 /** Rootless host, account, ACL and systemd boundaries; Git project helpers remain in-process. */
 final class FollowFixture {
@@ -198,7 +197,6 @@ final class FollowFixture {
                         (path, token) ->
                                 TestForgeAdmin.create(
                                         token,
-                                        false,
                                         (method, route, auth, body) -> {
                                             final String raw = route.split("\\?", 2)[0];
                                             final Object data = ProjectFixture.parseBody(body);
@@ -428,7 +426,7 @@ final class FollowFixture {
                 runtime,
                 clock,
                 new PrintWriter(journal, true),
-                (origin, token) -> TestForgeAdmin.create(token, true, project::centralExchange),
+                (origin, token) -> project.central(token),
                 processes);
     }
 
