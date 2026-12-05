@@ -1,0 +1,5 @@
+#
+#Sat Dec 05 17:48:45 CET 2026
+No\ class\ depends\ on\ a\ class\ that\ carries\ a\ forge\ call,\ because\ the\ classes\ that\ carry\ one\ today\ are\ a\ debt\ that\ only\ shrinks=b3a62d2b-ebc2-4fe3-8e90-ab32a320575c
+No\ class\ outside\ the\ forge\ clients\ depends\ on\ a\ forge\ client,\ because\ a\ forge\ is\ reached\ through\ a\ build\ reader,\ not\ named\ in\ the\ core=c9a53620-5dcb-4a8a-907c-c1fcf6716996
+No\ class\ that\ is\ not\ named\ as\ a\ non-forge\ user\ calls\ over\ java.net.http,\ because\ a\ forge\ is\ called\ by\ a\ client\ in\ its\ own\ package,\ not\ by\ a\ request=a915e2c9-d3b7-4520-b8ca-1fb18b0a0512

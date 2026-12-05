@@ -1,0 +1,13 @@
+Class <org.fuin.porelo.app.ForgeCardProposals> depends on java.net.http..
+Class <org.fuin.porelo.app.ForgeRepositoryMaker> depends on java.net.http..
+Class <org.fuin.porelo.app.HostGiveUpCommand$Forge> depends on java.net.http..
+Class <org.fuin.porelo.app.HostPullRequestReader> depends on java.net.http..
+Class <org.fuin.porelo.app.HostPullRequests> depends on java.net.http..
+Class <org.fuin.porelo.app.OrgReadKeyCommand$Forge> depends on java.net.http..
+Class <org.fuin.porelo.app.OrganizationAccess> depends on java.net.http..
+Class <org.fuin.porelo.organization.gittree.ForgeReadKey> depends on java.net.http..
+Class <org.fuin.porelo.organization.gittree.HttpForgeAdmin$2> depends on java.net.http..
+Class <org.fuin.porelo.organization.gittree.HttpForgeAdmin$Bounded> depends on java.net.http..
+Class <org.fuin.porelo.organization.gittree.HttpForgeAdmin> depends on java.net.http..
+Class <org.fuin.porelo.organization.gittree.HttpForgeDirectory$Bounded> depends on java.net.http..
+Class <org.fuin.porelo.organization.gittree.HttpForgeDirectory> depends on java.net.http..

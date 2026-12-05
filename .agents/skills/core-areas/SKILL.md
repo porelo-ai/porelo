@@ -38,5 +38,11 @@ The command line and the daemon's logic are modules by area, `app-<area>`, submo
 - **`vault clear` belongs to the `vault` command group but lives in the clearing area's module**, added where the
   command line is assembled, because it reaches transports and tasks, which the vault's area does not depend on;
   `ClearedItem` and `MachineDeployKey` sit in the common part of the contract, since project and vault both answer them.
+- **A forge is called only by the code that is a forge's**: in the product's main code (apps, daemon, host,
+  organization, core; not hooks or test kits) no new class depends on `org.fuin.porelo.forge..`, uses `java.net.http`
+  for a forge, or depends on a class that carries a forge call, and no new source file or resource holds
+  `api.github.com`, `/api/v1/` or `graphql`; the existing ones are the frozen baseline of `ForgeLayeringTest`
+  (`daemon/src/test/resources/archunit-store`) and the list of `ForgeUrlScanTest`, both of which only shrink. The build
+  tools, the planner, the ecosystem adapters and the frontend's `forge.dart` are the exceptions.
 - **An agent changing an area it does not own says so in the channel first**, and a change to `app-base` or
   `app-model` is always said there first.

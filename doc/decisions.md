@@ -21,6 +21,7 @@ would change the answer.
 | Every class pushes through its gate | no key, socket or route to the upstream in any container; an online task's gate passes its own branch on at once | [entry](#every-class-pushes-through-its-gate) |
 | A build is read from the host, never by the task | an online task is handed its builds' verdicts and logs; no forge token, route or verb in it | [entry](#a-build-is-read-from-the-host-never-by-the-task) |
 | Build readers are packages behind a versioned API | `porelo-build-api`, an adapter's describe (`org.fuin.porelo.Adapter1`) and its services `org.fuin.porelo.Build3` and `org.fuin.porelo.Review2`; shipped as packages from `porelo-adapters`; nothing in `porelo` names a forge | [entry](#build-readers-are-packages-behind-a-versioned-api) |
+| A forge is called only by the code that is a forge's | in the product's main code, a new class neither depends on a forge client, nor calls over `java.net.http`, nor depends on a class that carries a forge call; the classes that do today are a frozen baseline that only shrinks, and a forge's address in a new source file or resource fails a scan; the build tools, the planner, the ecosystem adapters and the frontend's `forge.dart` are the exceptions | [entry](#a-forge-is-called-only-by-the-code-that-is-a-forges) |
 | Programs are found by their description | an agent, a build tool and a transport each answer the one describe (`org.fuin.porelo.Adapter1`) with their services, contracts, versions and functions; Porelo refuses by name and calls no function not named | [entry](#programs-are-found-by-their-description) |
 | A stop of every task keeps its tokens | `task stop --all` and `panic` stop as `task stop` does; revoking is `vault lock` or `vault remove`, a step of its own | [entry](#a-stop-of-every-task-keeps-its-tokens) |
 | Nested containers never in a guarded project | `guarded` never sets them; only on a task's own kernel where the assessment says so | [entry](#nested-containers-never-in-a-guarded-project) |
@@ -306,6 +307,31 @@ without downloading logs. An incompatible installed reader is refused by name, w
 serves and the interface Porelo requires.
 **The exposure:** a reader runs on the host with the forge token in each call; it is a package the operator installs,
 and trusted as one.
+## A forge is called only by the code that is a forge's
+
+Porelo's core serves a forge through a build reader and a review reader, each a package behind a versioned API, and
+nothing in it names a forge. The few calls the core still makes to a forge itself - making a repository, reading a
+pull request's head, a member's read key, the organization's directory - are the debt this rule stops from growing.
+The scope is the product's main code (the apps, the daemon, the host, the organization, the core and what lies below
+them), not hooks or test kits. **A class that is not one of the forge clients' own neither depends on
+`org.fuin.porelo.forge..` nor calls over `java.net.http`, no class depends on one of the classes that carry a forge
+call beyond today's dependents, and no source file or resource of a module's `src/main` carries a forge's API
+address** (`api.github.com`, `/api/v1/`, `graphql`). The classes that break the first three rules now are a frozen
+baseline, one line each, in `daemon/src/test/resources/archunit-store`; a run never writes it, so a new class fails,
+and a class made clean fails until its line is taken out. The classes that use `java.net.http` for something other
+than a named forge call are listed in the test one by one, since every class of the apps shares one package and no
+package list could approve them: a model list, a task's repository proxy, the supervisor's grants, the trust store's
+builder, and the credential sign-in and renewal, the vault's removal and a task's token purchase, which are generic
+OAuth or token exchanges that may reach a forge's host (that this is right is not yet confirmed). Each listed class
+is checked to be imported and to still use `java.net.http`, so the list shrinks with the baseline. The files that
+hold an address are named in the scan with their marks and what each does with it: the forge calls, and four that are
+no call - the host's own routes to its local forge, a comparison of two hosts, and the documentation of two contracts.
+**The exceptions** are parts that are a forge's by purpose: the build tools, the planner and the ecosystem adapters
+each live in a repository of their own and are held there; the frontend's `lib/src/app/forge.dart` is the one place
+in the frontend that calls a forge, held by a test of its own. **The exposure:** the rule sees what the bytecode and
+the source text show; a forge reached through a library other than `java.net.http`, or an address built from parts,
+passes both, and only a reading finds it.
+
 ## Programs are found by their description
 
 An agent, a build tool (an ecosystem adapter) and a transport are executables Porelo finds at run time. Each describes
