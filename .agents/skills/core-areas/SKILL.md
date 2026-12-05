@@ -44,5 +44,8 @@ The command line and the daemon's logic are modules by area, `app-<area>`, submo
   `api.github.com`, `/api/v1/` or `graphql`; the existing ones are the frozen baseline of `ForgeLayeringTest`
   (`daemon/src/test/resources/archunit-store`) and the list of `ForgeUrlScanTest`, both of which only shrink. The build
   tools, the planner, the ecosystem adapters and the frontend's `forge.dart` are the exceptions.
+- **`host push` and `host pull` belong to the `host` command group but live in the project area's module**, added where
+  the command line is assembled, because they run Git against the central forge and the vault's area starts no Git
+  transfer.
 - **An agent changing an area it does not own says so in the channel first**, and a change to `app-base` or
   `app-model` is always said there first.

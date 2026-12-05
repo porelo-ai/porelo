@@ -31,15 +31,25 @@ import org.junit.jupiter.params.provider.ValueSource;
 class HostGatherHttpsTest {
     @TempDir Path dir;
     private static final String TOKEN = "https-central-test-credential";
-    private static final byte[] ADVERTISEMENT =
-            "001f# service=git-receive-pack\n0000".getBytes(StandardCharsets.UTF_8);
+    private static final byte[] UPLOAD =
+            "001e# service=git-upload-pack\n00000000".getBytes(StandardCharsets.UTF_8);
+    private static final byte[] RECEIVE = receiveAdvertisement();
+
+    private static byte[] receiveAdvertisement() {
+        final String line = "0".repeat(40) + " capabilities^{}\0report-status delete-refs\n";
+        return ("001f# service=git-receive-pack\n0000"
+                        + String.format("%04x", line.length() + 4)
+                        + line
+                        + "0000")
+                .getBytes(StandardCharsets.UTF_8);
+    }
 
     @ParameterizedTest
-    @ValueSource(ints = {1, 2, 3})
-    void authenticatedReceiveRefusalPreventsAllPushesEvenWhenAnonymousReadsWork(int refusal)
-            throws Exception {
-        // An anonymous public read must never hide a refused write credential or allow a partial
-        // release.
+    @ValueSource(ints = {1, 2, 3, 4})
+    void aRefusedWriteCredentialPreventsAllPushesWhileReadsWork(int refusal) throws Exception {
+        // A token that may read but not write must refuse before any push, however the forge says
+        // it: 1 and 2 refuse the first or second repository with 401, 3 cuts a 401 short, 4 says
+        // 403.
         final var server = HttpsServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         final var requests = new java.util.concurrent.CopyOnWriteArrayList<String>();
         try {
@@ -49,29 +59,25 @@ class HostGatherHttpsTest {
                     exchange -> {
                         final String route = exchange.getRequestURI().toString();
                         requests.add(exchange.getRequestMethod() + " " + route);
+                        final boolean first = route.contains("/first.git/");
                         final boolean receive =
                                 route.endsWith("/info/refs?service=git-receive-pack");
-                        final boolean first = route.contains("/first.git/");
                         final boolean denied = receive && (refusal == 1 ? first : !first);
-                        if (receive)
-                            assertThat(exchange.getRequestHeaders().getFirst("Authorization"))
-                                    .as("the receive endpoint sees the same credential as Git")
-                                    .isEqualTo("Basic " + basic());
+                        assertThat(exchange.getRequestHeaders().getFirst("Authorization"))
+                                .as("the endpoint sees the same credential as every Git call")
+                                .isEqualTo("Basic " + basic());
                         final byte[] bytes =
                                 denied
                                         ? (TOKEN + " " + basic()).getBytes(StandardCharsets.UTF_8)
-                                        : receive
-                                                ? ADVERTISEMENT
-                                                : "001e# service=git-upload-pack\n00000000"
-                                                        .getBytes(StandardCharsets.UTF_8);
+                                        : receive ? RECEIVE : UPLOAD;
                         exchange.getResponseHeaders()
                                 .add(
                                         "Content-Type",
-                                        "application/x-"
-                                                + (receive ? "git-receive-pack" : "git-upload-pack")
-                                                + "-advertisement");
+                                        "application/x-git-"
+                                                + (receive ? "receive" : "upload")
+                                                + "-pack-advertisement");
                         exchange.sendResponseHeaders(
-                                denied ? 401 : 200,
+                                denied ? (refusal == 4 ? 403 : 401) : 200,
                                 bytes.length + (denied && refusal == 3 ? 100 : 0));
                         try (var output = exchange.getResponseBody()) {
                             output.write(bytes);
@@ -84,26 +90,6 @@ class HostGatherHttpsTest {
                             java.time.Duration.ofSeconds(20),
                             () -> true,
                             org.fuin.porelo.wire.LimitFactors.DEFAULT)) {
-                final var anonymous =
-                        processes.run(
-                                Command.of(
-                                                "/usr/bin/curl",
-                                                "--disable",
-                                                "--silent",
-                                                "--noproxy",
-                                                "*",
-                                                "--cacert",
-                                                ca.toString(),
-                                                "--max-time",
-                                                "5",
-                                                "--write-out",
-                                                "\n%{http_code}",
-                                                origin
-                                                        + "/acme/first.git/info/refs?service=git-upload-pack")
-                                        .withChosenEnvironment(Map.of()));
-                assertThat(anonymous.standardOutput())
-                        .as("this fixture permits a public read")
-                        .endsWith("\n200");
                 final var config =
                         new HostGatherConfig(
                                 "http://127.0.0.1:3001",
@@ -118,7 +104,9 @@ class HostGatherHttpsTest {
                 final var flow =
                         new HostGatherFlow(
                                 command -> {
-                                    if (command.program().endsWith("/curl"))
+                                    if (command.arguments().contains("--dry-run")
+                                            || command.arguments().contains("init")
+                                            || command.arguments().contains("commit"))
                                         return processes.run(command);
                                     gitCalls.add(command);
                                     return new CommandResult(command, 0, "approved\n", "");
@@ -138,20 +126,97 @@ class HostGatherHttpsTest {
                                                 new PrintWriter(new StringWriter()),
                                                 new PrintWriter(new StringWriter()),
                                                 (r, s) -> {}));
-                assertThat(error.kind())
-                        .as("real HTTPS status reaches the shared typed result")
-                        .isEqualTo(HostGatherRefusal.Kind.CENTRAL_TOKEN_REFUSED);
-                assertThat(error.details())
-                        .containsEntry("status", 401)
-                        .containsEntry("forge", "127.0.0.1:" + server.getAddress().getPort())
-                        .containsEntry("pushed", List.of());
+                if (refusal == 4) {
+                    assertThat(error.kind())
+                            .as("a forge that refuses writes names the host, not the token")
+                            .isEqualTo(HostGatherRefusal.Kind.HOST);
+                    assertThat(error.getMessage())
+                            .contains("(HTTP 403)", "127.0.0.1:" + server.getAddress().getPort())
+                            .contains("no repositories were pushed");
+                } else {
+                    assertThat(error.kind())
+                            .as("real HTTPS status reaches the shared typed result")
+                            .isEqualTo(HostGatherRefusal.Kind.CENTRAL_TOKEN_REFUSED);
+                    assertThat(error.details())
+                            .containsEntry("status", 401)
+                            .containsEntry("forge", "127.0.0.1:" + server.getAddress().getPort())
+                            .containsEntry("pushed", List.of());
+                }
                 assertThat(error.toString() + error.details()).doesNotContain(TOKEN, basic());
                 assertThat(gitCalls).as("no transfer or credential prompt runs").isEmpty();
                 assertThat(requests)
-                        .as("the authentication probe sends no push request")
-                        .allMatch(request -> request.startsWith("GET "));
+                        .as("the probe asks the receive service and sends no pack")
+                        .allMatch(request -> request.startsWith("GET "))
+                        .anyMatch(request -> request.contains("service=git-receive-pack"));
             }
         } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void aForgeThatNeverAnswersIsACheckThatCouldNotBeMadeAndPushesNothing() throws Exception {
+        // A silent central endpoint must end within the service limit and say so as a check, not as
+        // Git's own words.
+        final var server = HttpsServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        final var held = new java.util.concurrent.CountDownLatch(1);
+        try {
+            final Path ca = configure(server);
+            server.createContext(
+                    "/",
+                    exchange -> {
+                        try {
+                            held.await(20, java.util.concurrent.TimeUnit.SECONDS);
+                        } catch (InterruptedException ex) {
+                            Thread.currentThread().interrupt();
+                        }
+                        exchange.close();
+                    });
+            server.start();
+            final String origin = "https://127.0.0.1:" + server.getAddress().getPort();
+            final var limits =
+                    new org.fuin.porelo.wire.LimitFactors(
+                            new java.math.BigDecimal("0.1"),
+                            java.math.BigDecimal.ONE,
+                            java.math.BigDecimal.ONE,
+                            java.math.BigDecimal.ONE);
+            try (var processes =
+                    new HostGatherRunner(java.time.Duration.ofSeconds(20), () -> true, limits)) {
+                final var error =
+                        assertThrows(
+                                HostGatherRefusal.class,
+                                () ->
+                                        new HostGatherFlow(
+                                                        processes,
+                                                        Path.of("/usr/bin/git"),
+                                                        dir,
+                                                        limits)
+                                                .transfer(
+                                                        false,
+                                                        new HostGatherConfig(
+                                                                "http://127.0.0.1:3001",
+                                                                "acme",
+                                                                ca,
+                                                                List.of(
+                                                                        new HostGatherConfig
+                                                                                .Repository(
+                                                                                "first",
+                                                                                origin
+                                                                                        + "/acme/first.git"))),
+                                                        List.of(),
+                                                        "local-fixture".toCharArray(),
+                                                        TOKEN.toCharArray(),
+                                                        new PrintWriter(new StringWriter()),
+                                                        new PrintWriter(new StringWriter()),
+                                                        (r, s) -> {}));
+                assertThat(error.getMessage())
+                        .contains(
+                                "first: central authentication could not be checked at 127.0.0.1:",
+                                "no repositories were pushed")
+                        .doesNotContain("16 MiB", "time limit");
+            }
+        } finally {
+            held.countDown();
             server.stop(0);
         }
     }

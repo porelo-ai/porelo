@@ -120,8 +120,8 @@ class HostGatherPushTest {
         Files.setAttribute(config, "unix:mode", 0600);
         runner.answering("getent passwd", "alice:x:1000:1000::" + home + ":/bin/bash\n");
         runner.answering("sudo -n /usr/sbin/porelo-host forge issue-token", LOCAL + "\n");
+        runner.answering(" --dry-run ", "");
         runner.answering("/usr/bin/git ", "commit\n");
-        runner.answering("/usr/bin/curl ", "001f# service=git-receive-pack\n0000\n200");
     }
 
     private static java.util.List<String> strings(final Object list) {
@@ -220,9 +220,18 @@ class HostGatherPushTest {
     void refusedCentralAuthenticationHasANamedOutcomeWithoutPromptWords() {
         // A central refusal must not cause a prompt, replacement request, or credential leak.
         centralVault(true);
-        runner.answering(
-                "/usr/bin/curl ",
-                CENTRAL + " " + LOCAL + " " + basic(CENTRAL) + " " + basic(LOCAL) + "\n401");
+        runner.failing(
+                " --dry-run ",
+                128,
+                CENTRAL
+                        + " "
+                        + LOCAL
+                        + " "
+                        + basic(CENTRAL)
+                        + " "
+                        + basic(LOCAL)
+                        + "\nfatal: unable to access 'https://central.example/acme/first.git/':"
+                        + " The requested URL returned error: 401");
         final var events = new java.util.ArrayList<Map<String, Object>>();
         final var failure = refused(push(), events);
         assertThat(failure.kind()).isEqualTo(HostGatherRefusal.Kind.CENTRAL_TOKEN_REFUSED);
@@ -251,7 +260,11 @@ class HostGatherPushTest {
         assertThat(prompts.get())
                 .as("a central refusal never asks for another credential")
                 .isZero();
-        assertThat(runner.invocations()).noneMatch(command -> command.arguments().contains("push"));
+        assertThat(runner.invocations())
+                .noneMatch(
+                        command ->
+                                command.arguments().contains("push")
+                                        && !command.arguments().contains("--dry-run"));
         assertThat(failure.details().toString() + events)
                 .doesNotContain(CENTRAL, LOCAL, "Username", "terminal prompts");
     }
@@ -270,7 +283,11 @@ class HostGatherPushTest {
                 .startsWith("porelo", "credentials", "declare", "--id")
                 .contains("--instance", "git@https://central.example/acme/first.git");
         assertThat(failure.getMessage()).doesNotContain(".central");
-        assertThat(runner.invocations()).noneMatch(command -> command.arguments().contains("push"));
+        assertThat(runner.invocations())
+                .noneMatch(
+                        command ->
+                                command.arguments().contains("push")
+                                        && !command.arguments().contains("--dry-run"));
     }
 
     @Test
@@ -409,6 +426,7 @@ class HostGatherPushTest {
         assertThat(error.kind()).isEqualTo(HostGatherRefusal.Kind.CANCELLED);
         assertThat(error.details()).containsEntry("pushed", java.util.List.of("first"));
         assertThat(runner.invocations())
+                .filteredOn(command -> !command.arguments().contains("--dry-run"))
                 .noneMatch(
                         command ->
                                 command.arguments()

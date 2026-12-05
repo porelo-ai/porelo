@@ -33,8 +33,6 @@ class NativeVaultCommandsTest {
                     HostCommand.class,
                     HostFollowCommand.class,
                     HostForgeTokenCommand.class,
-                    HostGatherPullCommand.class,
-                    HostGatherPushCommand.class,
                     HostStopSecretsCommand.class,
                     HostUnlockCommand.class,
                     IdentityBackupKeyCommand.class,

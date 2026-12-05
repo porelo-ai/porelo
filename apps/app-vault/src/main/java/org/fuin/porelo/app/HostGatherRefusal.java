@@ -47,12 +47,36 @@ public final class HostGatherRefusal extends RuntimeException {
         return new HostGatherRefusal(kind, code, String.valueOf(getMessage()), values);
     }
 
+    /** The same refusal with each token, and its Basic form, taken out of the message. */
     HostGatherRefusal redacted(char[] first, char[] second) {
         return new HostGatherRefusal(
-                kind,
-                code,
-                HostGatherFlow.redact(String.valueOf(getMessage()), first, second),
-                details);
+                kind, code, redact(String.valueOf(getMessage()), first, second), details);
+    }
+
+    /** The text with each token, its Basic form and control characters taken out. */
+    static String redact(String text, char[] first, char[] second) {
+        String safe = text;
+        for (char[] token : java.util.List.of(first, second))
+            if (token.length > 0) {
+                final String encoded = basic(token);
+                safe =
+                        safe.replace("Authorization: Basic " + encoded, "<redacted>")
+                                .replace(encoded, "<redacted>")
+                                .replace(new String(token), "<redacted>");
+            }
+        return safe.replaceAll("[\\p{Cntrl}&&[^\n\t]]", "?");
+    }
+
+    /** The Basic credential Git's header carries for a token. */
+    static String basic(char[] token) {
+        final byte[] bytes =
+                ("x-access-token:" + new String(token))
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        try {
+            return java.util.Base64.getEncoder().encodeToString(bytes);
+        } finally {
+            java.util.Arrays.fill(bytes, (byte) 0);
+        }
     }
 
     public int code() {

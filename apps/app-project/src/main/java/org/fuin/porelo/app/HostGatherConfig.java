@@ -153,7 +153,7 @@ record HostGatherConfig(String local, String owner, Path ca, List<Repository> re
             values.add(repo.central());
         }
         for (String value : values)
-            if (!value.equals(HostGatherFlow.redact(value, central, local)))
+            if (!value.equals(HostGatherRefusal.redact(value, central, local)))
                 throw HostGatherRefusal.host(
                         "configuration",
                         65,

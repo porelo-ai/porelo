@@ -20,13 +20,11 @@ import org.junit.jupiter.params.provider.ValueSource;
 class HostGatherPreflightTest {
     @TempDir Path dir;
     private static final String TOKEN = "central-test-credential";
-    private static final String ADVERTISEMENT = "001f# service=git-receive-pack\n0000";
     private final List<Command> commands = new ArrayList<>();
-    private final List<String> probeInputs = new ArrayList<>();
     private int probes;
     private int refuseAt = 1;
-    private String response = "401";
-    private int probeExit;
+    private String response = unauthorized();
+    private int probeExit = 128;
 
     private HostGatherConfig config() {
         return new HostGatherConfig(
@@ -42,28 +40,32 @@ class HostGatherPreflightTest {
 
     private CommandResult run(Command command) {
         commands.add(command);
-        if (command.program().endsWith("/curl")) {
-            probeInputs.add(
-                    command.binaryInput() == null
-                            ? ""
-                            : new String(
-                                    command.binaryInput(),
-                                    java.nio.charset.StandardCharsets.UTF_8));
+        if (command.arguments().contains("--dry-run")) {
             probes++;
-            return new CommandResult(
-                    command,
-                    probeExit,
-                    probes == refuseAt ? response : ADVERTISEMENT + "\n200",
-                    "");
+            return probes == refuseAt
+                    ? new CommandResult(command, probeExit, "", response)
+                    : new CommandResult(command, 0, "", "");
         }
         return new CommandResult(command, 0, "approved\n", "");
     }
 
+    private static String unauthorized() {
+        return "fatal: unable to access 'https://central.example/acme/first.git/': The requested"
+                + " URL returned error: 401";
+    }
+
     @ParameterizedTest
-    @ValueSource(ints = {18, 22, 28, 63})
-    void anObserved401SurvivesAFailedResponseBody(int exit) throws Exception {
-        // A cut-short error body must not erase the authentication refusal or its wire evidence.
-        probeExit = exit;
+    @ValueSource(
+            strings = {
+                "fatal: unable to access 'https://central.example/acme/first.git/': The requested"
+                        + " URL returned error: 401",
+                "fatal: Authentication failed for 'https://central.example/acme/first.git/'",
+                "fatal: could not read Username for 'https://central.example': terminal prompts"
+                        + " disabled"
+            })
+    void everyWayGitReportsA401IsARefusedToken(String said) throws Exception {
+        // Git says a 401 three ways, by what it holds; each is the refused token and its evidence.
+        response = said;
         final var failure =
                 assertThrows(
                         HostGatherRefusal.class,
@@ -115,13 +117,17 @@ class HostGatherPreflightTest {
                 .containsEntry("pushed", List.of());
         assertThat(commands)
                 .as("preflight cannot clone, push, or invoke a prompt")
-                .allMatch(command -> command.program().endsWith("/curl"));
+                .allMatch(
+                        command ->
+                                command.arguments().contains("--dry-run")
+                                        || command.arguments().contains("init")
+                                        || command.arguments().contains("commit"));
     }
 
     @Test
     void cliNamesTheRefusingForgeAndStatusWithoutLeakingCredentials() {
         // A refusal must not expose a token or trick a person into a credential prompt.
-        response = TOKEN + " " + basic() + "\n401";
+        response = TOKEN + " " + basic() + "\n" + unauthorized();
         final var out = new StringWriter();
         final var err = new StringWriter();
         final int code =
@@ -145,31 +151,71 @@ class HostGatherPreflightTest {
 
     @ParameterizedTest
     @ValueSource(
-            strings = {"302", "403", "404", "000", "200", "<html>login</html>\n200", "401 extra"})
+            strings = {
+                "fatal: unable to access 'https://central.example/': The requested URL returned"
+                        + " error: 403",
+                "fatal: unable to access 'https://central.example/': The requested URL returned"
+                        + " error: 404",
+                "fatal: unable to update url base from redirection: asked for: x",
+                "fatal: repository 'https://central.example/acme/first.git/' not found",
+                ""
+            })
     void unusablePreflightCannotAuthorizeATransfer(String reply) {
-        // Redirects, anonymous pages and malformed status must not authorize a release.
+        // Redirects, missing repositories and silent failures must not authorize a release.
         response = reply;
-        assertThrows(
-                HostGatherRefusal.class,
-                () ->
-                        new HostGatherFlow(this::run, Path.of("/usr/bin/git"), dir)
-                                .transfer(
-                                        false,
-                                        config(),
-                                        List.of(),
-                                        "local-test-credential".toCharArray(),
-                                        TOKEN.toCharArray(),
-                                        new PrintWriter(new StringWriter()),
-                                        new PrintWriter(new StringWriter()),
-                                        (r, s) -> {}));
+        final var error =
+                assertThrows(
+                        HostGatherRefusal.class,
+                        () ->
+                                new HostGatherFlow(this::run, Path.of("/usr/bin/git"), dir)
+                                        .transfer(
+                                                false,
+                                                config(),
+                                                List.of(),
+                                                "local-test-credential".toCharArray(),
+                                                TOKEN.toCharArray(),
+                                                new PrintWriter(new StringWriter()),
+                                                new PrintWriter(new StringWriter()),
+                                                (r, s) -> {}));
+        assertThat(error.getMessage())
+                .as("the refusal names what was reached, not what Git said")
+                .contains("central authentication could not be checked")
+                .doesNotContain("redirection", "not found");
         assertThat(commands)
                 .as("unproven credentials cannot start a transfer")
-                .noneMatch(command -> command.arguments().contains("push"));
+                .noneMatch(
+                        command ->
+                                command.arguments().contains("push")
+                                        && !command.arguments().contains("--dry-run"));
+    }
+
+    @Test
+    void anAnswerWithAStatusNamesItWithoutGitsOwnWords() {
+        // The status helps a person find the forge's refusal; nothing else of Git's answer does.
+        response =
+                "fatal: unable to access 'https://central.example/': The requested URL returned"
+                        + " error: 403";
+        final var error =
+                assertThrows(
+                        HostGatherRefusal.class,
+                        () ->
+                                new HostGatherFlow(this::run, Path.of("/usr/bin/git"), dir)
+                                        .transfer(
+                                                false,
+                                                config(),
+                                                List.of(),
+                                                "local-test-credential".toCharArray(),
+                                                TOKEN.toCharArray(),
+                                                new PrintWriter(new StringWriter()),
+                                                new PrintWriter(new StringWriter()),
+                                                (r, s) -> {}));
+        assertThat(error.getMessage()).contains("central.example", "(HTTP 403)");
+        assertThat(error.kind()).isEqualTo(HostGatherRefusal.Kind.HOST);
     }
 
     @Test
     void allAuthenticationProbesPrecedeTheFirstPushAndCarryOnlyCentralTrust() {
-        // A public read must not bypass checking write authentication or leak to another endpoint.
+        // A probe must reach its own endpoint with the central credential and no other one.
         refuseAt = 0;
         final int code =
                 new HostGatherFlow(this::run, Path.of("/usr/bin/git"), dir)
@@ -181,44 +227,130 @@ class HostGatherPreflightTest {
                                 TOKEN.toCharArray(),
                                 new PrintWriter(new StringWriter()),
                                 new PrintWriter(new StringWriter()));
-        assertThat(code).as("both authenticated receive endpoints answered").isZero();
-        assertThat(probeInputs)
-                .as("each probe presents the same central credential as Git")
-                .containsExactly(
-                        "header = \"Authorization: Basic " + basic() + "\"\n",
-                        "header = \"Authorization: Basic " + basic() + "\"\n");
-        assertThat(commands.subList(0, 2))
+        assertThat(code).as("both authenticated endpoints answered").isZero();
+        final var probesSent =
+                commands.stream().filter(c -> c.arguments().contains("--dry-run")).toList();
+        assertThat(probesSent).hasSize(2);
+        assertThat(commands.get(0).arguments()).contains("init");
+        assertThat(commands.get(1).arguments()).contains("commit");
+        assertThat(commands.indexOf(probesSent.get(1)))
                 .as("all destinations are checked before any clone or push")
+                .isLessThan(
+                        commands.indexOf(
+                                commands.stream()
+                                        .filter(c -> c.arguments().contains("clone"))
+                                        .findFirst()
+                                        .orElseThrow()));
+        assertThat(probesSent)
                 .allSatisfy(
                         command -> {
-                            assertThat(command.program()).endsWith("/curl");
+                            assertThat(command.program()).isEqualTo("/usr/bin/git");
                             assertThat(command.arguments())
                                     .contains(
-                                            "--disable",
-                                            "--globoff",
-                                            "--cacert",
-                                            "/etc/central.pem",
-                                            "--proto",
-                                            "=https",
-                                            "--max-time",
-                                            "--noproxy",
-                                            "*")
-                                    .noneMatch(
-                                            arg ->
-                                                    arg.equals("--location")
-                                                            || arg.equals("--insecure"));
+                                            "push",
+                                            "--dry-run",
+                                            "--porcelain",
+                                            "--",
+                                            "credential.helper=",
+                                            "http.proxy=",
+                                            "http.followRedirects=false",
+                                            "http.sslVerify=true")
+                                    .noneMatch(arg -> arg.contains(TOKEN) || arg.contains(basic()));
                             assertThat(command.arguments().getLast())
-                                    .endsWith("/info/refs?service=git-receive-pack");
+                                    .isEqualTo("HEAD:refs/heads/porelo-gather-check");
                             assertThat(command.inheritsEnvironment()).isFalse();
-                            assertThat(command.binaryInput())
-                                    .as("authorization travels through stdin")
+                            assertThat(command.binaryInput()).isNull();
+                            assertThat(command.input()).isNull();
+                            assertThat(command.timeout())
+                                    .as("a silent endpoint cannot hold the transfer")
                                     .isNotNull();
-                            assertThat(
-                                            new String(
-                                                    command.binaryInput(),
-                                                    java.nio.charset.StandardCharsets.UTF_8))
-                                    .doesNotContain(TOKEN, "local-test-credential");
+                            assertThat(command.environment())
+                                    .containsEntry("GIT_SSL_CAINFO", "/etc/central.pem")
+                                    .containsEntry("GIT_TERMINAL_PROMPT", "0")
+                                    .containsEntry("GIT_CONFIG_NOSYSTEM", "1");
+                            assertThat(command.environment().toString())
+                                    .contains("Authorization: Basic " + basic())
+                                    .doesNotContain("local-test-credential");
                         });
+        assertThat(
+                        probesSent.stream()
+                                .map(c -> c.arguments().get(c.arguments().size() - 2))
+                                .toList())
+                .containsExactly(
+                        "https://central.example/acme/first.git",
+                        "https://other.example/acme/second.git");
+        assertThat(probesSent.get(0).environment().get("GIT_CONFIG_KEY_0"))
+                .isEqualTo("http.https://central.example/.extraHeader");
+        assertThat(probesSent.get(1).environment().get("GIT_CONFIG_KEY_0"))
+                .as("the credential is offered to its own origin only")
+                .isEqualTo("http.https://other.example/.extraHeader");
+    }
+
+    private HostGatherRefusal transferWith(org.fuin.porelo.core.process.CommandRunner runner) {
+        return assertThrows(
+                HostGatherRefusal.class,
+                () ->
+                        new HostGatherFlow(runner, Path.of("/usr/bin/git"), dir)
+                                .transfer(
+                                        false,
+                                        config(),
+                                        List.of(),
+                                        "local-test-credential".toCharArray(),
+                                        TOKEN.toCharArray(),
+                                        new PrintWriter(new StringWriter()),
+                                        new PrintWriter(new StringWriter()),
+                                        (r, s) -> {}));
+    }
+
+    @Test
+    void aGitThatCannotRunKeepsTheCheckAtExit69() {
+        // A missing program is a host problem, not a refused token or a bad forge.
+        final var error =
+                transferWith(
+                        command -> {
+                            if (command.arguments().contains("--dry-run"))
+                                throw new org.fuin.porelo.core.process.CommandException(
+                                        command, new java.io.IOException("none"));
+                            return run(command);
+                        });
+        assertThat(error.code()).isEqualTo(69);
+        assertThat(error.getMessage()).contains("central authentication could not be checked");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"timeout", "output"})
+    void aStoppedOrOversizedCheckSaysItCouldNotBeChecked(String reason) {
+        // A time limit or a 16 MiB answer is no authentication verdict, and must read as before.
+        final var error =
+                transferWith(
+                        command -> {
+                            if (command.arguments().contains("--dry-run"))
+                                throw HostGatherRefusal.host(reason, 1, "Git 16 MiB words");
+                            return run(command);
+                        });
+        assertThat(error.getMessage())
+                .contains(
+                        "first: central authentication could not be checked at central.example",
+                        "no repositories were pushed")
+                .doesNotContain("16 MiB");
+    }
+
+    @Test
+    void aRefusalRedactsATokenInItsOwnText() {
+        // The refusal promises never to carry a credential, whatever text it is given.
+        final var refusal =
+                new HostGatherRefusal(
+                        HostGatherRefusal.Kind.PUSH,
+                        1,
+                        "Git said " + TOKEN + " and Authorization: Basic " + basic() + "\u0007",
+                        Map.of());
+        final var safe = refusal.redacted(TOKEN.toCharArray(), new char[0]);
+        assertThat(safe.getMessage())
+                .doesNotContain(TOKEN, basic())
+                .contains("<redacted>", "?")
+                .doesNotContain("\u0007");
+        assertThat(safe.kind()).isEqualTo(HostGatherRefusal.Kind.PUSH);
+        assertThat(safe.code()).isEqualTo(1);
     }
 
     @Test
@@ -232,6 +364,8 @@ class HostGatherPreflightTest {
                                 new HostGatherFlow(
                                                 command -> {
                                                     if (command.arguments().contains("push")
+                                                            && !command.arguments()
+                                                                    .contains("--dry-run")
                                                             && command.arguments()
                                                                     .contains(
                                                                             "https://other.example/acme/second.git"))
@@ -261,8 +395,8 @@ class HostGatherPreflightTest {
     }
 
     @Test
-    void runnerDeliversPrivateProbeInputWithoutPuttingItInArguments() {
-        // Discarding the probe's authorization could accept an anonymous answer as authenticated.
+    void runnerDeliversPrivateInputWithoutPuttingItInArguments() {
+        // Discarding private input would hand a child an empty secret.
         try (var runner =
                 new HostGatherRunner(
                         java.time.Duration.ofSeconds(2),

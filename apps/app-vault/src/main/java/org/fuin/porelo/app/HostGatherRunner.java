@@ -86,8 +86,8 @@ class HostGatherRunner implements CommandRunner, AutoCloseable {
             builder.environment().putAll(command.environment());
             process = start(builder);
         } catch (IOException ex) {
-            throw new HostGatherRefusal(
-                    1, "Git could not run; check the installed git and forge connection");
+            throw HostGatherRefusal.host(
+                    "run", 1, "Git could not run; check the installed git and forge connection");
         }
         final FutureTask<String> output = new FutureTask<>(() -> read(process.getInputStream()));
         final FutureTask<String> errors = new FutureTask<>(() -> read(process.getErrorStream()));
@@ -107,8 +107,14 @@ class HostGatherRunner implements CommandRunner, AutoCloseable {
                         });
         final Thread writer = Thread.ofVirtual().name("porelo-gather-input").start(input);
         try {
-            final long deadline =
-                    executionLimit.isZero() ? 0 : System.nanoTime() + executionLimit.toNanos();
+            final Duration own = command.timeout();
+            final Duration limit =
+                    own == null
+                            ? executionLimit
+                            : command.limitInstead() || executionLimit.isZero()
+                                    ? own
+                                    : own.compareTo(executionLimit) < 0 ? own : executionLimit;
+            final long deadline = limit.isZero() ? 0 : System.nanoTime() + limit.toNanos();
             while (process.isAlive()) {
                 if (!open.getAsBoolean()) {
                     close();
@@ -118,7 +124,14 @@ class HostGatherRunner implements CommandRunner, AutoCloseable {
                             "gathered transfer stopped; a started push may have reached central",
                             java.util.Map.of());
                 }
-                if (deadline != 0 && System.nanoTime() >= deadline) throw new TimeoutException();
+                if (deadline != 0 && System.nanoTime() >= deadline) {
+                    close();
+                    throw HostGatherRefusal.host(
+                            "timeout",
+                            1,
+                            "Git did not finish within its time limit; inspect the forge connection"
+                                    + " and retry");
+                }
                 synchronized (this) {
                     process.descendants().forEach(observed::add);
                 }
@@ -139,7 +152,8 @@ class HostGatherRunner implements CommandRunner, AutoCloseable {
         } catch (ExecutionException | TimeoutException ex) {
             if (closing()) throw new HostGatherRefusal(130, "");
             close();
-            throw new HostGatherRefusal(
+            throw HostGatherRefusal.host(
+                    "output",
                     1,
                     "Git output could not be read completely within 16 MiB; inspect the forge's response and retry");
         } catch (InterruptedException ex) {

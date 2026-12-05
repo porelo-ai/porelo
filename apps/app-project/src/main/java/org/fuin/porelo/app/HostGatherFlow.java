@@ -2,13 +2,10 @@ package org.fuin.porelo.app;
 
 import java.io.IOException;
 import java.io.PrintWriter;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -22,37 +19,26 @@ import org.jspecify.annotations.Nullable;
 final class HostGatherFlow {
     private final CommandRunner runner;
     private final Path git;
-    private final Path curl;
     private final Path temporary;
     private final org.fuin.porelo.wire.LimitFactors limits;
 
     /** How many of the commits central holds and local main lacks a refusal lists, newest first. */
     static final int SHOWN = 20;
 
-    /** How long curl has to connect to the central forge, at the services factor 1.0. */
-    private static final java.time.Duration CONNECT = java.time.Duration.ofSeconds(5);
-
-    /** How long one curl call to the central forge takes at most, at the services factor 1.0. */
+    /** How long Git takes at most to ask one central repository, at the services factor 1.0. */
     private static final java.time.Duration CALL = java.time.Duration.ofSeconds(15);
 
     HostGatherFlow(CommandRunner runner, Path git, Path temporary) {
-        this(
-                runner,
-                git,
-                Path.of("/usr/bin/curl"),
-                temporary,
-                org.fuin.porelo.wire.LimitFactors.DEFAULT);
+        this(runner, git, temporary, org.fuin.porelo.wire.LimitFactors.DEFAULT);
     }
 
     HostGatherFlow(
             CommandRunner runner,
             Path git,
-            Path curl,
             Path temporary,
             org.fuin.porelo.wire.LimitFactors limits) {
         this.runner = runner;
         this.git = git;
-        this.curl = curl;
         this.temporary = temporary;
         this.limits = limits;
     }
@@ -71,7 +57,8 @@ final class HostGatherFlow {
         } catch (HostGatherRefusal ex) {
             if (!java.util.Objects.requireNonNull(
                             ex.getMessage(), "Gathered refusals have safe words")
-                    .isBlank()) err.println("porelo: " + redact(ex.getMessage(), local, central));
+                    .isBlank())
+                err.println("porelo: " + HostGatherRefusal.redact(ex.getMessage(), local, central));
             return ex.code();
         } catch (IOException ex) {
             err.println("porelo: no temporary directory could be made or cleaned");
@@ -100,10 +87,11 @@ final class HostGatherFlow {
         try (Workspace workspace = new Workspace(temporary, err, runner)) {
             config.refuseCredentials(central, local);
             if (!pull) {
+                final Path check = workspace.path.resolve(".check");
                 for (var target : targets) {
                     repository = target.name();
                     progress.stage(repository, "reading");
-                    preflight(target, config.ca(), central);
+                    preflight(check, target, config.ca(), central, local);
                 }
             }
             for (int index = 0; index < targets.size(); index++) {
@@ -137,7 +125,7 @@ final class HostGatherFlow {
                 final String head =
                         output(repo, List.of("rev-parse", "--short", "HEAD"), local, central);
                 out.println(
-                        redact(
+                        HostGatherRefusal.redact(
                                 target.name()
                                         + ": pushing local main "
                                         + head
@@ -178,7 +166,8 @@ final class HostGatherFlow {
                     continue;
                 }
                 final String said =
-                        redact(answer.standardOutput() + answer.standardError(), local, central);
+                        HostGatherRefusal.redact(
+                                answer.standardOutput() + answer.standardError(), local, central);
                 final boolean unauthorized =
                         answer.standardError()
                                 .lines()
@@ -340,72 +329,116 @@ final class HostGatherFlow {
         }
     }
 
-    private void preflight(HostGatherConfig.Repository target, Path ca, char[] token) {
-        final byte[] input =
-                ("header = \"Authorization: Basic " + basic(token) + "\"\n")
-                        .getBytes(StandardCharsets.UTF_8);
+    /**
+     * Asks every central repository's receive service whether the token may write, as a push would,
+     * with nothing sent: a dry run of a push of an empty commit fetches the advertisement and ends.
+     */
+    private void preflight(
+            Path check, HostGatherConfig.Repository target, Path ca, char[] token, char[] local) {
+        if (!Files.isDirectory(check)) {
+            require(
+                    "a scratch repository could not be made",
+                    request(
+                            List.of(
+                                    "init",
+                                    "--quiet",
+                                    "--initial-branch=main",
+                                    "--",
+                                    check.toString()),
+                            null,
+                            null,
+                            null),
+                    local,
+                    token);
+            require(
+                    "a scratch commit could not be made",
+                    request(
+                            in(
+                                    check,
+                                    List.of(
+                                            "-c",
+                                            "user.name=porelo",
+                                            "-c",
+                                            "user.email=porelo@localhost",
+                                            "-c",
+                                            "commit.gpgsign=false",
+                                            "commit",
+                                            "--quiet",
+                                            "--allow-empty",
+                                            "-m",
+                                            "check")),
+                            null,
+                            null,
+                            null),
+                    local,
+                    token);
+        }
         final CommandResult answer;
         try {
+            // Git's own request, with the credential in its environment as every transfer has it.
             answer =
-                    runner.run(
-                            Command.of(
-                                            curl.toString(),
-                                            "--disable",
-                                            "--globoff",
-                                            "--silent",
-                                            "--fail",
-                                            "--proto",
-                                            "=https",
-                                            "--proto-redir",
-                                            "=https",
-                                            "--max-redirs",
-                                            "0",
-                                            "--proxy",
-                                            "",
-                                            "--noproxy",
-                                            "*",
-                                            "--connect-timeout",
-                                            ShellSeconds.decimal(limits.services(CONNECT)),
-                                            "--max-time",
-                                            ShellSeconds.decimal(limits.services(CALL)),
-                                            "--max-filesize",
-                                            "16777216",
-                                            "--cacert",
-                                            ca.toString(),
-                                            "--config",
-                                            "-",
-                                            "--write-out",
-                                            "\n%{http_code}",
-                                            "--url",
-                                            target.central().replaceAll("/+$", "")
-                                                    + "/info/refs?service=git-receive-pack")
-                                    .in(Path.of("/"))
-                                    .withChosenEnvironment(
-                                            Map.of("PATH", "/usr/sbin:/usr/bin", "LC_ALL", "C"))
-                                    .withBinaryInput(input));
-        } catch (CommandException ex) {
-            throw HostGatherRefusal.host(
-                    "transfer",
-                    69,
-                    target.name()
-                            + ": central authentication could not be checked; inspect the forge connection");
-        } finally {
-            Arrays.fill(input, (byte) 0);
+                    request(
+                            in(
+                                    check,
+                                    List.of(
+                                            "push",
+                                            "--dry-run",
+                                            "--porcelain",
+                                            "--",
+                                            target.central(),
+                                            "HEAD:refs/heads/porelo-gather-check")),
+                            target.central(),
+                            token,
+                            ca,
+                            limits.services(CALL));
+        } catch (HostGatherRefusal ex) {
+            final Object reason = ex.details().get("reason");
+            if ("run".equals(reason))
+                throw HostGatherRefusal.host(
+                        "transfer",
+                        69,
+                        target.name()
+                                + ": central authentication could not be checked; inspect the forge connection");
+            if ("timeout".equals(reason) || "output".equals(reason)) throw unchecked(target, null);
+            throw ex;
         }
-        final String output = answer.standardOutput();
-        final String status = output.substring(output.lastIndexOf('\n') + 1);
-        if (status.equals("401")) throw tokenRefused(target, 401);
-        if (!answer.successful()
-                || !status.equals("200")
-                || !output.startsWith("001f# service=git-receive-pack\n0000"))
-            throw HostGatherRefusal.host(
-                    "transfer",
-                    1,
-                    target.name()
-                            + ": central authentication could not be checked at "
-                            + forge(target)
-                            + (status.matches("[1-5][0-9]{2}") ? " (HTTP " + status + ")" : "")
-                            + "; inspect the central Git endpoint and retry; no repositories were pushed");
+        if (answer.successful()) return;
+        final var failure = answer.standardError().lines().toList();
+        if (failure.stream()
+                .anyMatch(
+                        line ->
+                                line.matches(
+                                                "fatal: unable to access .+: The requested URL returned error: 401")
+                                        || line.startsWith("fatal: Authentication failed for ")
+                                        // Git asks for a user name only after a 401 it holds no
+                                        // other credential for, and prompts are off.
+                                        || line.matches(
+                                                "fatal: could not read Username for .+: terminal prompts disabled")))
+            throw tokenRefused(target, 401);
+        throw unchecked(
+                target,
+                failure.stream()
+                        .map(
+                                line ->
+                                        line.matches(
+                                                        "fatal: unable to access .+: The requested URL returned error: [1-5][0-9]{2}")
+                                                ? line.substring(line.length() - 3)
+                                                : "")
+                        .filter(code -> !code.isEmpty())
+                        .findFirst()
+                        .orElse(null));
+    }
+
+    private static HostGatherRefusal unchecked(
+            HostGatherConfig.Repository target, @Nullable String status) {
+        return HostGatherRefusal.host(
+                "transfer",
+                1,
+                target.name()
+                        + ": central authentication could not be checked at "
+                        + forge(target)
+                        + (status == null ? "" : " (HTTP " + status + ")")
+                        + "; inspect the central Git endpoint and retry; no repositories were pushed");
     }
 
     private static String forge(HostGatherConfig.Repository target) {
@@ -503,7 +536,7 @@ final class HostGatherFlow {
     private String output(Path repo, List<String> arguments, char[] local, char[] central) {
         final var answer = request(in(repo, arguments), null, null, null);
         require("local and central commits could not be read", answer, local, central);
-        return redact(answer.standardOutput().strip(), local, central);
+        return HostGatherRefusal.redact(answer.standardOutput().strip(), local, central);
     }
 
     private static List<String> in(Path repo, List<String> arguments) {
@@ -517,6 +550,15 @@ final class HostGatherFlow {
             @Nullable String url,
             char @Nullable [] token,
             @Nullable Path ca) {
+        return request(arguments, url, token, ca, null);
+    }
+
+    private CommandResult request(
+            List<String> arguments,
+            @Nullable String url,
+            char @Nullable [] token,
+            @Nullable Path ca,
+            java.time.@Nullable Duration limit) {
         final var argv =
                 new ArrayList<>(
                         List.of(
@@ -563,15 +605,16 @@ final class HostGatherFlow {
                             "GIT_CONFIG_KEY_0",
                             "http." + origin + "/.extraHeader",
                             "GIT_CONFIG_VALUE_0",
-                            "Authorization: Basic " + basic(token)));
+                            "Authorization: Basic " + HostGatherRefusal.basic(token)));
         }
         if (ca != null) env.put("GIT_SSL_CAINFO", ca.toString());
-        final Command command = Command.of(argv).in(Path.of("/")).withChosenEnvironment(env);
+        final Command chosen = Command.of(argv).in(Path.of("/")).withChosenEnvironment(env);
+        final Command command = limit == null ? chosen : chosen.withTimeout(limit);
         try {
             return runner.run(command);
         } catch (CommandException ex) {
-            throw new HostGatherRefusal(
-                    1, "Git could not run; check the installed git and forge connection");
+            throw HostGatherRefusal.host(
+                    "run", 1, "Git could not run; check the installed git and forge connection");
         }
     }
 
@@ -581,33 +624,10 @@ final class HostGatherFlow {
                     1,
                     reason
                             + ": "
-                            + redact(
+                            + HostGatherRefusal.redact(
                                     answer.standardOutput() + answer.standardError(),
                                     local,
                                     central));
-    }
-
-    static String redact(String text, char[] first, char[] second) {
-        String safe = text;
-        for (char[] token : List.of(first, second))
-            if (token.length > 0) {
-                final String encoded = basic(token);
-                safe =
-                        safe.replace("Authorization: Basic " + encoded, "<redacted>")
-                                .replace(encoded, "<redacted>")
-                                .replace(new String(token), "<redacted>");
-            }
-        return safe.replaceAll("[\\p{Cntrl}&&[^\n\t]]", "?");
-    }
-
-    private static String basic(char[] token) {
-        final byte[] bytes =
-                ("x-access-token:" + new String(token)).getBytes(StandardCharsets.UTF_8);
-        try {
-            return Base64.getEncoder().encodeToString(bytes);
-        } finally {
-            Arrays.fill(bytes, (byte) 0);
-        }
     }
 
     private static final class Workspace implements AutoCloseable {

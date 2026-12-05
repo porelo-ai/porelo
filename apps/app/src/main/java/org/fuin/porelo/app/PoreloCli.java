@@ -108,7 +108,10 @@ public class PoreloCli implements Callable<Integer> {
                         line.getSubcommands().get("host"), "the host group is named above")
                 .addSubcommand(HostWhoamiCommand.class)
                 // Giving a host up reaches the central forge, which the vault's area does not.
-                .addSubcommand(HostGiveUpCommand.class);
+                .addSubcommand(HostGiveUpCommand.class)
+                // And so does a gathered push or pull, which runs Git against it.
+                .addSubcommand(HostGatherPushCommand.class)
+                .addSubcommand(HostGatherPullCommand.class);
         // A project's new verbs answer from the organization, which the project's area does not
         // read.
         java.util.Objects.requireNonNull(

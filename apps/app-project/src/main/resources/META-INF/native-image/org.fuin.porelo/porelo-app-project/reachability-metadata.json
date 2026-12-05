@@ -27,6 +27,38 @@
       ]
     },
     {
+      "type": "org.fuin.porelo.app.HostGatherCommand",
+      "fields": [
+        {
+          "name": "project"
+        },
+        {
+          "name": "repositories"
+        },
+        {
+          "name": "spec"
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.HostGatherPullCommand",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
+      "type": "org.fuin.porelo.app.HostGatherPushCommand",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        }
+      ]
+    },
+    {
       "type": "org.fuin.porelo.app.ProjectClearCommand",
       "fields": [
         {

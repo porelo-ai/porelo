@@ -12,8 +12,6 @@ import picocli.CommandLine.Command;
             HostForgeTokenCommand.class,
             HostFollowCommand.class,
             HostCentralStateCommand.class,
-            HostStopSecretsCommand.class,
-            HostGatherPushCommand.class,
-            HostGatherPullCommand.class
+            HostStopSecretsCommand.class
         })
 public class HostCommand {}

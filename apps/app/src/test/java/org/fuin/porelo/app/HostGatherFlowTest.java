@@ -46,8 +46,6 @@ class HostGatherFlowTest {
 
     private CommandResult run(Command command) {
         commands.add(command);
-        if (command.program().endsWith("/curl"))
-            return new CommandResult(command, 0, "001f# service=git-receive-pack\n0000\n200", "");
         final var args = command.arguments();
         String output = "";
         int code = 0;
@@ -69,9 +67,11 @@ class HostGatherFlowTest {
                     case "fetch" -> args.contains("fetch");
                     case "local-push" ->
                             args.contains("push")
+                                    && !args.contains("--dry-run")
                                     && args.stream().anyMatch(a -> a.startsWith("http://"));
                     case "central-push" ->
                             args.contains("push")
+                                    && !args.contains("--dry-run")
                                     && args.stream().anyMatch(a -> a.startsWith("https://"));
                     case "compare" -> args.contains("merge-base");
                     case "negative-compare" -> args.contains("merge-base");
@@ -104,7 +104,10 @@ class HostGatherFlowTest {
         assertThat(transfer(false)).isZero();
         assertThat(
                         commands.stream()
-                                .filter(c -> c.arguments().contains("push"))
+                                .filter(
+                                        c ->
+                                                c.arguments().contains("push")
+                                                        && !c.arguments().contains("--dry-run"))
                                 .map(c -> c.arguments().getLast())
                                 .toList())
                 .containsExactly("main:main", "main:main");
@@ -122,7 +125,13 @@ class HostGatherFlowTest {
         // Pull must never overwrite approved local main or push anything to central.
         relation = state;
         assertThat(transfer(true)).isZero();
-        final var pushes = commands.stream().filter(c -> c.arguments().contains("push")).toList();
+        final var pushes =
+                commands.stream()
+                        .filter(
+                                c ->
+                                        c.arguments().contains("push")
+                                                && !c.arguments().contains("--dry-run"))
+                        .toList();
         if (state.equals("equal") || state.equals("local-ahead")) assertThat(pushes).isEmpty();
         else {
             assertThat(pushes).hasSize(2);
@@ -141,7 +150,10 @@ class HostGatherFlowTest {
         fail = "central-push";
         failureWords = "[rejected] main -> main (fetch first)";
         assertThat(transfer(false)).isEqualTo(1);
-        assertThat(commands).filteredOn(c -> c.arguments().contains("push")).hasSize(2);
+        assertThat(commands)
+                .filteredOn(
+                        c -> c.arguments().contains("push") && !c.arguments().contains("--dry-run"))
+                .hasSize(2);
         assertThat(commands)
                 .anySatisfy(
                         c ->
@@ -149,6 +161,7 @@ class HostGatherFlowTest {
                                         .contains("FETCH_HEAD:refs/heads/central/main"));
         assertThat(commands)
                 .filteredOn(c -> c.program().endsWith("/git"))
+                .filteredOn(c -> !c.arguments().contains("--dry-run"))
                 .noneMatch(c -> c.arguments().stream().anyMatch(a -> a.contains("second.git")));
         assertThat(err.toString()).contains("merge it in a task", "second");
     }
@@ -202,7 +215,6 @@ class HostGatherFlowTest {
         // Credentials must stay out of argv, logs and unrelated child environments.
         assertThat(transfer(false)).isZero();
         for (var command : commands) {
-            if (command.program().endsWith("/curl")) continue;
             assertThat(command.arguments().toString() + command)
                     .doesNotContain(LOCAL, CENTRAL, basic(LOCAL), basic(CENTRAL));
             assertThat(command.inheritsEnvironment()).isFalse();
@@ -266,7 +278,7 @@ class HostGatherFlowTest {
         assertThat(transfer(false)).isZero();
         final var git =
                 commands.stream()
-                        .filter(c -> c.program().endsWith("/git"))
+                        .filter(c -> c.arguments().contains("clone"))
                         .findFirst()
                         .orElseThrow();
         final var argv = git.arguments();

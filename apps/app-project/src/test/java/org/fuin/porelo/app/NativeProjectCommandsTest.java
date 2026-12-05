@@ -18,6 +18,8 @@ class NativeProjectCommandsTest {
     private static final List<Object> COMMANDS =
             List.of(
                     ClearCommand.class,
+                    HostGatherPullCommand.class,
+                    HostGatherPushCommand.class,
                     ProjectClearCommand.class,
                     ProjectDefaultCommand.class,
                     ProjectRemoveCommand.class,

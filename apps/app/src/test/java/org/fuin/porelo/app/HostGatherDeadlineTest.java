@@ -43,4 +43,84 @@ class HostGatherDeadlineTest {
                                             .withChosenEnvironment(java.util.Map.of())));
         }
     }
+
+    @Test
+    void aCommandsOwnShorterLimitHolds() {
+        // A check bounded by its caller must not wait for the whole transfer's longer limit.
+        try (var runner =
+                new HostGatherRunner(
+                        Duration.ofSeconds(30),
+                        () -> true,
+                        org.fuin.porelo.wire.LimitFactors.DEFAULT)) {
+            final long started = System.nanoTime();
+            assertThrows(
+                    HostGatherRefusal.class,
+                    () ->
+                            runner.run(
+                                    Command.of("/usr/bin/sleep", "5")
+                                            .withChosenEnvironment(java.util.Map.of())
+                                            .withTimeout(Duration.ofMillis(200))));
+            assertThat(Duration.ofNanos(System.nanoTime() - started))
+                    .as("ended at the command's limit, not the runner's")
+                    .isLessThan(Duration.ofSeconds(4));
+        }
+    }
+
+    @Test
+    void theRunnersOwnShorterLimitBeatsALongerCommandLimit() {
+        // A caller's longer limit must not stretch what the whole transfer allows.
+        try (var runner =
+                new HostGatherRunner(
+                        Duration.ofMillis(300),
+                        () -> true,
+                        org.fuin.porelo.wire.LimitFactors.DEFAULT)) {
+            final long started = System.nanoTime();
+            assertThrows(
+                    HostGatherRefusal.class,
+                    () ->
+                            runner.run(
+                                    Command.of("/usr/bin/sleep", "5")
+                                            .withChosenEnvironment(java.util.Map.of())
+                                            .withTimeout(Duration.ofSeconds(30))));
+            assertThat(Duration.ofNanos(System.nanoTime() - started))
+                    .isLessThan(Duration.ofSeconds(4));
+        }
+    }
+
+    @Test
+    void aLimitInsteadOverridesAShorterRunnerLimit() {
+        // A command that names its own longer limit in place of the runner's may run that long.
+        try (var runner =
+                new HostGatherRunner(
+                        Duration.ofMillis(200),
+                        () -> true,
+                        org.fuin.porelo.wire.LimitFactors.DEFAULT)) {
+            final var answer =
+                    runner.run(
+                            Command.of("/usr/bin/sleep", "0.8")
+                                    .withChosenEnvironment(java.util.Map.of())
+                                    .withLimitInstead(Duration.ofSeconds(20)));
+            assertThat(answer.exitCode()).isZero();
+        }
+    }
+
+    @Test
+    void aTimeLimitIsReportedAsATimeLimit() {
+        // The refusal must say time ran out, not that output was too large.
+        try (var runner =
+                new HostGatherRunner(
+                        Duration.ofMillis(100),
+                        () -> true,
+                        org.fuin.porelo.wire.LimitFactors.DEFAULT)) {
+            final var error =
+                    assertThrows(
+                            HostGatherRefusal.class,
+                            () ->
+                                    runner.run(
+                                            Command.of("/usr/bin/sleep", "5")
+                                                    .withChosenEnvironment(java.util.Map.of())));
+            assertThat(error.details()).containsEntry("reason", "timeout");
+            assertThat(error.getMessage()).contains("time limit").doesNotContain("16 MiB");
+        }
+    }
 }

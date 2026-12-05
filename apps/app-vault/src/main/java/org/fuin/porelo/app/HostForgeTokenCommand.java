@@ -178,7 +178,7 @@ public class HostForgeTokenCommand implements Callable<Integer>, PoreloFactory.C
         final Optional<VaultFile.Opener> openerForIssue = opener;
         try {
             return FileLocks.holding(
-                    HostGatherPush.lock(context), () -> issue(settings, sudo, openerForIssue, err));
+                    lock(context), () -> issue(settings, sudo, openerForIssue, err));
         } catch (IOException ex) {
             err.println("porelo: the forge token issuance lock could not be held");
             err.flush();
@@ -320,6 +320,11 @@ public class HostForgeTokenCommand implements Callable<Integer>, PoreloFactory.C
                 null,
                 null,
                 false);
+    }
+
+    /** The lock a token's issue and a gathered transfer hold one at a time. */
+    static Path lock(final PoreloContext context) {
+        return context.paths().xdg().state().resolve("host-forge-token.lock");
     }
 
     static CredentialDeclarations declaring(final PoreloContext context) {

@@ -484,8 +484,9 @@ already up to date. If everything is unchanged, `NothingToPush` says so. Vault u
 refused central authentication, untrusted host setup, unavailable local token issuance and central push refusal
 are separate named answers the window can act on. No process output or credential is sent to the window.
 
-Before the first push, every selected central Git receive endpoint is checked with the central credential and
-the checked CA. Public repository reads do not replace this write-authentication check. A central HTTP `401`
+Before the first push, every selected central repository's Git receive service is asked, with the central credential
+and the checked CA, whether the token may write: a dry run of a push of an empty commit from a scratch repository
+fetches the receive advertisement and sends nothing. Public repository reads do not replace this write check. A central HTTP `401`
 stops the whole selection before any repository is pushed. The command names the central forge and `401` and
 exits nonzero; the daemon returns `CentralTokenRefused` with `need`, `credential` (the id of the one refused), `forge`
 and `status`. That refusal asks for no credential and offers no replacement-token command. A token refused during a later transfer retains any earlier
@@ -544,10 +545,14 @@ two-second grace period; descendants retaining a pipe cannot hold the command in
 
 ### Authentication probe
 
-The authentication check uses a root-checked `curl`, with its defaults disabled, the same central CA and credential,
-HTTPS only, and no redirects or proxies. It reads the Git receive advertisement with a fifteen-second deadline;
-captured output is bounded to 16 MiB. Authorization reaches curl only through private stdin. HTTP error bodies
-are discarded, and incomplete error bodies cannot erase an observed `401`.
+The authentication check is a Git dry-run push (`git push --dry-run`) of an empty commit from a scratch repository to
+each destination, run as every other Git call of the transfer is: the same central CA, HTTPS only, no redirects,
+proxies, hooks, credential helpers or inherited configuration, and the same credential, which reaches Git only through
+the process's environment and never a command line. It fetches the receive advertisement, so a token that may read but
+not write is refused before anything is pushed, and sends no pack. It has a fifteen-second deadline. A `401` is a
+refused token; any other failure, a time limit or an oversized answer refuses with the forge's HTTP status when Git
+named one, and nothing of Git's own wording, saying that no repository was pushed. A forge refusing writes with `403`
+names the host, not the token.
 
 ### Privileged token issuance
 

@@ -110,7 +110,6 @@ public final class HostGatherPush {
                         "account", 77, "push and pull run in the person's own account");
             final HostForgeSettings settings = settings();
             final Path git = program("git");
-            final Path curl = pull ? git : program("curl");
             program("getent");
             program("sudo");
             try {
@@ -175,7 +174,7 @@ public final class HostGatherPush {
             final HostGatherConfig selected = config;
             final char[] centralToken = central;
             return FileLocks.holdingIfFree(
-                            lock(context),
+                            HostForgeTokenCommand.lock(context),
                             context.limits(),
                             () -> {
                                 if (!open.getAsBoolean()) throw cancelled();
@@ -195,7 +194,7 @@ public final class HostGatherPush {
                                     final char[] token = received.value();
                                     if (issued != 0 && (issued != 65 || token.length == 0)) {
                                         final String words =
-                                                HostGatherFlow.redact(
+                                                HostGatherRefusal.redact(
                                                         issuerErrors.toString(),
                                                         centralToken,
                                                         token);
@@ -231,7 +230,6 @@ public final class HostGatherPush {
                                                                             context.limits()))
                                                             : context.runner(),
                                                     git,
-                                                    curl,
                                                     Path.of(System.getProperty("java.io.tmpdir")),
                                                     context.limits())
                                             .transfer(
@@ -462,10 +460,6 @@ public final class HostGatherPush {
         final String refused = HostForgeSettings.refusal(read, forgeConf, true);
         if (refused != null) throw HostGatherRefusal.host("settings", 69, refused);
         return java.util.Objects.requireNonNull(read, "absent forge settings are refused");
-    }
-
-    static Path lock(PoreloContext context) {
-        return context.paths().xdg().state().resolve("host-forge-token.lock");
     }
 
     private HostGatherRefusal vaultShut(String words) {
