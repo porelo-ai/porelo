@@ -19,5 +19,5 @@ description: porelo's documentation and changelog: changelog YAML entries, docum
   repository on the forge, since a relative one cannot work on the site; `check-doc-site` holds both, in the root's `validate`.
 - **One subject has one page**, so somebody adding a setting knows where it goes; an example that can be executed is
   executed by a test, as `FileExamplesTest` reads and writes the project file page's YAML with its model.
-- **The tests tagged `documents` run alone with `./mvnw -B -s settings.xml -Pdocuments test`**;
+- **The tests tagged `documents` run alone with `./mvnw -B -s settings.xml -Pdocuments,tools test`**;
   `DocumentTestsTaggedTest` fails when a test reads a document without the tag.

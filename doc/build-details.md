@@ -25,6 +25,9 @@ hands them at container-create time.
 
 ## Build profiles and dependencies
 
+`-Ptools` adds `acceptance/legs`, `dist/package-check` and `ci-check` to the reactor. Ordinary product builds leave all three out.
+CI uses `-Pwhole,tools` to test the product and these helpers together.
+
 `-Pwhole` runs the tests tagged `slow` as well, which a build without it leaves out: the whole suite before a
 hand-over and CI turn it on, and a run of only the touched modules (`-pl <changed> -amd`) leaves it off. A change in
 `organization/` names it, and so do the [native builds](build.md#native-binaries) and
@@ -163,8 +166,8 @@ release and neither apt nor dnf would upgrade from it.
 
 ### Package validation
 
-`exec:java@package-check`, run after `./mvnw install` and `-Pdist verify`,
-runs `porelo-package-check` from the root alone. It compares the deb and the rpm against each other — they declare their contents
+`./mvnw -s settings.xml -Ptools -pl dist/package-check compile exec:java@package-check`, run after
+`./mvnw install` and `-Pdist verify`, runs the package check from the root. It compares the deb and the rpm against each other — they declare their contents
 in two different plugin syntaxes in two different modules, so they can drift —
 and then installs both, plus an agent package, in clean Ubuntu and Fedora
 containers to confirm the dependencies resolve and `porelo setup` finds the

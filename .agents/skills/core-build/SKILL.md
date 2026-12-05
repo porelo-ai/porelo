@@ -7,7 +7,7 @@ description: porelo (core) build and publishing rules. Use when building, packag
 
 ## Building
 
-    ./mvnw -s settings.xml -Pwhole clean install         # JDK 25+, the whole suite
+    ./mvnw -s settings.xml -Pwhole,tools clean install        # JDK 25+, the whole suite
     ./mvnw -s settings.xml -Pnative clean package        # native binaries
     ./mvnw -s settings.xml -Pnative,dist clean verify    # + .deb and .rpm
 
@@ -19,7 +19,7 @@ description: porelo (core) build and publishing rules. Use when building, packag
 - **No test reads the text of a workflow**: a workflow is proven by its run on GitHub, and code worth testing lives
   in a script the workflow calls, tested on real input.
 - **Packaging binds to `verify`**, after native-image binds to `package`: `-Pnative,dist package` produces no package,
-  or an older one beside a newer binary, which `./mvnw -pl dist/package-check compile exec:java@package-check` catches.
+  or an older one beside a newer binary, which `./mvnw -Ptools -pl dist/package-check compile exec:java@package-check` catches.
 - **`agent.package.skip` is on by default and each agent turns it off**, since `dist` lives in `agents/pom.xml` and
   the aggregator and `porelo-agent-api` inherit it.
 - **The root POM names its version as a literal `<porelo.version>`**, because `${project.version}` in a parent's

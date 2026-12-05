@@ -969,6 +969,16 @@
     </dependencies>
 
     <profiles>
+
+        <profile>
+            <!-- Build helpers are opt-in so ordinary product builds need no machine or package tooling. -->
+            <id>tools</id>
+            <modules>
+                <module>acceptance/legs</module>
+                <module>dist/package-check</module>
+                <module>ci-check</module>
+            </modules>
+        </profile>
         <profile>
             <!-- Not a CI build. Keyed on the same signal 'org.fuin.porelo.machines' uses to tell
                  one from the other, so the two cannot come to disagree about what local means. -->

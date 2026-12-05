@@ -25,7 +25,6 @@
     <modules>
         <module>kit</module>
         <module>suite</module>
-        <module>legs</module>
     </modules>
 
 </project>

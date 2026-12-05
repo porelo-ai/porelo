@@ -71,7 +71,7 @@ jobs:
             # -s settings.xml so a developer's own ~/.m2/settings.xml cannot be what makes a build work here; -Pwhole runs the
             # tests tagged slow too, and the property the tests that drive a process into its memory limit.
             - name: Build and unit tests
-              run: ./mvnw -B verify -s settings.xml -Pwhole -Dporelo.tests.limits.excluded=none
+              run: ./mvnw -B verify -s settings.xml -Pwhole,tools -Dporelo.tests.limits.excluded=none
 
             # A direct push to main never meets the pull request's check, so the push's own range is read here, by the
             # rule this commit carries. A tag checks the commit it names. A new branch or a branch pushed over has no start
@@ -232,7 +232,7 @@ jobs:
                   # Both legs share GITHUB_RUN_ID, so the leg is what makes a server's label unique.
                   PORELO_CI_LEG: ${{ matrix.os }}
               run: |
-                  ./mvnw -B -q -U -s settings.xml -pl acceptance/legs compile exec:exec@legs \
+                  ./mvnw -B -q -U -s settings.xml -Ptools -pl acceptance/legs compile exec:exec@legs \
                       -Dlegs.args="leg --os ${{ matrix.os }} --repo . --acceptance --accounts 4 ${{ matrix.os == 'ubuntu' && '--fetch binaries' || '' }} ${{ vars.LEG_TYPES && format('--type {0}', vars.LEG_TYPES) || '' }}"
 
             # Only the ubuntu leg: a native image links glibc, so one built on Fedora will not start here.
@@ -511,7 +511,7 @@ jobs:
               if: vars.PORELO_PUBLISH != 'false'
               env:
                   PORELO_PACKAGE_CHECK_CACHE: ${{ runner.temp }}/package-check-cache
-              run: ./mvnw -B -q -U -s settings.xml -pl dist/package-check compile exec:java@package-check
+              run: ./mvnw -B -q -U -s settings.xml -Ptools -pl dist/package-check compile exec:java@package-check
 
             # Saved whatever the check found: what it keeps is only what worked. Once a day; a later run of the day
             # starts from it and updates against the live mirror as before.

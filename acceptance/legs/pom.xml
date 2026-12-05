@@ -32,7 +32,7 @@
     <build>
         <plugins>
             <!-- A command of this module, in a JVM of its own, which exits with the command's code:
-                 '-pl acceptance/legs compile exec:exec@legs -Dlegs.args="leg ..."' or '... "deploy ..."'. -->
+                 '-Ptools -pl acceptance/legs compile exec:exec@legs -Dlegs.args="leg ..."' or '... "deploy ..."'. -->
             <plugin>
                 <groupId>org.codehaus.mojo</groupId>
                 <artifactId>exec-maven-plugin</artifactId>

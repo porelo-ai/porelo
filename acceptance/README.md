@@ -10,7 +10,7 @@ the contract beside the stub:
   scenarios, and nothing else.
 - [**legs**](legs/README.md) - `porelo-acceptance-legs`, not published. Builds this tree on a rented
   machine with [`ci/leg-build.sh`](../ci/leg-build.sh) and runs the suite there - what CI's legs do -
-  and installs a handover on a machine somebody keeps.
+  and installs a handover on a machine somebody keeps. Included only with `-Ptools`.
 
 ```
 ./mvnw -pl acceptance/suite verify -Dporelo.acceptance.host=<machine> -Dporelo.acceptance.key=<key>

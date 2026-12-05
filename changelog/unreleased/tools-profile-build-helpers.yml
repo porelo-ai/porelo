@@ -1,0 +1,2 @@
+title: The build helpers `acceptance/legs`, `dist/package-check` and `ci-check` are left out of the reactor unless `-Ptools` is given, so an ordinary product build needs no machine or package tooling
+type: changed

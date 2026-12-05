@@ -4,7 +4,8 @@
 #
 # Run from the tree's root with the pinned GraalVM on the PATH. The one argument, if given, is the run number the
 # snapshot version is stamped with. The module list is checked against the reactor by LegBuildScriptTest in
-# acceptance/legs on every build, so a regrouping that breaks it fails here and not on a rented machine.
+# acceptance/legs, which runs in builds with -Ptools, so a regrouping that breaks it fails there and not on a rented
+# machine.
 set -eu
 MODULES=apps/app,daemon,host,hooks,agents/stub,builds/stub,ecosystems/stub
 # porelo's settings.xml, where the build tooling's snapshots come from; the machine has none of its own. The code

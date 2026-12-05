@@ -68,7 +68,7 @@ description: porelo (core) test rules: the suites, installing on a machine to te
 - **`mvn test` is unit tests only**: whatever needs podman or a machine is in the acceptance suite, which surefire
   never sees, so it runs against a real machine before a push is proposed:
 
-      ./mvnw -q -s settings.xml -pl acceptance/legs compile exec:exec@legs -Dlegs.args="deploy --vm <user>@<host> --key <key> --account"
+      ./mvnw -q -s settings.xml -Ptools -pl acceptance/legs compile exec:exec@legs -Dlegs.args="deploy --vm <user>@<host> --key <key> --account"
       ./mvnw -B -s settings.xml -pl acceptance/suite -am verify -Dsurefire.skip=true \
           -Dporelo.acceptance.host=<host> -Dporelo.acceptance.user=<user> 2>&1 | tee suite.log
 

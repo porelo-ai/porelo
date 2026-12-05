@@ -1,4 +1,4 @@
-package org.fuin.porelo.core;
+package org.fuin.porelo.ci;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

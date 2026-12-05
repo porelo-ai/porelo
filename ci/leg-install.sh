@@ -3,9 +3,9 @@
 # ci/leg-binaries names (an agent as an adapter of its own, the rest on the PATH), the providers, the egress lists, and the
 # stub build reader under the forge name the suite's projects give it.
 #
-# Run from the tree's root after ci/leg-build.sh. LegTreePathsTest in acceptance/legs checks every path here and in
-# ci/leg-binaries against the reactor's modules and the image names their poms give, and runs this script against a
-# tree laid out as a build leaves it.
+# Run from the tree's root after ci/leg-build.sh. LegTreePathsTest in acceptance/legs, which runs in builds with
+# -Ptools, checks every path here and in ci/leg-binaries against the reactor's modules and the image names their poms
+# give, and runs this script against a tree laid out as a build leaves it.
 set -eu
 bin="$HOME/.local/bin"
 share="${XDG_DATA_HOME:-$HOME/.local/share}/porelo"

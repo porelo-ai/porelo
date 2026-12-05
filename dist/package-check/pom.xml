@@ -17,7 +17,7 @@
 
     <!-- Beside the modules whose packages it reads: a regrouping changes the places in Main and meets LayoutTest in
          the same build, and no released tool knows this tree's layout. Run after '-Pnative,dist verify':
-         '-pl dist/package-check compile exec:java@package-check'. -->
+         '-Ptools -pl dist/package-check compile exec:java@package-check'. -->
 
     <properties>
         <!-- The images the packages are installed in, filtered into images.properties for Main. By digest and by

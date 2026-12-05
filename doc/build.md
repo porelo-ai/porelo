@@ -10,10 +10,10 @@ In detail: [Structure in detail](build-details.md).
 You want to build the project and run the whole test suite. Run:
 
 ```
-./mvnw -Pwhole clean install
+./mvnw -Pwhole,tools clean install
 ```
 
-The reactor installs the built artifacts. `-Pwhole` includes tests tagged `slow`.
+The reactor installs the built artifacts. `-Pwhole` includes tests tagged `slow`; `-Ptools` includes the build helpers.
 
 ### Native binaries
 
@@ -69,7 +69,7 @@ Agent packages are separate; see [the agent guide](https://github.com/porelo-ai/
 To check the built packages, first run `./mvnw install` and `-Pdist verify`, then:
 
 ```
-./mvnw -s settings.xml -N exec:java@package-check
+./mvnw -s settings.xml -Ptools -pl dist/package-check compile exec:java@package-check
 ```
 
 The check compares the packages and installs them in clean Ubuntu and Fedora containers.
@@ -81,8 +81,8 @@ You want to install the build on a prepared test machine.
 Choose the first command to build and deploy, or the second to use packages already built:
 
 ```
-./mvnw -q -s settings.xml -pl acceptance/legs compile exec:exec@legs -Dlegs.args="deploy --vm user@host --key <key>"
-./mvnw -q -s settings.xml -pl acceptance/legs compile exec:exec@legs -Dlegs.args="deploy --vm user@host --key <key> --skip-build"
+./mvnw -q -s settings.xml -Ptools -pl acceptance/legs compile exec:exec@legs -Dlegs.args="deploy --vm user@host --key <key>"
+./mvnw -q -s settings.xml -Ptools -pl acceptance/legs compile exec:exec@legs -Dlegs.args="deploy --vm user@host --key <key> --skip-build"
 ```
 
 The command builds the packages CI would publish and installs them on the named machine.

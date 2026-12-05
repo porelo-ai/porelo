@@ -1,0 +1,9 @@
+# ci-check - `porelo-ci-check`
+
+Tests of what the CI workflows and their helper scripts do, read from the tree's `.github` folder, and of how the
+tool modules are placed in the reactor. It holds no main code, is not published, and is built only with `-Ptools`.
+
+- **`PublishTokenTest`** runs the publishing helper's login, upload and REST call against a stand-in for `curl` and
+  checks that the token reaches `curl` and nothing else.
+- **`ToolModulesTest`** fails when a tool module (`acceptance/legs`, `dist/package-check`, this one) is in the
+  standard reactor or missing from the `tools` profile.
