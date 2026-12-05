@@ -496,7 +496,11 @@ public class TaskWorkspace {
                         + MOUNT
                         + "; "
                         + "if [ -n \"$(git status --porcelain)\" ]; then "
-                        + "  git add -A && git commit -q -m \"agent: uncommitted work\"; fi; "
+                        // Porelo's own commit: it carries no agent trailer, and no hook runs
+                        // for it - neither Porelo's, which runs the agent's command, nor one the
+                        // agent's repository names.
+                        + "  git add -A && git -c core.hooksPath=/dev/null commit --no-verify -q"
+                        + " -m \"agent: uncommitted work\"; fi; "
                         + "if git rev-parse HEAD >/dev/null 2>&1; then "
                         + "  git push -q porelo HEAD:\"$PORELO_TASK_REF\"; "
                         + "else echo 'nothing to push'; exit 3; fi");

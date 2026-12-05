@@ -762,6 +762,39 @@ class StubAgentTest {
     }
 
     @Test
+    void itsTrailerCommandIsItsOwnScriptAndPrintsOneTrailerLineAlone(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        final List<String> declared = agent.definition().commitTrailerArguments();
+        assertThat(declared)
+                .as("the command Porelo's hook runs is the script this definition installs")
+                .isNotNull()
+                .first()
+                .isEqualTo("/usr/local/bin/" + agent.definition().binary());
+        assertThat(buildLine()).contains("> /usr/local/bin/" + agent.definition().binary());
+        final java.nio.file.Path script = dir.resolve("porelo-stub-cli");
+        java.nio.file.Files.writeString(script, renderedScript());
+        final java.nio.file.Path message =
+                java.nio.file.Files.writeString(dir.resolve("COMMIT_EDITMSG"), "work\n");
+        final List<String> command = new ArrayList<>(List.of("sh", script.toString()));
+        command.addAll(declared.subList(1, declared.size()));
+        command.add(message.toString());
+
+        final Process process = new ProcessBuilder(command).directory(dir.toFile()).start();
+        final String printed =
+                new String(
+                        process.getInputStream().readAllBytes(),
+                        java.nio.charset.StandardCharsets.UTF_8);
+
+        assertThat(process.waitFor()).isZero();
+        assertThat(printed)
+                .as("standard output holds the trailer line and nothing else")
+                .isEqualTo("Assisted-by: Porelo Stub, stub-cli\n");
+        assertThat(java.nio.file.Files.readString(message))
+                .as("the command only reads the message")
+                .isEqualTo("work\n");
+    }
+
+    @Test
     void leavesNothingForTheImageBuildToFetch() {
         assertThat(agent.definition().artifacts()).isEmpty();
         assertThat(agent.definition().packaged()).isEmpty();

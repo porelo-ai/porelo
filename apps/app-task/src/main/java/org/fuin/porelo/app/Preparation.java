@@ -173,6 +173,12 @@ public final class Preparation {
                                 AgentStaging.stage(
                                         agent, project, context.paths(), context.runner(), out),
                                 java.util.List.of());
+                // Porelo's one commit hook, running the command the agent names for its trailers.
+                layers =
+                        layers.and(
+                                org.fuin.porelo.runtime.CommitHook.layer(
+                                        agent.definition().commitTrailerArguments()),
+                                java.util.List.of());
                 // Resolved after every layer, the project's too, as the start will find it.
                 layers = layers.pinning(agent.definition().binary());
             } else {

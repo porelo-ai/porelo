@@ -4531,8 +4531,12 @@ class TaskRunCommandTest {
      * its subagents, and its hooks registered.
      */
     private PoreloContext countingContext(Path dir) throws IOException {
+        return countingContext(dir, "");
+    }
+
+    private PoreloContext countingContext(Path dir, String more) throws IOException {
         final PoreloContext context = previewContext(dir);
-        previewAgent(context, "preview", "subagents: count\n");
+        previewAgent(context, "preview", "subagents: count\n" + more);
         final Path definition = context.paths().xdg().data().resolve("adapters/preview.yaml");
         final String declared = Files.readString(definition);
         Files.writeString(
@@ -4616,6 +4620,46 @@ class TaskRunCommandTest {
                 .as("the build it runs records the agent's binary, a layer the old image lacks")
                 .contains("command -v 'preview'")
                 .contains(org.fuin.porelo.runtime.PinnedBinary.RECORDS + "/preview");
+    }
+
+    @Test
+    void aTasksImageCarriesPorelosOneCommitHookNamedInItsSystemGitConfiguration(@TempDir Path dir)
+            throws IOException {
+        final PoreloContext context =
+                countingContext(
+                        dir,
+                        "commit_trailer:\n"
+                                + "  arguments: [\"/usr/local/bin/preview-trailer\", \"it's one\"]\n");
+
+        final int started =
+                execute(
+                        context,
+                        "task",
+                        "start",
+                        "-p",
+                        projectFile(dir, MINIMAL),
+                        "--agent",
+                        "preview",
+                        "--no-gate");
+
+        assertThat(started).as("started: %s", err).isZero();
+        final Path containerfile;
+        try (var tree = Files.walk(dir)) {
+            containerfile =
+                    tree.filter(path -> path.getFileName().toString().equals("Containerfile"))
+                            .findFirst()
+                            .orElseThrow();
+        }
+        assertThat(Files.readString(containerfile))
+                .as("the hook is written where only root writes, and git is told to run it")
+                .contains("> " + org.fuin.porelo.runtime.CommitHook.HOOK)
+                .contains(
+                        "git config --system core.hooksPath "
+                                + org.fuin.porelo.runtime.CommitHook.DIRECTORY)
+                .as("the agent's command is written one quoted word a line, as it named it")
+                .contains(
+                        "printf '%s\\n' '/usr/local/bin/preview-trailer' 'it'\\''s one' > "
+                                + org.fuin.porelo.runtime.CommitHook.TRAILER_COMMAND);
     }
 
     @Test

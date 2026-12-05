@@ -147,6 +147,14 @@ public class AgentsCommand implements Callable<Integer>, PoreloFactory.ContextAw
                                         + " <"
                                         + agent.definition().gitIdentity().email()
                                         + ">");
+                        // What Porelo's commit hook runs for the trailer lines those commits carry.
+                        final java.util.List<String> trailer =
+                                agent.definition().commitTrailerArguments();
+                        out.println(
+                                "             trailer: "
+                                        + (trailer == null
+                                                ? "none - its commits carry no trailer of its own"
+                                                : String.join(" ", trailer)));
                         out.println(
                                 "             domains: "
                                         + String.join(", ", agent.definition().allowedDomains()));

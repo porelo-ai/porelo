@@ -60,6 +60,35 @@ Feature: Being inside a task, the way a person is
         And a script runs "porelo gate reject shell --project accept --repository accept"
         And a script runs "porelo task remove porelo-accept_shell --force"
 
+    # The trailer is the agent's to print and Porelo's one commit-msg hook's to apply; the agent's command is
+    # read from 'porelo agents --verbose', so nothing here names what the stub prints.
+    Scenario: a commit inside a task carries its agent's trailer and no co-author line
+        Given a project called "accept" with a file in it
+        And a terminal on the machine
+        When I run "porelo task start shell --project accept --repository accept --agent stub --attach shell"
+        And I wait for the shell inside the container
+        And I run "cd /workspace && echo work > NEW.md && git add -A && git commit -q -m work -m 'Co-Authored-By: Someone <someone@example.invalid>' && echo committed-$((1+1))"
+        Then the terminal shows "committed-2"
+        # The stub's command, as 'porelo agents --verbose' shows it, run in the task: what it prints is what
+        # the commit must end with.
+        When a script runs:
+            """
+            words=$(porelo agents --verbose | awk '/^[^ ]/ { row = ($1 == "stub") } row && $1 == "trailer:" { $1 = ""; print }')
+            [ -n "$words" ] || echo "no trailer command is shown"
+            want=$(podman exec --user agent -w /workspace porelo-accept_shell $words /dev/null) || echo "the trailer command failed"
+            got=$(podman exec --user agent -w /workspace porelo-accept_shell git log -1 --format='%(trailers:only,unfold)') || echo "git log failed"
+            [ -n "$want" ] && [ "$got" = "$want" ] && echo "the commit carries the trailer its agent prints"
+            message=$(podman exec --user agent -w /workspace porelo-accept_shell git log -1 --format=%B) || echo "git log failed"
+            printf '%s\n' "$message" | grep -qi '^co-authored-by:' && echo "a co-author line is left"
+            """
+        Then its output contains "the commit carries the trailer its agent prints"
+        And its output does not contain "failed"
+        And its output does not contain "a co-author line is left"
+        And its output does not contain "no trailer command is shown"
+        When I run "exit"
+        Then the terminal shows "ready$"
+        And a script runs "porelo task remove porelo-accept_shell --force"
+
     # --rm, because that is what the scenario is about. Keeping became the DEFAULT at the lifecycle
     # cut, so without it nothing was ever going to be removed, there was nothing to refuse, and the
     # message this asserts had no reason to be printed. The scenario has been silently describing

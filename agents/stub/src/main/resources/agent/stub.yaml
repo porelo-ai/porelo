@@ -111,6 +111,12 @@ config_dir: "~/.porelo-stub"
 login:
     arguments: ["login"]
 
+# What Porelo's commit hook runs for the trailer lines of the stub's commits: a verb of its own
+# script, printing one fixed trailer whatever the message holds, so a scenario can check that a
+# commit in a stub task ends with it.
+commit_trailer:
+    arguments: ["/usr/local/bin/porelo-stub-cli", "commit-trailer"]
+
 install:
     version: "${agent.cli.version}"
 
@@ -129,6 +135,7 @@ install:
         - "      '#!/bin/sh' \\"
         - "      '[ \"$1\" = \"--version\" ] && { echo \"${agent.cli.version} (Porelo stub agent)\"; exit 0; }' \\"
         - "      '[ \"$1\" = \"login\" ] && { [ \"$2\" = \"--wait-for-input\" ] && { trap \"\" INT; echo \"stub: \"\"waiting\" \"for sign-in\"; read answer || exit 1; }; mkdir -p \"$HOME/.porelo-stub\" && umask 077 && t=porelo-stub-fixture && ends=$(( $(date +%s) + 3600 ))000 && echo \"{\\\"stubOauth\\\":{\\\"accessToken\\\":\\\"$t-token\\\",\\\"refreshToken\\\":\\\"$t-refresh\\\",\\\"expiresAt\\\":\\\"$ends\\\",\\\"tokenUrl\\\":\\\"https://example.com/porelo-stub/token\\\",\\\"clientId\\\":\\\"porelo-stub\\\"}}\" > \"$HOME/.porelo-stub/.credentials.json\"; echo \"stub: \"\"logged in\"; linger=8; [ -n \"$PORELO_STUB_LINGER\" ] && linger=$PORELO_STUB_LINGER; sleep $linger; exit 0; }' \\"
+        - "      '[ \"$1\" = \"commit-trailer\" ] && { echo \"Assisted-by: Porelo Stub, \"\"stub-cli\"; exit 0; }' \\"
         - "      '[ \"$1\" = \"--resume\" ] && { resumed=\"$2\"; shift 2; }' \\"
         - "      's=\"$HOME/.porelo-stub-sessions\"; kept=\"\"; [ -n \"$resumed\" ] && [ ! -f \"$s/$resumed.session\" ] && { echo \"stub: \"\"no session $resumed to continue, so a fresh one\"; resumed=\"\"; }' \\"
         - "      '[ -n \"$resumed\" ] && kept=$(head -n 1 \"$s/$resumed.session\" | tr -cd \"[:alnum:] ._-\")' \\"

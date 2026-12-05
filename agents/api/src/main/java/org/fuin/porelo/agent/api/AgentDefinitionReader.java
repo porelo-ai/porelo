@@ -148,7 +148,31 @@ public final class AgentDefinitionReader {
                 subagents(root, origin),
                 openingFlag(session, origin),
                 effort(root, origin),
-                models(root, origin));
+                models(root, origin),
+                commitTrailer(root, origin));
+    }
+
+    /**
+     * Reads {@code commit_trailer.arguments}: the command that prints the trailer lines the agent's
+     * commits carry. Absent, the agent adds none.
+     *
+     * @param root The whole definition.
+     * @param origin Where it was read from, for a refusal.
+     * @return The command, or {@code null} when none is declared.
+     * @throws AgentException If the section or its list is malformed.
+     */
+    private static @Nullable List<String> commitTrailer(Map<?, ?> root, String origin) {
+        if (root.get("commit_trailer") == null) {
+            return null;
+        }
+        if (!(root.get("commit_trailer") instanceof Map<?, ?> section)) {
+            throw new AgentException(origin + ": commit_trailer must be a mapping");
+        }
+        only(section, List.of("arguments"), origin, "commit_trailer");
+        if (section.get("arguments") == null) {
+            return null;
+        }
+        return texts(section.get("arguments"), origin, "commit_trailer.arguments");
     }
 
     /**

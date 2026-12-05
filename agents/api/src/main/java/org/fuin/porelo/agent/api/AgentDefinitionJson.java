@@ -97,6 +97,7 @@ public final class AgentDefinitionJson {
         out.put("subagents", definition.subagents().value());
         out.put("sandboxedArguments", definition.sandboxedArguments());
         out.put("instructionArguments", definition.instructionArguments());
+        putIfPresent(out, "commitTrailerArguments", definition.commitTrailerArguments());
         final Map<String, Object> models = new LinkedHashMap<>();
         definition
                 .models()
@@ -274,7 +275,35 @@ public final class AgentDefinitionJson {
                         ? new Effort(
                                 strings(effort.get("arguments")), strings(effort.get("values")))
                         : Effort.NONE,
-                AgentDefinitionReader.models(source, "the agent's own description"));
+                AgentDefinitionReader.models(source, "the agent's own description"),
+                // Absent from an adapter that adds no trailer; a declared one is checked as a
+                // file's is, and an element that is not text is refused rather than turned into it.
+                source.get("commitTrailerArguments") == null
+                        ? null
+                        : texts(source.get("commitTrailerArguments"), "commitTrailerArguments"));
+    }
+
+    /**
+     * Reads a list whose every element must be text.
+     *
+     * @param value The list from the wire.
+     * @param key Its name, for a refusal.
+     * @return The texts, in order.
+     * @throws AgentException If it is not a list or holds anything but text.
+     */
+    private static List<String> texts(@Nullable Object value, String key) {
+        if (!(value instanceof List<?> list)) {
+            throw new AgentException("The agent's own description: " + key + " must be a list");
+        }
+        final List<String> result = new ArrayList<>();
+        for (final Object item : list) {
+            if (!(item instanceof String text)) {
+                throw new AgentException(
+                        "The agent's own description: " + key + " holds " + item + ", not text");
+            }
+            result.add(text);
+        }
+        return List.copyOf(result);
     }
 
     private static Map<String, Object> writeWaiting(Waiting waiting) {

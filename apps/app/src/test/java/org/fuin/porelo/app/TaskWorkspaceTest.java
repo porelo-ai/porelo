@@ -74,6 +74,17 @@ class TaskWorkspaceTest {
     }
 
     @Test
+    void theRescueCommitIsPorelosOwnAndRunsNoHook() {
+        // Porelo's own commit: neither Porelo's commit hook, which would run the agent's trailer
+        // command, nor a hook the agent's repository names may run for it.
+        assertThat(TaskWorkspace.pushCommand().get(2))
+                .contains(
+                        "git add -A && git -c core.hooksPath=/dev/null commit --no-verify -q -m"
+                                + " \"agent: uncommitted work\"")
+                .doesNotContain("&& git commit ");
+    }
+
+    @Test
     void aReviewersWorkspaceChecksOutItsPinnedStateAndHasNoPushUrl(@TempDir Path root)
             throws IOException {
         final Path mirror = seededMirror(root, "main");

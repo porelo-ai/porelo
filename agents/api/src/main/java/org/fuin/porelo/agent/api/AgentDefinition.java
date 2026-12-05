@@ -68,6 +68,11 @@ import org.jspecify.annotations.Nullable;
  *     then only an agent whose headless prompt is positional takes one, positionally.
  * @param effort How it takes a reasoning effort, and which values; {@link Effort#NONE} for none.
  * @param models Its model menu per provider, used when the provider gives no list.
+ * @param commitTrailerArguments The command that prints the trailer lines its commits carry, or
+ *     {@code null} when it adds none. Porelo's one {@code commit-msg} hook runs it as given, with
+ *     the commit message file's path appended; the first element is an absolute path inside the
+ *     task container, so nothing is looked up on a {@code PATH} the agent can change, and no
+ *     argument holds a control character.
  */
 public record AgentDefinition(
         String name,
@@ -100,7 +105,8 @@ public record AgentDefinition(
         SubagentLimit subagents,
         @Nullable String openingFlag,
         Effort effort,
-        AgentModels models) {
+        AgentModels models,
+        @Nullable List<String> commitTrailerArguments) {
 
     /**
      * Constructor for an agent that declares no model menu.
@@ -198,7 +204,8 @@ public record AgentDefinition(
                 subagents,
                 openingFlag,
                 effort,
-                AgentModels.NONE);
+                AgentModels.NONE,
+                null);
     }
 
     /**
@@ -1401,6 +1408,31 @@ public record AgentDefinition(
         subagents = subagents == null ? SubagentLimit.OFF : subagents;
         installAsRoot = List.copyOf(installAsRoot);
         installAsAgent = List.copyOf(installAsAgent);
+        if (commitTrailerArguments != null) {
+            // Run by Porelo's commit hook as given, with no shell and no PATH lookup of the hook's:
+            // a relative first element would be found wherever the agent last put something of
+            // that name. An empty list names nothing to run, which is not the same as no command.
+            if (commitTrailerArguments.isEmpty()
+                    || !commitTrailerArguments.get(0).startsWith("/")) {
+                throw new AgentException(
+                        "Agent '"
+                                + name
+                                + "': commit_trailer.arguments must start with an absolute path"
+                                + " inside the task container");
+            }
+            // Each argument is one line of the file the image build writes and the hook reads
+            // back, so a line break would make two arguments of one.
+            for (final String argument : commitTrailerArguments) {
+                if (argument.chars().anyMatch(c -> c < 0x20 || c == 0x7f)) {
+                    throw new AgentException(
+                            "Agent '"
+                                    + name
+                                    + "': commit_trailer.arguments holds an argument with a"
+                                    + " control character");
+                }
+            }
+            commitTrailerArguments = List.copyOf(commitTrailerArguments);
+        }
     }
 
     /**

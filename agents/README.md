@@ -148,6 +148,9 @@ login:
   flow: paste-code             # optional; paste-code, device-code or loopback
   documentation: https://example.com/sign-in
 
+commit_trailer:               # optional; the command that prints its commits' trailer lines
+  arguments: ["/bin/sh", "/usr/local/bin/example-trailer"]   # absolute first element
+
 provider:
   token_env:
     oauth: EXAMPLE_OAUTH_TOKEN
@@ -179,6 +182,18 @@ Any other value is refused naming `login.flow`. An omitted flow keeps the older 
 Porelo leaves `BROWSER` unset and keeps the URL-printing browser shim. Measure the adapter's flow before declaring
 it. `porelo agents --json` reports each agent's `flow` with the declared spelling, or `""` when undeclared, so an
 interface can show the corresponding sign-in hint.
+
+**`commit_trailer.arguments` is how an agent's commits get their trailer.** Porelo's one `commit-msg` hook runs
+this command, as given and with no shell of its own, as the committing agent user in the repository's top directory,
+with the commit's environment and the commit message file's path appended as the last argument, within 30 seconds.
+The command only reads that file and prints trailer lines, `Key: value` one per line, on standard output, such as
+`Assisted-by: <tool>, <model>`; the hook applies them, replacing a trailer of the same key. A non-zero exit, a
+command that takes longer, a line that is not `Key: value` and a key starting with `Porelo-` each refuse the commit.
+A commit made as root runs no command. The first element must be an absolute path inside the task container, the
+list must not be empty, and no argument may hold a control character such as a line break; a definition that breaks
+any of these is refused when read. Absent, the agent adds no trailer. Porelo names the hook in the task's system git
+configuration (`core.hooksPath`), so in a task it replaces the repository's own hooks; an agent sets no
+`core.hooksPath` and no hook of its own. Over the agent API the field is `commitTrailerArguments`.
 
 **`models` is the agent's own menu, keyed by provider.** Each provider names a non-empty list of
 `{id, name}` entries, preserving provider and model order. Provider names follow the provider definition's name

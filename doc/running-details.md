@@ -725,6 +725,17 @@ Such a task's guide ends with a part of its own, after everything above:
 
 The guide text is in [A task given work](running.md#a-task-given-work).
 
+## A task's commit hook
+
+- A task's image names Porelo's one `commit-msg` hook in its system git configuration (`core.hooksPath`), so
+  inside a task it **replaces the repository's own hooks**: a hook under the workspace's `.git/hooks` does not run.
+- For an agent whose definition names `commit_trailer.arguments` (see the
+  [agent definition](https://github.com/porelo-ai/porelo/blob/main/agents/README.md)), the hook runs that command
+  within 30 seconds and applies the trailer lines it prints, such as `Assisted-by: <tool>, <model>`. A command
+  that fails or takes longer, a line that is no `Key: value`, or a key starting with `Porelo-` refuses the commit.
+- Every `Co-Authored-By` line is removed. A message git would abort as empty is left alone.
+- A commit made as root changes nothing and runs no command; the rescue's own commit runs no hook at all.
+
 ## A task's MCP endpoint in its guide
 
 - A task whose project gives it an [MCP endpoint](project-file.md#a-tasks-mcp-endpoint) is told so in its

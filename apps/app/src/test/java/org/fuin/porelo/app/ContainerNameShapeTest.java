@@ -39,6 +39,9 @@ class ContainerNameShapeTest {
                             "runtime/src/main/java/org/fuin/porelo/runtime/Podman.java",
                             "the prompt 'porelo[<task>]' it sets in a task's shell"),
                     Map.entry(
+                            "runtime/src/main/java/org/fuin/porelo/runtime/CommitHook.java",
+                            "the trailer keys 'Porelo-...' an agent's command may not print"),
+                    Map.entry(
                             "dist/package-check/src/main/java/org/fuin/porelo/packagecheck/Main.java",
                             "the package file 'porelo-<version>.rpm'"),
                     Map.entry(

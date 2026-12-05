@@ -1,0 +1,2 @@
+title: "An agent definition names with `commit_trailer.arguments` a command that prints its commits' trailer lines, and Porelo's one `commit-msg` hook in a task, which replaces the repository's own hooks there, runs it within 30 seconds and applies the lines, refusing the commit when the command fails or takes longer, or prints a line that is no `Key: value` or a trailer of Porelo's own"
+type: added

@@ -2008,7 +2008,8 @@ recorded as such, and the receiving peer may refuse it again.
 ## agents
 
 `porelo agents [--verbose] [--supply-chain] [--json] [--directory=<path>]` lists the installed agents.
-`--verbose` adds what each needs to reach and the reasoning efforts `task start --effort` takes for it;
+`--verbose` adds what each needs to reach, the reasoning efforts `task start --effort` takes for it, and under
+`trailer` the command Porelo's `commit-msg` hook in a task runs for its commits' trailer lines;
 `--supply-chain` shows what its install pins; `--json` answers a
 program, as [A host a playbook brings up](hosts.md) says.
 
