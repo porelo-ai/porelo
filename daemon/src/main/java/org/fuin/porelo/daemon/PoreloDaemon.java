@@ -1,17 +1,18 @@
 package org.fuin.porelo.daemon;
 
+import static org.fuin.porelo.daemon.TaskRequestMapper.key;
+import static org.fuin.porelo.daemon.VarlinkParameters.address;
+import static org.fuin.porelo.daemon.VarlinkParameters.text;
+
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import org.fuin.porelo.app.GateSupport;
 import org.fuin.porelo.app.PoreloContext;
-import org.fuin.porelo.app.ProjectInventory;
 import org.fuin.porelo.app.TaskControl;
 import org.fuin.porelo.app.TaskInventory;
-import org.fuin.porelo.app.TaskLaunch;
 import org.fuin.porelo.clearance.ClearanceService;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.gate.GitGate;
@@ -133,9 +134,6 @@ public final class PoreloDaemon {
     static java.time.Duration talkInterval(final org.fuin.porelo.wire.LimitFactors limits) {
         return limits.polling(TALK_INTERVAL);
     }
-
-    /** Most bytes one tail reply carries, so a huge log cannot become one huge message. */
-    static final long MAX_CHUNK = 64 * 1024;
 
     private PoreloDaemon() {
         throw new UnsupportedOperationException("Utility class");
@@ -412,7 +410,8 @@ public final class PoreloDaemon {
     }
 
     /** The methods a task's own socket alone carries, and only where its project file allows. */
-    static final java.util.Set<String> TASK_SOCKET_ONLY = java.util.Set.of(McpTaskSockets.PLANNER);
+    static final java.util.Set<String> TASK_SOCKET_ONLY =
+            java.util.Set.of(TaskRightsPolicy.PLANNER);
 
     /**
      * Returns the interface description the person's own socket serves: every method but those a
@@ -443,35 +442,6 @@ public final class PoreloDaemon {
         // file of its own, so a change to one area's contract is a change to its own file. The
         // order is the list's porelo-wire carries beside them.
         return TasksContract.description();
-    }
-
-    /**
-     * Returns hosts and their origins as a client reads them.
-     *
-     * @param origins Host to origin.
-     * @return One entry per host, in the order they were granted.
-     */
-    static List<Map<String, Object>> hosts(Map<String, String> origins) {
-        return origins.entrySet().stream()
-                .map(
-                        entry ->
-                                Map.<String, Object>of(
-                                        "host", entry.getKey(), "origin", entry.getValue()))
-                .toList();
-    }
-
-    /**
-     * Returns a list of strings a call carried, empty when it carried none.
-     *
-     * @param parameters What the call carried.
-     * @param name Parameter to read.
-     * @return The values, never {@code null}.
-     */
-    static List<String> strings(Map<String, Object> parameters, String name) {
-        if (!(parameters.get(name) instanceof List<?> values)) {
-            return List.of();
-        }
-        return values.stream().map(String::valueOf).toList();
     }
 
     /**
@@ -655,182 +625,6 @@ public final class PoreloDaemon {
         return Files.exists(socket) ? socket : null;
     }
 
-    /**
-     * Returns what a watcher compares: everything about a task except how long it has been that
-     * way.
-     *
-     * <p>The exit code stays, because a task that was stopped and one that died are different
-     * things a fleet view must show apart; the age goes, because it changes on its own.
-     *
-     * @param task The task.
-     * @return A key that changes only when something an operator would want redrawn changes.
-     */
-    static String withoutAge(TaskInventory.Task task) {
-        return withoutAge(task.asMap());
-    }
-
-    /**
-     * Returns a row as sent, without what changes on its own, so where work landed redraws too.
-     *
-     * @param row The row a client is sent.
-     * @return A key that changes only when something an operator would want redrawn changes.
-     */
-    static String withoutAge(java.util.Map<String, Object> row) {
-        final String state = String.valueOf(row.getOrDefault("state", ""));
-        final int code = state.startsWith("Exited (") ? state.indexOf(')') : -1;
-        final String settled = code > 0 ? state.substring(0, code + 1) : state.split(" ")[0];
-        // State ages and log write times alone would continually redraw an open Watch.
-        final java.util.Map<String, Object> sent = new java.util.LinkedHashMap<>(row);
-        sent.put("state", settled);
-        sent.remove("lastWrote");
-        return org.fuin.porelo.wire.Json.write(sent);
-    }
-
-    /**
-     * Returns the log file of one task, or {@code null} when there is no such thing.
-     *
-     * <p>The name is checked against the files that are actually there rather than resolved as a
-     * path: a client is not this process, and {@code ../../etc/passwd} is a log name until
-     * something refuses it.
-     *
-     * @param context Where the paths come from.
-     * @param task Container name.
-     * @param log File name within the task's state directory.
-     * @return The file, or {@code null}.
-     */
-    static @Nullable Path logOf(PoreloContext context, String task, String log) {
-        // The same rule the listing uses, so a client is never offered a file this refuses.
-        if (!ContainerName.isTask(task)
-                || log.isEmpty()
-                || !org.fuin.porelo.app.TaskInventory.isLog(log)
-                || log.contains("/")
-                || log.contains("..")) {
-            return null;
-        }
-        final Path file = context.paths().tasks().containerState(task).resolve(log);
-        // Not through a link: one in the state directory would make a file elsewhere a log.
-        return Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS) ? file : null;
-    }
-
-    /**
-     * What one read of a log returned, and where to carry on from.
-     *
-     * @param lines The lines read, without their line ends.
-     * @param starts Where each of them starts.
-     * @param start Where the read began: where it was asked, or 0 for a log that shrank.
-     * @param position Where the next read goes on.
-     */
-    record Chunk(List<String> lines, List<Long> starts, long start, long position) {}
-
-    /**
-     * Reads what a log has gained since the last read.
-     *
-     * <p>By position rather than by watching the file: a log is appended to by another process
-     * entirely - a helper Porelo started - and the cheapest correct answer to "what is new" is how
-     * much longer it got. A file that shrank was rotated or replaced, and is read from the start.
-     *
-     * @param log The file.
-     * @param from Where the previous read stopped.
-     * @return The new lines and the new position.
-     */
-    /**
-     * Returns where the last lines of a log start, read back from its end in blocks.
-     *
-     * <p>A client following a log asked for it from its first line, and a log of 53 MB crossed the
-     * socket before anything was shown: the interface closed under it. A newline that ends the file
-     * ends the last line and starts none.
-     *
-     * @param log The file.
-     * @param lines How many lines from the end.
-     * @return The byte position of the first of them; the file's size for none, its start when it
-     *     holds fewer.
-     */
-    static long startOfLast(Path log, int lines) {
-        try (java.nio.channels.FileChannel file = opened(log)) {
-            return LogPages.startOfLast(LogPages.of(file), lines);
-        } catch (java.io.IOException ex) {
-            return 0;
-        }
-    }
-
-    /**
-     * Opens a log once for one read, never through a link: {@link #logOf} looked at the name
-     * before, and a link put there since is refused rather than followed to a file elsewhere. The
-     * size and the bytes are then those of what was opened.
-     */
-    private static java.nio.channels.FileChannel opened(final Path log) throws java.io.IOException {
-        return java.nio.channels.FileChannel.open(
-                log,
-                java.nio.file.StandardOpenOption.READ,
-                java.nio.file.LinkOption.NOFOLLOW_LINKS);
-    }
-
-    static Chunk read(Path log, long from) {
-        try (java.nio.channels.FileChannel file = opened(log)) {
-            final LogPages.Bytes bytes = LogPages.of(file);
-            final long size = bytes.end();
-            final long start = size < from ? 0 : from;
-            if (size == start) {
-                return new Chunk(List.of(), List.of(), start, start);
-            }
-            final byte[] buffer = new byte[(int) Math.min(size - start, MAX_CHUNK)];
-            bytes.read(start, buffer, buffer.length);
-            // Counted in bytes, never by encoding decoded text again: a byte that is not UTF-8
-            // decodes to a character that encodes longer, and the position then lay past the
-            // end of the file.
-            int end = buffer.length - 1;
-            while (end >= 0 && buffer[end] != '\n') {
-                end--;
-            }
-            if (end < 0) {
-                // A partial last line is left for the next read - unless the whole read was
-                // one, which no later read could pass either: then it goes as it is.
-                if (buffer.length < MAX_CHUNK) {
-                    return new Chunk(List.of(), List.of(), start, start);
-                }
-                // Cut at the start of a character, never inside one: its rest is the next read's.
-                final int cut = characterStart(buffer);
-                return new Chunk(
-                        List.of(
-                                new String(
-                                        buffer, 0, cut, java.nio.charset.StandardCharsets.UTF_8)),
-                        List.of(start),
-                        start,
-                        start + cut);
-            }
-            final List<Long> starts = new java.util.ArrayList<>();
-            starts.add(start);
-            for (int i = 0; i < end; i++) {
-                if (buffer[i] == '\n') {
-                    starts.add(start + i + 1);
-                }
-            }
-            final String text = new String(buffer, 0, end, java.nio.charset.StandardCharsets.UTF_8);
-            return new Chunk(
-                    List.of(text.split("\n", -1)), List.copyOf(starts), start, start + end + 1);
-        } catch (java.io.IOException ex) {
-            return new Chunk(List.of(), List.of(), from, from);
-        }
-    }
-
-    /**
-     * Returns where a run of bytes may be cut so that no UTF-8 character is split: its length when
-     * its last character is whole, else where that character starts. Bytes that are no UTF-8 are
-     * cut where they end.
-     */
-    static int characterStart(final byte[] bytes) {
-        int lead = bytes.length - 1;
-        while (lead > 0 && bytes.length - lead < 4 && (bytes[lead] & 0xC0) == 0x80) {
-            lead--;
-        }
-        if (lead < 0) {
-            return bytes.length;
-        }
-        final int first = bytes[lead] & 0xFF;
-        final int size = first >= 0xF0 ? 4 : first >= 0xE0 ? 3 : first >= 0xC0 ? 2 : 1;
-        return lead > 0 && lead + size > bytes.length ? lead : bytes.length;
-    }
-
     static void sleep(java.time.Duration duration) {
         try {
             Thread.sleep(duration);
@@ -838,46 +632,6 @@ public final class PoreloDaemon {
             Thread.currentThread().interrupt();
             throw new VarlinkException("interrupted");
         }
-    }
-
-    /**
-     * Turns a call's parameters into a launch request.
-     *
-     * <p>Only what the caller named is taken; everything else keeps the value the record was
-     * declared with, so the CLI's defaults stay the only defaults. Restating them here would be a
-     * second place for them to drift.
-     *
-     * @param parameters The call's parameters.
-     * @return What to start.
-     */
-    /**
-     * Returns one install artifact as plain values.
-     *
-     * @param artifact What the agent declares.
-     * @return The artifact, with {@code null} as "" so every encoding can carry it.
-     */
-    /**
-     * Returns one provider as an interface reads it.
-     *
-     * @param provider The provider.
-     * @param stored What the vault holds, by name.
-     * @return The row, carrying no credential value.
-     */
-    static Map<String, Object> provider(
-            org.fuin.porelo.agent.api.ProviderDefinition provider,
-            Map<String, org.fuin.porelo.vault.VaultEntry> stored) {
-        return org.fuin.porelo.app.ProviderInventory.row(provider, stored);
-    }
-
-    static Map<String, Object> artifact(org.fuin.porelo.agent.api.InstallArtifact artifact) {
-        final Map<String, Object> row = new LinkedHashMap<>();
-        row.put("url", artifact.url());
-        row.put("sha256", artifact.sha256() == null ? "" : artifact.sha256());
-        row.put("target", artifact.target());
-        row.put("unverified", artifact.unverified());
-        row.put("reason", artifact.reason() == null ? "" : artifact.reason());
-        row.put("owner", artifact.owner().word());
-        return row;
     }
 
     /**
@@ -939,516 +693,6 @@ public final class PoreloDaemon {
     }
 
     /**
-     * Renders a keyslot for the wire.
-     *
-     * <p>{@code self} is the one field the vault does not know: it is about this session, not about
-     * the file. It is true for the slot whose share is the one currently held here, which is what
-     * lets a list mark "this device".
-     *
-     * @param slot The slot.
-     * @param context The machine.
-     * @return The object an interface reads.
-     */
-    static Map<String, Object> slotAsMap(
-            org.fuin.porelo.vault.Keyslot slot, PoreloContext context) {
-        final java.util.Optional<byte[]> held =
-                context.vault().isHostVault()
-                        ? context.hostVault().held()
-                        : org.fuin.porelo.app.VaultShare.held(context.paths());
-        final boolean self;
-        try {
-            self =
-                    !slot.recovery()
-                            && held.isPresent()
-                            && context.vault().takes(slot.id(), held.get());
-        } finally {
-            held.ifPresent(share -> java.util.Arrays.fill(share, (byte) 0));
-        }
-        return Map.of(
-                "id",
-                slot.id(),
-                "name",
-                slot.name(),
-                "storage",
-                slot.storage(),
-                "enrolled",
-                slot.enrolled(),
-                "lastUsed",
-                slot.lastUsed(),
-                "self",
-                self,
-                "recovery",
-                slot.recovery());
-    }
-
-    static List<Map<String, Object>> destinations(PoreloContext context) {
-        final java.util.Set<String> seen = new java.util.HashSet<>();
-        return org.fuin.porelo.app.Destination.declared(context.paths().xdg().data()).stream()
-                .map(
-                        declared ->
-                                destinationRow(
-                                        declared.destination(),
-                                        declared.file(),
-                                        declared.packaged(),
-                                        seen.add(declared.destination().name())))
-                .toList();
-    }
-
-    static Map<String, Object> destinationRow(
-            org.fuin.porelo.app.Destination destination,
-            java.nio.file.Path file,
-            boolean packaged,
-            boolean inForce) {
-        final Map<String, Object> row = new LinkedHashMap<>();
-        row.put("name", destination.name());
-        row.put("label", destination.label());
-        row.put("upstream", destination.upstream());
-        row.put("authHeader", destination.authHeader());
-        row.put("authPrefix", destination.authPrefix());
-        row.put("authQuery", destination.authQuery() == null ? "" : destination.authQuery());
-        row.put("file", file.toString());
-        row.put("packaged", packaged);
-        row.put("inForce", inForce);
-        return row;
-    }
-
-    static Map<String, String> credentials(Map<String, Object> parameters) {
-        final Map<String, String> credentials = new LinkedHashMap<>();
-        if (parameters.get("credentials") instanceof Map<?, ?> named) {
-            named.forEach(
-                    (entry, destination) ->
-                            credentials.put(String.valueOf(entry), String.valueOf(destination)));
-        }
-        return credentials;
-    }
-
-    /**
-     * Reads the values a call hands in, each with its origin as the client says it: the client read
-     * them where its person is, from a form, a file or its own environment.
-     *
-     * @param parameters The call's parameters.
-     * @return Each value with its origin; empty when the call names none.
-     */
-    static Map<String, org.fuin.porelo.core.project.Parameters.Given> values(
-            Map<String, Object> parameters) {
-        final Map<String, org.fuin.porelo.core.project.Parameters.Given> values =
-                new LinkedHashMap<>();
-        if (parameters.get("parameters") instanceof Map<?, ?> named) {
-            named.forEach(
-                    (name, value) -> {
-                        if (value instanceof Map<?, ?> fields) {
-                            final Object origin = fields.get("origin");
-                            values.put(
-                                    String.valueOf(name),
-                                    new org.fuin.porelo.core.project.Parameters.Given(
-                                            String.valueOf(fields.get("value")),
-                                            origin == null || String.valueOf(origin).isBlank()
-                                                    ? "client"
-                                                    : String.valueOf(origin)));
-                        }
-                    });
-        }
-        return values;
-    }
-
-    /**
-     * Returns the name an unnamed start gets and the note that says its first choice was held.
-     *
-     * @param parameters The start's parameters.
-     * @param context The machine.
-     * @return The name and its note, or {@code null} when the start names its task or has no
-     *     repository to name one after.
-     */
-    static org.fuin.porelo.app.TaskNames.@Nullable Chosen unnamed(
-            Map<String, Object> parameters, PoreloContext context) {
-        if (!text(parameters, "task").isEmpty()) {
-            return null;
-        }
-        final String repository =
-                key(projectFile(parameters, context), text(parameters, "repository"));
-        final boolean allRepositories = flag(parameters, "allRepositories");
-        if (allRepositories && repository.isEmpty()) {
-            return org.fuin.porelo.app.TaskNames.choose(
-                    context, text(parameters, "project"), TaskLaunch.ALL_REPOSITORIES_TASK);
-        }
-        return repository.isEmpty()
-                ? null
-                : org.fuin.porelo.app.TaskNames.choose(
-                        context, text(parameters, "project"), repository);
-    }
-
-    static TaskLaunch.Request request(Map<String, Object> parameters, PoreloContext context) {
-        return request(parameters, context, unnamed(parameters, context));
-    }
-
-    /**
-     * Returns the request a start makes, named by the choice already made for it.
-     *
-     * @param parameters The start's parameters.
-     * @param context The machine.
-     * @param unnamed What {@link #unnamed} chose for this start, once, or {@code null}.
-     * @return The request.
-     */
-    static TaskLaunch.Request request(
-            Map<String, Object> parameters,
-            PoreloContext context,
-            org.fuin.porelo.app.TaskNames.@Nullable Chosen unnamed) {
-        final String task = text(parameters, "task");
-        final Path projectFile = projectFile(parameters, context);
-        final String repository = repositoryKey(projectFile, parameters);
-        final boolean allRepositories = flag(parameters, "allRepositories");
-        return new TaskLaunch.Request(
-                taskName(parameters, unnamed),
-                // A name, resolved here rather than taken as a path. The machine prefers the file
-                // it verified; a client has no filesystem here to point at one.
-                projectFile,
-                empty(parameters, "agent"),
-                empty(parameters, "provider"),
-                empty(parameters, "credentialType"),
-                Objects.requireNonNullElse(
-                        org.fuin.porelo.wire.varlink.VarlinkNumbers.intParameter(
-                                parameters, "tokenHours"),
-                        8),
-                address(parameters, "upstream").isEmpty() ? null : address(parameters, "upstream"),
-                flag(parameters, "noGate"),
-                flag(parameters, "dryRun"),
-                text(parameters, "clearance").isEmpty() ? "prompt" : text(parameters, "clearance"),
-                // Inverted: the contract asks whether to REMOVE, and the request records whether to
-                // keep. The default flipped with the verb - what a caller reaches for first used to
-                // destroy what it had just made.
-                !flag(parameters, "rm"),
-                // The same vocabulary the CLI uses, taken from the caller rather than guessed at: a
-                // task started over the socket is as much a shell, a session or an unattended run
-                // as one started at the machine, and it has to say which afterwards.
-                org.fuin.porelo.wire.TaskMode.parse(
-                        text(parameters, "mode"),
-                        empty(parameters, "prompt") == null
-                                ? org.fuin.porelo.wire.TaskMode.SHELL
-                                : org.fuin.porelo.wire.TaskMode.UNATTENDED),
-                empty(parameters, "prompt"),
-                empty(parameters, "model"),
-                org.fuin.porelo.wire.varlink.VarlinkNumbers.intParameter(parameters, "maxTurns"),
-                minutes(parameters),
-                // Not defaulted here. A project is a unit of work over one or more repositories,
-                // and a client that does not say which one the task is for gets the same refusal
-                // the CLI gives, naming what there is to choose from.
-                repository,
-                credentials(parameters),
-                values(parameters),
-                empty(parameters, "branch"),
-                // Absent leaves it to the project file, as at the command line.
-                subagents(parameters),
-                org.fuin.porelo.app.TaskBase.named(empty(parameters, "from")),
-                // The task whose MCP socket the call came over, never a field of the call.
-                McpTaskSockets.caller(),
-                // The caller's own word only: a name the MCP endpoint settled for it is none.
-                task.isEmpty() || parameters.get(UNNAMED) instanceof Own ? null : task,
-                shortName(parameters),
-                allRepositories,
-                work(parameters),
-                // Refused by the launch with exitCode 64 when it is no file's name.
-                resultName(parameters),
-                flag(parameters, "readOnly"),
-                // Refused by the launch with exitCode 64 past its bounds, as the name above.
-                givenFiles(parameters),
-                // Refused by the launch with exitCode 64 when the agent does not list it.
-                effort(parameters),
-                flag(parameters, "stopOnExit"),
-                flag(parameters, "endWithAgent"));
-    }
-
-    /**
-     * Returns the name a start's task runs under, as Start and CanStart both name it.
-     *
-     * @param parameters The call's parameters.
-     * @param unnamed What {@link #unnamed} chose for it, or {@code null}.
-     * @return The name given, else the one chosen, else {@code shell}.
-     */
-    static String taskName(
-            Map<String, Object> parameters,
-            org.fuin.porelo.app.TaskNames.@Nullable Chosen unnamed) {
-        final String task = text(parameters, "task");
-        // Unnamed: after its repository, or after reading them all, as at the command line.
-        return !task.isEmpty() ? task : unnamed == null ? "shell" : unnamed.name();
-    }
-
-    /**
-     * Returns the repository a start names, by its key, as Start and CanStart both read it.
-     *
-     * @param projectFile The start's project file.
-     * @param parameters The call's parameters.
-     * @return The key, or {@code null} when the start names none.
-     */
-    static @Nullable String repositoryKey(Path projectFile, Map<String, Object> parameters) {
-        final String repository = key(projectFile, text(parameters, "repository"));
-        return repository.isEmpty() ? null : repository;
-    }
-
-    /**
-     * The issues and phases a start or its question names: a list of them, or one pair as an older
-     * client sends it.
-     *
-     * @param parameters The call's parameters.
-     * @return The work, or {@code null} when none was given; refused or not by its own rule.
-     * @throws VarlinkException {@code InvalidParameter} for a value that is neither, or a pair
-     *     whose issue or phase is no string.
-     */
-    static org.fuin.porelo.app.@Nullable TaskWorkList work(Map<String, Object> parameters) {
-        try {
-            return org.fuin.porelo.app.TaskWorkList.of(parameters.get("work"));
-        } catch (IllegalArgumentException ex) {
-            throw new VarlinkException(
-                    "org.varlink.service.InvalidParameter", Map.of("parameter", "work"));
-        }
-    }
-
-    /**
-     * The reasoning effort a start asks for: a string or nothing, never another value.
-     *
-     * @param parameters The call's parameters.
-     * @return The effort, or {@code null} when none was given.
-     * @throws VarlinkException {@code InvalidParameter} for a value that is no string.
-     */
-    static @Nullable String effort(Map<String, Object> parameters) {
-        final Object given = parameters.get("effort");
-        if (given == null) {
-            return null;
-        }
-        if (!(given instanceof String effort)) {
-            throw new VarlinkException(
-                    "org.varlink.service.InvalidParameter", Map.of("parameter", "effort"));
-        }
-        return effort;
-    }
-
-    /**
-     * The files a start gives its task: a map of strings to strings or nothing, never another
-     * value.
-     *
-     * @param parameters The call's parameters.
-     * @return File name to text, in the order sent; empty when none are given.
-     */
-    static Map<String, String> givenFiles(Map<String, Object> parameters) {
-        final Object value = parameters.get("given");
-        if (value == null) {
-            return Map.of();
-        }
-        final VarlinkException invalid =
-                new VarlinkException(
-                        "org.varlink.service.InvalidParameter", Map.of("parameter", "given"));
-        if (!(value instanceof Map<?, ?> files)) {
-            throw invalid;
-        }
-        final Map<String, String> given = new java.util.LinkedHashMap<>();
-        for (final Map.Entry<?, ?> each : files.entrySet()) {
-            if (!(each.getKey() instanceof String name)
-                    || !(each.getValue() instanceof String text)) {
-                throw invalid;
-            }
-            given.put(name, text);
-        }
-        return given;
-    }
-
-    /** The name of the file a start hands back: a string or nothing, never another value. */
-    static @Nullable String resultName(Map<String, Object> parameters) {
-        final Object value = parameters.get("result");
-        if (value == null || value instanceof String) {
-            return (String) value;
-        }
-        throw new VarlinkException(
-                "org.varlink.service.InvalidParameter", Map.of("parameter", "result"));
-    }
-
-    /**
-     * The parameter the MCP endpoint adds to a start whose name it settled. No varlink identifier
-     * and not in the contract; a caller that sent it would only lose its own name from the row.
-     */
-    static final String UNNAMED = ".unnamed";
-
-    /**
-     * A value Porelo itself put under a key beginning with a dot; a caller's JSON never makes one.
-     *
-     * @param value What Porelo put there.
-     */
-    record Own(Object value) {}
-
-    /** The line a start without a name carries when its first name was held; never a caller's. */
-    static final String NAME_NOTE = ".nameNote";
-
-    /**
-     * Returns the key of the repository a start names, by key or by full name, so an unnamed task
-     * is named as CanStart names it. A name the project lacks is kept, for the start to refuse.
-     */
-    static String key(final Path projectFile, final String repository) {
-        if (repository.isEmpty()) {
-            return repository;
-        }
-        try {
-            return org.fuin.porelo.app.GateSupport.repository(
-                            org.fuin.porelo.core.project.ProjectReader.read(projectFile),
-                            repository)
-                    .name();
-        } catch (final RuntimeException ex) {
-            return repository;
-        }
-    }
-
-    /**
-     * Returns the number of subagents a start asks for.
-     *
-     * @param parameters The call's parameters.
-     * @return The number, or {@code null} when none was given.
-     * @throws VarlinkException If one was given that is no whole number from 0 up, which Start
-     *     refuses before it gets here ({@link #subagentsRefused}).
-     */
-    static @Nullable Integer subagents(Map<String, Object> parameters) {
-        final Object given = parameters.get("subagents");
-        if (given == null) {
-            return null;
-        }
-        final Integer subagents = org.fuin.porelo.agent.api.SubagentLimit.wholeNumber(given);
-        if (subagents == null) {
-            throw new VarlinkException(
-                    "org.varlink.service.InvalidParameter", Map.of("parameter", "subagents"));
-        }
-        return subagents;
-    }
-
-    /**
-     * Returns why a Start without an agent is wrong use, in the words the command line says it
-     * with, or {@code null} when it is none: such a start names nothing only an agent or a right
-     * uses, and its mode is SHELL or none.
-     *
-     * @param parameters The call's parameters.
-     * @return The refusal, or {@code null}.
-     */
-    static @Nullable String noAgentRefused(Map<String, Object> parameters) {
-        final Object given = parameters.get("noAgent");
-        if (given != null && !(given instanceof Boolean)) {
-            return "noAgent takes true or false";
-        }
-        if (!Boolean.TRUE.equals(given)) {
-            return null;
-        }
-        final java.util.List<String> named = new java.util.ArrayList<>();
-        for (final String each :
-                java.util.List.of(
-                        "agent",
-                        "provider",
-                        "credentialType",
-                        "prompt",
-                        "model",
-                        "effort",
-                        "subagents",
-                        "credentials",
-                        "waitForSignIn",
-                        "maxTurns",
-                        "result",
-                        "tokenHours")) {
-            final Object value = parameters.get(each);
-            if (value != null
-                    && !Boolean.FALSE.equals(value)
-                    && !(value instanceof Map<?, ?> map && map.isEmpty())) {
-                named.add(each);
-            }
-        }
-        if (Boolean.TRUE.equals(parameters.get("endWithAgent"))) {
-            named.add("endWithAgent");
-        }
-        if (parameters.get("rights") instanceof java.util.List<?> rights && !rights.isEmpty()) {
-            named.add("rights");
-        }
-        final Object mode = parameters.get("mode");
-        if (mode != null && !"SHELL".equals(mode)) {
-            named.add("mode " + mode);
-        }
-        return named.isEmpty()
-                ? null
-                : "noAgent starts no agent and holds no right, so it takes no "
-                        + String.join(", ", named);
-    }
-
-    /**
-     * Says why a start's number of subagents is refused, as the command line refuses it.
-     *
-     * @param parameters The call's parameters.
-     * @return The refusal, or {@code null} when none was given or it is a whole number from 0 up.
-     */
-    static @Nullable String subagentsRefused(Map<String, Object> parameters) {
-        final Object given = parameters.get("subagents");
-        if (given == null || org.fuin.porelo.agent.api.SubagentLimit.wholeNumber(given) != null) {
-            return null;
-        }
-        // Read as a lower whole number, or dropped for the project file's, it would bound the agent
-        // to something nobody asked for.
-        return "subagents takes a whole number from 0 to "
-                + org.fuin.porelo.agent.api.SubagentLimit.MOST
-                + ", not "
-                + (given instanceof String text ? "'" + text + "'" : given);
-    }
-
-    /**
-     * Returns the time limit a start gives its run.
-     *
-     * @param parameters The call's parameters.
-     * @return The minutes, {@link TaskLaunch#DEFAULT_MINUTES} only when none was given.
-     * @throws VarlinkException If one was given that is no whole number from 1 up, which Start
-     *     refuses before it gets here ({@link #minutesRefused}).
-     */
-    static int minutes(Map<String, Object> parameters) {
-        final Object given = parameters.get("minutes");
-        if (given == null) {
-            return TaskLaunch.DEFAULT_MINUTES;
-        }
-        final Integer minutes = org.fuin.porelo.app.RunLimit.wholeMinutes(given);
-        if (minutes == null) {
-            throw new VarlinkException(
-                    "org.varlink.service.InvalidParameter", Map.of("parameter", "minutes"));
-        }
-        return minutes;
-    }
-
-    /**
-     * Says why a start's time limit is refused, in the words the command line refuses it with.
-     *
-     * @param parameters The call's parameters.
-     * @return The refusal, or {@code null} when none was given or it is a whole number from 1 up.
-     */
-    static @Nullable String minutesRefused(Map<String, Object> parameters) {
-        final Object given = parameters.get("minutes");
-        if (given == null) {
-            return null;
-        }
-        // Clamped, cut to a whole number or dropped for the default, it bounded the run to
-        // something nobody asked for; zero or less ended it before it began.
-        final String refused = org.fuin.porelo.app.RunLimit.refusal(given);
-        return refused == null ? null : "minutes " + refused;
-    }
-
-    /** Keeps an explicitly empty short spelling available for the shared validator to refuse. */
-    static @Nullable String shortName(Map<String, Object> parameters) {
-        final Object value = parameters.get("short");
-        if (value == null) return null;
-        if (value instanceof String name) return name;
-        throw new VarlinkException(
-                "org.varlink.service.InvalidParameter", Map.of("parameter", "short"));
-    }
-
-    /**
-     * Reads an optional string parameter as {@code null} rather than as the empty string.
-     *
-     * @param parameters The call's parameters.
-     * @param name Parameter to read.
-     * @return Its value, or {@code null} when it was not given.
-     */
-    static @org.jspecify.annotations.Nullable String empty(
-            Map<String, Object> parameters, String name) {
-        final String value = text(parameters, name);
-        return value.isEmpty() ? null : value;
-    }
-
-    /**
      * Sends whatever the launch prints as it prints it.
      *
      * <p>A writer rather than a collected string, because the point of streaming is that the client
@@ -1499,46 +743,6 @@ public final class PoreloDaemon {
         public void close() {
             // Nothing to release: the connection belongs to the server.
         }
-    }
-
-    /**
-     * Reads a string parameter, treating a missing one as empty.
-     *
-     * <p>A client is not this process, so nothing it sends can be assumed to be there or to be of
-     * the type this expects. An absent task name reaches {@code TaskControl} as the empty string
-     * and is refused there as a name Porelo did not create, which is the same answer the CLI gives.
-     *
-     * @param parameters What the call carried.
-     * @param name Parameter to read.
-     * @return Its value, or the empty string.
-     */
-    /**
-     * Returns a project's row, with its conversation when it has one.
-     *
-     * @param context Where the state is.
-     * @param summary The project.
-     * @return The row.
-     */
-    static Map<String, Object> projectRow(
-            PoreloContext context,
-            ProjectInventory.Summary summary,
-            org.fuin.porelo.app.ProjectHosts hosts) {
-        final Map<String, Object> row = summary.asMap();
-        // Left out where this machine cannot say, never "" for unknown.
-        final String host = hosts.of(summary.name());
-        if (host != null) {
-            row.put("host", host);
-        }
-        // A carried project not taken here has the host's room; a file that does not read says so.
-        final Map<String, Object> messages =
-                org.fuin.porelo.app.Conversations.ofProject(
-                        context, summary, org.fuin.porelo.app.OrganizationProjects.HOST_FILES);
-        if (messages == null) {
-            return row;
-        }
-        final Map<String, Object> with = new LinkedHashMap<>(row);
-        with.put("messages", messages);
-        return with;
     }
 
     /**
@@ -1602,58 +806,6 @@ public final class PoreloDaemon {
         }
     }
 
-    static String text(Map<String, Object> parameters, String name) {
-        final Object value = parameters.get(name);
-        return value instanceof String string ? string : "";
-    }
-
-    /**
-     * Reads a parameter that becomes an argument of another program - a URL, an upstream, a host -
-     * refusing one that would be read there as an option.
-     *
-     * <p>git and ssh-keyscan take these as positional arguments, and a value starting with a dash
-     * is an option to them: {@code --upload-pack=...} is a command git runs.
-     *
-     * @param parameters What the call carried.
-     * @param name Parameter to read.
-     * @return Its value, or "" when absent.
-     * @throws VarlinkException {@code InvalidParameter} for a value that starts with a dash.
-     */
-    static String address(Map<String, Object> parameters, String name) {
-        final String value = text(parameters, name);
-        if (value.startsWith("-")) {
-            throw new VarlinkException(
-                    "org.varlink.service.InvalidParameter", Map.of("parameter", name));
-        }
-        return value;
-    }
-
-    /**
-     * Reads a boolean parameter, treating anything else as false.
-     *
-     * @param parameters What the call carried.
-     * @param name Parameter to read.
-     * @return Its value, or {@code false}.
-     */
-    /**
-     * Reads an optional string parameter, answering {@code null} when it was not given.
-     *
-     * <p>Distinct from {@link #text}, which answers "". Here the difference carries meaning: no
-     * agent named means "the only one installed", while an empty name is a name nothing matches.
-     *
-     * @param parameters What the call carried.
-     * @param name Parameter to read.
-     * @return Its value, or {@code null}.
-     */
-    @org.jspecify.annotations.Nullable
-    static String absent(Map<String, Object> parameters, String name) {
-        return parameters.get(name) instanceof String string && !string.isBlank() ? string : null;
-    }
-
-    static boolean flag(Map<String, Object> parameters, String name) {
-        return Boolean.TRUE.equals(parameters.get(name));
-    }
-
     /**
      * Runs the daemon until it is stopped.
      *
@@ -1674,10 +826,7 @@ public final class PoreloDaemon {
     /**
      * Answers an argument without starting anything, or says there is nothing to answer.
      *
-     * <p><strong>It used to ignore every argument and run.</strong> So {@code porelod --help}
-     * started a daemon - reported by the interface agent on 2026-09-12, after asking a binary what
-     * it does left a second Porelo listening on that account's runtime socket. Anything a person
-     * types to find out what something is must not be the thing that starts it.
+     * <p>Anything a person types to find out what a binary is must not be the thing that starts it.
      *
      * @param args What was passed.
      * @param out Where an answer goes.
@@ -1690,12 +839,13 @@ public final class PoreloDaemon {
             return null;
         }
         // Checked before anything is answered, so that order cannot decide the outcome. Acting on
-        // the first recognized option meant '--version --deamon' printed a version and exited 0,
+        // the first recognized option would let '--version --deamon' print a version and exit 0,
         // reporting success for a command line that contains a mistake.
         for (final String argument : args) {
             if (!java.util.List.of("--help", "-h", "--version", "-V").contains(argument)) {
-                // Refused rather than ignored. An argument somebody meant, spelled wrong, used to
-                // start a daemon that did not do the thing they asked for.
+                // Refused rather than ignored: an argument somebody meant, spelled wrong, would
+                // start a
+                // daemon that does not do the thing they asked for.
                 err.println("porelod: unknown option '" + argument + "'");
                 err.println(USAGE);
                 err.flush();
@@ -1721,9 +871,7 @@ public final class PoreloDaemon {
         try {
             org.fuin.porelo.core.hardening.OwnerOnlyFiles.fromNowOn();
         } catch (final RuntimeException ex) {
-            System.err.println("porelod: " + ex.getMessage());
-            System.err.flush();
-            System.exit(70);
+            exitWith(70, ex);
         }
         org.fuin.porelo.app.HostForgeAddress.install();
         final Integer answered = answer(args, System.out, System.err);
@@ -1736,9 +884,7 @@ public final class PoreloDaemon {
         try {
             org.fuin.porelo.core.hardening.ProcessHardening.disableDumping();
         } catch (RuntimeException ex) {
-            System.err.println("porelod: " + ex.getMessage());
-            System.err.flush();
-            System.exit(70);
+            exitWith(70, ex);
         }
         // Started here and not in serving(): this is the one thing the daemon does that reaches the
         // network on its own, and nothing in a test should do that by existing.
@@ -1748,6 +894,23 @@ public final class PoreloDaemon {
         // nothing in a test should walk a machine's mailboxes by existing.
         final java.time.Duration messages =
                 org.fuin.porelo.app.MessageWatch.interval(System::getenv);
+        final PoreloContext context = checkedContext();
+        try (Watches watches = watches(context, every, messages)) {
+            serve(watches, every, messages);
+        } catch (RuntimeException ex) {
+            exitWith(70, ex);
+        }
+    }
+
+    /** Says why the daemon stops, and stops with the code. */
+    private static void exitWith(final int code, final RuntimeException ex) {
+        System.err.println("porelod: " + ex.getMessage());
+        System.err.flush();
+        System.exit(code);
+    }
+
+    /** The machine's context, its settings read before anything starts. */
+    private static PoreloContext checkedContext() {
         // Each opening of a vault by this daemon moves what an older Porelo kept in it, before any
         // credential is answered.
         PoreloContext.onOpening(org.fuin.porelo.app.OldForgeEntries.hook());
@@ -1757,122 +920,136 @@ public final class PoreloDaemon {
         try {
             context.account();
         } catch (IllegalArgumentException | java.io.UncheckedIOException ex) {
-            System.err.println("porelod: " + ex.getMessage());
-            System.err.flush();
-            System.exit(78);
+            exitWith(78, ex);
         }
         // A daemon that ended in the middle of deriving a host key's public half left a copy of
         // that key behind: gone before anything else runs.
         org.fuin.porelo.app.HostIdentity.clearDerivations(context.paths());
-        try (Watches watches = watches(context, every, messages)) {
-            final PoreloContext owned = watches.context();
-            final Path socket = owned.paths().daemonSocket();
-            final var upstream = watches.upstream();
-            final var mail = watches.mail();
-            final org.fuin.porelo.app.AgentSignInRuns signIns =
-                    org.fuin.porelo.app.AgentSignInRuns.of(owned);
-            try (VarlinkServer server =
-                            serving(
-                                    owned,
-                                    socket,
-                                    org.fuin.porelo.core.process.SocketPeer::read,
-                                    signIns,
-                                    new ReadingSweep(owned.limits().polling(ReadingSweep.EVERY)),
-                                    watches.reviews());
-                    McpTaskSockets taskSockets =
-                            new McpTaskSockets(owned, signIns, watches.reviews())) {
-                // A task's start asks for its MCP socket through this; nothing else installs one.
-                org.fuin.porelo.app.McpDaemonSockets.install(taskSockets);
-                // On this thread, before anything that could call podman beside it is started.
-                firstPodmanCall(owned, System.out);
-                // A task still running keeps its porelo-mcp, pointed at a socket the daemon before
-                // this one unlinked: each gets it back at the same path, or is ended.
-                reopenTaskSockets(taskSockets, System.out);
-                // try-with-resources does not run for a signal, and a signal is how a daemon
-                // normally
-                // ends - systemctl stop, a kill, a terminal closing. Without this the socket file
-                // outlived the process that bound it, and an interface met a name that answers
-                // nothing:
-                // it connects, is refused, and cannot tell that from a daemon still starting.
-                // SIGKILL
-                // still leaves it, and nothing can change that; the next start unlinks a socket it
-                // has
-                // proved nobody is listening on.
-                Runtime.getRuntime()
-                        .addShutdownHook(
-                                new Thread(
-                                        () -> {
-                                            try {
-                                                taskSockets.close();
-                                            } finally {
-                                                server.close();
-                                            }
-                                        },
-                                        "porelod-shutdown"));
-                // A run started here waits here, and its agent outlives a restart of this daemon:
-                // at this start and once a minute, a run that ended while nothing waited on it is
-                // settled, and one whose limit passed is ended as its own wait would have ended
-                // it. Settled before anything reads which tasks a restart interrupted.
-                final org.fuin.porelo.app.RunLimitWatch runs =
-                        new org.fuin.porelo.app.RunLimitWatch(
+        return context;
+    }
+
+    /** Serves the socket until the process ends. */
+    private static void serve(
+            final Watches watches,
+            final java.time.Duration every,
+            final java.time.Duration messages) {
+        final PoreloContext owned = watches.context();
+        final Path socket = owned.paths().daemonSocket();
+        final org.fuin.porelo.app.AgentSignInRuns signIns =
+                org.fuin.porelo.app.AgentSignInRuns.of(owned);
+        try (VarlinkServer server =
+                        serving(
                                 owned,
-                                owned.limits().polling(org.fuin.porelo.app.RunLimitWatch.INTERVAL),
-                                line -> {
-                                    System.out.println("porelod: " + line);
-                                    System.out.flush();
-                                });
-                runs.settleOnce();
-                upstream.start();
-                mail.start();
-                // A task whose container ended without a stop leaves its room as a stopped one
-                // does: at this start, which covers a machine that was off, once a minute, and
-                // when the vault opens. Started here for the same reason as the watches: nothing
-                // in a test should ask a transport by existing.
-                final org.fuin.porelo.app.TaskRoomSweep rooms =
-                        new org.fuin.porelo.app.TaskRoomSweep(
-                                owned,
-                                org.fuin.porelo.app.TaskRoomSweep.INTERVAL,
-                                line -> {
-                                    System.out.println("porelod: " + line);
-                                    System.out.flush();
-                                });
-                rooms.start();
-                runs.start();
-                // Both: the watch answers at once where a message is already on this machine, and
-                // the
-                // timer still goes and asks, because a watch can miss things and a transport that
-                // fetches from elsewhere has to be asked rather than waited on.
-                final boolean noticing = mail.startNotices();
-                // An update replaces this binary and starts nothing: this notices, and has the
-                // account's own manager restart the daemon on the new one.
-                SelfReplacement.ofThisProcess(owned.runner(), owned.limits()).start();
-                System.out.println("porelod listening on " + socket);
-                System.out.println(
-                        messages.isZero() || messages.isNegative()
-                                ? "not moving messages ("
-                                        + org.fuin.porelo.app.MessageWatch.INTERVAL_VARIABLE
-                                        + "=0)"
-                                : "moving every mailbox along every "
-                                        + messages.toSeconds()
-                                        + " seconds"
-                                        + (noticing
-                                                ? ", and at once when one lands here"
-                                                : " (this machine cannot watch directories)"));
-                System.out.println(
-                        every.isZero() || every.isNegative()
-                                ? "not measuring how far projects are behind upstream ("
-                                        + org.fuin.porelo.app.UpstreamWatch.INTERVAL_VARIABLE
-                                        + "=0)"
-                                : "measuring how far projects are behind upstream every "
-                                        + every.toMinutes()
-                                        + " minutes");
-                System.out.flush();
-                server.run();
-            }
-        } catch (RuntimeException ex) {
-            System.err.println("porelod: " + ex.getMessage());
-            System.err.flush();
-            System.exit(70);
+                                socket,
+                                org.fuin.porelo.core.process.SocketPeer::read,
+                                signIns,
+                                new ReadingSweep(owned.limits().polling(ReadingSweep.EVERY)),
+                                watches.reviews());
+                McpTaskSockets taskSockets =
+                        new McpTaskSockets(owned, signIns, watches.reviews())) {
+            // A task's start asks for its MCP socket through this; nothing else installs one.
+            org.fuin.porelo.app.McpDaemonSockets.install(taskSockets);
+            // On this thread, before anything that could call podman beside it is started.
+            firstPodmanCall(owned, System.out);
+            // A task still running keeps its porelo-mcp, pointed at a socket the daemon before
+            // this one unlinked: each gets it back at the same path, or is ended.
+            reopenTaskSockets(taskSockets, System.out);
+            closeOnSignal(taskSockets, server);
+            final boolean noticing = startBackgroundWork(owned, watches);
+            // An update replaces this binary and starts nothing: this notices, and has the
+            // account's own manager restart the daemon on the new one.
+            SelfReplacement.ofThisProcess(owned.runner(), owned.limits()).start();
+            announce(socket, every, messages, noticing);
+            server.run();
         }
+    }
+
+    /**
+     * Closes the sockets when the process is signalled. try-with-resources does not run for a
+     * signal, and a signal is how a daemon normally ends - systemctl stop, a kill, a terminal
+     * closing. Without this the socket file outlived the process that bound it, and an interface
+     * met a name that answers nothing: it connects, is refused, and cannot tell that from a daemon
+     * still starting. SIGKILL still leaves it, and nothing can change that; the next start unlinks
+     * a socket it has proved nobody is listening on.
+     */
+    private static void closeOnSignal(
+            final McpTaskSockets taskSockets, final VarlinkServer server) {
+        Runtime.getRuntime()
+                .addShutdownHook(
+                        new Thread(
+                                () -> {
+                                    try {
+                                        taskSockets.close();
+                                    } finally {
+                                        server.close();
+                                    }
+                                },
+                                "porelod-shutdown"));
+    }
+
+    /**
+     * Starts what runs beside the socket: the settling of runs, the upstream and mail watches and
+     * the sweep of task rooms.
+     *
+     * @return Whether the mail watch notices a message landing here at once.
+     */
+    private static boolean startBackgroundWork(final PoreloContext owned, final Watches watches) {
+        // A run started here waits here, and its agent outlives a restart of this daemon: at this
+        // start and once a minute, a run that ended while nothing waited on it is settled, and one
+        // whose limit passed is ended as its own wait would have ended it. Settled before anything
+        // reads which tasks a restart interrupted.
+        final org.fuin.porelo.app.RunLimitWatch runs =
+                new org.fuin.porelo.app.RunLimitWatch(
+                        owned,
+                        owned.limits().polling(org.fuin.porelo.app.RunLimitWatch.INTERVAL),
+                        PoreloDaemon::said);
+        runs.settleOnce();
+        watches.upstream().start();
+        watches.mail().start();
+        // A task whose container ended without a stop leaves its room as a stopped one does: at
+        // this start, which covers a machine that was off, once a minute, and when the vault
+        // opens. Started here for the same reason as the watches: nothing in a test should ask a
+        // transport by existing.
+        new org.fuin.porelo.app.TaskRoomSweep(
+                        owned, org.fuin.porelo.app.TaskRoomSweep.INTERVAL, PoreloDaemon::said)
+                .start();
+        runs.start();
+        // Both: the watch answers at once where a message is already on this machine, and the
+        // timer still goes and asks, because a watch can miss things and a transport that fetches
+        // from elsewhere has to be asked rather than waited on.
+        return watches.mail().startNotices();
+    }
+
+    private static void said(final String line) {
+        System.out.println("porelod: " + line);
+        System.out.flush();
+    }
+
+    private static void announce(
+            final Path socket,
+            final java.time.Duration every,
+            final java.time.Duration messages,
+            final boolean noticing) {
+        System.out.println("porelod listening on " + socket);
+        System.out.println(
+                messages.isZero() || messages.isNegative()
+                        ? "not moving messages ("
+                                + org.fuin.porelo.app.MessageWatch.INTERVAL_VARIABLE
+                                + "=0)"
+                        : "moving every mailbox along every "
+                                + messages.toSeconds()
+                                + " seconds"
+                                + (noticing
+                                        ? ", and at once when one lands here"
+                                        : " (this machine cannot watch directories)"));
+        System.out.println(
+                every.isZero() || every.isNegative()
+                        ? "not measuring how far projects are behind upstream ("
+                                + org.fuin.porelo.app.UpstreamWatch.INTERVAL_VARIABLE
+                                + "=0)"
+                        : "measuring how far projects are behind upstream every "
+                                + every.toMinutes()
+                                + " minutes");
+        System.out.flush();
     }
 }

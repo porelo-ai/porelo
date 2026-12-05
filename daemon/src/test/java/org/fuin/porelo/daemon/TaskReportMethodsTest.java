@@ -190,7 +190,8 @@ class TaskReportMethodsTest {
     }
 
     private static Map<?, ?> row(final PoreloContext context, final String task) {
-        return row((List<?>) TaskMethods.list(new TaskInventory(context)).get("tasks"), task);
+        return row(
+                (List<?>) TaskLifecycleMethods.list(new TaskInventory(context)).get("tasks"), task);
     }
 
     private static void refused(final Throwable thrown, final String error) {
@@ -488,13 +489,13 @@ class TaskReportMethodsTest {
 
     @Test
     void reportIsATaskSocketsMethodAndReportsThePersonsAlone() {
-        assertThat(McpTaskSockets.refusals(List.of("Report")))
+        assertThat(TaskRightsPolicy.refusals(List.of("Report")))
                 .as("a task's endpoint may carry Report")
                 .isEmpty();
         assertThat(McpMethods.NEVER)
                 .as("what tasks reported is read by the person, never by a task")
                 .contains("Reports");
-        assertThat(McpTaskSockets.refusals(List.of("Reports")))
+        assertThat(TaskRightsPolicy.refusals(List.of("Reports")))
                 .as("so no endpoint carries it")
                 .isNotEmpty();
     }

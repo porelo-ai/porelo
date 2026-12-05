@@ -93,17 +93,17 @@ class WatchChangeTest {
         assertThat(before.asMap().get("lastWrote"))
                 .as("the two observations really have different log write times")
                 .isEqualTo(first.toString());
-        assertThat(PoreloDaemon.withoutAge(after))
+        assertThat(WireRows.withoutAge(after))
                 .as("a log timestamp alone must not resend the list")
-                .isEqualTo(PoreloDaemon.withoutAge(before));
+                .isEqualTo(WireRows.withoutAge(before));
         Files.setLastModifiedTime(log, FileTime.from(Instant.now().plusSeconds(3600)));
         final var working = new TaskInventory(context).tasks().getFirst();
         assertThat(working.activity())
                 .as("fresh output changes quiet to working")
                 .isEqualTo(TaskInventory.Activity.WORKING);
-        assertThat(PoreloDaemon.withoutAge(working))
+        assertThat(WireRows.withoutAge(working))
                 .as("an activity change must still resend the list")
-                .isNotEqualTo(PoreloDaemon.withoutAge(after));
+                .isNotEqualTo(WireRows.withoutAge(after));
     }
 
     @Test
@@ -116,9 +116,9 @@ class WatchChangeTest {
         Files.writeString(mailbox.inboxNew().resolve("one.json"), "{}");
         final var after = new TaskInventory(context).tasks().getFirst();
 
-        assertThat(PoreloDaemon.withoutAge(after))
+        assertThat(WireRows.withoutAge(after))
                 .as("a new inbox message must resend the list")
-                .isNotEqualTo(PoreloDaemon.withoutAge(before));
+                .isNotEqualTo(WireRows.withoutAge(before));
     }
 
     private static final TaskBuilds.Seen RUNNING =
@@ -133,13 +133,13 @@ class WatchChangeTest {
     @Test
     void theAgeOfTheStateIsNoChange() {
         assertThat(
-                        PoreloDaemon.withoutAge(
+                        WireRows.withoutAge(
                                 task(
                                         "Up 3 seconds",
                                         HandIns.Summary.none(),
                                         TaskBuilds.View.none())))
                 .isEqualTo(
-                        PoreloDaemon.withoutAge(
+                        WireRows.withoutAge(
                                 task(
                                         "Up 4 seconds",
                                         HandIns.Summary.none(),
@@ -149,14 +149,14 @@ class WatchChangeTest {
     @Test
     void everythingAClientIsSentIsAChangeTheBuildsAndTheHandedFilesAmongIt() {
         final String before =
-                PoreloDaemon.withoutAge(
+                WireRows.withoutAge(
                         task(
                                 "Up 3 seconds",
                                 HandIns.Summary.none(),
                                 new TaskBuilds.View("stub-forge", "", List.of())));
 
         assertThat(
-                        PoreloDaemon.withoutAge(
+                        WireRows.withoutAge(
                                 task(
                                         "Up 3 seconds",
                                         HandIns.Summary.none(),
@@ -164,7 +164,7 @@ class WatchChangeTest {
                 .as("a push's build")
                 .isNotEqualTo(before);
         assertThat(
-                        PoreloDaemon.withoutAge(
+                        WireRows.withoutAge(
                                 task(
                                         "Up 3 seconds",
                                         HandIns.Summary.none(),
@@ -173,7 +173,7 @@ class WatchChangeTest {
                 .as("a reader's problem")
                 .isNotEqualTo(before);
         assertThat(
-                        PoreloDaemon.withoutAge(
+                        WireRows.withoutAge(
                                 task(
                                         "Up 3 seconds",
                                         new HandIns.Summary(
@@ -213,9 +213,9 @@ class WatchChangeTest {
                 .as("the time of the write that holds the end")
                 .isEqualTo(stored(records).get("updatedAt"));
         assertThat(stored(records).get("end")).as("read then, it has its end").isEqualTo("stopped");
-        assertThat(PoreloDaemon.withoutAge(after))
+        assertThat(WireRows.withoutAge(after))
                 .as("Watch sends the row again")
-                .isNotEqualTo(PoreloDaemon.withoutAge(before));
+                .isNotEqualTo(WireRows.withoutAge(before));
         Files.writeString(context.paths().tasks().workRecord("porelo-uc-shell-2"), "{");
         assertThat(inventory.row(task))
                 .as("one that cannot be read has no time")

@@ -65,20 +65,20 @@ class TaskResultMethodsTest {
         result.prepare(TASK, "idea.json");
         Files.writeString(result.box(TASK).resolve("idea.json"), "{\"idea\":1}");
 
-        assertThat(TaskMethods.result(context, TASK))
+        assertThat(TaskLifecycleMethods.result(context, TASK))
                 .as("nothing is taken before the task's end")
                 .isEqualTo(Map.of("name", "idea.json", "state", "missing", "bytes", 0L));
         McpTaskSockets.as(
                 TASK,
                 () -> {
                     try {
-                        TaskMethods.done(context, Map.of("task", TASK));
+                        TaskLifecycleMethods.done(context, Map.of("task", TASK));
                     } catch (java.io.IOException ex) {
                         throw new java.io.UncheckedIOException(ex);
                     }
                 });
 
-        assertThat(TaskMethods.result(context, TASK))
+        assertThat(TaskLifecycleMethods.result(context, TASK))
                 .as("the reply carries the content when it was handed back")
                 .isEqualTo(
                         Map.of(
@@ -93,7 +93,7 @@ class TaskResultMethodsTest {
         final Map<?, ?> listed =
                 (Map<?, ?>)
                         ((List<?>)
-                                        TaskMethods.list(
+                                        TaskLifecycleMethods.list(
                                                         new org.fuin.porelo.app.TaskInventory(
                                                                 context))
                                                 .get("tasks"))
@@ -107,19 +107,19 @@ class TaskResultMethodsTest {
     void aTaskStartedWithoutAResultAndANameNoTaskHoldsAreTypedRefusals() throws Exception {
         // A client must tell "this task hands nothing back" from "no such task".
         final PoreloContext context = context();
-        assertThatThrownBy(() -> TaskMethods.result(context, TASK))
+        assertThatThrownBy(() -> TaskLifecycleMethods.result(context, TASK))
                 .isInstanceOfSatisfying(
                         VarlinkException.class,
                         ex ->
                                 assertThat(ex.getErrorName())
                                         .isEqualTo(PoreloDaemon.INTERFACE + ".NoResultNamed"));
-        assertThatThrownBy(() -> TaskMethods.result(context, "porelo-uc-other"))
+        assertThatThrownBy(() -> TaskLifecycleMethods.result(context, "porelo-uc-other"))
                 .isInstanceOfSatisfying(
                         VarlinkException.class,
                         ex ->
                                 assertThat(ex.getErrorName())
                                         .isEqualTo(PoreloDaemon.INTERFACE + ".NoSuchTask"));
-        assertThatThrownBy(() -> TaskMethods.result(context, "../" + TASK))
+        assertThatThrownBy(() -> TaskLifecycleMethods.result(context, "../" + TASK))
                 .isInstanceOfSatisfying(
                         VarlinkException.class,
                         ex ->
@@ -133,7 +133,7 @@ class TaskResultMethodsTest {
         final PoreloContext context = context();
         new TaskResult(context.paths()).prepare(TASK, "idea.json");
 
-        assertThatThrownBy(() -> TaskMethods.result(context, TASK + "/../" + TASK))
+        assertThatThrownBy(() -> TaskLifecycleMethods.result(context, TASK + "/../" + TASK))
                 .isInstanceOfSatisfying(
                         VarlinkException.class,
                         ex ->
@@ -157,19 +157,19 @@ class TaskResultMethodsTest {
         Files.createDirectories(dir.resolve("data/porelo/projects"));
         Files.writeString(dir.resolve("data/porelo/projects/uc"), project + "\n");
         assertThat(
-                        PoreloDaemon.request(
+                        TaskRequestMapper.request(
                                         Map.of("project", "uc", "task", "x", "result", "idea.json"),
                                         context)
                                 .resultRefusal())
                 .isNull();
         assertThat(
-                        PoreloDaemon.request(
+                        TaskRequestMapper.request(
                                         Map.of("project", "uc", "task", "x", "result", "idea.json"),
                                         context)
                                 .result())
                 .isEqualTo("idea.json");
         assertThat(
-                        PoreloDaemon.request(
+                        TaskRequestMapper.request(
                                         Map.of(
                                                 "project",
                                                 "uc",
@@ -183,7 +183,7 @@ class TaskResultMethodsTest {
                 .contains("--result");
         assertThatThrownBy(
                         () ->
-                                PoreloDaemon.request(
+                                TaskRequestMapper.request(
                                         Map.of("project", "uc", "task", "x", "result", 7), context))
                 .isInstanceOfSatisfying(
                         VarlinkException.class,
@@ -206,7 +206,7 @@ class TaskResultMethodsTest {
                 dir.resolve("data/porelo/projects/uc"), dir.resolve("project.yml") + "\n");
 
         assertThat(
-                        PoreloDaemon.request(
+                        TaskRequestMapper.request(
                                         Map.of(
                                                 "project",
                                                 "uc",
@@ -221,7 +221,7 @@ class TaskResultMethodsTest {
                 .as("a shell has no agent to end with")
                 .contains("--end-with-agent", "agent");
         assertThat(
-                        PoreloDaemon.request(
+                        TaskRequestMapper.request(
                                         Map.of(
                                                 "project",
                                                 "uc",
@@ -236,7 +236,7 @@ class TaskResultMethodsTest {
                 .as("an unattended run has no session to end")
                 .contains("--end-with-agent");
         assertThat(
-                        PoreloDaemon.request(
+                        TaskRequestMapper.request(
                                         Map.of(
                                                 "project",
                                                 "uc",

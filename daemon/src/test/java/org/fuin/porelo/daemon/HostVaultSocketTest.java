@@ -124,7 +124,7 @@ class HostVaultSocketTest {
                 };
         final PoreloContext context = base.withHostVault(access);
         for (var slot : context.vault().slots()) {
-            assertThat(PoreloDaemon.slotAsMap(slot, context)).containsEntry("self", false);
+            assertThat(WireRows.slotAsMap(slot, context)).containsEntry("self", false);
         }
     }
 
@@ -387,9 +387,7 @@ class HostVaultSocketTest {
                         return false;
                     }
                 };
-        assertThat(
-                        PoreloDaemon.slotAsMap(
-                                base.vault().slots().getFirst(), base.withHostVault(access)))
+        assertThat(WireRows.slotAsMap(base.vault().slots().getFirst(), base.withHostVault(access)))
                 .as("the slot reports the atomically held share")
                 .containsEntry("self", true);
     }

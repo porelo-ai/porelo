@@ -37,7 +37,7 @@ class NoAgentStartTest {
     void anythingOnlyAnAgentUsesIsRefused(final String name) {
         final Object value = "waitForSignIn".equals(name) ? (Object) Boolean.TRUE : "x";
 
-        assertThat(PoreloDaemon.noAgentRefused(start(name, value)))
+        assertThat(TaskRequestMapper.noAgentRefused(start(name, value)))
                 .as("noAgent beside %s", name)
                 .startsWith("noAgent starts no agent and holds no right")
                 .contains(name);
@@ -45,16 +45,16 @@ class NoAgentStartTest {
 
     @Test
     void aRightAnEndWithTheAgentACredentialOrAnotherModeIsRefused() {
-        assertThat(PoreloDaemon.noAgentRefused(start("rights", List.of("push"))))
+        assertThat(TaskRequestMapper.noAgentRefused(start("rights", List.of("push"))))
                 .contains("rights");
-        assertThat(PoreloDaemon.noAgentRefused(start("endWithAgent", true)))
+        assertThat(TaskRequestMapper.noAgentRefused(start("endWithAgent", true)))
                 .contains("endWithAgent");
-        assertThat(PoreloDaemon.noAgentRefused(start("credentials", Map.of("e", "https://f"))))
+        assertThat(TaskRequestMapper.noAgentRefused(start("credentials", Map.of("e", "https://f"))))
                 .contains("credentials");
-        assertThat(PoreloDaemon.noAgentRefused(start("mode", "AGENT"))).contains("mode AGENT");
-        assertThat(PoreloDaemon.noAgentRefused(start("maxTurns", 3))).contains("maxTurns");
-        assertThat(PoreloDaemon.noAgentRefused(start("result", "out.txt"))).contains("result");
-        assertThat(PoreloDaemon.noAgentRefused(start("tokenHours", 2))).contains("tokenHours");
+        assertThat(TaskRequestMapper.noAgentRefused(start("mode", "AGENT"))).contains("mode AGENT");
+        assertThat(TaskRequestMapper.noAgentRefused(start("maxTurns", 3))).contains("maxTurns");
+        assertThat(TaskRequestMapper.noAgentRefused(start("result", "out.txt"))).contains("result");
+        assertThat(TaskRequestMapper.noAgentRefused(start("tokenHours", 2))).contains("tokenHours");
     }
 
     @Test
@@ -63,11 +63,11 @@ class NoAgentStartTest {
         parameters.put("mode", "SHELL");
         parameters.put("credentials", Map.of());
 
-        assertThat(PoreloDaemon.noAgentRefused(parameters)).isNull();
-        assertThat(PoreloDaemon.noAgentRefused(Map.of("agent", "some-agent")))
+        assertThat(TaskRequestMapper.noAgentRefused(parameters)).isNull();
+        assertThat(TaskRequestMapper.noAgentRefused(Map.of("agent", "some-agent")))
                 .as("a start with an agent")
                 .isNull();
-        assertThat(PoreloDaemon.noAgentRefused(Map.of("noAgent", "yes")))
+        assertThat(TaskRequestMapper.noAgentRefused(Map.of("noAgent", "yes")))
                 .isEqualTo("noAgent takes true or false");
     }
 }

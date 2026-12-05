@@ -639,7 +639,7 @@ class McpTaskSocketsTest {
     @Test
     void aSectionNamingThePlannersSignatureAmongItsMethodsIsRefused() throws IOException {
         // It is porelo-mcp's own call, carried by mcp.planner alone, never a tool an agent names.
-        assertThat(McpTaskSockets.refusals(List.of("List", "SignForPlanner")))
+        assertThat(TaskRightsPolicy.refusals(List.of("List", "SignForPlanner")))
                 .singleElement()
                 .asString()
                 .contains("'SignForPlanner'")
@@ -688,7 +688,7 @@ class McpTaskSocketsTest {
     @Test
     void theDescriptionATaskReadsOffersNoStartOptionItsStartRefuses() {
         // Offered there, an agent would be told of a start it is then refused.
-        final String cut = McpTaskSockets.cut(PoreloDaemon.description(), Set.of("Start"));
+        final String cut = IdlCutter.cut(PoreloDaemon.description(), Set.of("Start"));
 
         assertThat(PoreloDaemon.description())
                 .contains("  allRepositories: ?bool,")
@@ -703,7 +703,7 @@ class McpTaskSocketsTest {
     @Test
     void aTasksStartIsNotOfferedToReadOneRepositoryOrToGiveFiles() {
         // A task's own start reads no repository read only and gives no file: the planner does.
-        final String cut = McpTaskSockets.cut(PoreloDaemon.description(), Set.of("Start"));
+        final String cut = IdlCutter.cut(PoreloDaemon.description(), Set.of("Start"));
 
         assertThat(PoreloDaemon.description())
                 .contains("  readOnly: ?bool,")
@@ -743,12 +743,13 @@ class McpTaskSocketsTest {
         asked.put("readOnly", true);
         asked.put("given", Map.of("the-issue.md", "# The issue\n"));
 
-        final org.fuin.porelo.app.TaskLaunch.Request reading = PoreloDaemon.request(asked, context);
+        final org.fuin.porelo.app.TaskLaunch.Request reading =
+                TaskRequestMapper.request(asked, context);
 
         assertThat(reading.readOnly()).isTrue();
         assertThat(reading.given()).containsExactly(Map.entry("the-issue.md", "# The issue\n"));
         asked.put("given", Map.of("the-issue.md", 7));
-        assertThatThrownBy(() -> PoreloDaemon.request(asked, context))
+        assertThatThrownBy(() -> TaskRequestMapper.request(asked, context))
                 .as("a file's text is text")
                 .isInstanceOf(org.fuin.porelo.wire.varlink.VarlinkException.class);
     }
@@ -761,11 +762,11 @@ class McpTaskSocketsTest {
         asked.put("repository", "uc");
         asked.put("effort", "high");
 
-        assertThat(PoreloDaemon.request(asked, context).effort()).isEqualTo("high");
+        assertThat(TaskRequestMapper.request(asked, context).effort()).isEqualTo("high");
         asked.remove("effort");
-        assertThat(PoreloDaemon.request(asked, context).effort()).as("absent: none").isNull();
+        assertThat(TaskRequestMapper.request(asked, context).effort()).as("absent: none").isNull();
         asked.put("effort", 3);
-        assertThatThrownBy(() -> PoreloDaemon.request(asked, context))
+        assertThatThrownBy(() -> TaskRequestMapper.request(asked, context))
                 .as("an effort is one of the agent's words")
                 .isInstanceOf(org.fuin.porelo.wire.varlink.VarlinkException.class);
     }
@@ -777,14 +778,14 @@ class McpTaskSocketsTest {
         asked.put("project", "uc");
         asked.put("repository", "uc");
 
-        assertThat(PoreloDaemon.request(asked, context).stopOnExit()).isFalse();
-        assertThat(PoreloDaemon.request(asked, context).endWithAgent()).isFalse();
+        assertThat(TaskRequestMapper.request(asked, context).stopOnExit()).isFalse();
+        assertThat(TaskRequestMapper.request(asked, context).endWithAgent()).isFalse();
         asked.put("stopOnExit", true);
-        assertThat(PoreloDaemon.request(asked, context).stopOnExit()).isTrue();
-        assertThat(PoreloDaemon.request(asked, context).endWithAgent()).isFalse();
+        assertThat(TaskRequestMapper.request(asked, context).stopOnExit()).isTrue();
+        assertThat(TaskRequestMapper.request(asked, context).endWithAgent()).isFalse();
         asked.put("stopOnExit", false);
         asked.put("endWithAgent", true);
-        final var request = PoreloDaemon.request(asked, context);
+        final var request = TaskRequestMapper.request(asked, context);
         assertThat(request.stopOnExit()).isTrue();
         assertThat(request.endWithAgent()).isTrue();
         assertThat(request.withTask("another").stopOnExit()).isTrue();
@@ -795,10 +796,10 @@ class McpTaskSocketsTest {
     void aTasksStartCannotOfferSessionEndChoices() {
         final String description = PoreloDaemon.description();
         assertThat(description).contains("  stopOnExit: ?bool,", "  endWithAgent: ?bool,");
-        assertThat(McpTaskSockets.cut(description, Set.of("Start")))
+        assertThat(IdlCutter.cut(description, Set.of("Start")))
                 .contains("method Start(")
                 .doesNotContain("stopOnExit", "endWithAgent");
-        assertThat(McpTaskSockets.START_PARAMETERS).doesNotContain("stopOnExit", "endWithAgent");
+        assertThat(TaskRightsPolicy.START_PARAMETERS).doesNotContain("stopOnExit", "endWithAgent");
     }
 
     private static Set<String> names(final String kind, final String idl) {
@@ -822,7 +823,7 @@ class McpTaskSocketsTest {
                 .hasMessageContaining("'Panic'")
                 .hasMessageContaining("'Teleport'");
         assertThat(dir.resolve("run/porelo/mcp/" + LEAD + ".daemon.sock")).doesNotExist();
-        assertThat(McpTaskSockets.refusals(List.of("Start", "Panic", "Teleport")))
+        assertThat(TaskRightsPolicy.refusals(List.of("Start", "Panic", "Teleport")))
                 .hasSize(2)
                 .anySatisfy(each -> assertThat(each).contains("Panic").contains("never"))
                 .anySatisfy(each -> assertThat(each).contains("Teleport").contains("no method"));
@@ -861,7 +862,7 @@ class McpTaskSocketsTest {
                 LEAD,
                 () ->
                         seen.parent =
-                                PoreloDaemon.request(
+                                TaskRequestMapper.request(
                                                 Map.of(
                                                         "project",
                                                         "uc",
@@ -875,7 +876,7 @@ class McpTaskSocketsTest {
                                         .parent());
         assertThat(seen.parent).isEqualTo(LEAD);
         assertThat(
-                        PoreloDaemon.request(
+                        TaskRequestMapper.request(
                                         Map.of(
                                                 "project",
                                                 "uc",
@@ -896,14 +897,15 @@ class McpTaskSocketsTest {
         final PoreloContext context = context(HEAD + SECTION);
 
         final org.fuin.porelo.app.TaskLaunch.Request reading =
-                PoreloDaemon.request(Map.of("project", "uc", "allRepositories", true), context);
+                TaskRequestMapper.request(
+                        Map.of("project", "uc", "allRepositories", true), context);
         assertThat(reading.allRepositories()).isTrue();
         assertThat(reading.repository()).as("it names none").isNull();
         assertThat(reading.task())
                 .as("unnamed, after what it reads, as at the command line")
                 .isEqualTo(org.fuin.porelo.app.TaskLaunch.ALL_REPOSITORIES_TASK);
         assertThat(
-                        PoreloDaemon.request(
+                        TaskRequestMapper.request(
                                         Map.of("project", "uc", "task", "x", "repository", "uc"),
                                         context)
                                 .allRepositories())
@@ -918,20 +920,20 @@ class McpTaskSocketsTest {
         unnamed.remove("task");
 
         assertThat(
-                        PoreloDaemon.request(
-                                        McpTaskSockets.settled(unnamed, "child-2", true), context)
+                        TaskRequestMapper.request(
+                                        ReplyFilters.settled(unnamed, "child-2", true), context)
                                 .named())
                 .as("the endpoint picked the name, nobody gave it")
                 .isNull();
         assertThat(
-                        PoreloDaemon.request(
-                                        McpTaskSockets.settled(
+                        TaskRequestMapper.request(
+                                        ReplyFilters.settled(
                                                 start("alpha", null, 30), "child", false),
                                         context)
                                 .named())
                 .as("the calling task gave the name")
                 .isEqualTo("child");
-        assertThat(PoreloDaemon.request(unnamed, context).named())
+        assertThat(TaskRequestMapper.request(unnamed, context).named())
                 .as("a start over the daemon's own socket that gave no name")
                 .isNull();
     }
@@ -1225,7 +1227,7 @@ class McpTaskSocketsTest {
         attempt(unnamed, seen).get(30, TimeUnit.SECONDS);
 
         assertThat(seen.seen).containsEntry("task", "uc-2");
-        assertThat(String.valueOf(seen.seen.get(PoreloDaemon.NAME_NOTE)))
+        assertThat(String.valueOf(seen.seen.get(TaskRequestMapper.NAME_NOTE)))
                 .contains("name uc is held by a container of that name; this task is uc-2");
     }
 
@@ -1238,7 +1240,9 @@ class McpTaskSocketsTest {
 
         attempt(unnamed, seen).get(30, TimeUnit.SECONDS);
 
-        assertThat(seen.seen).containsEntry("task", "uc").doesNotContainKey(PoreloDaemon.NAME_NOTE);
+        assertThat(seen.seen)
+                .containsEntry("task", "uc")
+                .doesNotContainKey(TaskRequestMapper.NAME_NOTE);
     }
 
     @Test
@@ -1246,9 +1250,10 @@ class McpTaskSocketsTest {
         // Any key with a dot is Porelo's: text a task sent there would be printed to a person as
         // Porelo's own line.
         final Path socket = opened(HEAD + SECTION);
-        for (final String key : List.of(PoreloDaemon.NAME_NOTE, PoreloDaemon.UNNAMED)) {
+        for (final String key : List.of(TaskRequestMapper.NAME_NOTE, TaskRequestMapper.UNNAMED)) {
             final Map<String, Object> forged = start("alpha", null, 30);
-            forged.put(key, key.equals(PoreloDaemon.UNNAMED) ? (Object) true : "name x is held");
+            forged.put(
+                    key, key.equals(TaskRequestMapper.UNNAMED) ? (Object) true : "name x is held");
             refused(socket, "Start", forged, "ParameterNotAllowed", Map.of("parameter", key));
         }
         assertNothingStarted();
@@ -1398,7 +1403,7 @@ class McpTaskSocketsTest {
     @Test
     void aSectionMayNameOnlyMethodsMeantForAgents() throws IOException {
         assertThat(
-                        McpTaskSockets.refusals(
+                        TaskRightsPolicy.refusals(
                                 List.of("Start", "Stop", "List", "Logs", "Label", "Approve")))
                 .hasSize(2)
                 .anySatisfy(
@@ -1431,7 +1436,7 @@ class McpTaskSocketsTest {
         child(context, "porelo-uc-theirs", "porelo-uc-other");
         child(context, "porelo-uc-person", null);
         child(context, "porelo-uc-mine", LEAD);
-        assertThat(McpTaskSockets.takingATask())
+        assertThat(TaskRightsPolicy.takingATask())
                 .contains("Logs", "Tail", "Screen", "Usage", "HandIns", "Held", "Reach", "Peers")
                 .doesNotContain("List", "Watch", "Projects", "Events", "Prompts");
 
@@ -1461,7 +1466,7 @@ class McpTaskSocketsTest {
     void aMethodTakingAProjectReadsOnlyTheCallersOwnProject() throws IOException {
         // A task cannot read another project's arrivals.
         final Path socket = opened(HEAD + SECTION.replace("\"Stop\"]", "\"Stop\", \"Arrivals\"]"));
-        assertThat(McpTaskSockets.takingAProject())
+        assertThat(TaskRightsPolicy.takingAProject())
                 .as("arrivals are held to the caller's project")
                 .contains("Arrivals")
                 .as("Start holds its project itself")
@@ -1502,10 +1507,10 @@ class McpTaskSocketsTest {
                                 + SECTION.replace(
                                         "\"Stop\"]",
                                         "\"Stop\", \"" + String.join("\", \"", reads) + "\"]"));
-        assertThat(McpTaskSockets.ANY_PROJECT)
+        assertThat(TaskRightsPolicy.ANY_PROJECT)
                 .as("only Start, which checks its project itself, is left out")
                 .containsExactly("Start");
-        assertThat(McpTaskSockets.takingAProject()).as("each read is held").containsAll(reads);
+        assertThat(TaskRightsPolicy.takingAProject()).as("each read is held").containsAll(reads);
 
         for (final String read : reads) {
             final Map<String, Object> other = new java.util.HashMap<>(Map.of("project", "other"));
@@ -1580,37 +1585,39 @@ class McpTaskSocketsTest {
     void everyOfferedMethodWithoutAProjectOrTaskIsCutHeldOrTheAccountsByNature() {
         final Set<String> unscoped = new java.util.TreeSet<>(McpMethodsTest.OFFERED);
         unscoped.removeAll(org.fuin.porelo.app.EndpointRights.writing());
-        unscoped.removeAll(McpTaskSockets.takingATask());
-        unscoped.removeAll(McpTaskSockets.takingAProject());
-        unscoped.removeAll(McpTaskSockets.ANY_PROJECT);
+        unscoped.removeAll(TaskRightsPolicy.takingATask());
+        unscoped.removeAll(TaskRightsPolicy.takingAProject());
+        unscoped.removeAll(TaskRightsPolicy.ANY_PROJECT);
         final List<Set<String>> classes =
                 List.of(
-                        McpTaskSockets.TASK_LISTS,
-                        McpTaskSockets.PROJECT_LISTS,
-                        McpTaskSockets.PROJECT_ROWS,
-                        McpTaskSockets.TASK_ROWS,
-                        McpTaskSockets.HELD,
-                        McpTaskSockets.ACCOUNT_WIDE);
+                        TaskRightsPolicy.TASK_LISTS,
+                        TaskRightsPolicy.PROJECT_LISTS,
+                        TaskRightsPolicy.PROJECT_ROWS,
+                        TaskRightsPolicy.TASK_ROWS,
+                        TaskRightsPolicy.HELD,
+                        TaskRightsPolicy.ACCOUNT_WIDE);
 
         for (final String method : unscoped) {
             assertThat(classes.stream().filter(each -> each.contains(method)).count())
                     .as("%s is cut, held or named the account's in exactly one place", method)
                     .isEqualTo(1);
         }
-        assertThat(McpTaskSockets.takingATask())
+        assertThat(TaskRightsPolicy.takingATask())
                 .as("a task's usage is read of the caller or its own child alone")
                 .contains("Usage");
         assertThat(McpMethodsTest.OFFERED)
                 .as("answered whole only what is meant for agents")
-                .containsAll(McpTaskSockets.ACCOUNT_WIDE);
+                .containsAll(TaskRightsPolicy.ACCOUNT_WIDE);
     }
 
     @Test
     void aReadingThatNamesOtherProjectsAndHasNoRowToCutIsNotMeantForAgents() {
-        assertThat(McpTaskSockets.refusals(List.of("Doctor", "DefaultRepositories", "Ecosystems")))
+        assertThat(
+                        TaskRightsPolicy.refusals(
+                                List.of("Doctor", "DefaultRepositories", "Ecosystems")))
                 .hasSize(3)
                 .allSatisfy(each -> assertThat(each).contains("is not meant for agents"));
-        assertThat(McpTaskSockets.HELD)
+        assertThat(TaskRightsPolicy.HELD)
                 .as("held from a task as well, should a marker ever say true")
                 .contains("Doctor", "DefaultRepositories");
     }
@@ -1640,7 +1647,7 @@ class McpTaskSocketsTest {
     void aPromptOrAMessageOfAnotherProjectsTaskIsNotATasksToRead() throws IOException {
         final PoreloContext context = context(HEAD + SECTION);
         identity(context, "porelo-other-x", "other", null);
-        final var ofItsTasks = McpTaskSockets.ofItsTasks(context, "uc");
+        final var ofItsTasks = ReplyFilters.ofItsTasks(context, "uc");
 
         assertThat(ofItsTasks.test(Map.of("task", LEAD))).as("its own").isTrue();
         assertThat(ofItsTasks.test(Map.of("task", "porelo-uc-child"))).as("its child").isTrue();
@@ -1657,7 +1664,7 @@ class McpTaskSocketsTest {
     void aStreamOfRowsKeepsOnlyTheRowsTheTestAllows() throws IOException {
         final List<Map<String, Object>> sent = new java.util.ArrayList<>();
         final org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies =
-                McpTaskSockets.ownRows(
+                ReplyFilters.ownRows(
                         row -> "uc".equals(row.get("project")),
                         new org.fuin.porelo.wire.varlink.VarlinkServer.Replies() {
                             @Override
@@ -1694,7 +1701,7 @@ class McpTaskSocketsTest {
     void aWatchOfProjectsSendsOnlyTheCallersOwnProjectInEveryReply() throws IOException {
         final List<Map<String, Object>> sent = new java.util.ArrayList<>();
         final org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies =
-                McpTaskSockets.ownProjectRows(
+                ReplyFilters.ownProjectRows(
                         "uc",
                         new org.fuin.porelo.wire.varlink.VarlinkServer.Replies() {
                             @Override
@@ -1730,7 +1737,7 @@ class McpTaskSocketsTest {
                         List.of(Map.of("name", "other", "lastUsed", "now"), Map.of("name", "uc"))));
         replies.last(both);
 
-        assertThat(McpTaskSockets.PROJECT_LISTS)
+        assertThat(TaskRightsPolicy.PROJECT_LISTS)
                 .containsExactlyInAnyOrder("Projects", "WatchProjects");
         assertThat(sent)
                 .hasSize(2)
@@ -1741,7 +1748,7 @@ class McpTaskSocketsTest {
     void aWatchShowsOnlyTheTasksOfTheCallersOwnProjectInEveryReply() throws IOException {
         final List<Map<String, Object>> sent = new java.util.ArrayList<>();
         final org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies =
-                McpTaskSockets.ownProject(
+                ReplyFilters.ownProject(
                         context(HEAD + SECTION),
                         "uc",
                         new org.fuin.porelo.wire.varlink.VarlinkServer.Replies() {
@@ -1775,7 +1782,7 @@ class McpTaskSocketsTest {
         replies.more(both);
         replies.last(both);
 
-        assertThat(McpTaskSockets.TASK_LISTS).containsExactlyInAnyOrder("List", "Watch");
+        assertThat(TaskRightsPolicy.TASK_LISTS).containsExactlyInAnyOrder("List", "Watch");
         assertThat(sent)
                 .hasSize(2)
                 .allSatisfy(
@@ -1795,7 +1802,7 @@ class McpTaskSocketsTest {
         identity(sockets.context(), "porelo-other-x", "other", null);
         final List<Map<String, Object>> sent = new java.util.ArrayList<>();
         final org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies =
-                McpTaskSockets.ownPrompts(
+                ReplyFilters.ownPrompts(
                         sockets.context(),
                         "uc",
                         new org.fuin.porelo.wire.varlink.VarlinkServer.Replies() {
@@ -1835,7 +1842,7 @@ class McpTaskSocketsTest {
         final List<Map<String, Object>> more = new java.util.ArrayList<>();
         final List<Map<String, Object>> last = new java.util.ArrayList<>();
         final org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies =
-                McpTaskSockets.withoutTheRun(
+                ReplyFilters.withoutTheRun(
                         new org.fuin.porelo.wire.varlink.VarlinkServer.Replies() {
                             @Override
                             public void more(final Map<String, Object> parameters) {
@@ -1881,7 +1888,7 @@ class McpTaskSocketsTest {
     void aListWithoutLogsOrTailCarriesNothingOfWhatARunSaid() throws IOException {
         final List<Map<String, Object>> sent = new java.util.ArrayList<>();
         final org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies =
-                McpTaskSockets.ownProject(
+                ReplyFilters.ownProject(
                         context(HEAD + SECTION),
                         "uc",
                         false,

@@ -986,7 +986,7 @@ class InterfaceDescriptionTest {
                         .matcher(PoreloDaemon.description());
         assertThat(artifactType.find()).as("the contract declares InstallArtifact").isTrue();
         final Map<String, Object> row =
-                PoreloDaemon.artifact(
+                WireRows.artifact(
                         new org.fuin.porelo.agent.api.InstallArtifact(
                                 "https://example.test/tool.tar.gz",
                                 "a".repeat(64),

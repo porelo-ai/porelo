@@ -1,0 +1,562 @@
+package org.fuin.porelo.daemon;
+
+import static org.fuin.porelo.daemon.PoreloDaemon.INTERFACE;
+import static org.fuin.porelo.daemon.PoreloDaemon.StreamingWriter;
+import static org.fuin.porelo.daemon.PoreloDaemon.projectFile;
+import static org.fuin.porelo.daemon.TaskLifecycleMethods.result;
+import static org.fuin.porelo.daemon.TaskLogMethods.named;
+import static org.fuin.porelo.daemon.VarlinkParameters.absent;
+import static org.fuin.porelo.daemon.VarlinkParameters.credentials;
+import static org.fuin.porelo.daemon.VarlinkParameters.empty;
+import static org.fuin.porelo.daemon.VarlinkParameters.flag;
+import static org.fuin.porelo.daemon.VarlinkParameters.text;
+import static org.fuin.porelo.daemon.VarlinkParameters.values;
+
+import java.io.PrintWriter;
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.fuin.porelo.app.PoreloContext;
+import org.fuin.porelo.app.TaskControl;
+import org.fuin.porelo.runtime.ContainerName;
+import org.fuin.porelo.wire.varlink.VarlinkException;
+import org.fuin.porelo.wire.varlink.VarlinkServer;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Registers and answers the methods that start a task: its first start, the checks before it, its
+ * settings and the start itself.
+ */
+final class TaskStartMethods {
+
+    private TaskStartMethods() {}
+
+    static org.fuin.porelo.app.FirstStart firstStart(final PoreloContext context) {
+        return new org.fuin.porelo.app.FirstStart(
+                context, org.fuin.porelo.app.EcosystemDetector.INSTALLED);
+    }
+
+    /** A daemon has a directory of its own: a relative path would name something else. */
+    static Path checkout(final Map<String, Object> parameters)
+            throws org.fuin.porelo.app.FirstStart.Refused {
+        final Path checkout;
+        try {
+            checkout = Path.of(text(parameters, "checkout"));
+        } catch (java.nio.file.InvalidPathException ex) {
+            throw new org.fuin.porelo.app.FirstStart.Refused(
+                    org.fuin.porelo.app.FirstStart.Reason.NOT_A_CHECKOUT,
+                    "a checkout is named by a path this machine can hold");
+        }
+        if (!checkout.isAbsolute()) {
+            throw new org.fuin.porelo.app.FirstStart.Refused(
+                    org.fuin.porelo.app.FirstStart.Reason.NOT_A_CHECKOUT,
+                    "a checkout is named by its absolute path");
+        }
+        return checkout;
+    }
+
+    static VarlinkException firstStartRefused(
+            final org.fuin.porelo.app.FirstStart.Refused refused) {
+        return new VarlinkException(
+                INTERFACE + ".FirstStartRefused",
+                Map.of("reason", refused.reason().name(), "detail", refused.detail()));
+    }
+
+    /** Maps the wire's preflight choices onto the same start validation the CLI uses. */
+    static org.fuin.porelo.app.StartCheck.Result canStart(
+            PoreloContext context,
+            Map<String, Object> parameters,
+            java.nio.file.@org.jspecify.annotations.Nullable Path projectFile) {
+        return org.fuin.porelo.app.StartCheck.check(
+                context,
+                projectFile,
+                empty(parameters, "task"),
+                empty(parameters, "agent"),
+                empty(parameters, "provider"),
+                empty(parameters, "credentialType"),
+                empty(parameters, "repository"),
+                !flag(parameters, "noGate"),
+                credentials(parameters),
+                values(parameters),
+                empty(parameters, "branch"),
+                VarlinkParameters.shortName(parameters),
+                flag(parameters, "allRepositories"),
+                // Start's own, and refused by the same rule before anything else.
+                VarlinkParameters.work(parameters),
+                flag(parameters, "readOnly"),
+                VarlinkParameters.givenFiles(parameters),
+                VarlinkParameters.effort(parameters),
+                empty(parameters, "from"),
+                // As Start reads it: a leading dash is InvalidParameter here too.
+                upstream(parameters));
+    }
+
+    /** The upstream a CanStart names, read as Start reads it, or {@code null} for none. */
+    static @Nullable String upstream(final Map<String, Object> parameters) {
+        final String upstream = VarlinkParameters.address(parameters, "upstream");
+        return upstream.isEmpty() ? null : upstream;
+    }
+
+    /**
+     * Ends a task's run once the task is stopped or gone; its held items stay for the owner.
+     *
+     * @param reviews The daemon's review parts.
+     * @param container The task's container.
+     * @param result What the stop or removal answered.
+     */
+    static void ended(
+            final ReviewParts reviews, final String container, final TaskControl.Stopped result) {
+        if (result.outcome() == TaskControl.Outcome.STOPPED
+                || result.outcome() == TaskControl.Outcome.NOTHING_TO_STOP) {
+            reviews.end(container);
+        }
+    }
+
+    /**
+     * Refuses the parts and place a CanStart names as Start would refuse them: Porelo's own start
+     * rules and the account to write as too, with a place named or without one.
+     *
+     * @param context The machine.
+     * @param parameters The call's parameters.
+     * @param projectFile Its project's file.
+     */
+    static void canStartAt(
+            final PoreloContext context,
+            final Map<String, Object> parameters,
+            final java.nio.file.Path projectFile) {
+        // Named and placed as Start names and places it, so its own push is the same here and
+        // there.
+        RunPlaces.taken(
+                context,
+                parameters,
+                projectFile,
+                TaskRequestMapper.taskName(
+                        parameters, TaskRequestMapper.unnamed(parameters, context)),
+                TaskRequestMapper.repositoryKey(projectFile, parameters));
+    }
+
+    /** Answers {@code Prepare}. */
+    static void handlePrepare(
+            PoreloContext context,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        final java.io.StringWriter collected = new java.io.StringWriter();
+        // Streamed as it happens, for the same reason Start is: a build takes minutes.
+        final PrintWriter sink =
+                replies.streaming()
+                        ? new PrintWriter(new StreamingWriter(replies), true)
+                        : new PrintWriter(collected, true);
+
+        final String asked = text(parameters, "rebuild");
+        final org.fuin.porelo.runtime.Podman.Rebuild rebuild;
+        try {
+            rebuild =
+                    asked.isEmpty()
+                            ? org.fuin.porelo.runtime.Podman.Rebuild.CACHED
+                            : org.fuin.porelo.runtime.Podman.Rebuild.valueOf(asked);
+        } catch (IllegalArgumentException ex) {
+            // Refused rather than defaulted: silently doing the cheapest thing when
+            // somebody asked for the most expensive is the failure this whole feature
+            // exists to avoid.
+            throw new VarlinkException(INTERFACE + ".UnknownRebuild", Map.of("rebuild", asked));
+        }
+
+        final String given = text(parameters, "project");
+        final String project = preparedName(context, given);
+        if (project == null) {
+            replies.last(
+                    prepareRefused(
+                            org.fuin.porelo.app.Preparation.Outcome.NO_SUCH_PROJECT,
+                            rebuild,
+                            "this machine reports no project at " + given));
+            return;
+        }
+        // As a start does: read anew, and nothing built on what the last start placed.
+        final Path file;
+        try {
+            org.fuin.porelo.app.ProjectTaking.take(context, project);
+            file = org.fuin.porelo.app.ProjectSource.require(context, project);
+        } catch (final org.fuin.porelo.app.ProjectTaking.Refused ex) {
+            replies.last(
+                    prepareRefused(
+                            org.fuin.porelo.app.Preparation.Outcome.FAILED,
+                            rebuild,
+                            ex.reason() + ": " + ex.getMessage()));
+            return;
+        } catch (final org.fuin.porelo.core.project.ProjectException ex) {
+            replies.last(
+                    prepareRefused(
+                            org.fuin.porelo.app.Preparation.Outcome.NO_SUCH_PROJECT,
+                            rebuild,
+                            String.valueOf(ex.getMessage())));
+            return;
+        }
+        final org.fuin.porelo.app.Preparation.Result result =
+                org.fuin.porelo.app.Preparation.prepare(
+                        context,
+                        file,
+                        absent(parameters, "agent"),
+                        rebuild,
+                        flag(parameters, "dryRun"),
+                        sink);
+        sink.flush();
+        replies.last(
+                Map.of(
+                        "outcome",
+                        result.outcome().name(),
+                        "image",
+                        result.image(),
+                        "rebuild",
+                        result.rebuild().name(),
+                        "output",
+                        replies.streaming() ? List.of() : collected.toString().lines().toList(),
+                        "detail",
+                        result.detail()));
+    }
+
+    /** Answers {@code ImageSettings}. */
+    static void handleImageSettings(
+            PoreloContext context,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        final String task = text(parameters, "task");
+        if (!ContainerName.isTask(task)
+                || context.podman().poreloTasks().stream()
+                        .noneMatch(each -> each.name().equals(task))) {
+            throw new VarlinkException(INTERFACE + ".NoSuchTask", Map.of("task", task));
+        }
+        try {
+            replies.last(org.fuin.porelo.app.TaskImageSettings.read(context, task));
+        } catch (org.fuin.porelo.runtime.NotATaskException ex) {
+            // Named like a task, with no id recorded: no method acts on one of those.
+            throw new VarlinkException(INTERFACE + ".NoSuchTask", Map.of("task", task));
+        }
+    }
+
+    /** Answers {@code CanStart}. */
+    static void handleCanStart(
+            PoreloContext context,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        // The rule lives in one place and this is not it: StartCheck delegates every
+        // decision to the same objects a launch uses, so this and an actual Start
+        // cannot come to different conclusions. That was the whole argument for a
+        // method over a reply field - the rule needs four inputs and a client has one
+        // of them.
+        final String project = text(parameters, "project");
+        // A name this machine does not have is an ANSWER here, not an error: asking
+        // whether work can start is a question a client is entitled to ask about a
+        // project that turns out not to exist, and making it throw would hand it an
+        // exception for asking.
+        String refused = null;
+        if (!project.isEmpty()) {
+            try {
+                org.fuin.porelo.app.ProjectTaking.takeToAsk(context, project);
+            } catch (final org.fuin.porelo.app.ProjectTaking.Refused ex) {
+                refused = ex.reason() + ": " + ex.getMessage();
+            }
+        }
+        final java.nio.file.Path named =
+                project.isEmpty() || refused != null
+                        ? null
+                        : org.fuin.porelo.app.ProjectSource.resolve(context, project).file();
+        if (!project.isEmpty() && named == null) {
+            replies.last(
+                    withoutSettings(
+                            Map.of(
+                                    "ready",
+                                    false,
+                                    "outcome",
+                                    "NO_PROJECT_FILE",
+                                    "agent",
+                                    "",
+                                    "provider",
+                                    "",
+                                    "credential",
+                                    "",
+                                    "host",
+                                    "",
+                                    "hostKeys",
+                                    java.util.List.of(),
+                                    "detail",
+                                    refused != null
+                                            ? refused
+                                            : "no project '"
+                                                    + project
+                                                    + "' here. This machine has: "
+                                                    + String.join(
+                                                            ", ",
+                                                            org.fuin.porelo.app.ProjectSource.names(
+                                                                    context)))));
+            return;
+        }
+        // A member the contract no longer has, or one of the wrong shape, is refused
+        // first, with a project or without one.
+        RunPlaces.asked(parameters);
+        if (named != null) {
+            // Refused as Start refuses them, and before anything else is asked.
+            canStartAt(context, parameters, named);
+        }
+        final Map<String, Object> answer =
+                new LinkedHashMap<>(canStart(context, parameters, named).asMap());
+        // What the host offers, asked only when it is the question: it reaches the
+        // network.
+        answer.put(
+                "hostKeys",
+                "UNKNOWN_HOST_KEY".equals(answer.get("outcome"))
+                        ? org.fuin.porelo.app.HostKeys.offeredBy(
+                                        context, String.valueOf(answer.get("host")))
+                                .stream()
+                                .map(org.fuin.porelo.app.HostKeys.Offered::asMap)
+                                .toList()
+                        : java.util.List.of());
+        // A repository's own settings: the fields stand before the logic,
+        // which comes with the allowance and the signature check and answers here.
+        answer.putIfAbsent("settingsToAllow", java.util.List.of());
+        answer.putIfAbsent("settingsHash", "");
+        answer.putIfAbsent("file", "");
+        answer.putIfAbsent("commit", "");
+        replies.last(answer);
+    }
+
+    /** Answers {@code AllowSettings}. */
+    static void handleAllowSettings(
+            PoreloContext context,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        // Allowed only as shown: a file changed since CanStart asks again.
+        final String repository = String.valueOf(parameters.get("repository"));
+        final String hash = String.valueOf(parameters.get("hash"));
+        // Read as CanStart reads it: an empty project is none.
+        final String project = text(parameters, "project");
+        boolean allowed;
+        try {
+            allowed =
+                    project.isEmpty() || org.fuin.porelo.app.DefaultProject.is(project)
+                            ? org.fuin.porelo.app.RepositoryOwnSettings.allowIfUnchanged(
+                                    context, repository, hash)
+                            : org.fuin.porelo.app.ImageChoice.allowIfUnchanged(
+                                    context, project, repository, hash);
+        } catch (RuntimeException ex) {
+            // A file that no longer reads allows nothing; CanStart says why.
+            allowed = false;
+        }
+        replies.last(Map.of("outcome", allowed ? "ALLOWED" : "CHANGED"));
+    }
+
+    /** Answers {@code FirstStart}. */
+    static void handleFirstStart(
+            org.fuin.porelo.app.FirstStart firstStart,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        try {
+            // The caller's proxy settings, never this daemon's own environment.
+            final var answer =
+                    firstStart.look(
+                            checkout(parameters),
+                            org.fuin.porelo.app.EcosystemLookup.proxies(parameters.get("proxy")));
+            // Discarded before the reply, so that a caller who has it finds nothing
+            // left.
+            final java.util.Map<String, Object> reply;
+            try {
+                reply = answer.asMap();
+            } finally {
+                answer.discard();
+            }
+            replies.last(reply);
+        } catch (org.fuin.porelo.app.FirstStart.Refused ex) {
+            throw firstStartRefused(ex);
+        }
+    }
+
+    /** Answers {@code ConfirmFirstStart}. */
+    static void handleConfirmFirstStart(
+            org.fuin.porelo.app.FirstStart firstStart,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        try {
+            replies.last(
+                    Map.of(
+                            "project",
+                            firstStart.confirm(
+                                    checkout(parameters),
+                                    text(parameters, "hash"),
+                                    org.fuin.porelo.app.EcosystemLookup.proxies(
+                                            parameters.get("proxy")))));
+        } catch (org.fuin.porelo.app.FirstStart.Refused ex) {
+            throw firstStartRefused(ex);
+        }
+    }
+
+    /**
+     * The project a path this machine reports stands for, so that it is judged as its name is: a
+     * path the daemon never handed out answers {@code null}, and anything else is taken as a name.
+     */
+    static @Nullable String preparedName(final PoreloContext context, final String project) {
+        if (!project.startsWith("/")) {
+            return project;
+        }
+        final Path asked = Path.of(project).normalize();
+        return org.fuin.porelo.app.ProjectSource.names(context).stream()
+                .filter(
+                        name ->
+                                asked.equals(
+                                        org.fuin.porelo.app.ProjectSource.resolve(context, name)
+                                                .file()))
+                .findFirst()
+                .orElse(null);
+    }
+
+    static Map<String, Object> prepareRefused(
+            final org.fuin.porelo.app.Preparation.Outcome outcome,
+            final org.fuin.porelo.runtime.Podman.Rebuild rebuild,
+            final String detail) {
+        return Map.of(
+                "outcome",
+                outcome.name(),
+                "image",
+                "",
+                "rebuild",
+                rebuild.name(),
+                "output",
+                List.of(),
+                "detail",
+                detail);
+    }
+
+    /**
+     * The agent a task runs, from its profile, or {@code null} when it has none or nothing says.
+     */
+    static @Nullable String agentOf(Path state) {
+        try {
+            final org.fuin.porelo.wire.TaskProfile profile =
+                    org.fuin.porelo.wire.TaskProfile.readFrom(state);
+            return profile == null ? null : profile.agent();
+        } catch (RuntimeException ex) {
+            return null;
+        }
+    }
+
+    /** Who calls: the account the daemon runs as, which is the only one its socket lets in. */
+    static String account() {
+        return System.getProperty("user.name", "");
+    }
+
+    /** Answers a waiting start, on a connection of its own: its first is streaming. */
+    static Map<String, Object> certified(
+            final org.fuin.porelo.app.CertificateWaits waits,
+            final Map<String, Object> parameters) {
+        final String start = text(parameters, "start");
+        try {
+            // An empty refusal still ends the start: only the absent parameter is no answer.
+            if (!waits.answer(
+                    start,
+                    parameters.get("certificate") instanceof String line ? line : null,
+                    parameters.get("refused") instanceof String words ? words : null)) {
+                throw new VarlinkException(INTERFACE + ".NoSuchStart", Map.of("start", start));
+            }
+        } catch (IllegalArgumentException ex) {
+            throw new VarlinkException(INTERFACE + ".Failed", Map.of("message", ex.getMessage()));
+        }
+        return Map.of();
+    }
+
+    /**
+     * An answer that asks nothing about a repository's own settings, in the fields that carry them.
+     */
+    static Map<String, Object> withoutSettings(final Map<String, Object> answer) {
+        final Map<String, Object> all = new LinkedHashMap<>(answer);
+        all.put("settingsToAllow", java.util.List.of());
+        all.put("settingsHash", "");
+        all.put("file", "");
+        all.put("commit", "");
+        all.put("missing", java.util.List.of());
+        return all;
+    }
+
+    /**
+     * Answers a start that would bring an agent into a task started without one as the contract's
+     * {@code NoAgent}, naming the task, wherever in the start it is refused.
+     *
+     * @param method The method.
+     * @return It, its refusal of an agent mapped.
+     */
+    static VarlinkServer.Method refusingAnAgent(final VarlinkServer.Method method) {
+        return (parameters, replies) -> {
+            try {
+                method.call(parameters, replies);
+            } catch (org.fuin.porelo.app.NoAgent refused) {
+                throw new VarlinkException(INTERFACE + ".NoAgent", Map.of("task", refused.task()));
+            }
+        };
+    }
+
+    /** Registers this part's methods. */
+    static void register(
+            VarlinkServer server,
+            PoreloContext context,
+            org.fuin.porelo.app.AgentSignInRuns signIns,
+            ReviewParts reviews) {
+        server.method(
+                "Prepare", (parameters, replies) -> handlePrepare(context, parameters, replies));
+
+        server.method(
+                "ImageSettings",
+                (parameters, replies) -> handleImageSettings(context, parameters, replies));
+
+        server.method(
+                "CanStart", (parameters, replies) -> handleCanStart(context, parameters, replies));
+
+        server.method(
+                "AllowSettings",
+                (parameters, replies) -> handleAllowSettings(context, parameters, replies));
+
+        final org.fuin.porelo.app.CertificateWaits certificates =
+                new org.fuin.porelo.app.CertificateWaits(context.limits());
+
+        // One for every call: the yes meets the lookup its question made.
+        final org.fuin.porelo.app.FirstStart firstStart = firstStart(context);
+
+        server.method(
+                "FirstStart",
+                (parameters, replies) -> handleFirstStart(firstStart, parameters, replies));
+
+        server.method(
+                "ConfirmFirstStart",
+                (parameters, replies) -> handleConfirmFirstStart(firstStart, parameters, replies));
+
+        server.method(
+                "Certify",
+                (parameters, replies) -> replies.last(certified(certificates, parameters)));
+
+        // A start that is not the daemon's own begins its run here, where every task's run is kept.
+        server.method(
+                "BeginRun",
+                (parameters, replies) -> replies.last(reviews.begun(text(parameters, "task"))));
+
+        server.method(
+                "Start",
+                refusingAnAgent(
+                        (parameters, replies) ->
+                                TaskStart.answer(
+                                        context,
+                                        signIns,
+                                        reviews,
+                                        certificates,
+                                        parameters,
+                                        replies)));
+    }
+}

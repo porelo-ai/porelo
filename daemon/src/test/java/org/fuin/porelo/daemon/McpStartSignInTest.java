@@ -14,11 +14,11 @@ class McpStartSignInTest {
         assertThat(description)
                 .as("the person's daemon offers the wait")
                 .contains("waitForSignIn: ?bool");
-        assertThat(McpTaskSockets.cut(description, Set.of("Start")))
+        assertThat(IdlCutter.cut(description, Set.of("Start")))
                 .as("the description used to list a task's tools must omit the sign-in wait")
                 .contains("method Start(", "agent: ?string")
                 .doesNotContain("waitForSignIn");
-        assertThat(McpTaskSockets.START_PARAMETERS)
+        assertThat(TaskRightsPolicy.START_PARAMETERS)
                 .as("a task cannot smuggle the wait into Start even if it knows its name")
                 .doesNotContain("waitForSignIn");
     }

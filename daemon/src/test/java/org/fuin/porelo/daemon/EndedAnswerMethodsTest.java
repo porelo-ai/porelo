@@ -93,7 +93,8 @@ class EndedAnswerMethodsTest {
         final Map<?, ?> task =
                 (Map<?, ?>)
                         ((List<?>)
-                                        TaskMethods.list(new TaskInventory(context, null, ending))
+                                        TaskLifecycleMethods.list(
+                                                        new TaskInventory(context, null, ending))
                                                 .get("tasks"))
                                 .getFirst();
 

@@ -40,7 +40,7 @@ class StartNameErrorsTest {
         assertThat(taken).isNotNull();
         final var error =
                 catchThrowableOfType(
-                        () -> TaskMethods.containerNameRefused(taken), VarlinkException.class);
+                        () -> TaskStart.containerNameRefused(taken), VarlinkException.class);
         assertThat(error).isNotNull();
         assertThat(error.getParameters())
                 .isEqualTo(Map.of("container", "porelo-web-x", "project", "web", "task", "x"));
@@ -69,7 +69,7 @@ class StartNameErrorsTest {
             assertThat(taken).isNotNull();
             final var error =
                     catchThrowableOfType(
-                            () -> TaskMethods.containerNameRefused(taken), VarlinkException.class);
+                            () -> TaskStart.containerNameRefused(taken), VarlinkException.class);
             assertThat(error).isNotNull();
             assertThat(error.getErrorName())
                     .isEqualTo(PoreloDaemon.INTERFACE + ".ContainerNameTaken");

@@ -104,7 +104,7 @@ class TaskDoneMethodsTest {
                 actual,
                 () -> {
                     try {
-                        TaskMethods.done(context, Map.of("task", actual));
+                        TaskLifecycleMethods.done(context, Map.of("task", actual));
                     } catch (java.io.IOException ex) {
                         throw new java.io.UncheckedIOException(ex);
                     }
@@ -123,7 +123,7 @@ class TaskDoneMethodsTest {
         final Map<?, ?> task =
                 (Map<?, ?>)
                         ((List<?>)
-                                        TaskMethods.list(
+                                        TaskLifecycleMethods.list(
                                                         new org.fuin.porelo.app.TaskInventory(
                                                                 context))
                                                 .get("tasks"))
@@ -136,7 +136,7 @@ class TaskDoneMethodsTest {
     @Test
     void theTaskEndpointMayCarryDone() {
         // Completion must be offered only as a permitted writing tool, never as a read.
-        assertThat(McpTaskSockets.refusals(List.of("Done"))).isEmpty();
+        assertThat(TaskRightsPolicy.refusals(List.of("Done"))).isEmpty();
         assertThat(org.fuin.porelo.app.EndpointRights.writing()).contains("Done");
     }
 
@@ -150,7 +150,9 @@ class TaskDoneMethodsTest {
                     TASK,
                     () ->
                             assertThatThrownBy(
-                                            () -> TaskMethods.done(context, Map.of("task", other)))
+                                            () ->
+                                                    TaskLifecycleMethods.done(
+                                                            context, Map.of("task", other)))
                                     .isInstanceOf(
                                             org.fuin.porelo.wire.varlink.VarlinkException.class)
                                     .hasMessageContaining("NotItsOwn"));
@@ -166,7 +168,7 @@ class TaskDoneMethodsTest {
                 TASK,
                 () -> {
                     try {
-                        TaskMethods.done(context, Map.of("task", TASK));
+                        TaskLifecycleMethods.done(context, Map.of("task", TASK));
                     } catch (java.io.IOException ex) {
                         throw new java.io.UncheckedIOException(ex);
                     }
@@ -191,7 +193,7 @@ class TaskDoneMethodsTest {
                 () ->
                         assertThatThrownBy(
                                         () ->
-                                                TaskMethods.done(
+                                                TaskLifecycleMethods.done(
                                                         context,
                                                         Map.of(
                                                                 "task",
@@ -206,7 +208,7 @@ class TaskDoneMethodsTest {
     @Test
     void aCallWithoutATaskSocketCannotDeclareCompletion() {
         // A caller-supplied name alone is not an agent's own declaration.
-        assertThatThrownBy(() -> TaskMethods.done(context(), Map.of("task", TASK)))
+        assertThatThrownBy(() -> TaskLifecycleMethods.done(context(), Map.of("task", TASK)))
                 .isInstanceOf(org.fuin.porelo.wire.varlink.VarlinkException.class)
                 .hasMessageContaining("NotItsOwn");
     }
@@ -219,7 +221,7 @@ class TaskDoneMethodsTest {
                 TASK,
                 () -> {
                     try {
-                        TaskMethods.done(
+                        TaskLifecycleMethods.done(
                                 context,
                                 Map.of(
                                         "task",
@@ -235,7 +237,7 @@ class TaskDoneMethodsTest {
         final Map<?, ?> task =
                 (Map<?, ?>)
                         ((List<?>)
-                                        TaskMethods.list(
+                                        TaskLifecycleMethods.list(
                                                         new org.fuin.porelo.app.TaskInventory(
                                                                 context))
                                                 .get("tasks"))
@@ -350,7 +352,7 @@ class TaskDoneMethodsTest {
                 TASK,
                 () -> {
                     for (final Map<String, Object> parameters : calls) {
-                        assertThatThrownBy(() -> TaskMethods.done(context, parameters))
+                        assertThatThrownBy(() -> TaskLifecycleMethods.done(context, parameters))
                                 .as("invalid declaration parameters are refused")
                                 .isInstanceOfSatisfying(
                                         VarlinkException.class,

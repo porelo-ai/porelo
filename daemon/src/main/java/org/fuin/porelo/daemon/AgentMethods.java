@@ -1,6 +1,10 @@
 package org.fuin.porelo.daemon;
 
-import static org.fuin.porelo.daemon.PoreloDaemon.*;
+import static org.fuin.porelo.daemon.PoreloDaemon.INTERFACE;
+import static org.fuin.porelo.daemon.VarlinkParameters.credentials;
+import static org.fuin.porelo.daemon.VarlinkParameters.flag;
+import static org.fuin.porelo.daemon.VarlinkParameters.text;
+import static org.fuin.porelo.daemon.WireRows.provider;
 
 import java.nio.file.Path;
 import java.time.Instant;
@@ -45,6 +49,7 @@ final class AgentMethods {
             TaskInventory inventory,
             TaskControl control,
             org.fuin.porelo.app.AgentSignInRuns signIns) {
+
         // The same rows 'porelo providers' prints, from the same class.
         server.method(
                 "Providers",
@@ -54,154 +59,25 @@ final class AgentMethods {
         // One per daemon, so a list is kept across calls for its hour.
         final org.fuin.porelo.app.ModelLists models =
                 new org.fuin.porelo.app.ModelLists(context.limits());
+
         server.method(
                 "Models",
                 (parameters, replies) -> replies.last(models(context, models, parameters)));
 
         server.method(
-                "Agents",
-                (parameters, replies) -> {
-                    // Each agent is a process this starts and handshakes with, so it is closed
-                    // again: leaving them running would leak one per call.
-                    try (org.fuin.porelo.agent.api.InstalledAgents agents = context.agents()) {
-                        final List<Map<String, Object>> found =
-                                agents.all().stream()
-                                        .map(
-                                                agent -> {
-                                                    final Map<String, Object> entry =
-                                                            entry(
-                                                                    agent.name(),
-                                                                    agent.definition(),
-                                                                    agent.executable());
-                                                    entry.put(
-                                                            "services",
-                                                            org.fuin.porelo.wire.AdapterWords
-                                                                    .shownAll(
-                                                                            agent.description()
-                                                                                    .asMap()
-                                                                                    .get(
-                                                                                            "services")));
-                                                    found(
-                                                            entry,
-                                                            org.fuin.porelo.app.AgentChoice.found(
-                                                                    context, agent));
-                                                    return entry;
-                                                })
-                                        .toList();
-                        // Which copy of a shadowed name runs is a rule, and it lives in
-                        // AgentDirectory with the scan that implements it. Reported separately
-                        // because a shadowed binary is never started and so has no agent entry to
-                        // carry a flag. Two ways a binary ends up installed and never run, and one
-                        // list: an earlier location holds the same FILE NAME, or another binary
-                        // claimed the same DECLARED NAME first. Different causes, identical
-                        // consequence, and an interface has one thing to say about both - so they
-                        // are not split into two fields nobody asked for.
-                        final Map<Path, Path> never =
-                                new LinkedHashMap<>(
-                                        context.paths().agents().agentDirectory().shadowedBy());
-                        never.putAll(agents.ignored());
-                        final List<Map<String, Object>> hidden =
-                                never.entrySet().stream()
-                                        .map(
-                                                pair -> {
-                                                    final Map<String, Object> row =
-                                                            new LinkedHashMap<>();
-                                                    row.put("path", pair.getKey().toString());
-                                                    row.put(
-                                                            "usedInstead",
-                                                            pair.getValue().toString());
-                                                    return row;
-                                                })
-                                        .toList();
-                        // What could not be asked matters as much as what could: an agent that
-                        // fails to describe itself is installed and unusable, and silence would
-                        // read as absent.
-                        replies.last(
-                                Map.of(
-                                        "agents",
-                                        found,
-                                        "failures",
-                                        agents.failures(),
-                                        "shadowed",
-                                        hidden));
-                    }
-                });
+                "Agents", (parameters, replies) -> handleAgents(context, parameters, replies));
 
         // One per agent on the machine, kept for the daemon's life so a wait after a sign-in
         // ended hears how it ended.
         server.method(
                 "AgentSignIns",
-                (parameters, replies) -> {
-                    try (org.fuin.porelo.agent.api.InstalledAgents agents = context.agents()) {
-                        // Read once: each read of a passphrase vault is a key derivation.
-                        final var stored = org.fuin.porelo.app.ProviderViews.readable(context);
-                        final var providers = context.providers();
-                        final List<Map<String, Object>> rows =
-                                agents.all().stream()
-                                        .map(
-                                                agent -> {
-                                                    final Map<String, Object> row =
-                                                            new LinkedHashMap<>();
-                                                    row.put("agent", agent.name());
-                                                    row.put(
-                                                            "state",
-                                                            org.fuin.porelo.app.AgentSignInRuns
-                                                                    .state(
-                                                                            providers,
-                                                                            agent.definition(),
-                                                                            stored)
-                                                                    .name());
-                                                    signIns.running(agent.name())
-                                                            .ifPresent(
-                                                                    container ->
-                                                                            row.put(
-                                                                                    "running",
-                                                                                    container));
-                                                    return row;
-                                                })
-                                        .toList();
-                        replies.last(Map.of("signIns", rows));
-                    }
-                });
+                (parameters, replies) -> handleAgentSignIns(context, signIns, parameters, replies));
+
         server.method(
                 "AgentSignInStart",
-                (parameters, replies) -> {
-                    final String agent = text(parameters, "agent");
-                    try {
-                        final org.fuin.porelo.app.AgentSignInRuns.Started started =
-                                signIns.start(
-                                        agent,
-                                        flag(parameters, "force"),
-                                        flag(parameters, "remote"));
-                        replies.last(
-                                Map.of(
-                                        "container",
-                                        started.container(),
-                                        "started",
-                                        started.started(),
-                                        "attach",
-                                        started.container().isEmpty()
-                                                ? List.of()
-                                                : context.podman()
-                                                        .arguments(
-                                                                // A closed terminal ends the
-                                                                // watching, not the sign-in.
-                                                                List.of(
-                                                                        "attach",
-                                                                        "--sig-proxy=false",
-                                                                        started.container()))));
-                    } catch (org.fuin.porelo.app.AgentSignInRuns.Refused ex) {
-                        throw new org.fuin.porelo.wire.varlink.VarlinkException(
-                                INTERFACE + ".SignInRefused",
-                                Map.of(
-                                        "agent",
-                                        agent,
-                                        "reason",
-                                        ex.outcome().name(),
-                                        "detail",
-                                        String.valueOf(ex.getMessage())));
-                    }
-                });
+                (parameters, replies) ->
+                        handleAgentSignInStart(context, signIns, parameters, replies));
+
         server.method(
                 "AgentSignInWait",
                 (parameters, replies) -> {
@@ -211,55 +87,210 @@ final class AgentMethods {
                 });
 
         // The first start's own question, so a window sees what a start would make of a checkout.
-        final org.fuin.porelo.app.FirstStart firstStart = TaskMethods.firstStart(context);
+        final org.fuin.porelo.app.FirstStart firstStart = TaskStartMethods.firstStart(context);
+
         server.method(
                 "Ecosystems",
-                (parameters, replies) -> {
-                    try {
-                        final Path checkout =
-                                parameters.get("checkout") == null
-                                        ? null
-                                        : TaskMethods.checkout(parameters);
-                        replies.last(firstStart.ecosystems(checkout).asMap());
-                    } catch (org.fuin.porelo.app.FirstStart.Refused ex) {
-                        throw TaskMethods.firstStartRefused(ex);
-                    } catch (org.fuin.porelo.ecosystem.api.EcosystemException ex) {
-                        throw new org.fuin.porelo.wire.varlink.VarlinkException(
-                                INTERFACE + ".EcosystemsNotListed",
-                                Map.of(
-                                        "detail",
-                                        org.fuin.porelo.vault.RegistryText.printable(
-                                                String.valueOf(ex.getMessage()))));
-                    }
-                });
+                (parameters, replies) -> handleEcosystems(firstStart, parameters, replies));
 
         server.method(
                 "Installable",
-                (parameters, replies) -> {
-                    // Asked of this machine's own package source, never of a list kept here: every
-                    // published agent package provides 'porelo-agent' (the test stub does not) and
-                    // every transport 'porelo-transport', so a package published this morning is
-                    // offered this morning.
-                    replies.last(
-                            Map.of(
-                                    "packages",
-                                    new org.fuin.porelo.app.InstallablePackages(context.runner())
-                                            .list().stream()
-                                                    .map(
-                                                            one ->
-                                                                    Map.of(
-                                                                            "name",
-                                                                            one.name(),
-                                                                            "kind",
-                                                                            one.kind(),
-                                                                            "description",
-                                                                            one.description(),
-                                                                            "installed",
-                                                                            one.installed(),
-                                                                            "version",
-                                                                            one.version()))
-                                                    .toList()));
-                });
+                (parameters, replies) -> handleInstallable(context, parameters, replies));
+    }
+
+    /** Answers {@code Agents}. */
+    private static void handleAgents(
+            PoreloContext context,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        // Each agent is a process this starts and handshakes with, so it is closed
+        // again: leaving them running would leak one per call.
+        try (org.fuin.porelo.agent.api.InstalledAgents agents = context.agents()) {
+            final List<Map<String, Object>> found =
+                    agents.all().stream()
+                            .map(
+                                    agent -> {
+                                        final Map<String, Object> entry =
+                                                entry(
+                                                        agent.name(),
+                                                        agent.definition(),
+                                                        agent.executable());
+                                        entry.put(
+                                                "services",
+                                                org.fuin.porelo.wire.AdapterWords.shownAll(
+                                                        agent.description()
+                                                                .asMap()
+                                                                .get("services")));
+                                        found(
+                                                entry,
+                                                org.fuin.porelo.app.AgentChoice.found(
+                                                        context, agent));
+                                        return entry;
+                                    })
+                            .toList();
+            // Which copy of a shadowed name runs is a rule, and it lives in
+            // AgentDirectory with the scan that implements it. Reported separately
+            // because a shadowed binary is never started and so has no agent entry to
+            // carry a flag. Two ways a binary ends up installed and never run, and one
+            // list: an earlier location holds the same FILE NAME, or another binary
+            // claimed the same DECLARED NAME first. Different causes, identical
+            // consequence, and an interface has one thing to say about both - so they
+            // are not split into two fields nobody asked for.
+            final Map<Path, Path> never =
+                    new LinkedHashMap<>(context.paths().agents().agentDirectory().shadowedBy());
+            never.putAll(agents.ignored());
+            final List<Map<String, Object>> hidden =
+                    never.entrySet().stream()
+                            .map(
+                                    pair -> {
+                                        final Map<String, Object> row = new LinkedHashMap<>();
+                                        row.put("path", pair.getKey().toString());
+                                        row.put("usedInstead", pair.getValue().toString());
+                                        return row;
+                                    })
+                            .toList();
+            // What could not be asked matters as much as what could: an agent that
+            // fails to describe itself is installed and unusable, and silence would
+            // read as absent.
+            replies.last(
+                    Map.of("agents", found, "failures", agents.failures(), "shadowed", hidden));
+        }
+    }
+
+    /** Answers {@code AgentSignIns}. */
+    private static void handleAgentSignIns(
+            PoreloContext context,
+            org.fuin.porelo.app.AgentSignInRuns signIns,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        try (org.fuin.porelo.agent.api.InstalledAgents agents = context.agents()) {
+            // Read once: each read of a passphrase vault is a key derivation.
+            final var stored = org.fuin.porelo.app.ProviderViews.readable(context);
+            final var providers = context.providers();
+            final List<Map<String, Object>> rows =
+                    agents.all().stream()
+                            .map(
+                                    agent -> {
+                                        final Map<String, Object> row = new LinkedHashMap<>();
+                                        row.put("agent", agent.name());
+                                        row.put(
+                                                "state",
+                                                org.fuin.porelo.app.AgentSignInRuns.state(
+                                                                providers,
+                                                                agent.definition(),
+                                                                stored)
+                                                        .name());
+                                        signIns.running(agent.name())
+                                                .ifPresent(
+                                                        container -> row.put("running", container));
+                                        return row;
+                                    })
+                            .toList();
+            replies.last(Map.of("signIns", rows));
+        }
+    }
+
+    /** Answers {@code AgentSignInStart}. */
+    private static void handleAgentSignInStart(
+            PoreloContext context,
+            org.fuin.porelo.app.AgentSignInRuns signIns,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        final String agent = text(parameters, "agent");
+        try {
+            final org.fuin.porelo.app.AgentSignInRuns.Started started =
+                    signIns.start(agent, flag(parameters, "force"), flag(parameters, "remote"));
+            replies.last(
+                    Map.of(
+                            "container",
+                            started.container(),
+                            "started",
+                            started.started(),
+                            "attach",
+                            started.container().isEmpty()
+                                    ? List.of()
+                                    : context.podman()
+                                            .arguments(
+                                                    // A closed terminal ends the
+                                                    // watching, not the sign-in.
+                                                    List.of(
+                                                            "attach",
+                                                            "--sig-proxy=false",
+                                                            started.container()))));
+        } catch (org.fuin.porelo.app.AgentSignInRuns.Refused ex) {
+            throw new org.fuin.porelo.wire.varlink.VarlinkException(
+                    INTERFACE + ".SignInRefused",
+                    Map.of(
+                            "agent",
+                            agent,
+                            "reason",
+                            ex.outcome().name(),
+                            "detail",
+                            String.valueOf(ex.getMessage())));
+        }
+    }
+
+    /** Answers {@code Ecosystems}. */
+    private static void handleEcosystems(
+            org.fuin.porelo.app.FirstStart firstStart,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        try {
+            final Path checkout =
+                    parameters.get("checkout") == null
+                            ? null
+                            : TaskStartMethods.checkout(parameters);
+            replies.last(firstStart.ecosystems(checkout).asMap());
+        } catch (org.fuin.porelo.app.FirstStart.Refused ex) {
+            throw TaskStartMethods.firstStartRefused(ex);
+        } catch (org.fuin.porelo.ecosystem.api.EcosystemException ex) {
+            throw new org.fuin.porelo.wire.varlink.VarlinkException(
+                    INTERFACE + ".EcosystemsNotListed",
+                    Map.of(
+                            "detail",
+                            org.fuin.porelo.vault.RegistryText.printable(
+                                    String.valueOf(ex.getMessage()))));
+        }
+    }
+
+    /** Answers {@code Installable}. */
+    private static void handleInstallable(
+            PoreloContext context,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        // Asked of this machine's own package source, never of a list kept here: every
+        // published agent package provides 'porelo-agent' (the test stub does not) and
+        // every transport 'porelo-transport', so a package published this morning is
+        // offered this morning.
+        replies.last(
+                Map.of(
+                        "packages",
+                        new org.fuin.porelo.app.InstallablePackages(context.runner())
+                                .list().stream()
+                                        .map(
+                                                one ->
+                                                        Map.of(
+                                                                "name",
+                                                                one.name(),
+                                                                "kind",
+                                                                one.kind(),
+                                                                "description",
+                                                                one.description(),
+                                                                "installed",
+                                                                one.installed(),
+                                                                "version",
+                                                                one.version()))
+                                        .toList()));
     }
 
     /**
@@ -453,8 +484,7 @@ final class AgentMethods {
         // read the same way to anybody who is only
         // shown the first.
         entry.put("refusedDomains", definition.refusedDomains());
-        entry.put(
-                "artifacts", definition.artifacts().stream().map(PoreloDaemon::artifact).toList());
+        entry.put("artifacts", definition.artifacts().stream().map(WireRows::artifact).toList());
         // What an agent's commits are signed with.
         // Nothing surfaced this until a pre-push guard
         // started deciding on it, and "did a person or

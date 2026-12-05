@@ -32,7 +32,7 @@ final class EventMethods {
         server.method(
                 "Events",
                 (parameters, replies) -> {
-                    final String since = PoreloDaemon.text(parameters, "since");
+                    final String since = VarlinkParameters.text(parameters, "since");
                     final Instant from;
                     try {
                         from = since.isEmpty() ? null : Instant.parse(since);

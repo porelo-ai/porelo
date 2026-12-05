@@ -912,8 +912,8 @@ class PoreloDaemonTest {
                                 "uc",
                                 "task",
                                 "uc-2",
-                                PoreloDaemon.NAME_NOTE,
-                                new PoreloDaemon.Own(
+                                TaskRequestMapper.NAME_NOTE,
+                                new TaskRequestMapper.Own(
                                         "name uc is held by a start reserving it;"
                                                 + " this task is uc-2")),
                         new VarlinkServer.Replies() {
@@ -3997,7 +3997,7 @@ class PoreloDaemonTest {
         // provider as signed in because of an entry under 'claude' would send a start into a
         // refusal.
         final Map<String, Object> row =
-                PoreloDaemon.provider(anthropic(), Map.of("claude", entry("oauth")));
+                WireRows.provider(anthropic(), Map.of("claude", entry("oauth")));
 
         assertThat(row)
                 .containsEntry("credentialName", "anthropic")
@@ -4010,7 +4010,7 @@ class PoreloDaemonTest {
     void theProvidersOwnEntryIsTheOneReportedWhateverElseIsStored() {
 
         final Map<String, Object> row =
-                PoreloDaemon.provider(
+                WireRows.provider(
                         anthropic(),
                         Map.of("claude", entry("oauth"), "anthropic", entry("api-key")));
 
@@ -4022,7 +4022,7 @@ class PoreloDaemonTest {
     @Test
     void anEmptyVaultPointsAtWhereANewCredentialBelongs() {
 
-        final Map<String, Object> row = PoreloDaemon.provider(anthropic(), Map.of());
+        final Map<String, Object> row = WireRows.provider(anthropic(), Map.of());
 
         assertThat(row)
                 .containsEntry("credentialName", "anthropic")
@@ -4036,7 +4036,7 @@ class PoreloDaemonTest {
 
         // "" and not the four characters "null", which an interface would render as a kind.
         final Map<String, Object> row =
-                PoreloDaemon.provider(anthropic(), Map.of("anthropic", entry(null)));
+                WireRows.provider(anthropic(), Map.of("anthropic", entry(null)));
 
         assertThat(row).containsEntry("credentialType", "").containsEntry("authenticated", true);
     }
@@ -4047,10 +4047,11 @@ class PoreloDaemonTest {
         // "no agent named" means "the only one installed"; an empty name is a name nothing matches.
         // Reading both as "" would turn the first into a refusal on a machine with exactly one
         // agent - the commonest machine there is.
-        assertThat(PoreloDaemon.absent(Map.of(), "agent")).isNull();
-        assertThat(PoreloDaemon.absent(Map.of("agent", ""), "agent")).isNull();
-        assertThat(PoreloDaemon.absent(Map.of("agent", "   "), "agent")).isNull();
-        assertThat(PoreloDaemon.absent(Map.of("agent", "claude"), "agent")).isEqualTo("claude");
+        assertThat(VarlinkParameters.absent(Map.of(), "agent")).isNull();
+        assertThat(VarlinkParameters.absent(Map.of("agent", ""), "agent")).isNull();
+        assertThat(VarlinkParameters.absent(Map.of("agent", "   "), "agent")).isNull();
+        assertThat(VarlinkParameters.absent(Map.of("agent", "claude"), "agent"))
+                .isEqualTo("claude");
     }
 
     @Test
@@ -4768,7 +4769,7 @@ class PoreloDaemonTest {
         // stated reason, which is worth knowing before designing a screen for a third state. It
         // refused the one this test first asserted.
         final Map<String, Object> row =
-                PoreloDaemon.artifact(
+                WireRows.artifact(
                         new org.fuin.porelo.agent.api.InstallArtifact(
                                 "https://example.test/tool",
                                 "a".repeat(64),
@@ -4792,7 +4793,7 @@ class PoreloDaemonTest {
         // A client deciding whether an agent's binary is root's reads this row: a root artifact
         // that answered as the agent's would read as the defect it was declared to avoid.
         final Map<String, Object> root =
-                PoreloDaemon.artifact(
+                WireRows.artifact(
                         new org.fuin.porelo.agent.api.InstallArtifact(
                                 "https://example.test/tool.tar.gz",
                                 "a".repeat(64),
@@ -4803,7 +4804,7 @@ class PoreloDaemonTest {
                                 null,
                                 org.fuin.porelo.agent.api.InstallArtifact.Owner.ROOT));
         final Map<String, Object> agents =
-                PoreloDaemon.artifact(
+                WireRows.artifact(
                         new org.fuin.porelo.agent.api.InstallArtifact(
                                 "https://example.test/tool",
                                 "a".repeat(64),
@@ -4823,7 +4824,7 @@ class PoreloDaemonTest {
         // unverifiable for a stated reason. The last is a decision somebody made, not a fault, and
         // it reads as a fault without the reason beside it.
         final Map<String, Object> row =
-                PoreloDaemon.artifact(
+                WireRows.artifact(
                         new org.fuin.porelo.agent.api.InstallArtifact(
                                 "https://example.test/tool",
                                 null,

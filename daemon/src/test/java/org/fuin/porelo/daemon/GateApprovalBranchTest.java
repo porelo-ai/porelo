@@ -34,7 +34,7 @@ class GateApprovalBranchTest {
         org.fuin.porelo.wire.Sidecar.recordId(
                 context.paths().tasks().taskRecord("porelo-uc-work"), id);
         final var result =
-                TaskMethods.canStart(
+                TaskStartMethods.canStart(
                         context,
                         Map.of("task", "work", "short", "x", "noGate", true),
                         dir.resolve("project.yml"));
@@ -49,7 +49,7 @@ class GateApprovalBranchTest {
         // CanStart must not offer a start whose spelling will be refused after side effects.
         final PoreloContext context = context("");
         final var result =
-                TaskMethods.canStart(
+                TaskStartMethods.canStart(
                         context,
                         Map.of("task", "work", "short", "Upper", "noGate", true),
                         dir.resolve("project.yml"));
@@ -65,7 +65,7 @@ class GateApprovalBranchTest {
     void aDaemonStartPassesTheShortSpellingToTheSharedRequest() throws Exception {
         // A daemon start must preserve the same immutable spelling as a CLI start.
         final var request =
-                PoreloDaemon.request(
+                TaskRequestMapper.request(
                         Map.of("project", "uc", "task", "work", "short", "x", "repository", "uc"),
                         context(""));
         assertThat(request.shortName())
@@ -113,7 +113,7 @@ class GateApprovalBranchTest {
     @Test
     void aStartCanNameItsStartingBranchIndependentlyOfItsForgeBranch() throws Exception {
         final var request =
-                PoreloDaemon.request(
+                TaskRequestMapper.request(
                         Map.of(
                                 "project",
                                 "uc",
@@ -140,7 +140,8 @@ class GateApprovalBranchTest {
                         "repositories:\n  api:\n    upstream: \"https://forge.example.org/uc/Shop_Api.git\"\n");
 
         final var request =
-                PoreloDaemon.request(Map.of("project", "uc", "repository", "Shop_Api"), context);
+                TaskRequestMapper.request(
+                        Map.of("project", "uc", "repository", "Shop_Api"), context);
 
         assertThat(request.repository())
                 .as("the start goes on with the repository's key")

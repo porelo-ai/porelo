@@ -1,6 +1,7 @@
 package org.fuin.porelo.daemon;
 
-import static org.fuin.porelo.daemon.PoreloDaemon.*;
+import static org.fuin.porelo.daemon.PoreloDaemon.INTERFACE;
+import static org.fuin.porelo.daemon.VarlinkParameters.flag;
 
 import java.io.IOException;
 import java.util.Map;

@@ -22,11 +22,11 @@ class LogFromItsEndTest {
         // The interface closed while following a log of 53 MB: Tail sent it from its first line.
         final Path log = Files.writeString(dir.resolve("task.log"), "one\ntwo\nthree\nfour\n");
 
-        assertThat(PoreloDaemon.startOfLast(log, 2)).isEqualTo("one\ntwo\n".length());
-        assertThat(PoreloDaemon.read(log, PoreloDaemon.startOfLast(log, 2)).lines())
+        assertThat(LogFiles.startOfLast(log, 2)).isEqualTo("one\ntwo\n".length());
+        assertThat(LogFiles.read(log, LogFiles.startOfLast(log, 2)).lines())
                 .containsExactly("three", "four");
-        assertThat(PoreloDaemon.startOfLast(log, 10)).isZero();
-        assertThat(PoreloDaemon.startOfLast(log, 0)).isEqualTo(Files.size(log));
+        assertThat(LogFiles.startOfLast(log, 10)).isZero();
+        assertThat(LogFiles.startOfLast(log, 0)).isEqualTo(Files.size(log));
     }
 
     @Test
@@ -41,9 +41,8 @@ class LogFromItsEndTest {
                         "first\n" + longLine + "\nlast",
                         StandardCharsets.UTF_8);
 
-        assertThat(PoreloDaemon.startOfLast(log, 1))
-                .isEqualTo(("first\n" + longLine + "\n").length());
-        assertThat(PoreloDaemon.startOfLast(log, 2)).isEqualTo("first\n".length());
+        assertThat(LogFiles.startOfLast(log, 1)).isEqualTo(("first\n" + longLine + "\n").length());
+        assertThat(LogFiles.startOfLast(log, 2)).isEqualTo("first\n".length());
     }
 
     @Test
@@ -56,11 +55,9 @@ class LogFromItsEndTest {
         final Path log = dir.resolve("task.log");
         Files.createSymbolicLink(log, elsewhere);
 
-        assertThat(PoreloDaemon.read(log, 0).lines()).as("nothing read through the link").isEmpty();
-        assertThat(PoreloDaemon.read(log, 0).position()).isZero();
-        assertThat(PoreloDaemon.startOfLast(log, 1))
-                .as("no position from the link's file")
-                .isZero();
+        assertThat(LogFiles.read(log, 0).lines()).as("nothing read through the link").isEmpty();
+        assertThat(LogFiles.read(log, 0).position()).isZero();
+        assertThat(LogFiles.startOfLast(log, 1)).as("no position from the link's file").isZero();
     }
 
     @Test
@@ -76,7 +73,7 @@ class LogFromItsEndTest {
         long position = 0;
         int reads = 0;
         while (position < Files.size(log)) {
-            final PoreloDaemon.Chunk chunk = PoreloDaemon.read(log, position);
+            final LogFiles.Chunk chunk = LogFiles.read(log, position);
             chunk.lines().forEach(joined::append);
             assertThat(chunk.position()).as("a read that does not move on").isGreaterThan(position);
             position = chunk.position();

@@ -16,12 +16,12 @@ class WatchHeldTest {
     void aChangeOfTheHeldCountIsAChangeWatchSends() {
         final Map<String, Object> before = row(0);
 
-        assertThat(PoreloDaemon.withoutAge(row(1)))
+        assertThat(WireRows.withoutAge(row(1)))
                 .as("the row with one item held, against none")
-                .isNotEqualTo(PoreloDaemon.withoutAge(before));
-        assertThat(PoreloDaemon.withoutAge(row(0)))
+                .isNotEqualTo(WireRows.withoutAge(before));
+        assertThat(WireRows.withoutAge(row(0)))
                 .as("the same row again")
-                .isEqualTo(PoreloDaemon.withoutAge(before));
+                .isEqualTo(WireRows.withoutAge(before));
     }
 
     private static Map<String, Object> row(final int held) {

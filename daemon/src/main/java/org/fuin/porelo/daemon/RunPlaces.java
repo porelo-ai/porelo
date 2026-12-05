@@ -276,8 +276,8 @@ final class RunPlaces {
                     projectFile,
                     repository,
                     task,
-                    PoreloDaemon.values(parameters),
-                    PoreloDaemon.empty(parameters, "branch"));
+                    VarlinkParameters.values(parameters),
+                    VarlinkParameters.empty(parameters, "branch"));
         } catch (RuntimeException ex) {
             // Values the launch refuses are refused by it, in its own words.
             return null;

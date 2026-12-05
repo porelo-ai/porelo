@@ -170,7 +170,7 @@ class ReaderCutsTest {
                         context,
                         READER,
                         "Watch",
-                        McpTaskSockets.ownProject(context, "uc", true, sent));
+                        ReplyFilters.ownProject(context, "uc", true, sent));
 
         replies.more(threeTasks());
         replies.more(

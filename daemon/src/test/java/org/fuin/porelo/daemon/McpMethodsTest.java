@@ -64,7 +64,7 @@ class McpMethodsTest {
     @Test
     void arrivalsAreOfferedScopedToTheTasksOwnProject() {
         assertThat(McpMarkers.offered("Arrivals")).as("arrivals are offered").isTrue();
-        assertThat(McpTaskSockets.takingAProject()).contains("Arrivals");
+        assertThat(TaskRightsPolicy.takingAProject()).contains("Arrivals");
     }
 
     @Test
@@ -183,7 +183,7 @@ class McpMethodsTest {
 
     @Test
     void aTasksSectionNamingAMethodNotMeantForAgentsIsRefusedWithTheReason() {
-        assertThat(McpTaskSockets.refusals(List.of("Approve", "List", "Prepare")))
+        assertThat(TaskRightsPolicy.refusals(List.of("Approve", "List", "Prepare")))
                 .containsExactly(
                         "mcp.methods: 'Approve' is not meant for agents: the person's own"
                                 + " judgement",
@@ -230,7 +230,7 @@ class McpMethodsTest {
     void aTasksSocketIsNeverOfferedTheCheckOfATasksSignature() {
         // A task that could ask would try out, as a service, whose signature is taken for whose.
         assertThat(McpMethods.NEVER).as("never offered").contains("VerifySignature");
-        assertThat(McpTaskSockets.refusals(List.of("VerifySignature")))
+        assertThat(TaskRightsPolicy.refusals(List.of("VerifySignature")))
                 .as("a task's section naming it is refused")
                 .singleElement()
                 .satisfies(refusal -> assertThat(refusal).contains("is never offered to MCP"));
@@ -250,7 +250,7 @@ class McpMethodsTest {
                         "ReviewSummary",
                         "ReviewOpen");
         assertThat(McpMethods.NEVER).as("never offered").containsAll(methods);
-        assertThat(McpTaskSockets.refusals(methods))
+        assertThat(TaskRightsPolicy.refusals(methods))
                 .as("a task's section naming one is refused")
                 .hasSize(6)
                 .allSatisfy(refusal -> assertThat(refusal).contains("is never offered to MCP"));
@@ -262,7 +262,7 @@ class McpMethodsTest {
         // comments are read would choose what it is shown.
         final List<String> methods = List.of("HeldItems", "DecideItem");
         assertThat(McpMethods.NEVER).as("never offered").containsAll(methods);
-        assertThat(McpTaskSockets.refusals(methods))
+        assertThat(TaskRightsPolicy.refusals(methods))
                 .as("a task's section naming one is refused")
                 .hasSize(2)
                 .allSatisfy(refusal -> assertThat(refusal).contains("is never offered to MCP"));

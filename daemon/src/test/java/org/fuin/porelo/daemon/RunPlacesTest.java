@@ -853,7 +853,7 @@ class RunPlacesTest {
                 .containsEntry("rule", "foreignWorkNamesNoRights");
 
         asked.put("place", push(null, "fix"));
-        TaskMethods.canStartAt(context, asked, projectFile);
+        TaskStartMethods.canStartAt(context, asked, projectFile);
     }
 
     @Test
@@ -861,10 +861,10 @@ class RunPlacesTest {
         final Map<String, Object> asked = new HashMap<>();
         asked.put("project", "demo");
         asked.put("repository", "web");
-        final String named = PoreloDaemon.request(asked, context).task();
+        final String named = TaskRequestMapper.request(asked, context).task();
 
         asked.put("place", push("web", named));
-        TaskMethods.canStartAt(context, asked, projectFile);
+        TaskStartMethods.canStartAt(context, asked, projectFile);
 
         asked.put("place", push("web", "shell"));
         assertThat(canStartRefused(asked).getParameters())
@@ -881,14 +881,14 @@ class RunPlacesTest {
             asked.put("repository", names[0]);
             asked.put("place", push(names[1], "fix"));
 
-            TaskMethods.canStartAt(context, asked, projectFile);
+            TaskStartMethods.canStartAt(context, asked, projectFile);
             assertThat(
                             RunPlaces.taken(
                                             context,
                                             asked,
                                             projectFile,
                                             "fix",
-                                            PoreloDaemon.request(asked, context).repository())
+                                            TaskRequestMapper.request(asked, context).repository())
                                     .place())
                     .as("the task on %s, its push named by %s", names[0], names[1])
                     .isEqualTo(new RunPlace(TaskParts.ownWork(), "web", "fix"));
@@ -959,7 +959,7 @@ class RunPlacesTest {
                 .isEqualTo("org.varlink.service.InvalidParameter");
 
         asked.put("place", push(null, "fix"));
-        TaskMethods.canStartAt(context, asked, projectFile);
+        TaskStartMethods.canStartAt(context, asked, projectFile);
     }
 
     /** Says to the runtime that the task of this name runs. */
@@ -977,7 +977,7 @@ class RunPlacesTest {
     private VarlinkException canStartRefused(final Map<String, Object> parameters) {
         final VarlinkException refused =
                 catchThrowableOfType(
-                        () -> TaskMethods.canStartAt(context, parameters, projectFile),
+                        () -> TaskStartMethods.canStartAt(context, parameters, projectFile),
                         VarlinkException.class);
         assertThat(refused).as("refused: %s", parameters).isNotNull();
         return refused;

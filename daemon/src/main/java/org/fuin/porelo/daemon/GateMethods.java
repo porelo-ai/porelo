@@ -1,6 +1,15 @@
 package org.fuin.porelo.daemon;
 
-import static org.fuin.porelo.daemon.PoreloDaemon.*;
+import static org.fuin.porelo.daemon.LogFiles.read;
+import static org.fuin.porelo.daemon.PoreloDaemon.INTERFACE;
+import static org.fuin.porelo.daemon.PoreloDaemon.gate;
+import static org.fuin.porelo.daemon.PoreloDaemon.opened;
+import static org.fuin.porelo.daemon.PoreloDaemon.projectFile;
+import static org.fuin.porelo.daemon.PoreloDaemon.sleep;
+import static org.fuin.porelo.daemon.VarlinkParameters.address;
+import static org.fuin.porelo.daemon.VarlinkParameters.empty;
+import static org.fuin.porelo.daemon.VarlinkParameters.flag;
+import static org.fuin.porelo.daemon.VarlinkParameters.text;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -414,33 +423,45 @@ final class GateMethods {
             ReadingSweep sweep,
             org.fuin.porelo.app.CommentIntake.Parts comments,
             ReviewParts reviews) {
+        registerPullRequests(server, context, sweep, comments, reviews);
+        registerPendingBundle(server, context, comments);
+    }
+
+    private static void registerPullRequests(
+            VarlinkServer server,
+            PoreloContext context,
+            ReadingSweep sweep,
+            org.fuin.porelo.app.CommentIntake.Parts comments,
+            ReviewParts reviews) {
+
         registerComments(server, comments);
+
         registerReviewOpen(server, org.fuin.porelo.app.ReviewOpen.of(context));
+
         registerHolds(
                 server,
                 new org.fuin.porelo.gate.review.HoldJournal(context.paths().gate().reviewHolds()),
                 reviews::send);
+
         sendOnTimer(sweep, reviews::send);
+
         AdapterMethods.register(server, context);
         CommitSignatureMethods.register(server);
+
         // Readings too large for one reply, kept for their pages: this daemon's alone.
         final PullRequestPages pullRequestPages = new PullRequestPages(java.time.Instant::now);
+
         sweep.add(pullRequestPages::release);
+
         // Reviews just read, kept for their pages: this daemon's alone.
         final KeptReviews keptReviews = new KeptReviews(java.time.Instant::now);
+
         sweep.add(keptReviews::release);
+
         server.method(
                 "PushToCentral",
-                (parameters, replies) ->
-                        pushToCentral(
-                                (progress, open) ->
-                                        new org.fuin.porelo.app.HostGatherPush(context)
-                                                .push(
-                                                        text(parameters, "project"),
-                                                        repositories(parameters),
-                                                        progress,
-                                                        open),
-                                replies));
+                (parameters, replies) -> handlePushToCentral(context, parameters, replies));
+
         server.method(
                 "Arrivals",
                 (parameters, replies) ->
@@ -448,269 +469,46 @@ final class GateMethods {
                                 org.fuin.porelo.app.HostArrivalLedger.read(
                                         text(parameters, "project"),
                                         text(parameters, "repository"))));
+
         server.method(
                 "PullRequests",
-                (parameters, replies) -> {
-                    final String project = text(parameters, "project");
-                    final var reader = new org.fuin.porelo.app.HostPullRequestReader(context);
-                    replies.last(
-                            pullRequestReply(
-                                    takingWhereCarried(
-                                            () -> reader.takesFirst(project),
-                                            () ->
-                                                    org.fuin.porelo.app.ProjectTaking.takeToAsk(
-                                                            context, project)),
-                                    () -> reader.poll(project, List.of()),
-                                    pullRequestPages,
-                                    project));
-                });
+                (parameters, replies) ->
+                        handlePullRequests(context, pullRequestPages, parameters, replies));
+
         server.method(
                 "PullRequestsPage",
                 (parameters, replies) ->
-                        replies.last(
-                                pullRequestPages.page(
-                                        text(parameters, "project"),
-                                        text(parameters, "reading"),
-                                        org.fuin.porelo.wire.varlink.VarlinkNumbers.longParameter(
-                                                parameters, "from"))));
-        server.method(
-                "WatchPullRequests",
-                (parameters, replies) -> {
-                    final String project = text(parameters, "project");
-                    final var reader = new org.fuin.porelo.app.HostPullRequestReader(context);
-                    watchPullRequests(
-                            takingWhereCarried(
-                                    () -> reader.takesFirst(project),
-                                    () ->
-                                            org.fuin.porelo.app.ProjectTaking.takeToAsk(
-                                                    context, project)),
-                            previous -> reader.poll(project, previous),
-                            pullRequestPages,
-                            project,
-                            replies,
-                            () -> sleep(pullRequestPoll(context.limits())));
-                });
-        server.method(
-                "CredentialTryPush",
-                (parameters, replies) -> {
-                    final String source = text(parameters, "source");
-                    if (!source.equals("AGENT") && !source.equals("FILE")) {
-                        throw new VarlinkException(
-                                INTERFACE + ".Failed",
-                                Map.of("message", "source must be AGENT or FILE"));
-                    }
-                    final var project = GateSupport.byName(context, text(parameters, "project"));
-                    final var repository =
-                            GateSupport.repository(project, text(parameters, "repository"));
-                    final String upstream = repository.upstream();
-                    if (upstream == null) {
-                        throw new VarlinkException(
-                                INTERFACE + ".Failed",
-                                Map.of("message", "This repository has no upstream."));
-                    }
-                    final var gate = GateSupport.gate(context, project, repository, null, null);
-                    replies.last(
-                            org.fuin.porelo.app.PushCredentialHelp.tryPush(
-                                    context,
-                                    gate.mirror(),
-                                    upstream,
-                                    text(parameters, "refspec"),
-                                    "AGENT".equals(text(parameters, "source")),
-                                    text(parameters, "id")));
-                });
+                        handlePullRequestsPage(pullRequestPages, parameters, replies));
 
         server.method(
-                "Pending",
-                (parameters, replies) -> {
-                    final GitGate gate = opened(parameters, context);
-                    if (!GateSupport.holds(gate)) {
-                        // No mirror, so nothing waits; the mode and path are what a start makes.
-                        replies.last(
-                                Map.of(
-                                        "mirror",
-                                        gate.mirror().toString(),
-                                        "mode",
-                                        gate.mode().name().toLowerCase(),
-                                        "seededFrom",
-                                        "",
-                                        "pending",
-                                        List.of()));
-                        return;
-                    }
-                    final java.time.Instant now = java.time.Instant.now();
-                    final java.util.Set<String> upstreamHas =
-                            PoreloDaemon.alreadyUpstream(parameters, context);
-                    final List<Map<String, Object>> waiting =
-                            gate.pendingDetail().stream()
-                                    .map(
-                                            push -> {
-                                                final Map<String, Object> row =
-                                                        new LinkedHashMap<>();
-                                                row.put("name", push.name());
-                                                row.put("commit", push.commit());
-                                                row.put("subject", push.subject());
-                                                row.put("waiting", push.lagText(now));
-                                                row.put("at", push.at().toString());
-                                                // Read in a person's own clone, over their ssh: the
-                                                // line to paste. Nothing runs the work.
-                                                row.put(
-                                                        "fetch",
-                                                        org.fuin.porelo.app.WaitingFetch.of(
-                                                                gate.mirror(), push.name()));
-                                                row.put(
-                                                        "alreadyUpstream",
-                                                        upstreamHas.contains(push.name()));
-                                                // What the gate decided when it arrived, so an
-                                                // unsigned push is seen as one before approval.
-                                                final String arrival =
-                                                        org.fuin.porelo.app.ArrivalVerdicts.of(
-                                                                context,
-                                                                text(parameters, "project"),
-                                                                push.name(),
-                                                                push.commit());
-                                                if (arrival != null) {
-                                                    row.put("arrival", arrival);
-                                                }
-                                                // Who made its head, for the reviewer to judge;
-                                                // only of the commit this row names, as a push
-                                                // in between moves the ref.
-                                                final org.fuin.porelo.gate.GitGate.Made head =
-                                                        gate.madeHead(push.name());
-                                                if (head != null
-                                                        && head.commit().equals(push.commit())) {
-                                                    row.put("author", head.author());
-                                                    row.put("committer", head.committer());
-                                                    row.put("trailers", head.trailers());
-                                                    if (head.message() != null) {
-                                                        row.put("message", head.message());
-                                                    }
-                                                }
-                                                return row;
-                                            })
-                                    .toList();
-                    replies.last(
-                            Map.of(
-                                    "mirror",
-                                    gate.mirror().toString(),
-                                    "mode",
-                                    gate.mode().name().toLowerCase(),
-                                    "seededFrom",
-                                    gate.seededFrom() == null ? "" : gate.seededFrom(),
-                                    "pending",
-                                    waiting));
-                });
+                "WatchPullRequests",
+                (parameters, replies) ->
+                        handleWatchPullRequests(context, pullRequestPages, parameters, replies));
+
+        server.method(
+                "CredentialTryPush",
+                (parameters, replies) -> handleCredentialTryPush(context, parameters, replies));
+
+        server.method(
+                "Pending", (parameters, replies) -> handlePending(context, parameters, replies));
 
         // The rest of a review too large for one message, page by page, read as Review read it.
         // Both end with their caller: git's reads for a review nobody waits for any more stop,
         // and a reading cut short is never kept.
         server.methodEndingWithItsCaller(
                 "ReviewPage",
-                (parameters, replies) -> {
-                    final String part = text(parameters, "part");
-                    if (!ReviewPages.PARTS.contains(part)) {
-                        throw new VarlinkException(
-                                "org.varlink.service.InvalidParameter",
-                                Map.of("parameter", "part"));
-                    }
-                    final Integer from =
-                            org.fuin.porelo.wire.varlink.VarlinkNumbers.intParameter(
-                                    parameters, "from");
-                    if (from == null) {
-                        throw new VarlinkException(
-                                "org.varlink.service.InvalidParameter",
-                                Map.of("parameter", "from"));
-                    }
-                    // Required, never a default resolved again: the pages are of the base and
-                    // the switch Review read with, whatever has moved since.
-                    if (!(parameters.get("against") instanceof String base)
-                            || !(base.isEmpty() || FULL_COMMIT.matcher(base).matches())) {
-                        throw new VarlinkException(
-                                "org.varlink.service.InvalidParameter",
-                                Map.of("parameter", "against"));
-                    }
-                    if (!(parameters.get("ignoreLineEndings") instanceof Boolean)) {
-                        throw new VarlinkException(
-                                "org.varlink.service.InvalidParameter",
-                                Map.of("parameter", "ignoreLineEndings"));
-                    }
-                    final GitGate gate = gate(parameters, context);
-                    final String name = text(parameters, "name");
-                    final Reading reading =
-                            new Reading(
-                                    gate,
-                                    name,
-                                    gate.pendingWork(name),
-                                    base.isEmpty() ? null : gate.namedBase(base));
-                    final String commit = text(parameters, "commit").strip();
-                    if (!reading.head().commit().equals(commit)) {
-                        // Every page is of the commit Review answered, as Approve forwards only it.
-                        throw moved(reading.name(), commit, reading.head().commit());
-                    }
-                    final Object whole =
-                            switch (part) {
-                                case "files" ->
-                                        files(
-                                                parameters,
-                                                context,
-                                                reading,
-                                                keptReviews.review(
-                                                        reading.key(parameters),
-                                                        () -> reading.ranked(parameters)));
-                                case "commits" -> commits(reading);
-                                case "log" -> reading.gate().log(reading.head(), reading.against());
-                                default ->
-                                        keptReviews
-                                                .review(
-                                                        reading.key(parameters),
-                                                        () -> reading.ranked(parameters))
-                                                .patch();
-                            };
-                    replies.last(ReviewPages.page(part, whole, from));
-                });
+                (parameters, replies) ->
+                        handleReviewPage(context, keptReviews, parameters, replies));
 
         server.methodEndingWithItsCaller(
                 "Review",
-                (parameters, replies) -> {
-                    final Reading reading = reading(parameters, context);
-                    final GitGate gate = reading.gate();
-                    final String name = reading.name();
-                    final GitGate.Waiting head = reading.head();
-                    final String against = reading.against();
-                    final org.fuin.porelo.gate.ReviewRanking.Review review =
-                            reading.ranked(parameters);
-                    keptReviews.keep(reading.key(parameters), review);
-                    final Map<String, Object> reply = new LinkedHashMap<>();
-                    reply.put("commit", head.commit());
-                    reply.put("diff", review.patch());
-                    reply.put("log", gate.log(head, against));
-                    reply.put("commits", commits(reading));
-                    reply.put("files", files(parameters, context, reading, review));
-                    final ReviewText.Instruction asked =
-                            ReviewText.instruction(
-                                    context.paths(),
-                                    GateSupport.project(projectFile(parameters, context)).name(),
-                                    name);
-                    if (asked.found()) {
-                        reply.put("asked", asked.prompt() == null ? "" : asked.prompt());
-                    }
-                    final String arrival =
-                            org.fuin.porelo.app.ArrivalVerdicts.of(
-                                    context,
-                                    GateSupport.project(projectFile(parameters, context)).name(),
-                                    name,
-                                    head.commit());
-                    if (arrival != null) {
-                        reply.put("arrival", arrival);
-                    }
-                    replies.last(
-                            ReviewCut.fitted(
-                                    reply,
-                                    name,
-                                    against == null ? "" : against,
-                                    reviewCommand(
-                                            parameters, context, name, against, head.commit()),
-                                    org.fuin.porelo.wire.varlink.VarlinkConnection.MAX_MESSAGE));
-                });
+                (parameters, replies) -> handleReview(context, keptReviews, parameters, replies));
+    }
+
+    private static void registerPendingBundle(
+            VarlinkServer server,
+            PoreloContext context,
+            org.fuin.porelo.app.CommentIntake.Parts comments) {
 
         server.method(
                 "Approve", (parameters, replies) -> replies.last(approve(parameters, context)));
@@ -720,13 +518,7 @@ final class GateMethods {
         // (decided, 2026-09-30). Nothing is signed or pushed here.
         server.method(
                 "PendingBundle",
-                (parameters, replies) -> {
-                    final GitGate gate = gate(parameters, context);
-                    replies.last(
-                            pendingBundle(
-                                    new org.fuin.porelo.app.PendingBundling(gate)::bundle,
-                                    text(parameters, "name")));
-                });
+                (parameters, replies) -> handlePendingBundle(context, parameters, replies));
 
         server.method("Landed", (parameters, replies) -> replies.last(landed(parameters, context)));
 
@@ -736,6 +528,317 @@ final class GateMethods {
                         replies.last(
                                 // The same store and writer the review's own calls use.
                                 reject(parameters, context, comments.store(), comments.writer())));
+    }
+
+    /** Answers {@code PushToCentral}. */
+    private static void handlePushToCentral(
+            PoreloContext context,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+        pushToCentral(
+                (progress, open) ->
+                        new org.fuin.porelo.app.HostGatherPush(context)
+                                .push(
+                                        text(parameters, "project"),
+                                        repositories(parameters),
+                                        progress,
+                                        open),
+                replies);
+    }
+
+    /** Answers {@code PullRequests}. */
+    private static void handlePullRequests(
+            PoreloContext context,
+            PullRequestPages pullRequestPages,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        final String project = text(parameters, "project");
+        final var reader = new org.fuin.porelo.app.HostPullRequestReader(context);
+        replies.last(
+                pullRequestReply(
+                        takingWhereCarried(
+                                () -> reader.takesFirst(project),
+                                () ->
+                                        org.fuin.porelo.app.ProjectTaking.takeToAsk(
+                                                context, project)),
+                        () -> reader.poll(project, List.of()),
+                        pullRequestPages,
+                        project));
+    }
+
+    /** Answers {@code PullRequestsPage}. */
+    private static void handlePullRequestsPage(
+            PullRequestPages pullRequestPages,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+        replies.last(
+                pullRequestPages.page(
+                        text(parameters, "project"),
+                        text(parameters, "reading"),
+                        org.fuin.porelo.wire.varlink.VarlinkNumbers.longParameter(
+                                parameters, "from")));
+    }
+
+    /** Answers {@code WatchPullRequests}. */
+    private static void handleWatchPullRequests(
+            PoreloContext context,
+            PullRequestPages pullRequestPages,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        final String project = text(parameters, "project");
+        final var reader = new org.fuin.porelo.app.HostPullRequestReader(context);
+        watchPullRequests(
+                takingWhereCarried(
+                        () -> reader.takesFirst(project),
+                        () -> org.fuin.porelo.app.ProjectTaking.takeToAsk(context, project)),
+                previous -> reader.poll(project, previous),
+                pullRequestPages,
+                project,
+                replies,
+                () -> sleep(pullRequestPoll(context.limits())));
+    }
+
+    /** Answers {@code CredentialTryPush}. */
+    private static void handleCredentialTryPush(
+            PoreloContext context,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        final String source = text(parameters, "source");
+        if (!source.equals("AGENT") && !source.equals("FILE")) {
+            throw new VarlinkException(
+                    INTERFACE + ".Failed", Map.of("message", "source must be AGENT or FILE"));
+        }
+        final var project = GateSupport.byName(context, text(parameters, "project"));
+        final var repository = GateSupport.repository(project, text(parameters, "repository"));
+        final String upstream = repository.upstream();
+        if (upstream == null) {
+            throw new VarlinkException(
+                    INTERFACE + ".Failed", Map.of("message", "This repository has no upstream."));
+        }
+        final var gate = GateSupport.gate(context, project, repository, null, null);
+        replies.last(
+                org.fuin.porelo.app.PushCredentialHelp.tryPush(
+                        context,
+                        gate.mirror(),
+                        upstream,
+                        text(parameters, "refspec"),
+                        "AGENT".equals(text(parameters, "source")),
+                        text(parameters, "id")));
+    }
+
+    /** Answers {@code Pending}. */
+    private static void handlePending(
+            PoreloContext context,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        final GitGate gate = opened(parameters, context);
+        if (!GateSupport.holds(gate)) {
+            // No mirror, so nothing waits; the mode and path are what a start makes.
+            replies.last(
+                    Map.of(
+                            "mirror",
+                            gate.mirror().toString(),
+                            "mode",
+                            gate.mode().name().toLowerCase(),
+                            "seededFrom",
+                            "",
+                            "pending",
+                            List.of()));
+            return;
+        }
+        final java.time.Instant now = java.time.Instant.now();
+        final java.util.Set<String> upstreamHas = PoreloDaemon.alreadyUpstream(parameters, context);
+        final List<Map<String, Object>> waiting =
+                gate.pendingDetail().stream()
+                        .map(
+                                push -> {
+                                    final Map<String, Object> row = new LinkedHashMap<>();
+                                    row.put("name", push.name());
+                                    row.put("commit", push.commit());
+                                    row.put("subject", push.subject());
+                                    row.put("waiting", push.lagText(now));
+                                    row.put("at", push.at().toString());
+                                    // Read in a person's own clone, over their ssh: the
+                                    // line to paste. Nothing runs the work.
+                                    row.put(
+                                            "fetch",
+                                            org.fuin.porelo.app.WaitingFetch.of(
+                                                    gate.mirror(), push.name()));
+                                    row.put("alreadyUpstream", upstreamHas.contains(push.name()));
+                                    // What the gate decided when it arrived, so an
+                                    // unsigned push is seen as one before approval.
+                                    final String arrival =
+                                            org.fuin.porelo.app.ArrivalVerdicts.of(
+                                                    context,
+                                                    text(parameters, "project"),
+                                                    push.name(),
+                                                    push.commit());
+                                    if (arrival != null) {
+                                        row.put("arrival", arrival);
+                                    }
+                                    // Who made its head, for the reviewer to judge;
+                                    // only of the commit this row names, as a push
+                                    // in between moves the ref.
+                                    final org.fuin.porelo.gate.GitGate.Made head =
+                                            gate.madeHead(push.name());
+                                    if (head != null && head.commit().equals(push.commit())) {
+                                        row.put("author", head.author());
+                                        row.put("committer", head.committer());
+                                        row.put("trailers", head.trailers());
+                                        if (head.message() != null) {
+                                            row.put("message", head.message());
+                                        }
+                                    }
+                                    return row;
+                                })
+                        .toList();
+        replies.last(
+                Map.of(
+                        "mirror",
+                        gate.mirror().toString(),
+                        "mode",
+                        gate.mode().name().toLowerCase(),
+                        "seededFrom",
+                        gate.seededFrom() == null ? "" : gate.seededFrom(),
+                        "pending",
+                        waiting));
+    }
+
+    /** Answers {@code ReviewPage}. */
+    private static void handleReviewPage(
+            PoreloContext context,
+            KeptReviews keptReviews,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        final String part = text(parameters, "part");
+        if (!ReviewPages.PARTS.contains(part)) {
+            throw new VarlinkException(
+                    "org.varlink.service.InvalidParameter", Map.of("parameter", "part"));
+        }
+        final Integer from =
+                org.fuin.porelo.wire.varlink.VarlinkNumbers.intParameter(parameters, "from");
+        if (from == null) {
+            throw new VarlinkException(
+                    "org.varlink.service.InvalidParameter", Map.of("parameter", "from"));
+        }
+        // Required, never a default resolved again: the pages are of the base and
+        // the switch Review read with, whatever has moved since.
+        if (!(parameters.get("against") instanceof String base)
+                || !(base.isEmpty() || FULL_COMMIT.matcher(base).matches())) {
+            throw new VarlinkException(
+                    "org.varlink.service.InvalidParameter", Map.of("parameter", "against"));
+        }
+        if (!(parameters.get("ignoreLineEndings") instanceof Boolean)) {
+            throw new VarlinkException(
+                    "org.varlink.service.InvalidParameter",
+                    Map.of("parameter", "ignoreLineEndings"));
+        }
+        final GitGate gate = gate(parameters, context);
+        final String name = text(parameters, "name");
+        final Reading reading =
+                new Reading(
+                        gate,
+                        name,
+                        gate.pendingWork(name),
+                        base.isEmpty() ? null : gate.namedBase(base));
+        final String commit = text(parameters, "commit").strip();
+        if (!reading.head().commit().equals(commit)) {
+            // Every page is of the commit Review answered, as Approve forwards only it.
+            throw moved(reading.name(), commit, reading.head().commit());
+        }
+        final Object whole =
+                switch (part) {
+                    case "files" ->
+                            files(
+                                    parameters,
+                                    context,
+                                    reading,
+                                    keptReviews.review(
+                                            reading.key(parameters),
+                                            () -> reading.ranked(parameters)));
+                    case "commits" -> commits(reading);
+                    case "log" -> reading.gate().log(reading.head(), reading.against());
+                    default ->
+                            keptReviews
+                                    .review(
+                                            reading.key(parameters),
+                                            () -> reading.ranked(parameters))
+                                    .patch();
+                };
+        replies.last(ReviewPages.page(part, whole, from));
+    }
+
+    /** Answers {@code Review}. */
+    private static void handleReview(
+            PoreloContext context,
+            KeptReviews keptReviews,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        final Reading reading = reading(parameters, context);
+        final GitGate gate = reading.gate();
+        final String name = reading.name();
+        final GitGate.Waiting head = reading.head();
+        final String against = reading.against();
+        final org.fuin.porelo.gate.ReviewRanking.Review review = reading.ranked(parameters);
+        keptReviews.keep(reading.key(parameters), review);
+        final Map<String, Object> reply = new LinkedHashMap<>();
+        reply.put("commit", head.commit());
+        reply.put("diff", review.patch());
+        reply.put("log", gate.log(head, against));
+        reply.put("commits", commits(reading));
+        reply.put("files", files(parameters, context, reading, review));
+        final ReviewText.Instruction asked =
+                ReviewText.instruction(
+                        context.paths(),
+                        GateSupport.project(projectFile(parameters, context)).name(),
+                        name);
+        if (asked.found()) {
+            reply.put("asked", asked.prompt() == null ? "" : asked.prompt());
+        }
+        final String arrival =
+                org.fuin.porelo.app.ArrivalVerdicts.of(
+                        context,
+                        GateSupport.project(projectFile(parameters, context)).name(),
+                        name,
+                        head.commit());
+        if (arrival != null) {
+            reply.put("arrival", arrival);
+        }
+        replies.last(
+                ReviewCut.fitted(
+                        reply,
+                        name,
+                        against == null ? "" : against,
+                        reviewCommand(parameters, context, name, against, head.commit()),
+                        org.fuin.porelo.wire.varlink.VarlinkConnection.MAX_MESSAGE));
+    }
+
+    /** Answers {@code PendingBundle}. */
+    private static void handlePendingBundle(
+            PoreloContext context,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        final GitGate gate = gate(parameters, context);
+        replies.last(
+                pendingBundle(
+                        new org.fuin.porelo.app.PendingBundling(gate)::bundle,
+                        text(parameters, "name")));
     }
 
     /**
@@ -887,138 +990,173 @@ final class GateMethods {
      */
     static void registerComments(
             final VarlinkServer server, final org.fuin.porelo.app.CommentIntake.Parts parts) {
+
         server.method(
-                "Comment",
-                (parameters, replies) -> {
-                    // An empty replacement is one: it proposes taking the lines out.
-                    final String replacement = optionalText(parameters, "replacement");
-                    final String id = optionalName(parameters, "id");
-                    final Push push = reviewed(parameters, parts);
-                    // The records refuse these shapes themselves; each is answered by the
-                    // contract's name before any check runs, never as an internal error.
-                    final Side side;
-                    try {
-                        side = Side.named(text(parameters, "side"));
-                    } catch (IllegalArgumentException ex) {
-                        throw refused(
-                                new ReviewRefusal(ReviewError.ANCHOR_OUTSIDE_BLOB, null), push);
-                    }
-                    final int start = line(parameters, "startLine", push);
-                    final int end = line(parameters, "endLine", push);
-                    if (start < 1 || end < start) {
-                        throw refused(
-                                new ReviewRefusal(ReviewError.ANCHOR_OUTSIDE_BLOB, null), push);
-                    }
-                    if (text(parameters, "path").isBlank()) {
-                        throw refused(
-                                new ReviewRefusal(ReviewError.TEXT_REFUSED, "path: empty"), push);
-                    }
-                    if (text(parameters, "text").isBlank()) {
-                        throw refused(new ReviewRefusal(ReviewError.TEXT_REFUSED, "empty"), push);
-                    }
-                    if (replacement != null && side == Side.OLD) {
-                        throw refused(new ReviewRefusal(ReviewError.OLD_SIDE_FIX, null), push);
-                    }
-                    kept(
-                            replies,
-                            parts,
-                            push,
-                            new ReviewComment(
-                                    new LineAnchor(text(parameters, "path"), side, start, end),
-                                    new Body(text(parameters, "text")),
-                                    replacement == null ? null : new Suggestion(replacement)),
-                            id);
-                });
+                "Comment", (parameters, replies) -> handleComment(parts, parameters, replies));
+
+        server.method("Reply", (parameters, replies) -> handleReply(parts, parameters, replies));
+
         server.method(
-                "Reply",
-                (parameters, replies) -> {
-                    final String id = optionalName(parameters, "id");
-                    final Push push = reviewed(parameters, parts);
-                    if (text(parameters, "thread").isBlank()) {
-                        throw refused(new ReviewRefusal(ReviewError.NO_SUCH_THREAD, null), push);
-                    }
-                    kept(
-                            replies,
-                            parts,
-                            push,
-                            new ReviewReply(
-                                    text(parameters, "thread"), new Body(text(parameters, "text"))),
-                            id);
-                });
-        server.method(
-                "Comments",
-                (parameters, replies) -> {
-                    final String cursor = optionalName(parameters, "cursor");
-                    final Push push = waiting(parameters, parts);
-                    final ReviewWriter.Page page;
-                    try {
-                        page = parts.writer().page(push, parts.store().threads(push), cursor);
-                    } catch (ReviewRefused ex) {
-                        throw refused(ex.refusal(), push);
-                    }
-                    final Map<String, Object> reply = new LinkedHashMap<>();
-                    reply.put("sarif", page.sarif());
-                    if (page.next() != null) {
-                        reply.put("cursor", page.next());
-                    }
-                    replies.last(reply);
-                });
+                "Comments", (parameters, replies) -> handleComments(parts, parameters, replies));
+
         server.method(
                 "ResolveThread",
-                (parameters, replies) -> {
-                    final Push push = waiting(parameters, parts);
-                    final ReviewThread thread;
-                    try {
-                        // Only the thread's state: no finding is cleared, no approval changed.
-                        thread =
-                                parts.store()
-                                        .state(
-                                                push,
-                                                text(parameters, "thread"),
-                                                flag(parameters, "reopen")
-                                                        ? ThreadState.OPEN
-                                                        : ThreadState.RESOLVED,
-                                                // Never offered to a task: the owner account's.
-                                                org.fuin.porelo.gate.review.Origin.of(
-                                                        new org.fuin.porelo.gate.review
-                                                                .OwnerAccount()));
-                    } catch (ReviewRefused ex) {
-                        throw refused(ex.refusal(), push);
-                    }
-                    replies.last(
-                            Map.of(
-                                    "thread",
-                                    thread.id(),
-                                    "state",
-                                    thread.state().name().toLowerCase(java.util.Locale.ROOT)));
-                });
+                (parameters, replies) -> handleResolveThread(parts, parameters, replies));
+
         server.method(
                 "ReviewSummary",
-                (parameters, replies) -> {
-                    // Counts of the commit the caller read, never of one the push moved to since.
-                    final ReviewCounts.Counts counts =
-                            parts.counts().of(reviewed(parameters, parts));
-                    final List<Map<String, Object>> runs =
-                            counts.runs().stream()
-                                    .map(
-                                            run ->
-                                                    Map.<String, Object>of(
-                                                            "name",
-                                                            run.name(),
-                                                            "completeness",
-                                                            run.completeness().word(),
-                                                            "findings",
-                                                            run.findings()))
-                                    .toList();
-                    replies.last(
-                            Map.of(
-                                    "openFindings",
-                                    counts.openFindings(),
-                                    "openThreads",
-                                    counts.openThreads(),
-                                    "runs",
-                                    runs));
-                });
+                (parameters, replies) -> handleReviewSummary(parts, parameters, replies));
+    }
+
+    /** Answers {@code Comment}. */
+    private static void handleComment(
+            final org.fuin.porelo.app.CommentIntake.Parts parts,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        // An empty replacement is one: it proposes taking the lines out.
+        final String replacement = optionalText(parameters, "replacement");
+        final String id = optionalName(parameters, "id");
+        final Push push = reviewed(parameters, parts);
+        // The records refuse these shapes themselves; each is answered by the
+        // contract's name before any check runs, never as an internal error.
+        final Side side;
+        try {
+            side = Side.named(text(parameters, "side"));
+        } catch (IllegalArgumentException ex) {
+            throw refused(new ReviewRefusal(ReviewError.ANCHOR_OUTSIDE_BLOB, null), push);
+        }
+        final int start = line(parameters, "startLine", push);
+        final int end = line(parameters, "endLine", push);
+        if (start < 1 || end < start) {
+            throw refused(new ReviewRefusal(ReviewError.ANCHOR_OUTSIDE_BLOB, null), push);
+        }
+        if (text(parameters, "path").isBlank()) {
+            throw refused(new ReviewRefusal(ReviewError.TEXT_REFUSED, "path: empty"), push);
+        }
+        if (text(parameters, "text").isBlank()) {
+            throw refused(new ReviewRefusal(ReviewError.TEXT_REFUSED, "empty"), push);
+        }
+        if (replacement != null && side == Side.OLD) {
+            throw refused(new ReviewRefusal(ReviewError.OLD_SIDE_FIX, null), push);
+        }
+        kept(
+                replies,
+                parts,
+                push,
+                new ReviewComment(
+                        new LineAnchor(text(parameters, "path"), side, start, end),
+                        new Body(text(parameters, "text")),
+                        replacement == null ? null : new Suggestion(replacement)),
+                id);
+    }
+
+    /** Answers {@code Reply}. */
+    private static void handleReply(
+            final org.fuin.porelo.app.CommentIntake.Parts parts,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        final String id = optionalName(parameters, "id");
+        final Push push = reviewed(parameters, parts);
+        if (text(parameters, "thread").isBlank()) {
+            throw refused(new ReviewRefusal(ReviewError.NO_SUCH_THREAD, null), push);
+        }
+        kept(
+                replies,
+                parts,
+                push,
+                new ReviewReply(text(parameters, "thread"), new Body(text(parameters, "text"))),
+                id);
+    }
+
+    /** Answers {@code Comments}. */
+    private static void handleComments(
+            final org.fuin.porelo.app.CommentIntake.Parts parts,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        final String cursor = optionalName(parameters, "cursor");
+        final Push push = waiting(parameters, parts);
+        final ReviewWriter.Page page;
+        try {
+            page = parts.writer().page(push, parts.store().threads(push), cursor);
+        } catch (ReviewRefused ex) {
+            throw refused(ex.refusal(), push);
+        }
+        final Map<String, Object> reply = new LinkedHashMap<>();
+        reply.put("sarif", page.sarif());
+        if (page.next() != null) {
+            reply.put("cursor", page.next());
+        }
+        replies.last(reply);
+    }
+
+    /** Answers {@code ResolveThread}. */
+    private static void handleResolveThread(
+            final org.fuin.porelo.app.CommentIntake.Parts parts,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        final Push push = waiting(parameters, parts);
+        final ReviewThread thread;
+        try {
+            // Only the thread's state: no finding is cleared, no approval changed.
+            thread =
+                    parts.store()
+                            .state(
+                                    push,
+                                    text(parameters, "thread"),
+                                    flag(parameters, "reopen")
+                                            ? ThreadState.OPEN
+                                            : ThreadState.RESOLVED,
+                                    // Never offered to a task: the owner account's.
+                                    org.fuin.porelo.gate.review.Origin.of(
+                                            new org.fuin.porelo.gate.review.OwnerAccount()));
+        } catch (ReviewRefused ex) {
+            throw refused(ex.refusal(), push);
+        }
+        replies.last(
+                Map.of(
+                        "thread",
+                        thread.id(),
+                        "state",
+                        thread.state().name().toLowerCase(java.util.Locale.ROOT)));
+    }
+
+    /** Answers {@code ReviewSummary}. */
+    private static void handleReviewSummary(
+            final org.fuin.porelo.app.CommentIntake.Parts parts,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        // Counts of the commit the caller read, never of one the push moved to since.
+        final ReviewCounts.Counts counts = parts.counts().of(reviewed(parameters, parts));
+        final List<Map<String, Object>> runs =
+                counts.runs().stream()
+                        .map(
+                                run ->
+                                        Map.<String, Object>of(
+                                                "name",
+                                                run.name(),
+                                                "completeness",
+                                                run.completeness().word(),
+                                                "findings",
+                                                run.findings()))
+                        .toList();
+        replies.last(
+                Map.of(
+                        "openFindings",
+                        counts.openFindings(),
+                        "openThreads",
+                        counts.openThreads(),
+                        "runs",
+                        runs));
     }
 
     /**

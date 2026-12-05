@@ -16,7 +16,7 @@ class StartCredentialErrorsTest {
         final VarlinkException refused =
                 catchThrowableOfType(
                         () ->
-                                TaskMethods.credentialRefused(
+                                TaskStart.credentialRefused(
                                         new TaskLaunch.CredentialRefusal(
                                                 "example", false, "porelo-login-1000000000001")),
                         VarlinkException.class);
@@ -35,7 +35,7 @@ class StartCredentialErrorsTest {
         final VarlinkException refused =
                 catchThrowableOfType(
                         () ->
-                                TaskMethods.credentialRefused(
+                                TaskStart.credentialRefused(
                                         new TaskLaunch.CredentialRefusal("example", true, null)),
                         VarlinkException.class);
         assertThat(refused).as("a locked vault must be a typed refusal").isNotNull();

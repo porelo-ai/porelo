@@ -26,7 +26,7 @@ class TaskLogShownTest {
                         new VarlinkException("connection lost"),
                         new VarlinkException("org.fuin.porelo.Agent7.Failed", Map.of()))) {
             assertThat(
-                            TaskMethods.tail(
+                            TaskLogMethods.tail(
                                             log,
                                             0,
                                             lines -> {
@@ -42,8 +42,8 @@ class TaskLogShownTest {
     void aLineTheAgentHidesIsLeftOut() throws Exception {
         final Path log = Files.writeString(dir.resolve("task.log"), "one\ntwo\n");
 
-        final TaskMethods.Tailed tailed =
-                TaskMethods.tail(
+        final TaskLogMethods.Tailed tailed =
+                TaskLogMethods.tail(
                         log,
                         0,
                         lines -> {

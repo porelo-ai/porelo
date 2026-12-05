@@ -1,6 +1,16 @@
 package org.fuin.porelo.daemon;
 
-import static org.fuin.porelo.daemon.PoreloDaemon.*;
+import static org.fuin.porelo.daemon.PoreloDaemon.INTERFACE;
+import static org.fuin.porelo.daemon.TaskRequestMapper.key;
+import static org.fuin.porelo.daemon.VarlinkParameters.absent;
+import static org.fuin.porelo.daemon.VarlinkParameters.address;
+import static org.fuin.porelo.daemon.VarlinkParameters.empty;
+import static org.fuin.porelo.daemon.VarlinkParameters.flag;
+import static org.fuin.porelo.daemon.VarlinkParameters.text;
+import static org.fuin.porelo.daemon.VarlinkParameters.values;
+import static org.fuin.porelo.daemon.WireRows.destinationRow;
+import static org.fuin.porelo.daemon.WireRows.destinations;
+import static org.fuin.porelo.daemon.WireRows.slotAsMap;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -530,6 +540,13 @@ final class VaultMethods {
             PoreloContext context,
             TaskInventory inventory,
             TaskControl control) {
+        registerVaultShares(server, context);
+        registerCredentialsAndSshKeys(server, context, inventory);
+        registerAuthorizationsAndDestinations(server, context);
+    }
+
+    private static void registerVaultShares(VarlinkServer server, PoreloContext context) {
+
         server.method(
                 "HostVaultShare",
                 (parameters, replies) ->
@@ -538,26 +555,18 @@ final class VaultMethods {
                                         "open",
                                         ownsVault(context, parameters)
                                                 && context.hostVault().isOpen())));
+
         server.method(
                 "KeepHostVaultShare",
                 (parameters, replies) -> {
                     keepHostVaultShare(context, parameters);
                     replies.last(Map.of());
                 });
+
         server.method(
                 "ReadHostVaultShare",
-                (parameters, replies) -> {
-                    requireOwnedVault(context, parameters);
-                    final byte[] share = context.hostVault().share();
-                    try {
-                        replies.last(
-                                Map.of(
-                                        "share",
-                                        java.util.Base64.getEncoder().encodeToString(share)));
-                    } finally {
-                        java.util.Arrays.fill(share, (byte) 0);
-                    }
-                });
+                (parameters, replies) -> handleReadHostVaultShare(context, parameters, replies));
+
         server.method(
                 "ForgetHostVaultShare",
                 (parameters, replies) ->
@@ -567,382 +576,96 @@ final class VaultMethods {
         server.method(
                 "HostIdentityKeep",
                 (parameters, replies) -> replies.last(hostIdentityKeep(context, parameters)));
+
         server.method(
                 "HostIdentityRead",
                 (parameters, replies) -> replies.last(hostIdentity(context, parameters, true)));
+
         server.method(
                 "HostIdentityPublic",
                 (parameters, replies) -> replies.last(hostIdentity(context, parameters, false)));
+
         server.method(
                 "HostIdentities", (parameters, replies) -> replies.last(hostIdentities(context)));
 
         server.method(
                 "VaultClear",
-                (parameters, replies) -> {
-                    requireRequestedVault(context, parameters);
-                    final org.fuin.porelo.app.Clearing.Result result =
-                            new org.fuin.porelo.app.VaultClearing(context)
-                                    .clear(flag(parameters, "dryRun"), flag(parameters, "force"));
-                    replies.last(
-                            Map.of(
-                                    "items",
-                                    result.items().stream()
-                                            .map(org.fuin.porelo.app.Clearing.Item::asMap)
-                                            .toList(),
-                                    "keys",
-                                    result.keys().stream()
-                                            .map(org.fuin.porelo.app.LeftDeployKeys.Key::asMap)
-                                            .toList(),
-                                    "refused",
-                                    result.refused(),
-                                    "kept",
-                                    result.kept().wire()));
-                });
+                (parameters, replies) -> handleVaultClear(context, parameters, replies));
 
         server.method(
                 "ImportCredential",
-                (parameters, replies) -> {
-                    // No console tier: a daemon has no terminal to ask at, so a vault that is not
-                    // already unlocked is answered as VAULT_LOCKED rather than hanging on a prompt
-                    // nobody sees. A device's share counts as unlocked, which is the one way a
-                    // daemon can open a vault.
-                    final org.fuin.porelo.app.CredentialImport.Result result =
-                            org.fuin.porelo.app.CredentialImport.run(
-                                    context,
-                                    absent(parameters, "agent"),
-                                    absent(parameters, "configDirectory"),
-                                    // Not folded as the others are: blank is no provider's name,
-                                    // and read as none it would import whatever the agent answers.
-                                    parameters.get("provider") instanceof String given
-                                            ? given
-                                            : null,
-                                    context::opener);
-                    replies.last(
-                            Map.of(
-                                    "outcome",
-                                    result.outcome().name(),
-                                    "name",
-                                    result.name(),
-                                    "type",
-                                    result.type(),
-                                    "length",
-                                    result.length(),
-                                    "source",
-                                    result.source(),
-                                    "detail",
-                                    result.detail()));
-                });
+                (parameters, replies) -> handleImportCredential(context, parameters, replies));
 
         // A vault entry carried to a host's daemon sealed to a key that daemon made for one copy:
         // the window between the two carries ciphertext only. One set of receiving keys per
         // daemon, in memory.
         final CredentialCarrying.Receiving receiving =
                 new CredentialCarrying.Receiving(java.time.Clock::systemUTC);
+
         server.method(
                 "CredentialReceiver",
                 (parameters, replies) -> replies.last(receiving.receiver(context)));
+
         server.method(
                 "SealCredential",
                 (parameters, replies) ->
                         replies.last(CredentialCarrying.seal(context, parameters)));
+
         server.method(
                 "ReceiveCredential",
                 (parameters, replies) -> replies.last(receiving.receive(context, parameters)));
+
         server.method(
                 "ImportableCredentials",
-                (parameters, replies) -> {
-                    // What the window offers to carry: agent, provider and kind, never a value.
-                    // Read from the agents' own files, so a shut vault here does not matter.
-                    final List<Map<String, Object>> rows =
-                            org.fuin.porelo.app.CredentialImport.importable(context).stream()
-                                    .map(
-                                            each -> {
-                                                final Map<String, Object> row =
-                                                        new LinkedHashMap<>();
-                                                row.put("agent", each.agent());
-                                                row.put("provider", each.provider());
-                                                row.put("kind", each.kind());
-                                                return row;
-                                            })
-                                    .toList();
-                    replies.last(Map.of("rows", rows));
-                });
+                (parameters, replies) -> handleImportableCredentials(context, parameters, replies));
+    }
+
+    private static void registerCredentialsAndSshKeys(
+            VarlinkServer server, PoreloContext context, TaskInventory inventory) {
 
         server.method(
                 "Credentials",
-                (parameters, replies) -> {
-                    // Names, types and lengths - never a value. The vault is read only if the
-                    // passphrase is already in the kernel keyring: a daemon has no terminal to ask
-                    // at, and a call that blocked on a prompt nobody can see would hang the
-                    // interface.
-                    final Map<String, Object> answer = new LinkedHashMap<>();
-                    answer.put("vault", context.vault().path().toString());
-                    answer.put("exists", context.vault().exists());
-                    final var readable = context.readableCredentials();
-                    final Map<String, org.fuin.porelo.vault.VaultEntry> grants =
-                            context.readableGrants().orElseGet(Map::of);
-                    final List<Map<String, Object>> entries =
-                            readable.orElseGet(Map::of).entrySet().stream()
-                                    .map(
-                                            entry -> {
-                                                final Map<String, Object> row =
-                                                        new LinkedHashMap<>();
-                                                row.put("name", entry.getKey());
-                                                row.put(
-                                                        "type",
-                                                        entry.getValue().type() == null
-                                                                ? ""
-                                                                : entry.getValue().type());
-                                                row.put(
-                                                        "characters",
-                                                        entry.getValue().value().length());
-                                                // Configuration, never a secret: a client id, a
-                                                // token URL, scopes.
-                                                row.put("settings", entry.getValue().settings());
-                                                // Nothing Porelo holds ends it: a leak of it does
-                                                // not decay.
-                                                row.put(
-                                                        "noExpiry",
-                                                        org.fuin.porelo.app.CredentialLifetime
-                                                                .endless(
-                                                                        entry.getValue(),
-                                                                        grants.get(
-                                                                                entry.getKey())));
-                                                // Who granted it and when, for an entry a person
-                                                // grants; the grant itself never.
-                                                final org.fuin.porelo.vault.VaultEntry grant =
-                                                        grants.get(entry.getKey());
-                                                if (grant != null
-                                                        && org.fuin.porelo.supervisor.Grants
-                                                                .isGrant(entry.getValue().type())) {
-                                                    row.put(
-                                                            "grant",
-                                                            Map.of(
-                                                                    "grantedBy",
-                                                                    grant.settings()
-                                                                            .getOrDefault(
-                                                                                    "granted_by",
-                                                                                    ""),
-                                                                    "grantedAt",
-                                                                    grant.settings()
-                                                                            .getOrDefault(
-                                                                                    "granted_at",
-                                                                                    "")));
-                                                }
-                                                return row;
-                                            })
-                                    .toList();
-                    answer.put("credentials", entries);
-                    // What this machine is CONFIGURED to connect with, which is a different list:
-                    // it is readable with the vault shut, because it holds no secret. Without it,
-                    // "a credential for this host is configured, unlock the vault" and "nothing is
-                    // here" look the same.
-                    answer.put(
-                            "records",
-                            new org.fuin.porelo.app.CredentialDeclarations(context).asMaps());
-                    // Empty because it is locked and empty because it holds nothing are different
-                    // things an interface has to show apart. Asked of the vault rather than
-                    // inferred from the list being empty, which is what this did before: an
-                    // unlocked vault holding nothing answered "unreadable", and a client acting on
-                    // that told somebody to unlock a vault that was already open.
-                    answer.put("readable", readable.isPresent());
-                    replies.last(answer);
-                });
+                (parameters, replies) -> handleCredentials(context, parameters, replies));
 
         // The four keyslot verbs. The daemon can open the vault with a share where it cannot with a
         // passphrase: a share arrives from a device over this socket, and a passphrase would need a
         // terminal the daemon does not have.
         server.method(
-                "Keyslots",
-                (parameters, replies) -> {
-                    final org.fuin.porelo.app.Keyslots keyslots =
-                            new org.fuin.porelo.app.Keyslots(context);
-                    replies.last(
-                            Map.of(
-                                    "slots",
-                                    keyslots.list().stream()
-                                            .map(slot -> slotAsMap(slot, context))
-                                            .toList()));
-                });
+                "Keyslots", (parameters, replies) -> handleKeyslots(context, parameters, replies));
 
         server.method(
                 "EnrollDevice",
-                (parameters, replies) -> {
-                    final org.fuin.porelo.app.Keyslots.Enrollment result =
-                            new org.fuin.porelo.app.Keyslots(context)
-                                    .enroll(
-                                            text(parameters, "name"),
-                                            text(parameters, "share"),
-                                            text(parameters, "storage"));
-                    final Map<String, Object> answer = new java.util.LinkedHashMap<>();
-                    answer.put("outcome", result.outcome().name());
-                    answer.put("detail", result.detail());
-                    if (result.slot() != null) {
-                        answer.put("slot", slotAsMap(result.slot(), context));
-                    }
-                    replies.last(answer);
-                });
+                (parameters, replies) -> handleEnrollDevice(context, parameters, replies));
 
         server.method(
                 "RevokeKeyslot",
-                (parameters, replies) -> {
-                    final org.fuin.porelo.app.Keyslots.Revocation result =
-                            new org.fuin.porelo.app.Keyslots(context)
-                                    .revoke(text(parameters, "id"));
-                    replies.last(
-                            Map.of(
-                                    "outcome",
-                                    result.outcome().name(),
-                                    "remaining",
-                                    result.remaining().stream()
-                                            .map(slot -> slotAsMap(slot, context))
-                                            .toList(),
-                                    "detail",
-                                    result.detail()));
-                });
+                (parameters, replies) -> handleRevokeKeyslot(context, parameters, replies));
 
         server.method(
                 "UnlockWithShare",
-                (parameters, replies) -> {
-                    requireRequestedVault(context, parameters);
-                    final org.fuin.porelo.app.Keyslots.Unlock result;
-                    try {
-                        result =
-                                new org.fuin.porelo.app.Keyslots(context)
-                                        .unlock(
-                                                text(parameters, "share"),
-                                                org.fuin.porelo.wire.varlink.VarlinkNumbers
-                                                        .intParameter(parameters, "minutes"));
-                    } catch (org.fuin.porelo.vault.NotAHostVaultException ex) {
-                        throw new VarlinkException(INTERFACE + ".NotAHostVault", Map.of());
-                    }
-                    final Map<String, Object> answer = new java.util.LinkedHashMap<>();
-                    answer.put("outcome", result.outcome().name());
-                    answer.put("until", result.until());
-                    answer.put("detail", result.detail());
-                    if (result.slot() != null) {
-                        answer.put("slot", slotAsMap(result.slot(), context));
-                    }
-                    replies.last(answer);
-                });
+                (parameters, replies) -> handleUnlockWithShare(context, parameters, replies));
 
         server.method(
                 "CredentialDeclare",
-                (parameters, replies) -> {
-                    // No secret crosses this socket. What is written here is the readable half, and
-                    // 'storeCommand' says what to type on the machine for the value.
-                    final org.fuin.porelo.app.CredentialDeclaring.Result result;
-                    try {
-                        final org.fuin.porelo.core.credential.Credential declared =
-                                declaredCredential(parameters);
-                        result =
-                                new org.fuin.porelo.app.CredentialDeclaring(context)
-                                        .declare(
-                                                new org.fuin.porelo.app.CredentialDeclaring.Request(
-                                                        declared,
-                                                        text(parameters, "fromFile"),
-                                                        flag(parameters, "dryRun")));
-                    } catch (org.fuin.porelo.core.credential.CredentialRefusal ex) {
-                        // An id or a kind the record cannot hold is an outcome, as every other
-                        // refusal of a declaration is.
-                        replies.last(refusedDeclaration(parameters, ex));
-                        return;
-                    } catch (org.fuin.porelo.core.credential.CredentialException ex) {
-                        throw new VarlinkException(
-                                INTERFACE + ".Failed",
-                                Map.of("message", String.valueOf(ex.getMessage())));
-                    } catch (java.io.IOException ex) {
-                        throw new VarlinkException(
-                                INTERFACE + ".Failed",
-                                Map.of(
-                                        "message",
-                                        FileFailure.said("the credential cannot be recorded", ex)));
-                    }
-                    replies.last(declared(context, result));
-                });
+                (parameters, replies) -> handleCredentialDeclare(context, parameters, replies));
 
         server.method(
                 "CredentialForget",
-                (parameters, replies) -> {
-                    final org.fuin.porelo.app.CredentialDeclarations declarations =
-                            new org.fuin.porelo.app.CredentialDeclarations(context);
-                    final String left;
-                    try {
-                        left = declarations.forget(text(parameters, "id"));
-                    } catch (java.io.IOException ex) {
-                        throw new VarlinkException(
-                                INTERFACE + ".Failed",
-                                Map.of(
-                                        "message",
-                                        FileFailure.said(
-                                                "the credential cannot be forgotten", ex)));
-                    }
-                    // The secret is not removed: a key in somebody's own directory is theirs, and a
-                    // vault entry is removed by a person at the machine.
-                    replies.last(
-                            Map.of(
-                                    "forgotten",
-                                    left != null,
-                                    "leftBehind",
-                                    left == null ? "" : left));
-                });
+                (parameters, replies) -> handleCredentialForget(context, parameters, replies));
 
         // The same change 'vault remove' and 'vault put' make; the value is in no reply or error.
         server.method(
                 "CredentialRemove",
-                (parameters, replies) -> {
-                    changing(
-                            context,
-                            inventory,
-                            change -> {
-                                change.remove(text(parameters, "name"));
-                                return Map.of();
-                            },
-                            replies);
-                });
+                (parameters, replies) ->
+                        handleCredentialRemove(context, inventory, parameters, replies));
 
         server.method(
                 "CredentialReplace",
-                (parameters, replies) -> {
-                    changing(
-                            context,
-                            inventory,
-                            change ->
-                                    Map.of(
-                                            "changed",
-                                            change.replace(
-                                                    text(parameters, "name"),
-                                                    text(parameters, "value"))),
-                            replies);
-                });
+                (parameters, replies) ->
+                        handleCredentialReplace(context, inventory, parameters, replies));
 
         server.method(
-                "SshKeys",
-                (parameters, replies) -> {
-                    // Never a value: a private key is opened far enough to say what it is and
-                    // whether a passphrase protects it, and is not copied, printed or returned.
-                    // Deciding what is a key means reading files, which is why it is answered here
-                    // rather than left to a client listing a home directory over ssh and guessing.
-                    replies.last(
-                            Map.of(
-                                    "keys",
-                                    new org.fuin.porelo.app.SshKeys(context.paths().xdg().home())
-                                            .all(context).stream()
-                                                    .map(
-                                                            key -> {
-                                                                final Map<String, Object> row =
-                                                                        new java.util
-                                                                                .LinkedHashMap<>(
-                                                                                key.asMap());
-                                                                row.put(
-                                                                        "obstacle",
-                                                                        key.obstacle() == null
-                                                                                ? ""
-                                                                                : key.obstacle());
-                                                                return row;
-                                                            })
-                                                    .toList()));
-                });
+                "SshKeys", (parameters, replies) -> handleSshKeys(context, parameters, replies));
 
         server.method(
                 "CredentialCheck",
@@ -951,6 +674,10 @@ final class VaultMethods {
                             new org.fuin.porelo.app.CredentialNeeds(context)
                                     .check(needOf(parameters)));
                 });
+    }
+
+    private static void registerAuthorizationsAndDestinations(
+            VarlinkServer server, PoreloContext context) {
 
         // What a person has to authorize before work can use it: a start refused for want of a
         // grant, a grant the broker found ended. Every interface sees it, so a second person can
@@ -958,154 +685,11 @@ final class VaultMethods {
         // when a grant lands. Streaming only.
         server.method(
                 "Authorizations",
-                (parameters, replies) -> {
-                    if (!replies.streaming()) {
-                        throw new VarlinkException(
-                                INTERFACE + ".StreamRequired", Map.of("method", "Authorizations"));
-                    }
-                    Map<String, Map<String, String>> previous = new LinkedHashMap<>();
-                    try {
-                        while (replies.open()) {
-                            final Map<String, Map<String, String>> now = new LinkedHashMap<>();
-                            org.fuin.porelo.app.AuthorizationsNeeded.open(context)
-                                    .forEach(
-                                            question ->
-                                                    now.put(question.get("credential"), question));
-                            for (final Map.Entry<String, Map<String, String>> open :
-                                    now.entrySet()) {
-                                if (!open.getValue().equals(previous.get(open.getKey()))) {
-                                    replies.more(new LinkedHashMap<>(open.getValue()));
-                                }
-                            }
-                            for (final Map.Entry<String, Map<String, String>> gone :
-                                    previous.entrySet()) {
-                                if (!now.containsKey(gone.getKey())) {
-                                    final Map<String, Object> granted =
-                                            new LinkedHashMap<>(gone.getValue());
-                                    granted.put("state", "granted");
-                                    granted.put("at", java.time.Instant.now().toString());
-                                    replies.more(granted);
-                                }
-                            }
-                            previous = now;
-                            Thread.sleep(PoreloDaemon.promptInterval(context.limits()));
-                        }
-                    } catch (InterruptedException ex) {
-                        Thread.currentThread().interrupt();
-                    }
-                });
+                (parameters, replies) -> handleAuthorizations(context, parameters, replies));
 
         server.method(
                 "Authorize",
-                (parameters, replies) -> {
-                    if (!replies.streaming()) {
-                        throw new VarlinkException(
-                                INTERFACE + ".StreamRequired", Map.of("method", "Authorize"));
-                    }
-                    final String name = text(parameters, "name");
-                    final org.fuin.porelo.app.VaultAuthorizing.Flow grant;
-                    final org.fuin.porelo.app.VaultAuthorizing.Shown started;
-                    try {
-                        grant = org.fuin.porelo.app.VaultAuthorizing.flowFor(context, name);
-                        started = grant.start();
-                    } catch (IllegalArgumentException
-                            | org.fuin.porelo.vault.VaultException
-                            | org.fuin.porelo.supervisor.TokenPurchase.Refused ex) {
-                        throw new VarlinkException(
-                                INTERFACE + ".Failed",
-                                Map.of("message", String.valueOf(ex.getMessage())));
-                    }
-                    replies.more(
-                            Map.of(
-                                    "state",
-                                    "needed",
-                                    "link",
-                                    started.link(),
-                                    "code",
-                                    started.code(),
-                                    "port",
-                                    started.port(),
-                                    "expiresIn",
-                                    started.expiresIn().toSeconds(),
-                                    "detail",
-                                    ""));
-                    try {
-                        final org.fuin.porelo.supervisor.DeviceGrant.Outcome outcome =
-                                grant.await();
-                        // The same decision the terminal makes: a token that never expires is kept
-                        // as it is.
-                        final org.fuin.porelo.app.VaultAuthorizing.Kept kept =
-                                "granted".equals(outcome.state())
-                                        ? org.fuin.porelo.app.VaultAuthorizing.of(context)
-                                                .keepGranted(name, outcome)
-                                        : new org.fuin.porelo.app.VaultAuthorizing.Kept(false, "");
-                        if ("granted".equals(outcome.state()) && !kept.kept()) {
-                            replies.last(
-                                    Map.of(
-                                            "state",
-                                            "refused",
-                                            "link",
-                                            "",
-                                            "code",
-                                            "",
-                                            "port",
-                                            0,
-                                            "expiresIn",
-                                            0,
-                                            "detail",
-                                            kept.detail()));
-                            return;
-                        }
-                        replies.last(
-                                Map.of(
-                                        "state",
-                                        outcome.state(),
-                                        "link",
-                                        "",
-                                        "code",
-                                        "",
-                                        "port",
-                                        0,
-                                        "expiresIn",
-                                        0,
-                                        "detail",
-                                        kept.detail()));
-                    } catch (org.fuin.porelo.supervisor.TokenPurchase.Refused
-                            | org.fuin.porelo.vault.VaultException ex) {
-                        replies.last(
-                                Map.of(
-                                        "state",
-                                        "failed",
-                                        "link",
-                                        "",
-                                        "code",
-                                        "",
-                                        "port",
-                                        0,
-                                        "expiresIn",
-                                        0,
-                                        "detail",
-                                        String.valueOf(ex.getMessage())));
-                    } catch (InterruptedException ex) {
-                        // The daemon is stopping; the person's decision is not lost at the service,
-                        // only this wait.
-                        Thread.currentThread().interrupt();
-                        replies.last(
-                                Map.of(
-                                        "state",
-                                        "failed",
-                                        "link",
-                                        "",
-                                        "code",
-                                        "",
-                                        "port",
-                                        0,
-                                        "expiresIn",
-                                        0,
-                                        "detail",
-                                        "the daemon stopped while waiting; authorize again"));
-                    }
-                });
+                (parameters, replies) -> handleAuthorize(context, parameters, replies));
 
         // Destinations are files; these read and write the same files a person edits by hand.
         server.method(
@@ -1115,79 +699,635 @@ final class VaultMethods {
 
         server.method(
                 "Destination",
-                (parameters, replies) -> {
-                    final String name = text(parameters, "name");
-                    replies.last(
-                            Map.of(
-                                    "destination",
-                                    destinations(context).stream()
-                                            .filter(
-                                                    row ->
-                                                            name.equals(row.get("name"))
-                                                                    && Boolean.TRUE.equals(
-                                                                            row.get("inForce")))
-                                            .findFirst()
-                                            .orElseThrow(
-                                                    () ->
-                                                            new VarlinkException(
-                                                                    INTERFACE
-                                                                            + ".NoSuchDestination",
-                                                                    Map.of("name", name)))));
-                });
+                (parameters, replies) -> handleDestination(context, parameters, replies));
 
         server.method(
                 "WriteDestination",
-                (parameters, replies) -> {
-                    final org.fuin.porelo.app.Destination destination;
-                    try {
-                        final String name = text(parameters, "name");
-                        destination =
-                                new org.fuin.porelo.app.Destination(
-                                        name,
-                                        text(parameters, "label").isEmpty()
-                                                ? name
-                                                : text(parameters, "label"),
-                                        address(parameters, "upstream"),
-                                        text(parameters, "authHeader").isEmpty()
-                                                ? "Authorization"
-                                                : text(parameters, "authHeader"),
-                                        text(parameters, "authPrefix"),
-                                        empty(parameters, "authQuery"));
-                        // An endpoint on this host is taken only as a socket in the person's own
-                        // runtime directory; the gateway holds a route to the same rule.
-                        destination.reachableUnder(context.paths().xdg().runtime());
-                    } catch (IllegalArgumentException ex) {
-                        throw new VarlinkException(
-                                INTERFACE + ".DestinationRefused",
-                                Map.of("message", String.valueOf(ex.getMessage())));
-                    }
-                    final java.nio.file.Path dataHome = context.paths().xdg().data();
-                    final boolean dryRun = flag(parameters, "dryRun");
-                    final java.nio.file.Path file =
-                            dryRun
-                                    ? dataHome.resolve("destinations")
-                                            .resolve(destination.name() + ".yaml")
-                                    : org.fuin.porelo.app.Destination.write(dataHome, destination);
-                    replies.last(
-                            Map.of(
-                                    "destination",
-                                    destinationRow(destination, file, false, true),
-                                    "written",
-                                    !dryRun));
-                });
+                (parameters, replies) -> handleWriteDestination(context, parameters, replies));
 
         server.method(
                 "RemoveDestination",
-                (parameters, replies) -> {
-                    final java.nio.file.Path removed =
-                            org.fuin.porelo.app.Destination.remove(
-                                    context.paths().xdg().data(), text(parameters, "name"));
-                    replies.last(
-                            Map.of(
-                                    "removed",
-                                    removed != null,
-                                    "file",
-                                    removed == null ? "" : removed.toString()));
-                });
+                (parameters, replies) -> handleRemoveDestination(context, parameters, replies));
+    }
+
+    /** Answers {@code ReadHostVaultShare}. */
+    private static void handleReadHostVaultShare(
+            PoreloContext context,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        requireOwnedVault(context, parameters);
+        final byte[] share = context.hostVault().share();
+        try {
+            replies.last(Map.of("share", java.util.Base64.getEncoder().encodeToString(share)));
+        } finally {
+            java.util.Arrays.fill(share, (byte) 0);
+        }
+    }
+
+    /** Answers {@code VaultClear}. */
+    private static void handleVaultClear(
+            PoreloContext context,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        requireRequestedVault(context, parameters);
+        final org.fuin.porelo.app.Clearing.Result result =
+                new org.fuin.porelo.app.VaultClearing(context)
+                        .clear(flag(parameters, "dryRun"), flag(parameters, "force"));
+        replies.last(
+                Map.of(
+                        "items",
+                        result.items().stream()
+                                .map(org.fuin.porelo.app.Clearing.Item::asMap)
+                                .toList(),
+                        "keys",
+                        result.keys().stream()
+                                .map(org.fuin.porelo.app.LeftDeployKeys.Key::asMap)
+                                .toList(),
+                        "refused",
+                        result.refused(),
+                        "kept",
+                        result.kept().wire()));
+    }
+
+    /** Answers {@code ImportCredential}. */
+    private static void handleImportCredential(
+            PoreloContext context,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        // No console tier: a daemon has no terminal to ask at, so a vault that is not
+        // already unlocked is answered as VAULT_LOCKED rather than hanging on a prompt
+        // nobody sees. A device's share counts as unlocked, which is the one way a
+        // daemon can open a vault.
+        final org.fuin.porelo.app.CredentialImport.Result result =
+                org.fuin.porelo.app.CredentialImport.run(
+                        context,
+                        absent(parameters, "agent"),
+                        absent(parameters, "configDirectory"),
+                        // Not folded as the others are: blank is no provider's name,
+                        // and read as none it would import whatever the agent answers.
+                        parameters.get("provider") instanceof String given ? given : null,
+                        context::opener);
+        replies.last(
+                Map.of(
+                        "outcome",
+                        result.outcome().name(),
+                        "name",
+                        result.name(),
+                        "type",
+                        result.type(),
+                        "length",
+                        result.length(),
+                        "source",
+                        result.source(),
+                        "detail",
+                        result.detail()));
+    }
+
+    /** Answers {@code ImportableCredentials}. */
+    private static void handleImportableCredentials(
+            PoreloContext context,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        // What the window offers to carry: agent, provider and kind, never a value.
+        // Read from the agents' own files, so a shut vault here does not matter.
+        final List<Map<String, Object>> rows =
+                org.fuin.porelo.app.CredentialImport.importable(context).stream()
+                        .map(
+                                each -> {
+                                    final Map<String, Object> row = new LinkedHashMap<>();
+                                    row.put("agent", each.agent());
+                                    row.put("provider", each.provider());
+                                    row.put("kind", each.kind());
+                                    return row;
+                                })
+                        .toList();
+        replies.last(Map.of("rows", rows));
+    }
+
+    /** Answers {@code Credentials}. */
+    private static void handleCredentials(
+            PoreloContext context,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        // Names, types and lengths - never a value. The vault is read only if the
+        // passphrase is already in the kernel keyring: a daemon has no terminal to ask
+        // at, and a call that blocked on a prompt nobody can see would hang the
+        // interface.
+        final Map<String, Object> answer = new LinkedHashMap<>();
+        answer.put("vault", context.vault().path().toString());
+        answer.put("exists", context.vault().exists());
+        final var readable = context.readableCredentials();
+        final Map<String, org.fuin.porelo.vault.VaultEntry> grants =
+                context.readableGrants().orElseGet(Map::of);
+        final List<Map<String, Object>> entries =
+                readable.orElseGet(Map::of).entrySet().stream()
+                        .map(
+                                entry -> {
+                                    final Map<String, Object> row = new LinkedHashMap<>();
+                                    row.put("name", entry.getKey());
+                                    row.put(
+                                            "type",
+                                            entry.getValue().type() == null
+                                                    ? ""
+                                                    : entry.getValue().type());
+                                    row.put("characters", entry.getValue().value().length());
+                                    // Configuration, never a secret: a client id, a
+                                    // token URL, scopes.
+                                    row.put("settings", entry.getValue().settings());
+                                    // Nothing Porelo holds ends it: a leak of it does
+                                    // not decay.
+                                    row.put(
+                                            "noExpiry",
+                                            org.fuin.porelo.app.CredentialLifetime.endless(
+                                                    entry.getValue(), grants.get(entry.getKey())));
+                                    // Who granted it and when, for an entry a person
+                                    // grants; the grant itself never.
+                                    final org.fuin.porelo.vault.VaultEntry grant =
+                                            grants.get(entry.getKey());
+                                    if (grant != null
+                                            && org.fuin.porelo.supervisor.Grants.isGrant(
+                                                    entry.getValue().type())) {
+                                        row.put(
+                                                "grant",
+                                                Map.of(
+                                                        "grantedBy",
+                                                        grant.settings()
+                                                                .getOrDefault("granted_by", ""),
+                                                        "grantedAt",
+                                                        grant.settings()
+                                                                .getOrDefault("granted_at", "")));
+                                    }
+                                    return row;
+                                })
+                        .toList();
+        answer.put("credentials", entries);
+        // What this machine is CONFIGURED to connect with, which is a different list:
+        // it is readable with the vault shut, because it holds no secret. Without it,
+        // "a credential for this host is configured, unlock the vault" and "nothing is
+        // here" look the same.
+        answer.put("records", new org.fuin.porelo.app.CredentialDeclarations(context).asMaps());
+        // Empty because it is locked and empty because it holds nothing are different
+        // things an interface has to show apart. Asked of the vault rather than
+        // inferred from the list being empty, which is what this did before: an
+        // unlocked vault holding nothing answered "unreadable", and a client acting on
+        // that told somebody to unlock a vault that was already open.
+        answer.put("readable", readable.isPresent());
+        replies.last(answer);
+    }
+
+    /** Answers {@code Keyslots}. */
+    private static void handleKeyslots(
+            PoreloContext context,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        final org.fuin.porelo.app.Keyslots keyslots = new org.fuin.porelo.app.Keyslots(context);
+        replies.last(
+                Map.of(
+                        "slots",
+                        keyslots.list().stream().map(slot -> slotAsMap(slot, context)).toList()));
+    }
+
+    /** Answers {@code EnrollDevice}. */
+    private static void handleEnrollDevice(
+            PoreloContext context,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        final org.fuin.porelo.app.Keyslots.Enrollment result =
+                new org.fuin.porelo.app.Keyslots(context)
+                        .enroll(
+                                text(parameters, "name"),
+                                text(parameters, "share"),
+                                text(parameters, "storage"));
+        final Map<String, Object> answer = new java.util.LinkedHashMap<>();
+        answer.put("outcome", result.outcome().name());
+        answer.put("detail", result.detail());
+        if (result.slot() != null) {
+            answer.put("slot", slotAsMap(result.slot(), context));
+        }
+        replies.last(answer);
+    }
+
+    /** Answers {@code RevokeKeyslot}. */
+    private static void handleRevokeKeyslot(
+            PoreloContext context,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        final org.fuin.porelo.app.Keyslots.Revocation result =
+                new org.fuin.porelo.app.Keyslots(context).revoke(text(parameters, "id"));
+        replies.last(
+                Map.of(
+                        "outcome",
+                        result.outcome().name(),
+                        "remaining",
+                        result.remaining().stream().map(slot -> slotAsMap(slot, context)).toList(),
+                        "detail",
+                        result.detail()));
+    }
+
+    /** Answers {@code UnlockWithShare}. */
+    private static void handleUnlockWithShare(
+            PoreloContext context,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        requireRequestedVault(context, parameters);
+        final org.fuin.porelo.app.Keyslots.Unlock result;
+        try {
+            result =
+                    new org.fuin.porelo.app.Keyslots(context)
+                            .unlock(
+                                    text(parameters, "share"),
+                                    org.fuin.porelo.wire.varlink.VarlinkNumbers.intParameter(
+                                            parameters, "minutes"));
+        } catch (org.fuin.porelo.vault.NotAHostVaultException ex) {
+            throw new VarlinkException(INTERFACE + ".NotAHostVault", Map.of());
+        }
+        final Map<String, Object> answer = new java.util.LinkedHashMap<>();
+        answer.put("outcome", result.outcome().name());
+        answer.put("until", result.until());
+        answer.put("detail", result.detail());
+        if (result.slot() != null) {
+            answer.put("slot", slotAsMap(result.slot(), context));
+        }
+        replies.last(answer);
+    }
+
+    /** Answers {@code CredentialDeclare}. */
+    private static void handleCredentialDeclare(
+            PoreloContext context,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        // No secret crosses this socket. What is written here is the readable half, and
+        // 'storeCommand' says what to type on the machine for the value.
+        final org.fuin.porelo.app.CredentialDeclaring.Result result;
+        try {
+            final org.fuin.porelo.core.credential.Credential declared =
+                    declaredCredential(parameters);
+            result =
+                    new org.fuin.porelo.app.CredentialDeclaring(context)
+                            .declare(
+                                    new org.fuin.porelo.app.CredentialDeclaring.Request(
+                                            declared,
+                                            text(parameters, "fromFile"),
+                                            flag(parameters, "dryRun")));
+        } catch (org.fuin.porelo.core.credential.CredentialRefusal ex) {
+            // An id or a kind the record cannot hold is an outcome, as every other
+            // refusal of a declaration is.
+            replies.last(refusedDeclaration(parameters, ex));
+            return;
+        } catch (org.fuin.porelo.core.credential.CredentialException ex) {
+            throw new VarlinkException(
+                    INTERFACE + ".Failed", Map.of("message", String.valueOf(ex.getMessage())));
+        } catch (java.io.IOException ex) {
+            throw new VarlinkException(
+                    INTERFACE + ".Failed",
+                    Map.of("message", FileFailure.said("the credential cannot be recorded", ex)));
+        }
+        replies.last(declared(context, result));
+    }
+
+    /** Answers {@code CredentialForget}. */
+    private static void handleCredentialForget(
+            PoreloContext context,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        final org.fuin.porelo.app.CredentialDeclarations declarations =
+                new org.fuin.porelo.app.CredentialDeclarations(context);
+        final String left;
+        try {
+            left = declarations.forget(text(parameters, "id"));
+        } catch (java.io.IOException ex) {
+            throw new VarlinkException(
+                    INTERFACE + ".Failed",
+                    Map.of("message", FileFailure.said("the credential cannot be forgotten", ex)));
+        }
+        // The secret is not removed: a key in somebody's own directory is theirs, and a
+        // vault entry is removed by a person at the machine.
+        replies.last(Map.of("forgotten", left != null, "leftBehind", left == null ? "" : left));
+    }
+
+    /** Answers {@code CredentialRemove}. */
+    private static void handleCredentialRemove(
+            PoreloContext context,
+            TaskInventory inventory,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        changing(
+                context,
+                inventory,
+                change -> {
+                    change.remove(text(parameters, "name"));
+                    return Map.of();
+                },
+                replies);
+    }
+
+    /** Answers {@code CredentialReplace}. */
+    private static void handleCredentialReplace(
+            PoreloContext context,
+            TaskInventory inventory,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        changing(
+                context,
+                inventory,
+                change ->
+                        Map.of(
+                                "changed",
+                                change.replace(
+                                        text(parameters, "name"), text(parameters, "value"))),
+                replies);
+    }
+
+    /** Answers {@code SshKeys}. */
+    private static void handleSshKeys(
+            PoreloContext context,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        // Never a value: a private key is opened far enough to say what it is and
+        // whether a passphrase protects it, and is not copied, printed or returned.
+        // Deciding what is a key means reading files, which is why it is answered here
+        // rather than left to a client listing a home directory over ssh and guessing.
+        replies.last(
+                Map.of(
+                        "keys",
+                        new org.fuin.porelo.app.SshKeys(context.paths().xdg().home())
+                                .all(context).stream()
+                                        .map(
+                                                key -> {
+                                                    final Map<String, Object> row =
+                                                            new java.util.LinkedHashMap<>(
+                                                                    key.asMap());
+                                                    row.put(
+                                                            "obstacle",
+                                                            key.obstacle() == null
+                                                                    ? ""
+                                                                    : key.obstacle());
+                                                    return row;
+                                                })
+                                        .toList()));
+    }
+
+    /** Answers {@code Authorizations}. */
+    private static void handleAuthorizations(
+            PoreloContext context,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        if (!replies.streaming()) {
+            throw new VarlinkException(
+                    INTERFACE + ".StreamRequired", Map.of("method", "Authorizations"));
+        }
+        Map<String, Map<String, String>> previous = new LinkedHashMap<>();
+        try {
+            while (replies.open()) {
+                final Map<String, Map<String, String>> now = new LinkedHashMap<>();
+                org.fuin.porelo.app.AuthorizationsNeeded.open(context)
+                        .forEach(question -> now.put(question.get("credential"), question));
+                for (final Map.Entry<String, Map<String, String>> open : now.entrySet()) {
+                    if (!open.getValue().equals(previous.get(open.getKey()))) {
+                        replies.more(new LinkedHashMap<>(open.getValue()));
+                    }
+                }
+                for (final Map.Entry<String, Map<String, String>> gone : previous.entrySet()) {
+                    if (!now.containsKey(gone.getKey())) {
+                        final Map<String, Object> granted = new LinkedHashMap<>(gone.getValue());
+                        granted.put("state", "granted");
+                        granted.put("at", java.time.Instant.now().toString());
+                        replies.more(granted);
+                    }
+                }
+                previous = now;
+                Thread.sleep(PoreloDaemon.promptInterval(context.limits()));
+            }
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /** Answers {@code Authorize}. */
+    private static void handleAuthorize(
+            PoreloContext context,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        if (!replies.streaming()) {
+            throw new VarlinkException(
+                    INTERFACE + ".StreamRequired", Map.of("method", "Authorize"));
+        }
+        final String name = text(parameters, "name");
+        final org.fuin.porelo.app.VaultAuthorizing.Flow grant;
+        final org.fuin.porelo.app.VaultAuthorizing.Shown started;
+        try {
+            grant = org.fuin.porelo.app.VaultAuthorizing.flowFor(context, name);
+            started = grant.start();
+        } catch (IllegalArgumentException
+                | org.fuin.porelo.vault.VaultException
+                | org.fuin.porelo.supervisor.TokenPurchase.Refused ex) {
+            throw new VarlinkException(
+                    INTERFACE + ".Failed", Map.of("message", String.valueOf(ex.getMessage())));
+        }
+        replies.more(
+                Map.of(
+                        "state",
+                        "needed",
+                        "link",
+                        started.link(),
+                        "code",
+                        started.code(),
+                        "port",
+                        started.port(),
+                        "expiresIn",
+                        started.expiresIn().toSeconds(),
+                        "detail",
+                        ""));
+        try {
+            final org.fuin.porelo.supervisor.DeviceGrant.Outcome outcome = grant.await();
+            // The same decision the terminal makes: a token that never expires is kept
+            // as it is.
+            final org.fuin.porelo.app.VaultAuthorizing.Kept kept =
+                    "granted".equals(outcome.state())
+                            ? org.fuin.porelo.app.VaultAuthorizing.of(context)
+                                    .keepGranted(name, outcome)
+                            : new org.fuin.porelo.app.VaultAuthorizing.Kept(false, "");
+            if ("granted".equals(outcome.state()) && !kept.kept()) {
+                replies.last(
+                        Map.of(
+                                "state",
+                                "refused",
+                                "link",
+                                "",
+                                "code",
+                                "",
+                                "port",
+                                0,
+                                "expiresIn",
+                                0,
+                                "detail",
+                                kept.detail()));
+                return;
+            }
+            replies.last(
+                    Map.of(
+                            "state",
+                            outcome.state(),
+                            "link",
+                            "",
+                            "code",
+                            "",
+                            "port",
+                            0,
+                            "expiresIn",
+                            0,
+                            "detail",
+                            kept.detail()));
+        } catch (org.fuin.porelo.supervisor.TokenPurchase.Refused
+                | org.fuin.porelo.vault.VaultException ex) {
+            replies.last(
+                    Map.of(
+                            "state",
+                            "failed",
+                            "link",
+                            "",
+                            "code",
+                            "",
+                            "port",
+                            0,
+                            "expiresIn",
+                            0,
+                            "detail",
+                            String.valueOf(ex.getMessage())));
+        } catch (InterruptedException ex) {
+            // The daemon is stopping; the person's decision is not lost at the service,
+            // only this wait.
+            Thread.currentThread().interrupt();
+            replies.last(
+                    Map.of(
+                            "state",
+                            "failed",
+                            "link",
+                            "",
+                            "code",
+                            "",
+                            "port",
+                            0,
+                            "expiresIn",
+                            0,
+                            "detail",
+                            "the daemon stopped while waiting; authorize again"));
+        }
+    }
+
+    /** Answers {@code Destination}. */
+    private static void handleDestination(
+            PoreloContext context,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        final String name = text(parameters, "name");
+        replies.last(
+                Map.of(
+                        "destination",
+                        destinations(context).stream()
+                                .filter(
+                                        row ->
+                                                name.equals(row.get("name"))
+                                                        && Boolean.TRUE.equals(row.get("inForce")))
+                                .findFirst()
+                                .orElseThrow(
+                                        () ->
+                                                new VarlinkException(
+                                                        INTERFACE + ".NoSuchDestination",
+                                                        Map.of("name", name)))));
+    }
+
+    /** Answers {@code WriteDestination}. */
+    private static void handleWriteDestination(
+            PoreloContext context,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        final org.fuin.porelo.app.Destination destination;
+        try {
+            final String name = text(parameters, "name");
+            destination =
+                    new org.fuin.porelo.app.Destination(
+                            name,
+                            text(parameters, "label").isEmpty() ? name : text(parameters, "label"),
+                            address(parameters, "upstream"),
+                            text(parameters, "authHeader").isEmpty()
+                                    ? "Authorization"
+                                    : text(parameters, "authHeader"),
+                            text(parameters, "authPrefix"),
+                            empty(parameters, "authQuery"));
+            // An endpoint on this host is taken only as a socket in the person's own
+            // runtime directory; the gateway holds a route to the same rule.
+            destination.reachableUnder(context.paths().xdg().runtime());
+        } catch (IllegalArgumentException ex) {
+            throw new VarlinkException(
+                    INTERFACE + ".DestinationRefused",
+                    Map.of("message", String.valueOf(ex.getMessage())));
+        }
+        final java.nio.file.Path dataHome = context.paths().xdg().data();
+        final boolean dryRun = flag(parameters, "dryRun");
+        final java.nio.file.Path file =
+                dryRun
+                        ? dataHome.resolve("destinations").resolve(destination.name() + ".yaml")
+                        : org.fuin.porelo.app.Destination.write(dataHome, destination);
+        replies.last(
+                Map.of(
+                        "destination",
+                        destinationRow(destination, file, false, true),
+                        "written",
+                        !dryRun));
+    }
+
+    /** Answers {@code RemoveDestination}. */
+    private static void handleRemoveDestination(
+            PoreloContext context,
+            java.util.Map<String, Object> parameters,
+            org.fuin.porelo.wire.varlink.VarlinkServer.Replies replies)
+            throws java.io.IOException {
+
+        final java.nio.file.Path removed =
+                org.fuin.porelo.app.Destination.remove(
+                        context.paths().xdg().data(), text(parameters, "name"));
+        replies.last(
+                Map.of(
+                        "removed",
+                        removed != null,
+                        "file",
+                        removed == null ? "" : removed.toString()));
     }
 }
