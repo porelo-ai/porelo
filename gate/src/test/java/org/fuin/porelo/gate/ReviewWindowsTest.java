@@ -265,4 +265,18 @@ class ReviewWindowsTest {
                 .extracting(ReviewRanking.File::added)
                 .isEqualTo(1);
     }
+
+    @Test
+    void aBoundSetAfterAFirstReadingHoldsForTheNextOne() {
+        final GitGate gate = gate(this::log);
+        final GitGate.Waiting head = new GitGate.Waiting(id(0), "subject 0");
+
+        final String first = gate.log(head, null);
+        gate.readingAtMost(100_000);
+
+        assertThat(first).isNotEmpty();
+        assertThatThrownBy(() -> gate.log(head, null))
+                .isInstanceOf(GateException.class)
+                .hasMessageContaining("too large to read");
+    }
 }

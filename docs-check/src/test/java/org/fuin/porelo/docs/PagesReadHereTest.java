@@ -88,7 +88,9 @@ class PagesReadHereTest {
                     fixture(
                             2,
                             "gate/src/test/java/org/fuin/porelo/gate/SeveralRepositoriesTest.java"),
-                    fixture(4, "gate/src/test/java/org/fuin/porelo/gate/GitGateTest.java"),
+                    fixture(
+                            4,
+                            "gate/src/test/java/org/fuin/porelo/gate/PendingReviewReaderTest.java"),
                     fixture(3, "gate/src/test/java/org/fuin/porelo/gate/SecretScanTest.java"),
                     fixture(1, "gate/src/test/java/org/fuin/porelo/gate/ReviewRankingTest.java"),
                     fixture(

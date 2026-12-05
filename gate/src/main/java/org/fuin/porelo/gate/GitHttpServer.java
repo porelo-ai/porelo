@@ -548,7 +548,7 @@ public class GitHttpServer implements AutoCloseable {
                         new byte[0]);
 
         final ByteArrayOutputStream body = new ByteArrayOutputStream();
-        body.write(packetLine("# service=" + service + "\n"));
+        body.write(PktLine.packetLine("# service=" + service + "\n"));
         body.write("0000".getBytes(StandardCharsets.US_ASCII));
         body.write(refs);
 
@@ -571,7 +571,8 @@ public class GitHttpServer implements AutoCloseable {
         final Path body = java.nio.file.Files.createTempFile(spool(), "request-", ".git");
         try {
             try (InputStream in = exchange.getRequestBody()) {
-                spool(in, exchange.getRequestHeaders().getFirst("Content-Encoding"), body);
+                RequestBodySpool.spool(
+                        in, exchange.getRequestHeaders().getFirst("Content-Encoding"), body);
             }
             if ("git-upload-pack".equals(service)) {
                 // A fetch's answer is the pack, as large as the repository: written as git writes
@@ -588,8 +589,8 @@ public class GitHttpServer implements AutoCloseable {
                 }
                 return;
             }
-            final byte[] request = head(body);
-            final List<String> updated = updatedRefs(request);
+            final byte[] request = RequestBodySpool.head(body);
+            final List<String> updated = PktLine.updatedRefs(request);
             final String refused =
                     updated.stream().filter(each -> !mayUpdate(each)).findFirst().orElse(null);
             if (refused != null) {
@@ -606,12 +607,12 @@ public class GitHttpServer implements AutoCloseable {
                 exchange.getResponseHeaders()
                         .add("Content-Type", "application/x-" + service + "-result");
                 exchange.getResponseHeaders().add("Cache-Control", "no-cache");
-                send(exchange, rejection(updated, where, capabilities(request)));
+                send(exchange, PktLine.rejection(updated, where, PktLine.capabilities(request)));
                 return;
             }
             if (upstream != null) {
                 final String deleted =
-                        commands(request).stream()
+                        PktLine.commands(request).stream()
                                 .filter(each -> ZERO.equals(each[1]))
                                 .map(each -> each[2])
                                 .findFirst()
@@ -623,10 +624,10 @@ public class GitHttpServer implements AutoCloseable {
                     exchange.getResponseHeaders().add("Cache-Control", "no-cache");
                     send(
                             exchange,
-                            refusal(
+                            PktLine.refusal(
                                     updated,
                                     "this task's branch is not deleted through its gate",
-                                    capabilities(request)));
+                                    PktLine.capabilities(request)));
                     return;
                 }
             }
@@ -641,27 +642,31 @@ public class GitHttpServer implements AutoCloseable {
                                             "--stateless-rpc",
                                             mirror.toString()),
                                     body,
-                                    commands(request),
-                                    response -> reportedOk(response, capabilities(request)));
+                                    PktLine.commands(request),
+                                    response ->
+                                            reportedOk(response, PktLine.capabilities(request)));
             exchange.getResponseHeaders()
                     .add("Content-Type", "application/x-" + service + "-result");
             exchange.getResponseHeaders().add("Cache-Control", "no-cache");
             switch (answer) {
                 case GatePush.Busy busy ->
-                        send(exchange, refusal(updated, busy.said(), capabilities(request)));
+                        send(
+                                exchange,
+                                PktLine.refusal(
+                                        updated, busy.said(), PktLine.capabilities(request)));
                 case GatePush.Refused refusedPush ->
-                        send(exchange, refusal(updated, refusedPush.said(), capabilities(request)));
+                        send(
+                                exchange,
+                                PktLine.refusal(
+                                        updated,
+                                        refusedPush.said(),
+                                        PktLine.capabilities(request)));
                 case GatePush.Landed pushed -> send(exchange, pushed.response());
             }
         } finally {
             java.nio.file.Files.deleteIfExists(body);
         }
     }
-
-    /**
-     * The most of a push's start read into memory to find its commands: they are a line per ref.
-     */
-    static final int HEAD_LIMIT = 1024 * 1024;
 
     /**
      * Returns where a request is spooled while git reads it: beside the mirror, on the disk it
@@ -674,102 +679,12 @@ public class GitHttpServer implements AutoCloseable {
         return parent == null ? mirror : parent;
     }
 
-    /**
-     * Copies a request body to a file as it arrives, inflating gzip, within the limits; never
-     * holding it whole.
-     *
-     * @param in The body.
-     * @param encoding Its {@code Content-Encoding}, or {@code null}.
-     * @param into The file.
-     * @throws IOException If it cannot be written, or is larger than the limit.
-     * @throws GateException If the coding is not one this reads.
-     */
     static void spool(
             final InputStream in,
             final @org.jspecify.annotations.Nullable String encoding,
             final Path into)
             throws IOException {
-        final String coding = encoding == null ? "" : encoding.strip();
-        final boolean plain = coding.isEmpty() || "identity".equalsIgnoreCase(coding);
-        if (!plain && !"gzip".equalsIgnoreCase(coding) && !"x-gzip".equalsIgnoreCase(coding)) {
-            throw new GateException(
-                    "a request with a " + encoding + " body is refused: it cannot be read here");
-        }
-        final InputStream bounded =
-                new LimitedInputStream(
-                        in,
-                        BODY_LIMIT,
-                        "a request larger than " + BODY_LIMIT + " bytes is refused");
-        try (InputStream body =
-                        plain
-                                ? bounded
-                                : new LimitedInputStream(
-                                        new java.util.zip.GZIPInputStream(bounded),
-                                        INFLATED_LIMIT,
-                                        "a compressed request inflating beyond "
-                                                + INFLATED_LIMIT
-                                                + " bytes is refused");
-                OutputStream out = java.nio.file.Files.newOutputStream(into)) {
-            body.transferTo(out);
-        } catch (java.util.zip.ZipException ex) {
-            throw new GateException(
-                    "a gzip request body that does not inflate is refused: " + ex.getMessage(), ex);
-        }
-    }
-
-    /**
-     * Returns the start of a spooled request, where a push names its refs.
-     *
-     * @param body The spooled request.
-     * @return Up to {@link #HEAD_LIMIT} bytes of it.
-     * @throws IOException If it cannot be read.
-     */
-    private static byte[] head(final Path body) throws IOException {
-        try (InputStream in = java.nio.file.Files.newInputStream(body)) {
-            return in.readNBytes(HEAD_LIMIT);
-        }
-    }
-
-    /** Counts what passes and stops at a limit, so nothing beyond it is ever written down. */
-    private static final class LimitedInputStream extends java.io.FilterInputStream {
-
-        private final long limit;
-
-        private final String refusal;
-
-        private long read;
-
-        LimitedInputStream(final InputStream in, final long limit, final String refusal) {
-            super(in);
-            this.limit = limit;
-            this.refusal = refusal;
-        }
-
-        @Override
-        public int read() throws IOException {
-            final int one = super.read();
-            if (one >= 0) {
-                count(1);
-            }
-            return one;
-        }
-
-        @Override
-        public int read(final byte[] buffer, final int offset, final int length)
-                throws IOException {
-            final int many = super.read(buffer, offset, length);
-            if (many > 0) {
-                count(many);
-            }
-            return many;
-        }
-
-        private void count(final long more) throws IOException {
-            read += more;
-            if (read > limit) {
-                throw new IOException(refusal);
-            }
-        }
+        RequestBodySpool.spool(in, encoding, into);
     }
 
     /** The object id git names "no object" with: a ref created, or deleted. */
@@ -794,10 +709,6 @@ public class GitHttpServer implements AutoCloseable {
             refreshedAt = System.nanoTime();
         }
     }
-
-    /** A git object name, SHA-1 or SHA-256. */
-    private static final java.util.regex.Pattern OBJECT =
-            java.util.regex.Pattern.compile("[0-9a-f]{40}|[0-9a-f]{64}");
 
     /**
      * Returns git's arguments with every other task's incoming refs hidden, for a gate that serves
@@ -928,25 +839,8 @@ public class GitHttpServer implements AutoCloseable {
         return shown.toString();
     }
 
-    /**
-     * The most a request body may hold: a push's pack, which is the work of one task, never this.
-     */
-    static final long BODY_LIMIT = 1024L * 1024 * 1024;
-
-    /**
-     * Reads a request body up to a limit, refusing one beyond it before holding it.
-     *
-     * @param in The body.
-     * @param limit The most it may hold.
-     * @return Its bytes.
-     * @throws IOException If it is larger, or cannot be read.
-     */
     static byte[] bounded(InputStream in, long limit) throws IOException {
-        final byte[] read = in.readNBytes((int) Math.min(Integer.MAX_VALUE - 8, limit + 1));
-        if (read.length > limit) {
-            throw new IOException("a request larger than " + limit + " bytes is refused");
-        }
-        return read;
+        return RequestBodySpool.bounded(in, limit);
     }
 
     private static void send(HttpExchange exchange, byte[] body) throws IOException {
@@ -956,51 +850,7 @@ public class GitHttpServer implements AutoCloseable {
         }
     }
 
-    /**
-     * The most a compressed request may inflate to: a fetch's negotiation is kilobytes, never this.
-     */
-    static final int INFLATED_LIMIT = 64 * 1024 * 1024;
-
-    /**
-     * Returns a request body as git reads it.
-     *
-     * <p><strong>git compresses a fetch's negotiation</strong> ({@code Content-Encoding: gzip})
-     * once it is larger than a kilobyte - a task with a few dozen commits of its own the gate has
-     * not seen. Handed to git as it came, the fetch failed: "the remote end hung up unexpectedly"
-     * (measured 2026-09-30). So gzip is inflated here, up to {@link #INFLATED_LIMIT}; any other
-     * coding is refused, since neither git nor a push's refs can be read from it.
-     *
-     * @param body The body as it arrived.
-     * @param encoding Its {@code Content-Encoding}, or {@code null}.
-     * @return The body git reads.
-     * @throws GateException If the coding is not one this reads, or it inflates beyond the limit.
-     */
-    static byte[] decoded(byte[] body, @org.jspecify.annotations.Nullable String encoding) {
-        if (encoding == null
-                || encoding.isBlank()
-                || "identity".equalsIgnoreCase(encoding.strip())) {
-            return body;
-        }
-        if (!"gzip".equalsIgnoreCase(encoding.strip())
-                && !"x-gzip".equalsIgnoreCase(encoding.strip())) {
-            throw new GateException(
-                    "a request with a " + encoding + " body is refused: it cannot be read here");
-        }
-        try (InputStream in =
-                new java.util.zip.GZIPInputStream(new java.io.ByteArrayInputStream(body))) {
-            final byte[] inflated = in.readNBytes(INFLATED_LIMIT + 1);
-            if (inflated.length > INFLATED_LIMIT) {
-                throw new GateException(
-                        "a compressed request inflating beyond "
-                                + INFLATED_LIMIT
-                                + " bytes is refused");
-            }
-            return inflated;
-        } catch (IOException ex) {
-            throw new GateException(
-                    "a gzip request body that does not inflate is refused: " + ex.getMessage(), ex);
-        }
-    }
+    static final int INFLATED_LIMIT = RequestBodySpool.INFLATED_LIMIT;
 
     private boolean mayUpdate(String updated) {
         // A task's own ref, and its rescue beside it: the rescue pushes through this same gate, and
@@ -1012,74 +862,12 @@ public class GitHttpServer implements AutoCloseable {
                         && updated.length() > GitGate.INCOMING.length();
     }
 
-    /**
-     * Reads the refs a {@code receive-pack} request would update, from the commands at its start.
-     *
-     * <p>Each command is a pkt-line {@code <old> <new> <ref>}, the first followed by a NUL and the
-     * capabilities, up to a flush packet; the pack follows. A {@code shallow} line may come first.
-     * Anything else - a push certificate, a line that is not three fields - is refused rather than
-     * guessed at.
-     *
-     * @param request The request body.
-     * @return The refs, in the order named.
-     * @throws GateException If the commands cannot be read.
-     */
     static List<String> updatedRefs(byte[] request) {
-        return commands(request).stream().map(each -> each[2]).toList();
+        return PktLine.updatedRefs(request);
     }
 
-    /**
-     * Reads the commands at a {@code receive-pack} request's start, each as {@code {old, new,
-     * ref}}.
-     *
-     * @param request The request body.
-     * @return The commands, in the order named.
-     * @throws GateException If they cannot be read.
-     */
     static List<String[]> commands(byte[] request) {
-        final List<String[]> refs = new java.util.ArrayList<>();
-        int at = 0;
-        while (true) {
-            if (at + 4 > request.length) {
-                throw new GateException("a push whose commands end before their flush is refused");
-            }
-            final int length;
-            try {
-                length =
-                        Integer.parseInt(new String(request, at, 4, StandardCharsets.US_ASCII), 16);
-            } catch (NumberFormatException ex) {
-                throw new GateException("a push whose commands cannot be read is refused", ex);
-            }
-            if (length == 0) {
-                return List.copyOf(refs);
-            }
-            if (length < 4 || at + length > request.length) {
-                throw new GateException("a push whose commands cannot be read is refused");
-            }
-            String line = new String(request, at + 4, length - 4, StandardCharsets.UTF_8);
-            at += length;
-            final int nul = line.indexOf('\0');
-            if (nul >= 0) {
-                line = line.substring(0, nul);
-            }
-            // Only the line end, as receive-pack takes it: trimmed as Java trims, a name ending in
-            // U+3000 compared equal to the task's own ref while git made a second ref of it.
-            if (line.endsWith("\n")) {
-                line = line.substring(0, line.length() - 1);
-            }
-            if (line.startsWith("shallow ")) {
-                continue;
-            }
-            final String[] fields = line.split(" ");
-            if (fields.length != 3
-                    || !OBJECT.matcher(fields[0]).matches()
-                    || !OBJECT.matcher(fields[1]).matches()) {
-                // Each side reaches git's arguments when the push is judged or put back.
-                throw new GateException(
-                        "a push command that is not '<old> <new> <ref>' is refused: " + line);
-            }
-            refs.add(fields);
-        }
+        return PktLine.commands(request);
     }
 
     /**
@@ -1099,7 +887,7 @@ public class GitHttpServer implements AutoCloseable {
         final byte[] status;
         if (capabilities.contains("side-band-64k") || capabilities.contains("side-band")) {
             final ByteArrayOutputStream band = new ByteArrayOutputStream();
-            for (final byte[] each : packetLines(response)) {
+            for (final byte[] each : PktLine.packetLines(response)) {
                 if (each.length > 0 && each[0] == 1) {
                     band.write(each, 1, each.length - 1);
                 }
@@ -1109,7 +897,7 @@ public class GitHttpServer implements AutoCloseable {
             status = response;
         }
         final java.util.Set<String> ok = new java.util.HashSet<>();
-        for (final byte[] each : packetLines(status)) {
+        for (final byte[] each : PktLine.packetLines(status)) {
             String line = new String(each, StandardCharsets.UTF_8);
             if (line.endsWith("\n")) {
                 line = line.substring(0, line.length() - 1);
@@ -1119,128 +907,6 @@ public class GitHttpServer implements AutoCloseable {
             }
         }
         return ok;
-    }
-
-    /**
-     * Splits pkt-lines into their payloads, skipping flush and delimiter packets; stops at the
-     * first that cannot be read.
-     */
-    private static List<byte[]> packetLines(final byte[] data) {
-        final List<byte[]> lines = new java.util.ArrayList<>();
-        int at = 0;
-        while (at + 4 <= data.length) {
-            final int length;
-            try {
-                length = Integer.parseInt(new String(data, at, 4, StandardCharsets.US_ASCII), 16);
-            } catch (NumberFormatException ex) {
-                break;
-            }
-            if (length < 4) {
-                at += 4;
-                continue;
-            }
-            if (at + length > data.length) {
-                break;
-            }
-            lines.add(java.util.Arrays.copyOfRange(data, at + 4, at + length));
-            at += length;
-        }
-        return lines;
-    }
-
-    /**
-     * Answers a push this gate takes none of, as {@code receive-pack} would answer one its hook
-     * declined.
-     *
-     * <p>Every ref is refused - nothing of the push is written - with the reason git shows beside
-     * each, and a line saying how to push instead, which git prints as {@code remote:} when the
-     * client asked for a side band.
-     *
-     * @param refs What the push named.
-     * @param where The ref this gate takes.
-     * @param capabilities What the client asked for.
-     * @return The response body.
-     */
-    static byte[] rejection(List<String> refs, String where, List<String> capabilities) {
-        return answer(
-                refs,
-                "this task's work goes to " + where + " only",
-                "this task's work goes to "
-                        + where
-                        + ": push with 'git push porelo', naming no branch, or 'git push porelo HEAD:"
-                        + where
-                        + "'",
-                capabilities);
-    }
-
-    /**
-     * Answers a push this gate refused for a reason of its own, with that reason beside each ref.
-     *
-     * @param refs What the push named.
-     * @param reason Why, as git shows it.
-     * @param capabilities What the client asked for.
-     * @return The response body.
-     */
-    static byte[] refusal(List<String> refs, String reason, List<String> capabilities) {
-        return answer(refs, reason, reason, capabilities);
-    }
-
-    private static byte[] answer(
-            List<String> refs, String reason, String remark, List<String> capabilities) {
-        final ByteArrayOutputStream status = new ByteArrayOutputStream();
-        status.writeBytes(packetLine("unpack ok\n"));
-        for (final String each : refs) {
-            status.writeBytes(packetLine("ng " + each + " " + reason + "\n"));
-        }
-        status.writeBytes("0000".getBytes(StandardCharsets.US_ASCII));
-        final ByteArrayOutputStream body = new ByteArrayOutputStream();
-        if (capabilities.contains("side-band-64k") || capabilities.contains("side-band")) {
-            body.writeBytes(packetLine("\u0002" + remark + "\n"));
-            body.writeBytes(packetLine("\u0001" + status.toString(StandardCharsets.ISO_8859_1)));
-            body.writeBytes("0000".getBytes(StandardCharsets.US_ASCII));
-        } else {
-            body.writeBytes(status.toByteArray());
-        }
-        return body.toByteArray();
-    }
-
-    /**
-     * Reads the capabilities a push asked for: after the NUL of its first command.
-     *
-     * @param request The request body.
-     * @return The capabilities, empty when none are named.
-     */
-    static List<String> capabilities(byte[] request) {
-        if (request.length < 4) {
-            return List.of();
-        }
-        final int length;
-        try {
-            length = Integer.parseInt(new String(request, 0, 4, StandardCharsets.US_ASCII), 16);
-        } catch (NumberFormatException ex) {
-            return List.of();
-        }
-        if (length < 4 || length > request.length) {
-            return List.of();
-        }
-        final String line = new String(request, 4, length - 4, StandardCharsets.UTF_8);
-        final int nul = line.indexOf('\0');
-        return nul < 0 ? List.of() : List.of(line.substring(nul + 1).strip().split(" "));
-    }
-
-    /**
-     * Wraps text in a git pkt-line: a four-digit hex length that includes itself.
-     *
-     * @param text The line.
-     * @return Encoded bytes.
-     */
-    static byte[] packetLine(String text) {
-        final byte[] payload = text.getBytes(StandardCharsets.UTF_8);
-        final String length = String.format("%04x", payload.length + 4);
-        final ByteArrayOutputStream out = new ByteArrayOutputStream();
-        out.writeBytes(length.getBytes(StandardCharsets.US_ASCII));
-        out.writeBytes(payload);
-        return out.toByteArray();
     }
 
     @Override
