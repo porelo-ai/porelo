@@ -12,6 +12,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -26,11 +27,13 @@ import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 
 /**
- * Tests that the tests a run of the touched modules leaves out still run in the whole suite.
+ * Tests that the tests a run of the touched modules leaves out still run in the whole suite, and
+ * that every test CI does not run is a probe the profile {@code probes} selects.
  *
  * <p>The root pom's surefire configuration excludes the tests tagged {@code slow}, and the profile
  * {@code whole} runs them again. Should the profile stop clearing the exclusion, those tests would
- * run nowhere and every build would stay green.
+ * run nowhere and every build would stay green. A test switched on by a property of its own instead
+ * would run nowhere either, without anything saying so.
  */
 class WholeSuiteProfileTest {
 
@@ -39,10 +42,28 @@ class WholeSuiteProfileTest {
     private static final String SLOW = "slow";
 
     /**
-     * The tag of the tests that take a second account on the machine, which neither a hand-over's
-     * machine nor CI has: left out by the profile too.
+     * The tag of the tests that need what neither a hand-over's machine nor CI has: left out by the
+     * profile too, and taken in only by the profile {@link #PROBES}.
      */
-    private static final String SECOND_ACCOUNT = "second-account";
+    private static final String PROBE = "probe";
+
+    private static final String PROBES = "probes";
+
+    /**
+     * A test's own switch: a boolean property read as one, or a JUnit condition on a property or a
+     * variable. A property read as data, such as a probe's listener address, is not one.
+     */
+    private static final Pattern SWITCH =
+            Pattern.compile(
+                    "Boolean\\.getBoolean\\("
+                            + "|\\b(?:Enabled|Disabled)If(?:SystemProperty|EnvironmentVariable)\\b");
+
+    /** A {@code -P} list of profiles, as a command line names it. */
+    private static final Pattern PROFILES =
+            Pattern.compile("(?:-P|--activate-profiles(?:=|\\s+))\\s*['\"]?([\\w,.!-]+)");
+
+    /** Where one command ends and the next begins on a line. */
+    private static final Pattern COMMANDS = Pattern.compile("\\R|;|&&|\\|\\|?");
 
     /**
      * The tag of the tests that drive a process into its memory limit: left out by the profile too,
@@ -59,7 +80,7 @@ class WholeSuiteProfileTest {
      */
     private static final Pattern SLOW_TAG = classTag(SLOW);
 
-    private static final Pattern SECOND_ACCOUNT_TAG = classTag(SECOND_ACCOUNT);
+    private static final Pattern PROBE_TAG = classTag(PROBE);
 
     private static Pattern classTag(final String tag) {
         return Pattern.compile(
@@ -214,7 +235,7 @@ class WholeSuiteProfileTest {
                         "ReviewTimingTest.java");
         assertThat(excluded(surefire, plain))
                 .as("the tags a build without -P%s leaves out", PROFILE)
-                .containsExactlyInAnyOrder(SLOW, SECOND_ACCOUNT, MEMORY_LIMIT);
+                .containsExactlyInAnyOrder(SLOW, PROBE, MEMORY_LIMIT);
 
         final Element whole =
                 profile(pom, PROFILE)
@@ -224,16 +245,146 @@ class WholeSuiteProfileTest {
         withWhole.putAll(properties(whole));
         assertThat(excluded(surefire, withWhole))
                 .as("the tags a build with -P%s leaves out", PROFILE)
-                .containsExactlyInAnyOrder(SECOND_ACCOUNT, MEMORY_LIMIT);
-        assertThat(
-                        testSources().stream()
-                                .filter(path -> SECOND_ACCOUNT_TAG.matcher(read(path)).find())
-                                .map(path -> path.getFileName().toString()))
-                .as("test classes tagged %s, which no run takes unless asked for", SECOND_ACCOUNT)
-                .containsExactly("SocketPeerOtherAccountTest.java");
+                .containsExactlyInAnyOrder(PROBE, MEMORY_LIMIT);
         assertThat(child(whole, "build"))
                 .as("a surefire configuration of the profile's own, which this test does not read")
                 .isEmpty();
+    }
+
+    @Test
+    void everyTestCiDoesNotRunIsAProbeTheProbesProfileSelects() throws Exception {
+        final Element pom = pom();
+        final Element surefire = surefire(pom);
+
+        // A guard on an empty set passes forever: first that the tag is where the probes are.
+        assertThat(
+                        testSources().stream()
+                                .filter(path -> PROBE_TAG.matcher(read(path)).find())
+                                .map(path -> path.getFileName().toString()))
+                .as("test classes tagged %s", PROBE)
+                .containsExactlyInAnyOrder(
+                        "SocketPeerOtherAccountTest.java",
+                        "PinnedBinaryInContainerTest.java",
+                        "TaskImageMirrorBuildTest.java",
+                        "TaskSessionPrivilegeTest.java",
+                        "VaultSocketInTaskTest.java",
+                        "TransportFenceMachineTest.java");
+        final Element probes =
+                profile(pom, PROBES)
+                        .orElseThrow(
+                                () -> new AssertionError("the root pom has no profile " + PROBES));
+        final Map<String, String> withProbes = new HashMap<>(properties(pom));
+        withProbes.putAll(properties(probes));
+        assertThat(excluded(surefire, withProbes))
+                .as("the tags a build with -P%s leaves out", PROBES)
+                .doesNotContain(PROBE);
+        assertThat(description(probes))
+                .as("the profile's description, which says it runs alone")
+                .contains("alone");
+        assertThat(child(probes, "build"))
+                .as("a surefire configuration of the profile's own, which this test does not read")
+                .isEmpty();
+
+        // Only the machine suite's own test has a switch, and the kit's profile acceptance-on sets
+        // it whenever a machine is named.
+        assertThat(
+                        testSources().stream()
+                                .filter(path -> SWITCH.matcher(read(path)).find())
+                                .map(path -> path.getFileName().toString()))
+                .as("test classes switched on by a property or variable of their own")
+                .containsExactly("MachineIT.java");
+    }
+
+    @Test
+    void nothingRunsTheProbesBesideTheWholeSuite() throws IOException {
+        // The same property in both: whichever comes later in the pom would decide alone.
+        assertThat(both("./mvnw -Pwhole,probes test"))
+                .as("the pattern finds a known combination")
+                .isTrue();
+        assertThat(both("./mvnw -P'tools,probes,whole' test")).isTrue();
+        assertThat(both("./mvnw -Pwhole -Pprobes test")).as("two -P arguments").isTrue();
+        assertThat(both("./mvnw --activate-profiles whole,probes test"))
+                .as("the long option")
+                .isTrue();
+        assertThat(both("./mvnw --activate-profiles=probes -Pwhole test"))
+                .as("the long option beside the short one")
+                .isTrue();
+        assertThat(both("./mvnw -Pprobes,!local-package,whole test"))
+                .as("a list holding a ! entry")
+                .isTrue();
+        assertThat(both("./mvnw -Pprobes,!whole test")).as("whole turned off, not on").isFalse();
+        assertThat(both("./mvnw -Pwhole,tools test; ./mvnw -Pprobes test"))
+                .as("two runs, each with one of them")
+                .isFalse();
+
+        final List<String> combining = new ArrayList<>();
+        Files.walkFileTree(
+                ROOT,
+                new SimpleFileVisitor<>() {
+                    @Override
+                    public FileVisitResult preVisitDirectory(
+                            final Path directory, final BasicFileAttributes attributes) {
+                        final String name = String.valueOf(directory.getFileName());
+                        return !directory.equals(ROOT)
+                                        && ("target".equals(name)
+                                                || ".git".equals(name)
+                                                || ".claude".equals(name))
+                                ? FileVisitResult.SKIP_SUBTREE
+                                : FileVisitResult.CONTINUE;
+                    }
+
+                    @Override
+                    public FileVisitResult visitFile(
+                            final Path file, final BasicFileAttributes attributes) {
+                        final String name = file.getFileName().toString();
+                        if ((name.endsWith(".yml")
+                                        || name.endsWith(".md")
+                                        || name.endsWith(".sh")
+                                        || name.endsWith(".xml")
+                                        || name.equals("maven.config"))
+                                && both(read(file))) {
+                            combining.add(ROOT.relativize(file).toString());
+                        }
+                        return FileVisitResult.CONTINUE;
+                    }
+                });
+
+        assertThat(combining).as("files that run -Pwhole and -Pprobes together").isEmpty();
+    }
+
+    /**
+     * Whether a text runs {@code whole} and {@code probes} together in one command, named by {@code
+     * -P} or {@code --activate-profiles}, in one list or several; an entry with {@code !} turns its
+     * profile off. Both set the same property, so the profile later in the pom would win and the
+     * other's choice be lost.
+     */
+    private static boolean both(final String text) {
+        for (final String command : COMMANDS.split(text)) {
+            final Set<String> on = new HashSet<>();
+            final Matcher lists = PROFILES.matcher(command);
+            while (lists.find()) {
+                for (final String named : lists.group(1).split(",")) {
+                    if (!named.startsWith("!")) {
+                        on.add(named);
+                    }
+                }
+            }
+            if (on.contains(PROFILE) && on.contains(PROBES)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The comments a profile carries, its description. */
+    private static String description(final Element profile) {
+        final StringBuilder text = new StringBuilder();
+        for (Node node = profile.getFirstChild(); node != null; node = node.getNextSibling()) {
+            if (node.getNodeType() == Node.COMMENT_NODE) {
+                text.append(node.getNodeValue());
+            }
+        }
+        return text.toString();
     }
 
     @Test

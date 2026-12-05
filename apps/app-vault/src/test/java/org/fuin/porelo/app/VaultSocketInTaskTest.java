@@ -1,7 +1,6 @@
 package org.fuin.porelo.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.net.StandardProtocolFamily;
@@ -16,19 +15,19 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
  * The relay binds the vault socket inside a real rootless container, as a task's start does: the
  * agent's account reaches the broker through it, and can neither remove nor replace it.
  *
- * <p>Opt-in, since a unit test runs without a container runtime: enable with {@code
- * -Dporelo.test.vault.socket=true}. Needs podman and a local {@code ubuntu:24.04} image, and pulls
- * nothing.
+ * <p>A probe, since a unit test runs without a container runtime: it runs only in the profile
+ * {@code probes} on a test machine. Needs podman and a local {@code ubuntu:24.04} image, fails
+ * without them, and pulls nothing.
  */
-@EnabledIfSystemProperty(named = "porelo.test.vault.socket", matches = "true")
+@Tag("probe")
 class VaultSocketInTaskTest {
 
     private static final String IMAGE = "docker.io/library/ubuntu:24.04";
@@ -43,7 +42,9 @@ class VaultSocketInTaskTest {
     @Test
     void theAgentReachesTheBrokerThroughTheSocketInItsTaskAndCannotReplaceIt(@TempDir Path dir)
             throws Exception {
-        assumeTrue(podmanWorks(), "podman with a local " + IMAGE + " is needed");
+        assertThat(podmanWorks())
+                .as("podman with a local %s, which this probe needs", IMAGE)
+                .isTrue();
 
         final Path upstream = dir.resolve("vault.sock");
         try (ServerSocketChannel broker = ServerSocketChannel.open(StandardProtocolFamily.UNIX)) {

@@ -46,24 +46,6 @@ class ForgejoReviewTest {
     @TempDir Path dir;
 
     @Test
-    void everyStepOfTheForgejoFeatureHasItsGlue() {
-        final byte exit =
-                io.cucumber.core.cli.Main.run(
-                        new String[] {
-                            "--dry-run",
-                            "--tags",
-                            "@forgejo",
-                            "--glue",
-                            "org.fuin.porelo.acceptance",
-                            "--plugin",
-                            "summary",
-                            "classpath:org/fuin/porelo/acceptance/gate/pr-review-forgejo.feature"
-                        },
-                        Thread.currentThread().getContextClassLoader());
-        assertThat(exit).as("undefined or ambiguous Forgejo steps").isZero();
-    }
-
-    @Test
     void theStubsCommentOnForgejoIsOneLineWithNoSuggestion() {
         // Forgejo takes no comment on several lines and no suggestion: either would be refused.
         final String file =

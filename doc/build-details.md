@@ -36,9 +36,12 @@ shared rules workflow runs `-Pdocuments,tools test` after the document checks of
 hand-over and CI turn it on, and a run of only the touched modules (`-pl <changed> -amd`) leaves it off. A change in
 `organization/` names it, and so do the [native builds](build.md#native-binaries) and
 [package builds](build.md#packages) when their tests are to count. The tests
-tagged `second-account` need another account on the same machine and run only when asked for, on a test machine:
-`-Dgroups=second-account -Dporelo.tests.excluded=`, with `PORELO_TEST_AS_OTHER` naming how a command runs as that
-account.
+tagged `probe` need what neither CI nor a hand-over's machine has: a rootless podman with a local `ubuntu:24.04` image,
+the network, a second account on the machine, or a TCP listener outside it. Every run leaves them out, the whole
+suite included; `-Pprobes` takes them in, alone and never beside the profile `whole`, on a test machine and one
+class at a time (`-Pprobes -pl <module> -Dtest=<class>`). A probe whose need is missing fails and names it.
+`PORELO_TEST_AS_OTHER` names how a command runs as the second account, and `porelo.test.transport.fence.address`,
+`.port` and `.name` the outside listener.
 The tests tagged `memory-limit` drive a process into its memory limit and have the kernel kill it, which on a desktop
 raises an alarm: every run leaves them out, and the Build and a run on a test machine take them in with
 `-Dporelo.tests.limits.excluded=none`.

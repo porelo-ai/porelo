@@ -83,7 +83,7 @@ public final class AnothersPushSteps {
                 .as("the scenario's last task is not the one named %s", task)
                 .endsWith("_" + name(task));
         final Ssh.Output pushed =
-                world.run(pushCommand(container), GatePushReview.of(kind, name(project), task));
+                world.run(pushCommand(container), GatePushReview.of(kind, project, task));
         world.output(pushed);
         final List<String> lines = pushed.out().strip().lines().toList();
         final String head = lines.isEmpty() ? "" : lines.getLast().strip();

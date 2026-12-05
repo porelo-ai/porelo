@@ -138,35 +138,6 @@ class StubEcosystemTest {
                 EcosystemRefused.Reason.UNREADABLE);
     }
 
-    @Test
-    void servesItsAnswersOverTheSocketToTheClientPoreloUses() throws IOException {
-        answers(ANSWERS);
-        final Path executable =
-                Files.createDirectories(directory.resolve(StubEcosystem.NAME))
-                        .resolve(StubEcosystem.NAME);
-        Files.writeString(
-                executable,
-                "#!/bin/sh\nexport "
-                        + StubEcosystem.ANSWERS
-                        + "='"
-                        + directory.resolve("stub.json")
-                        + "'\nexec '"
-                        + Path.of(System.getProperty("java.home"), "bin", "java")
-                        + "' -cp '"
-                        + System.getProperty("java.class.path")
-                        + "' "
-                        + StubEcosystem.class.getName()
-                        + " \"$@\"\n");
-        Files.setPosixFilePermissions(executable, PosixFilePermissions.fromString("rwx------"));
-
-        try (InstalledEcosystem plugin = new InstalledEcosystem(executable, directory)) {
-
-            assertThat(plugin.ecosystem()).isEqualTo(StubEcosystem.NAME);
-            assertThat(plugin.detect(directory, directory).findings()).containsExactly(FINDING);
-            assertThat(plugin.configure(REPOSITORIES)).containsExactly(FILE);
-        }
-    }
-
     private static final String OFFERED =
             """
             {"offered": {"offers": [
@@ -234,8 +205,8 @@ class StubEcosystemTest {
     }
 
     @Test
-    void servesItsOffersAndTheirGoneOverTheSocket() throws IOException {
-        answers(OFFERED);
+    void servesItsAnswersOffersAndTheirGoneOverTheSocketToTheClientPoreloUses() throws IOException {
+        answers(ANSWERS);
         final Path executable =
                 Files.createDirectories(directory.resolve(StubEcosystem.NAME))
                         .resolve(StubEcosystem.NAME);
@@ -256,6 +227,11 @@ class StubEcosystemTest {
 
         try (InstalledEcosystem plugin = new InstalledEcosystem(executable, directory)) {
 
+            assertThat(plugin.ecosystem()).isEqualTo(StubEcosystem.NAME);
+            assertThat(plugin.detect(directory, directory).findings()).containsExactly(FINDING);
+            assertThat(plugin.configure(REPOSITORIES)).containsExactly(FILE);
+
+            answers(OFFERED);
             assertThat(plugin.description().serves("build-tool", "offered-credentials")).isTrue();
             final Offers offers = plugin.offeredCredentials(directory, directory);
             assertThat(offers.offers())

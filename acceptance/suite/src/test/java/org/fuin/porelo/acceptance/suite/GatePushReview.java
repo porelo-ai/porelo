@@ -50,11 +50,12 @@ final class GatePushReview {
      * Makes the file for a review of a given kind.
      *
      * @param kind {@code comments}, {@code replies}, {@code resolves} or {@code rejects}.
-     * @param project The project, which names its repository too.
+     * @param project The project, which names its repository too; refused unless it is a name.
      * @param push The push's name, the pushing task's.
      * @return The file's text.
      */
     static String of(String kind, String project, String push) {
+        ScenarioTasks.name(project);
         return switch (kind) {
             case "comments" -> comments(project, push);
             case "replies" -> replies(project, push);

@@ -195,6 +195,8 @@
             </properties>
         </profile>
         <profile>
+            <!-- The kit's own test against a real machine, MachineIT: on when porelo.acceptance.host names the machine, as the legs
+                 do in CI and a run by hand on a test machine does. -->
             <id>acceptance-on</id>
             <activation>
                 <property><name>porelo.acceptance.host</name></property>

@@ -34,6 +34,7 @@ description: porelo (core) test rules: the suites, installing on a machine to te
   against.
 - **A test that caches a vault passphrase forgets it in `finally`**: the tests' keys carry a per-JVM `porelo-test-<pid>`
   prefix, `KeyringLeakGuard` forgets and names any one a test leaves, and a full keyring stops every container.
+  Its test, `KeyringLeakGuardTest`, runs in `vault` alone and holds that `apps/app`, `host` and `vault` register it.
 - **A unit test leaves no clearance watcher running**: `OwnPorelo` answers `shield watch` for a class's helpers with a
   stand-in that makes its socket and exits, and `WatcherLeakGuard`, registered for every test in `apps/app`, fails a
   test whose watcher still runs ten seconds after it, names it and stops it.

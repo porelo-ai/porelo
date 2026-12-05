@@ -12,7 +12,6 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -21,13 +20,12 @@ import org.junit.jupiter.api.io.TempDir;
  * Holds that a peer of another account is not taken for this one, which a test on one account
  * cannot show: it takes a second uid, so it runs only where one is at hand, on a test machine.
  *
- * <p>Tagged {@code second-account}, which no run takes unless asked for with {@code
- * -Dgroups=second-account -Dporelo.tests.excluded=}, the root pom excluding the tag otherwise.
- * {@code PORELO_TEST_AS_OTHER} names the command prefix that runs a command as the other account on
- * this machine, such as {@code ssh -o BatchMode=yes other@127.0.0.1}; without it the test is
- * skipped.
+ * <p>A probe: it runs only in the profile {@code probes}, on a test machine. {@code
+ * PORELO_TEST_AS_OTHER} names the command prefix that runs a command as the other account on this
+ * machine, such as {@code ssh -o BatchMode=yes other@127.0.0.1}; without it the test fails naming
+ * it.
  */
-@Tag("second-account")
+@Tag("probe")
 class SocketPeerOtherAccountTest {
 
     /** The variable naming how a command runs as the other account. */
@@ -36,9 +34,10 @@ class SocketPeerOtherAccountTest {
     @Test
     void aPeerOfAnotherAccountIsThatAccountAndNotThisOne(@TempDir Path dir) throws Exception {
         final String prefix = System.getenv(AS_OTHER);
-        Assumptions.assumeTrue(
-                prefix != null && !prefix.isBlank(),
-                AS_OTHER + " names no way to run a command as another account here");
+        if (prefix == null || prefix.isBlank()) {
+            throw new AssertionError(
+                    AS_OTHER + " names no way to run a command as another account here");
+        }
         final List<String> asOther = List.of(prefix.strip().split("\\s+"));
         final long other = Long.parseLong(run(asOther, List.of("id", "-u")).strip());
         assertThat(other)

@@ -221,6 +221,32 @@ class HostFollowFilesTest {
         assertThat(f.verifyCount).isZero();
     }
 
+    // A forge account whose gid is not its uid: the copy goes to that group, not one numbered
+    // like the uid. Skipped only on an account in no group apart from its own, where the kernel
+    // allows no such chgrp and nothing stands in for it.
+    @Test
+    void theCopyIsHandedToAForgeGroupApartFromItsUid() throws Exception {
+        final long uid = ((Number) Files.getAttribute(directory, "unix:uid")).longValue();
+        f.forgeGid = FollowFixture.groupApartFrom(uid);
+        final List<Object> groups = new ArrayList<>();
+        f.before =
+                argv -> {
+                    if (argv.contains("verify")) {
+                        groups.add(
+                                Files.getAttribute(
+                                        Path.of(argv.get(argv.indexOf("--repository") + 1)),
+                                        "unix:gid"));
+                    }
+                };
+        f.run();
+        assertThat(f.item().get("file_refused")).as("the copy was placed").isNull();
+        assertThat(f.verifyCount).as("and verified").isEqualTo(1);
+        assertThat(groups)
+                .as("the copy's group when it was verified: the forge's, apart from its uid")
+                .containsExactly((int) f.forgeGid)
+                .doesNotContain((int) uid);
+    }
+
     @Test
     void anUnreadableFirstFileRequiresReviewForEveryRepository() throws Exception {
         f.verifyCode = 65;

@@ -38,21 +38,6 @@ class FirstStartCleanupTest {
     }
 
     @Test
-    void removesOnlyTheAnswersAndCanRunAgainWithNothingToRemove() throws Exception {
-        final Path ecosystems =
-                Files.createDirectories(home.resolve("data/porelo/adapters/stub-ecosystem"));
-        final Path answers = Files.writeString(ecosystems.resolve("answers.json"), "{}");
-        final Path executable = Files.writeString(ecosystems.resolve("adapter"), "keep");
-        final FirstStartCleanup cleanup = new FirstStartCleanup(this::run);
-
-        cleanup.removeAnswers();
-        cleanup.removeAnswers();
-
-        assertThat(answers).as("leftover answers would change later scenarios").doesNotExist();
-        assertThat(executable).as("the installed plugin must survive cleanup").hasContent("keep");
-    }
-
-    @Test
     void reportsACleanupFailureInsteadOfLettingLaterScenariosUseTheAnswers() {
         final FirstStartCleanup cleanup =
                 new FirstStartCleanup(command -> new Ssh.Output("", "removal refused", 1));

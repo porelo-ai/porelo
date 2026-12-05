@@ -133,6 +133,8 @@
             </properties>
         </profile>
         <profile>
+            <!-- The scenarios against a real machine, AcceptanceIT: on when porelo.acceptance.host names the machine, as the legs
+                 do in CI and a run by hand on a test machine does. -->
             <id>acceptance-on</id>
             <activation>
                 <property><name>porelo.acceptance.host</name></property>

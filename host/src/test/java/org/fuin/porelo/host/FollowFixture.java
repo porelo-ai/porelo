@@ -71,9 +71,9 @@ final class FollowFixture {
     final Set<Path> sessionBuses = new HashSet<>();
 
     /**
-     * The forge account's group: the caller's own, so the copy's chgrp is one the kernel allows.
-     * With {@code -Dporelo.test.gidApart=true} it is another of the caller's groups than the one
-     * numbered like its uid, standing in for a machine whose account has a gid other than its uid.
+     * The forge account's group: the caller's own, so the copy's chgrp is one the kernel allows. A
+     * test sets it to {@link #groupApartFrom} for a machine whose account has a gid other than its
+     * uid.
      */
     long forgeGid;
 
@@ -145,9 +145,6 @@ final class FollowFixture {
                 };
         final long uid = ((Number) Files.getAttribute(root, "unix:uid")).longValue();
         forgeGid = ((Number) Files.getAttribute(root, "unix:gid")).longValue();
-        if (Boolean.getBoolean("porelo.test.gidApart")) {
-            forgeGid = groupApartFrom(uid);
-        }
         for (String login : List.of("alice", "bob", "charlie", "forge")) {
             accounts.put(login, login.equals("forge") ? uid : uid + accounts.size() + 1);
         }
@@ -542,7 +539,7 @@ final class FollowFixture {
     }
 
     /** One of the caller's groups other than the one numbered like its uid. */
-    private static long groupApartFrom(long uid) throws IOException {
+    static long groupApartFrom(long uid) throws IOException {
         final long apart =
                 Files.readAllLines(Path.of("/proc/self/status")).stream()
                         .filter(line -> line.startsWith("Groups:"))

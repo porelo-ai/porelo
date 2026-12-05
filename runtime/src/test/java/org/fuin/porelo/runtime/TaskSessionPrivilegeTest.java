@@ -1,7 +1,6 @@
 package org.fuin.porelo.runtime;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -11,6 +10,7 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.SecurityClass;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -19,14 +19,14 @@ import org.junit.jupiter.api.io.TempDir;
  * every exec of the agent's holds no capability, and the agent reaches neither the server nor what
  * it reads.
  *
- * <p>Builds a task image on Ubuntu, so it needs podman and the network, which a unit test may not
- * assume. It runs only when asked, and skips without podman: {@code ./mvnw -s settings.xml -pl
- * runtime -am test -Dtest=TaskSessionPrivilegeTest -Dsurefire.failIfNoSpecifiedTests=false
- * -Dporelo.test.podman.build=true}. The container and the image are removed afterwards.
+ * <p>A probe: it builds a task image on Ubuntu, so it needs podman and the network, which a unit
+ * test may not assume. It runs only in the profile {@code probes} on a test machine, and fails
+ * without podman: {@code ./mvnw -s settings.xml -Pprobes -pl runtime -am test
+ * -Dtest=TaskSessionPrivilegeTest -Dsurefire.failIfNoSpecifiedTests=false}. The container and the
+ * image are removed afterwards.
  */
+@Tag("probe")
 class TaskSessionPrivilegeTest {
-
-    private static final String ENABLED = "porelo.test.podman.build";
 
     private record Ran(int exit, String out) {}
 
@@ -53,8 +53,7 @@ class TaskSessionPrivilegeTest {
     @Test
     void theServerIsRootsAndTheAgentHoldsNoCapabilityAndReachesNeither(@TempDir Path context)
             throws Exception {
-        assumeTrue(Boolean.getBoolean(ENABLED), "set -D" + ENABLED + "=true to build with podman");
-        assumeTrue(podman(), "no podman");
+        assertThat(podman()).as("podman, which this probe needs").isTrue();
 
         final String suffix = String.valueOf(ProcessHandle.current().pid());
         final String tag = "localhost/session-privilege-test-" + suffix;

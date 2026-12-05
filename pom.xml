@@ -96,8 +96,8 @@
         <!-- The CPU check runs only in a native profile, which names its images here and turns it on. -->
         <porelo.cpu.skip>true</porelo.cpu.skip>
         <!-- The tests too slow for a run of the touched modules; the whole suite turns the profile 'whole' on, which runs them.
-             And those that take a second account on the machine, which no run takes unless asked for. -->
-        <porelo.tests.excluded>slow,second-account</porelo.tests.excluded>
+             And the probes, which need what neither CI nor a hand-over's machine has: the profile 'probes' runs them. -->
+        <porelo.tests.excluded>slow,probe</porelo.tests.excluded>
         <!-- The tests that drive a process into a memory limit and have the kernel kill it, kept out of every run but the
              Build's and a test machine's, which set this to none: on a desktop each kill raises an alarm. -->
         <porelo.tests.limits.excluded>memory-limit</porelo.tests.limits.excluded>
@@ -1006,11 +1006,22 @@
             </properties>
         </profile>
         <profile>
-            <!-- The whole suite, before a hand-over and in CI: the tests tagged slow as well. Not those
-                 that take a second account, which neither a hand-over's machine nor CI has. -->
+            <!-- The whole suite, before a hand-over and in CI: the tests tagged slow as well. Not the
+                 probes, which neither a hand-over's machine nor CI can run. -->
             <id>whole</id>
             <properties>
-                <porelo.tests.excluded>second-account</porelo.tests.excluded>
+                <porelo.tests.excluded>probe</porelo.tests.excluded>
+            </properties>
+        </profile>
+        <profile>
+            <!-- The probes, alone, never beside 'whole', whose exclusion would replace this one: the tests
+                 tagged probe, each needing what neither CI nor a hand-over's machine has - a rootless podman
+                 with a local ubuntu:24.04 image, the network, a second account on the machine, or a listener
+                 outside it. Run on a test machine, one module and class at a time:
+                 -Pprobes -pl <module> -Dtest=<class>. A probe whose need is missing fails and names it. -->
+            <id>probes</id>
+            <properties>
+                <porelo.tests.excluded>slow</porelo.tests.excluded>
             </properties>
         </profile>
         <profile>

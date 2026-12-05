@@ -19,9 +19,19 @@ import org.fuin.porelo.vault.KernelKeyring;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
-/** Prevents leaked caches from exhausting the account's key quota or erasing earlier keys. */
+/**
+ * Prevents leaked caches from exhausting the account's key quota or erasing earlier keys.
+ *
+ * <p>The guard's source is shared by every module that registers it; its test runs here alone, in
+ * the module of the keyring it watches.
+ */
 class KeyringLeakGuardTest {
+
+    /** The modules whose tests the guard watches, each registering it by autodetection. */
+    private static final List<String> GUARDED = List.of("apps/app", "host", "vault");
 
     @TempDir Path dir;
 
@@ -75,81 +85,70 @@ class KeyringLeakGuardTest {
         assertThat(forgotten).as("the earlier cache belongs to the account").isEmpty();
     }
 
+    // The kernel lists an unlinked key until its garbage collector runs: a key the test forgot
+    // still stands in the listing, and forgetting it again finds nothing cached. Reached by the
+    // mutation that drops the guard's `continue` for NOTHING_CACHED.
     @Test
-    void anUnavailableKeyringLeavesKeysAlone() throws IOException {
+    void aKeyStillListedButNoLongerCachedIsNoLeak() throws IOException {
         final Path keys = dir.resolve("keys");
         Files.writeString(keys, "");
         final List<String> forgotten = new ArrayList<>();
         final KeyringLeakGuard guard =
-                new KeyringLeakGuard(keys, () -> false, forgetting(forgotten));
+                new KeyringLeakGuard(
+                        keys,
+                        () -> true,
+                        description -> {
+                            forgotten.add(description);
+                            return KernelKeyring.Forgotten.NOTHING_CACHED;
+                        });
         final ExtensionContext context = context();
         guard.beforeEach(context);
-        Files.writeString(keys, line("user", vaultPrefix() + "unavailable"));
+        Files.writeString(keys, line("user", vaultPrefix() + "unlinked"));
 
         assertThatCode(() -> guard.afterEach(context))
-                .as("an unavailable keyring disables the guard")
-                .doesNotThrowAnyException();
-        assertThat(forgotten).as("no cleanup is attempted without a keyring").isEmpty();
-    }
-
-    @Test
-    void anUnreadableReferenceSetNeverMakesEarlierKeysLookLikeLeaks() throws IOException {
-        final Path keys = dir.resolve("missing");
-        final List<String> forgotten = new ArrayList<>();
-        final KeyringLeakGuard guard =
-                new KeyringLeakGuard(keys, () -> true, forgetting(forgotten));
-        final ExtensionContext context = context();
-        guard.beforeEach(context);
-        Files.writeString(keys, line("user", vaultPrefix() + "earlier"));
-
-        assertThatCode(() -> guard.afterEach(context))
-                .as("without a reference set no key can be attributed to this test")
+                .as("a key whose cache is already gone")
                 .doesNotThrowAnyException();
         assertThat(forgotten)
-                .as("an unreadable reference set does not erase account keys")
-                .isEmpty();
+                .as("the guard still asked to forget it")
+                .containsExactly(vaultPrefix() + "unlinked");
     }
 
-    @Test
-    void anUnreadableKeyListingAfterTheTestDisablesTheGuard() throws IOException {
+    /**
+     * Where the guard cannot tell what a test left, it reports nothing and forgets nothing, so an
+     * account's own keys are never erased. Each set-up is reached by its own mutation of the guard:
+     *
+     * <ul>
+     *   <li>{@code unavailable}: dropping the {@code available} checks in {@code beforeEach} and
+     *       {@code afterEach};
+     *   <li>{@code unreadable-before}: reading an unreadable listing as an empty one, which makes
+     *       every key listed afterwards look new;
+     *   <li>{@code unreadable-after}: dropping {@code afterEach}'s return on an unreadable listing.
+     * </ul>
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"unavailable", "unreadable-before", "unreadable-after"})
+    void whereTheGuardCannotTellWhatATestLeftItLeavesKeysAlone(final String setUp)
+            throws IOException {
         final Path keys = dir.resolve("keys");
-        Files.writeString(keys, "");
+        if (!setUp.equals("unreadable-before")) {
+            Files.writeString(keys, "");
+        }
         final List<String> forgotten = new ArrayList<>();
         final KeyringLeakGuard guard =
-                new KeyringLeakGuard(keys, () -> true, forgetting(forgotten));
+                new KeyringLeakGuard(
+                        keys, () -> !setUp.equals("unavailable"), forgetting(forgotten));
         final ExtensionContext context = context();
         guard.beforeEach(context);
-        Files.delete(keys);
+        if (setUp.equals("unreadable-after")) {
+            Files.delete(keys);
+        } else {
+            Files.writeString(keys, line("user", vaultPrefix() + "account-own"));
+        }
 
         assertThatCode(() -> guard.afterEach(context))
-                .as("an unreadable listing is allowed on machines without proc access")
+                .as("no key can be attributed to the test (%s)", setUp)
                 .doesNotThrowAnyException();
-        assertThat(forgotten).as("no keys can be identified for cleanup").isEmpty();
-    }
-
-    @Test
-    void anotherProcessesRealVaultKeyIsNeitherForgottenNorReported() {
-        requireKeyring();
-        final KernelKeyring other = new KernelKeyring("porelo:vault:" + UUID.randomUUID());
-        final KeyringLeakGuard guard = new KeyringLeakGuard();
-        final ExtensionContext context = context();
-        guard.beforeEach(context);
-        try {
-            other.store("another process fixture".toCharArray());
-            assertThatCode(() -> guard.afterEach(context))
-                    .as("a concurrent unlock of another process's vault is not this test's leak")
-                    .doesNotThrowAnyException();
-            assertThat(other.read())
-                    .as("the guard preserves the other process's cached passphrase")
-                    .hasValueSatisfying(
-                            value ->
-                                    assertThat(value)
-                                            .as("the original passphrase remains unchanged")
-                                            .containsExactly(
-                                                    "another process fixture".toCharArray()));
-        } finally {
-            other.forget();
-        }
+        assertThat(forgotten).as("no key is erased (%s)", setUp).isEmpty();
     }
 
     @Test
@@ -177,22 +176,22 @@ class KeyringLeakGuardTest {
     }
 
     @Test
-    void aRealKeyForgottenByTheTestPasses() {
-        requireKeyring();
-        final KernelKeyring keyring = new KernelKeyring(vaultPrefix() + UUID.randomUUID());
-        final KeyringLeakGuard guard = new KeyringLeakGuard();
-        final ExtensionContext context = context();
-        guard.beforeEach(context);
-        try {
-            keyring.store("guard fixture".toCharArray());
-            keyring.forget();
-
-            assertThatCode(() -> guard.afterEach(context))
-                    .as("a test that forgets its real key leaves no leak")
-                    .doesNotThrowAnyException();
-            assertThat(keyring.read()).as("the passphrase is no longer cached").isEmpty();
-        } finally {
-            keyring.forget();
+    void everyModuleItWatchesRegistersItByAutodetection() throws IOException {
+        for (final String module : GUARDED) {
+            final Path resources = Path.of("..", module, "src", "test", "resources");
+            assertThat(
+                            Files.readAllLines(
+                                    resources.resolve(
+                                            "META-INF/services/"
+                                                    + "org.junit.jupiter.api.extension.Extension")))
+                    .as("the extensions %s registers", module)
+                    .contains(KeyringLeakGuard.class.getName());
+            assertThat(Files.readAllLines(resources.resolve("junit-platform.properties")))
+                    .as("%s's JUnit settings", module)
+                    .contains("junit.jupiter.extensions.autodetection.enabled=true");
+            assertThat(Files.readString(Path.of("..", module, "pom.xml")))
+                    .as("%s compiles the guard's source", module)
+                    .contains("/testing/src/keyring-test/java</source>");
         }
     }
 

@@ -112,7 +112,13 @@ class PagesReadHereTest {
                             "acceptance/legs/src/test/java/org/fuin/porelo/legs/DeployTest.java"),
                     fixture(
                             1,
-                            "acceptance/suite/src/test/java/org/fuin/porelo/acceptance/suite/ForgeStub.java"));
+                            "acceptance/suite/src/test/java/org/fuin/porelo/acceptance/suite/ForgeStub.java"),
+                    Map.entry(
+                            "ci-check/src/test/java/org/fuin/porelo/ci/WholeSuiteProfileTest.java",
+                            new Allowed(
+                                    1,
+                                    "a scan of every page for a command that runs the probes"
+                                            + " beside the whole suite, by the file's ending")));
 
     private static Map.Entry<String, Allowed> fixture(final int literals, final String file) {
         return Map.entry(file, new Allowed(literals, FIXTURE));

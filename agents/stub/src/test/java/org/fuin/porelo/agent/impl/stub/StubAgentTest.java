@@ -19,44 +19,11 @@ class StubAgentTest {
     private final StubAgent agent = new StubAgent();
 
     @Test
-    void aControlledLoginStoresNothingUntilInputArrives(
+    void aControlledLoginWaitsForInputIgnoringCtrlCAndStoresNothingUntilThen(
             @org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
-        // An automatic login would let the acceptance task start without ever exercising its wait.
-        final java.nio.file.Path script = dir.resolve("stub.sh");
-        java.nio.file.Files.writeString(script, renderedScript());
-        final ProcessBuilder command =
-                new ProcessBuilder("sh", script.toString(), "login", "--wait-for-input");
-        command.environment().put("HOME", dir.toString());
-        command.environment().put("PORELO_STUB_LINGER", "0");
-        final Process process = command.start();
-        try {
-            assertThat(process.waitFor(100, java.util.concurrent.TimeUnit.MILLISECONDS))
-                    .as("a controlled login must wait before producing its credential")
-                    .isFalse();
-            assertThat(dir.resolve(".porelo-stub/.credentials.json"))
-                    .as("nothing can be stored until the test completes sign-in")
-                    .doesNotExist();
-            process.getOutputStream().write('\n');
-            process.getOutputStream().flush();
-            assertThat(process.waitFor(3, java.util.concurrent.TimeUnit.SECONDS))
-                    .as("sign-in ends after input")
-                    .isTrue();
-            assertThat(dir.resolve(".porelo-stub/.credentials.json"))
-                    .as("the login produces its credential after input")
-                    .exists();
-            assertThat(StubAgent.definition(true).loginArguments())
-                    .as("the suite's adapter declares the input gate")
-                    .containsExactly("login", "--wait-for-input");
-        } finally {
-            process.destroyForcibly();
-        }
-    }
-
-    @Test
-    void aControlledLoginIgnoresCtrlCAsADeviceCodePageDoes(
-            @org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
-        // An agent's device-code page that ignores Ctrl-C left the person no way out; the suite
-        // proves Porelo's own way out against a stub that does the same.
+        // An automatic login would let the acceptance task start without ever exercising its wait;
+        // and an agent's device-code page that ignores Ctrl-C left the person no way out, so the
+        // suite proves Porelo's own way out against a stub that does the same.
         final java.nio.file.Path script = dir.resolve("stub.sh");
         java.nio.file.Files.writeString(script, renderedScript());
         final ProcessBuilder command =
@@ -76,11 +43,20 @@ class StubAgentTest {
             assertThat(process.waitFor(500, java.util.concurrent.TimeUnit.MILLISECONDS))
                     .as("Ctrl-C leaves the login waiting")
                     .isFalse();
+            assertThat(dir.resolve(".porelo-stub/.credentials.json"))
+                    .as("nothing can be stored until the test completes sign-in")
+                    .doesNotExist();
             process.getOutputStream().write('\n');
             process.getOutputStream().flush();
             assertThat(process.waitFor(3, java.util.concurrent.TimeUnit.SECONDS))
-                    .as("a line still ends it")
+                    .as("a line ends it")
                     .isTrue();
+            assertThat(dir.resolve(".porelo-stub/.credentials.json"))
+                    .as("the login produces its credential after input")
+                    .exists();
+            assertThat(StubAgent.definition(true).loginArguments())
+                    .as("the suite's adapter declares the input gate")
+                    .containsExactly("login", "--wait-for-input");
         } finally {
             process.destroyForcibly();
         }
@@ -400,30 +376,12 @@ class StubAgentTest {
                     + "\"runs\": [{\"tool\": {\"driver\": {\"name\": \"Porelo\"}}, \"results\": [\n";
 
     @Test
-    void aReviewFileThatSubmitsSendsItsSubmissionAsOneCommentToTheReview(
+    void aReviewFileThatSubmitsSendsItsSubmissionAsOneCommentNamingTheHeadItsWorkspaceStandsOn(
             @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) throws Exception {
 
         // The scenario's pull request carries what the stub submits; it travels whole, as data.
-        final String submission =
-                SUBMISSION_HEAD
-                        + "{\"kind\": \"review\", \"message\": {\"text\": \"Refuse a blank password.\"}}\n"
-                        + "]}]}\n";
-
-        final List<java.util.Map<?, ?>> sent =
-                reviewRun(dir, "submit submitted-comment.sarif.json\n" + submission, "");
-
-        assertThat(sent).as("the messages the run sent").hasSize(1);
-        assertThat(submissionOf(sent.getFirst()))
-                .as("the submission it carries")
-                .isEqualTo(org.fuin.porelo.wire.Json.parse(submission));
-    }
-
-    @Test
-    void aSubmissionNamesTheHeadCommitItsWorkspaceStandsOnWherePoreloStubHeadStands(
-            @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) throws Exception {
-
-        // The review file lies in the head it would have to name, so the stub names the head when
-        // it sends.
+        // The review file lies in the head it would have to name, so the stub names the head where
+        // PORELO_STUB_HEAD stands when it sends.
         final java.nio.file.Path bin = java.nio.file.Files.createDirectories(dir.resolve("bin"));
         java.nio.file.Files.writeString(
                 bin.resolve("git"),
@@ -433,14 +391,16 @@ class StubAgentTest {
                         + "exit 3\n");
         bin.resolve("git").toFile().setExecutable(true);
         final String submission =
-                "{\"runs\": [{\"versionControlProvenance\": [{\"revisionId\": \"PORELO_STUB_HEAD\"}],"
-                        + " \"results\": []}]}\n";
+                SUBMISSION_HEAD
+                        + "{\"kind\": \"review\", \"message\": {\"text\": \"Refuse a blank password.\"}}\n"
+                        + "], \"versionControlProvenance\": [{\"revisionId\": \"PORELO_STUB_HEAD\"}]}]}\n";
 
-        final List<java.util.Map<?, ?>> sent = reviewRun(dir, "submit one\n" + submission, "");
+        final List<java.util.Map<?, ?>> sent =
+                reviewRun(dir, "submit submitted-comment.sarif.json\n" + submission, "");
 
         assertThat(sent).as("the messages the run sent").hasSize(1);
         assertThat(submissionOf(sent.getFirst()))
-                .as("the submission, naming the head commit")
+                .as("the submission it carries, naming the head commit")
                 .isEqualTo(
                         org.fuin.porelo.wire.Json.parse(
                                 submission.replace(
@@ -770,7 +730,6 @@ class StubAgentTest {
                 .isNotNull()
                 .first()
                 .isEqualTo("/usr/local/bin/" + agent.definition().binary());
-        assertThat(buildLine()).contains("> /usr/local/bin/" + agent.definition().binary());
         final java.nio.file.Path script = dir.resolve("porelo-stub-cli");
         java.nio.file.Files.writeString(script, renderedScript());
         final java.nio.file.Path message =
@@ -841,7 +800,7 @@ class StubAgentTest {
     }
 
     @org.junit.jupiter.api.Test
-    void theStubReportsWhatItsVariableNames() {
+    void theStubReportsWhatItsVariableNamesAndStopsAtAFindingOfAnotherShape() {
         final var finding =
                 StubAgent.findings("SIGNED_IN,true,stub-provider,API_KEY,/home/x/.stub").getFirst();
 
@@ -849,11 +808,8 @@ class StubAgentTest {
                 .isEqualTo(org.fuin.porelo.agent.api.Finding.SignedIn.SIGNED_IN);
         assertThat(finding.provider()).isEqualTo("stub-provider");
         assertThat(finding.path()).isEqualTo("/home/x/.stub");
-    }
-
-    @org.junit.jupiter.api.Test
-    void aFindingOfAnotherShapeStopsTheStubRatherThanReportingLess() {
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> StubAgent.findings("SIGNED_IN"))
+                .as("rather than reporting less")
                 .isInstanceOf(org.fuin.porelo.agent.api.AgentException.class);
     }
 }

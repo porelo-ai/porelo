@@ -1,7 +1,6 @@
 package org.fuin.porelo.runtime;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -12,25 +11,23 @@ import org.fuin.porelo.core.project.Egress;
 import org.fuin.porelo.core.project.Limits;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.SecurityClass;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
  * A task image builds with real podman when its first mirror refuses at once.
  *
- * <p>Needs podman and the network, which a unit test may not assume, so it runs only when asked:
- * {@code ./mvnw -s settings.xml -pl runtime -am test -Dtest=TaskImageMirrorBuildTest
- * -Dsurefire.failIfNoSpecifiedTests=false -Dporelo.test.podman.build=true}. It builds on Debian,
- * whose own mirror is the fallback; the image is removed afterwards.
+ * <p>A probe: it needs podman and the network, which a unit test may not assume, so it runs only in
+ * the profile {@code probes} on a test machine: {@code ./mvnw -s settings.xml -Pprobes -pl runtime
+ * -am test -Dtest=TaskImageMirrorBuildTest -Dsurefire.failIfNoSpecifiedTests=false}. It builds on
+ * Debian, whose own mirror is the fallback; the image is removed afterwards.
  */
+@Tag("probe")
 class TaskImageMirrorBuildTest {
-
-    private static final String ENABLED = "porelo.test.podman.build";
 
     @Test
     void aTaskImageBuildsWhenItsFirstMirrorRefuses(@TempDir Path context) throws Exception {
-        assumeTrue(Boolean.getBoolean(ENABLED), "set -D" + ENABLED + "=true to build with podman");
-
         // Port 9 on the container's own loopback: nothing listens, so the mirror refuses at once.
         final Project project =
                 new Project(

@@ -109,7 +109,7 @@ public final class TaskPartsSteps {
         final Ssh.Output output =
                 world.run(
                         "printf '%s\\0' "
-                                + quote(startRequest(name(task), name(project), agent, rights))
+                                + quote(startRequest(task, project, agent, rights))
                                 + " | timeout "
                                 + START_SECONDS
                                 + " porelo daemon connect | tr '\\0' '\\n'");
@@ -140,8 +140,8 @@ public final class TaskPartsSteps {
     static String startRequest(
             String task, String project, String agent, @Nullable List<String> rights) {
         final Map<String, Object> parameters = new LinkedHashMap<>();
-        parameters.put("task", task);
-        parameters.put("project", project);
+        parameters.put("task", name(task));
+        parameters.put("project", name(project));
         parameters.put("repository", project);
         parameters.put("agent", agent);
         parameters.put("clearance", "deny");
@@ -536,8 +536,7 @@ public final class TaskPartsSteps {
      */
     @Given("a message transport {string} that keeps every message waiting is installed")
     public void aWaitingTransport(String scheme) throws IOException {
-        final Ssh.Output output =
-                world.run(transportCommand(name(scheme)), transportScript(name(scheme)));
+        final Ssh.Output output = world.run(transportCommand(scheme), transportScript(scheme));
         world.output(output);
         assertThat(output.status())
                 .as("the transport %s could not be installed:%n%s", scheme, output.all())
@@ -554,7 +553,7 @@ public final class TaskPartsSteps {
      */
     static String transportCommand(String scheme) {
         return "d=\"${XDG_DATA_HOME:-$HOME/.local/share}/porelo/adapters/"
-                + scheme
+                + name(scheme)
                 + "\"; f=\"$d/adapter\"; if [ -e \"$f\" ]; then echo \"refused: $f is not this scenario's\";"
                 + " exit 1; fi; mkdir -p -m 755 \"$d\" && cat > \"$f\" && chmod 700 \"$f\""
                 + " && \"$f\" describe";
@@ -569,6 +568,7 @@ public final class TaskPartsSteps {
      * @return The script.
      */
     static String transportScript(String scheme) {
+        name(scheme);
         return "#!/usr/bin/python3\n"
                 + "import json, sys\n"
                 + "args = sys.argv[1:]\n"
@@ -617,7 +617,7 @@ public final class TaskPartsSteps {
      * @return The command.
      */
     static String handInCommand(String container, String id) {
-        final String file = id + ".json";
+        final String file = name(id) + ".json";
         return "timeout 60 podman exec -i --user agent "
                 + quote(container)
                 + " sh -c "

@@ -28,9 +28,7 @@ import org.fuin.porelo.build.api.PullRequest;
 import org.fuin.porelo.build.api.ReviewFacts;
 import org.fuin.porelo.build.api.ReviewProtocol;
 import org.fuin.porelo.wire.Json;
-import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -229,14 +227,15 @@ class StubReviewTest {
                                         .isEqualTo(ForgeReviewRefused.Reason.UNREACHABLE));
     }
 
+    // That a left-out function is answered NotSupported over the socket is
+    // StubDescribeContractTest's, and that the reader never calls it InstalledReviewReaderTest's.
     @Test
-    void aFunctionItsAnswersLeaveOutIsMissingFromItsDescribeAndAnsweredNotSupported()
-            throws IOException {
-        final Path answers =
-                leavingOut(
-                        answers("", page(result(THREAD, "Check the expiry first."))),
-                        "thread-resolve");
-        final StubReader stub = new StubReader(answers);
+    void aFunctionItsAnswersLeaveOutIsMissingFromItsDescribe() throws IOException {
+        final StubReader stub =
+                new StubReader(
+                        leavingOut(
+                                answers("", page(result(THREAD, "Check the expiry first."))),
+                                "thread-resolve"));
 
         assertThat(stub.describe().service("review").orElseThrow().functions())
                 .as("every review function but the one left out")
@@ -244,37 +243,6 @@ class StubReviewTest {
         assertThat(stub.describe().service("build").orElseThrow().functions())
                 .as("the build service untouched")
                 .containsExactly("read-status", "read-log");
-        try (BuildServer server = new BuildServer(stub, socket())) {
-            Thread.ofPlatform().daemon().start(server::serve);
-            try (VarlinkClient client = new VarlinkClient(server.socketPath())) {
-                assertThatThrownBy(
-                                () ->
-                                        client.call(
-                                                ReviewProtocol.RESOLVE,
-                                                Map.of(
-                                                        "api", "",
-                                                        "token", TOKEN,
-                                                        "url", PR,
-                                                        "thread", THREAD)))
-                        .as("a forge that cannot resolve a thread leaves the function out")
-                        .isInstanceOfSatisfying(
-                                VarlinkException.class,
-                                refused -> {
-                                    assertThat(refused.getErrorName())
-                                            .isEqualTo("org.fuin.porelo.Review2.NotSupported");
-                                    assertThat(refused.getParameters())
-                                            .containsEntry("function", "thread-resolve");
-                                });
-            }
-        }
-        assertThat(stub.posts()).as("nothing written").doesNotExist();
-        try (InstalledReviewReader reader =
-                new InstalledReviewReader(
-                        stub(answers), StubReader.FORGE, directory.resolve("s.sock"))) {
-            assertThat(reader.serves("thread-resolve")).isFalse();
-            assertThatThrownBy(() -> reader.resolve(ACCESS, PR, THREAD))
-                    .isInstanceOf(FunctionNotSupported.class);
-        }
     }
 
     @Test
@@ -308,7 +276,8 @@ class StubReviewTest {
     }
 
     @Test
-    void writesEachPostToItsLogWithoutTheToken() throws IOException {
+    void writesEachPostToItsLogUnderItsOwnAccountWhereTheTokenStandsForNoneAndNeverTheToken()
+            throws IOException {
         final StubReader stub = new StubReader(answers());
 
         stub.post(ACCESS, PR, text(submission(THREAD, "Moved the check up.")), false);
@@ -320,6 +289,9 @@ class StubReviewTest {
                 .contains(THREAD)
                 .contains("Moved the check up.");
         assertThat(log).as("never the token").doesNotContain(TOKEN);
+        assertThat(((Map<?, ?>) Json.parseExact(log.strip())).get("account"))
+                .as("the stub's own account, the token standing for none")
+                .isEqualTo(StubReader.ACCOUNT_NAME);
     }
 
     @Test
@@ -477,24 +449,6 @@ class StubReviewTest {
                 .containsEntry("porelo/forgeAccountName", "porelo-author");
     }
 
-    @Test
-    void aPostWhoseTokenStandsForNoAccountIsLoggedAsTheAccountItWasShownAs() throws IOException {
-        final StubReader stub = new StubReader(answers());
-
-        stub.post(ACCESS, PR, text(submission(THREAD, "Moved the check up.")), false);
-
-        assertThat(
-                        ((Map<?, ?>)
-                                        Json.parseExact(
-                                                Files.readString(
-                                                                stub.posts(),
-                                                                StandardCharsets.UTF_8)
-                                                        .strip()))
-                                .get("account"))
-                .as("the stub's own account")
-                .isEqualTo(StubReader.ACCOUNT_NAME);
-    }
-
     private static Map<String, Object> mutable(final Object json) {
         final Map<String, Object> copy = new java.util.LinkedHashMap<>();
         ((Map<?, ?>) json).forEach((key, value) -> copy.put(String.valueOf(key), value));
@@ -591,7 +545,7 @@ class StubReviewTest {
     }
 
     @Test
-    void theFactsNameTheAccountTheAnswersGiveForTheToken() throws IOException {
+    void theFactsAndTheAccountOfALentTokenNameTheAccountTheAnswersGiveForIt() throws IOException {
         final Path answers = answers();
         Files.writeString(
                 answers,
@@ -609,25 +563,6 @@ class StubReviewTest {
             assertThat(reader.pullRequest(ACCESS, PR).account())
                     .as("the account the answers name for the token the call lent, as a post's")
                     .isEqualTo(new ReviewFacts.Account("583231", "octocat"));
-        }
-    }
-
-    @Test
-    void theAccountOfALentTokenIsAnsweredFromTheAccountsTheAnswersName() throws IOException {
-        final Path answers = answers();
-        Files.writeString(
-                answers,
-                Files.readString(answers, StandardCharsets.UTF_8)
-                        .replaceFirst(
-                                "\\{",
-                                "{\"accounts\": {\""
-                                        + StubReader.tokenKey(TOKEN)
-                                        + "\": {\"porelo/forgeAccountId\": \"583231\","
-                                        + " \"porelo/forgeAccountName\": \"octocat\"}},"),
-                StandardCharsets.UTF_8);
-        try (InstalledReviewReader reader =
-                new InstalledReviewReader(stub(answers), StubReader.FORGE, socket())) {
-
             assertThat(reader.account(ACCESS))
                     .as("whose the lent token is, as the answers say")
                     .isEqualTo(new org.fuin.porelo.build.api.ReviewAccount("583231", "octocat"));

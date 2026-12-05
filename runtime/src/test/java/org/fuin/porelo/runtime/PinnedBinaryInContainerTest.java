@@ -1,15 +1,14 @@
 package org.fuin.porelo.runtime;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 
 /**
  * The record {@link PinnedBinary#recording} writes and the check a start runs, in a real rootless
@@ -17,11 +16,11 @@ import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
  * a link or a linked directory, can replace through a group-writable directory or can swap the
  * interpreter of is refused.
  *
- * <p>Opt-in, since a unit test runs without a container runtime: enable with {@code
- * -Dporelo.test.pinned.binary=true}. Needs podman and a local {@code ubuntu:24.04} image, and pulls
- * nothing.
+ * <p>A probe, since a unit test runs without a container runtime: it runs only in the profile
+ * {@code probes} on a test machine. Needs podman and a local {@code ubuntu:24.04} image, fails
+ * without them, and pulls nothing.
  */
-@EnabledIfSystemProperty(named = "porelo.test.pinned.binary", matches = "true")
+@Tag("probe")
 class PinnedBinaryInContainerTest {
 
     private static final String IMAGE = "docker.io/library/ubuntu:24.04";
@@ -39,7 +38,9 @@ class PinnedBinaryInContainerTest {
 
     @BeforeAll
     static void podmanIsThere() {
-        assumeTrue(podmanWorks(), "podman with a local " + IMAGE + " is needed");
+        assertThat(podmanWorks())
+                .as("podman with a local %s, which this probe needs", IMAGE)
+                .isTrue();
     }
 
     @Test

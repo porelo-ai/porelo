@@ -1,7 +1,6 @@
 package org.fuin.porelo.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -17,16 +16,17 @@ import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.wire.SystemProgram;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 
 /**
- * Opt-in check against a reachable TCP listener outside the machine, with no credentials exchanged.
- * Enable with {@code -Dporelo.test.transport.fence=true}, and name its literal address and port in
- * {@code porelo.test.transport.fence.address} and {@code porelo.test.transport.fence.port}. The
- * name lookup case also takes its host name in {@code porelo.test.transport.fence.name}.
+ * A probe against a reachable TCP listener outside the machine, with no credentials exchanged. It
+ * runs only in the profile {@code probes} on a test machine with pasta, and fails without it; name
+ * the listener's literal address and port in {@code porelo.test.transport.fence.address} and {@code
+ * porelo.test.transport.fence.port}. The name lookup case also takes its host name in {@code
+ * porelo.test.transport.fence.name}.
  */
-@EnabledIfSystemProperty(named = "porelo.test.transport.fence", matches = "true")
+@Tag("probe")
 class TransportFenceMachineTest {
 
     @Test
@@ -197,7 +197,7 @@ class TransportFenceMachineTest {
             SystemProgram.find("pasta");
         } catch (final UncheckedIOException ex) {
             if (!(ex.getCause() instanceof SystemProgram.Missing)) throw ex;
-            assumeTrue(false, "pasta is not installed: " + ex.getMessage());
+            throw new AssertionError("pasta, which this probe needs: " + ex.getMessage(), ex);
         }
     }
 
