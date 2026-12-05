@@ -106,7 +106,9 @@ method PullRequests(api: string, token: string, upstream: string, state: (open, 
                     author: ?string, cursor: ?string)
     -> (pullRequests: []PullRequestRow, cursor: ?string)
 
-# head is the full commit id of the pull request's head. author, authorId, branch, sourceOwner, baseBranch and
+# url is https, or http at exactly the scheme, host and port of an api that is itself http on the loopback (127.0.0.1,
+# [::1] or localhost, with a port); an https api never accepts an http url, and an http api elsewhere is refused before
+# any call. head is the full commit id of the pull request's head. author, authorId, branch, sourceOwner, baseBranch and
 # openedAt are as PullRequest answers them, absent only where the forge does not say.
 type PullRequestRow (
     url: string,

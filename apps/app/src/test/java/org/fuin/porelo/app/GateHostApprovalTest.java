@@ -14,6 +14,11 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import org.fuin.porelo.build.api.ForgeAccess;
+import org.fuin.porelo.build.api.ForgeReviewRefused;
+import org.fuin.porelo.build.api.PullRequestPage;
+import org.fuin.porelo.build.api.ReviewFacts;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandResult;
@@ -22,7 +27,7 @@ import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.gate.GateMode;
 import org.fuin.porelo.gate.GitGate;
 import org.fuin.porelo.vault.VaultEntry;
-import org.fuin.porelo.wire.Json;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -137,7 +142,6 @@ class GateHostApprovalTest {
         owner.keep(share);
         TaskIdentityFixture.record(context.paths(), "porelo-demo-fix", "demo", "fix", TASK_ID);
         forge = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        forge.createContext("/api/v1/repos/acme/repo", this::api);
         forge.createContext("/acme/repo.git", this::gitHttp);
         forge.start();
         url = "http://127.0.0.1:" + forge.getAddress().getPort();
@@ -309,7 +313,7 @@ class GateHostApprovalTest {
         assertThat(result.code()).as("the failed review creation is not success").isNotZero();
         assertThat(result.err())
                 .as("the refusal explains both acts")
-                .contains("pushed", "403", "scope denied")
+                .contains("pushed", "the pull request failed", "refuses the token")
                 .doesNotContain(TOKEN);
         assertThat(pending()).as("the person can retry approval").contains("fix");
         status = 201;
@@ -366,7 +370,12 @@ class GateHostApprovalTest {
                                                             "the host must lend its forge token");
                                                 },
                                                 conf,
-                                                () -> true));
+                                                () -> true))
+                                .pullRequests(
+                                        new HostPullRequests(
+                                                url + "/acme/repo.git",
+                                                task -> Optional.of(TOKEN),
+                                                () -> adapter()));
                     }
                 };
         command.setContext(context);
@@ -415,53 +424,44 @@ class GateHostApprovalTest {
         return runner.runOrFail(Command.of(all)).standardOutput().strip();
     }
 
-    private void api(HttpExchange exchange) throws IOException {
-        authenticated.add(
-                ("token " + TOKEN).equals(exchange.getRequestHeaders().getFirst("Authorization")));
-        if (exchange.getRequestURI().getPath().endsWith("/pulls")) {
-            if (exchange.getRequestMethod().equals("GET")) {
-                // The forge's list ends at its first empty page, as Forgejo's does.
-                final String query = exchange.getRequestURI().getQuery();
-                final boolean first =
-                        query == null || !query.matches("(.*&)?page=([2-9]|\\d\\d+)(&.*)?");
-                answer(exchange, 200, created.isEmpty() || !first ? List.of() : List.of(pull()));
-            } else {
-                if (status != 201) {
-                    answer(exchange, status, Map.of("message", "scope denied " + TOKEN));
-                } else {
-                    created.add(
-                            (Map<?, ?>)
-                                    Json.parse(
-                                            new String(
-                                                    exchange.getRequestBody().readAllBytes(),
-                                                    StandardCharsets.UTF_8)));
-                    answer(exchange, 201, pull());
-                }
+    /**
+     * The host forge's review adapter as a stand-in: asked on the loopback with the task's token,
+     * it answers the pull request open from the branch into the default branch, main, or opens one.
+     */
+    private HostReview adapter() {
+        return new HostReview() {
+            @Override
+            public PullRequestPage page(
+                    ForgeAccess access,
+                    String upstream,
+                    ReviewFacts.State state,
+                    @Nullable String cursor) {
+                throw new AssertionError("opening a pull request lists nothing");
             }
-        } else {
-            answer(exchange, 200, Map.of("default_branch", "main"));
-        }
-    }
 
-    private Map<String, Object> pull() {
-        return Map.of(
-                "number",
-                created.size(),
-                "head",
-                Map.of("ref", head),
-                "base",
-                Map.of("ref", created.getLast().get("base")),
-                "html_url",
-                url + "/acme/repo/pulls/" + created.size());
-    }
+            @Override
+            public String open(
+                    ForgeAccess access, String upstream, String branch, String title, String body) {
+                authenticated.add(
+                        TOKEN.equals(access.token())
+                                && (url + "/").equals(access.api())
+                                && (url + "/acme/repo.git").equals(upstream));
+                if (status != 201) {
+                    throw new ForgeReviewRefused(ForgeReviewRefused.Reason.CREDENTIAL_REFUSED);
+                }
+                for (int index = 0; index < created.size(); index++) {
+                    final Map<?, ?> each = created.get(index);
+                    if (branch.equals(each.get("head")) && "main".equals(each.get("base"))) {
+                        return url + "/acme/repo/pulls/" + (index + 1);
+                    }
+                }
+                created.add(Map.of("head", branch, "base", "main", "title", title, "body", body));
+                return url + "/acme/repo/pulls/" + created.size();
+            }
 
-    private void answer(HttpExchange exchange, int code, Object body) throws IOException {
-        final byte[] bytes = Json.write(body).getBytes(StandardCharsets.UTF_8);
-        exchange.getResponseHeaders().set("Content-Type", "application/json");
-        exchange.sendResponseHeaders(code, bytes.length);
-        try (exchange) {
-            exchange.getResponseBody().write(bytes);
-        }
+            @Override
+            public void close() {}
+        };
     }
 
     private void gitHttp(HttpExchange exchange) throws IOException {

@@ -62,9 +62,7 @@ class ForgeLayeringTest {
     private static final Set<String> CARRIERS =
             Set.of(
                     "org.fuin.porelo.organization.gittree.HttpForgeAdmin",
-                    "org.fuin.porelo.app.OrganizationAccess",
-                    "org.fuin.porelo.app.HostPullRequests",
-                    "org.fuin.porelo.app.HostPullRequestReader");
+                    "org.fuin.porelo.app.OrganizationAccess");
 
     private static final Set<String> NOT_A_FORGE =
             Stream.of(
@@ -152,7 +150,7 @@ class ForgeLayeringTest {
     void theHttpRuleFindsTheClassesOfTheBaselineWhenNothingIsFrozen() {
         assertThatThrownBy(() -> http().check(porelo()))
                 .as("the http rule without its baseline, on every Porelo class")
-                .hasMessageContaining("HostPullRequests")
+                .hasMessageContaining("OrganizationAccess")
                 .hasMessageContaining("HttpForgeAdmin");
     }
 

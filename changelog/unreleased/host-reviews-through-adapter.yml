@@ -1,0 +1,2 @@
+title: The host reads and opens pull requests on its forge through the review adapter, so a refused repository no longer names an HTTP status or a path, and an open list is read up to 100 pages
+type: changed

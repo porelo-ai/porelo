@@ -2,9 +2,6 @@ package org.fuin.porelo.app;
 
 import java.io.IOException;
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -16,6 +13,8 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import org.fuin.porelo.build.api.PullRequestRow;
+import org.fuin.porelo.build.api.ReviewFacts;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.Repository;
 import org.fuin.porelo.wire.Json;
@@ -25,13 +24,6 @@ import org.jspecify.annotations.Nullable;
 
 /** Reads a person's host forge reviews and confirms the end of previously observed reviews. */
 public final class HostPullRequestReader {
-    /**
-     * The bound on one forge answer: a page asks for 50 pulls, and even 100 pulls with
-     * 65,536-character bodies of four UTF-8 bytes each are 25 MiB, so 32 MiB holds the largest
-     * legal page with each pull's other fields.
-     */
-    static final int MAXIMUM_ANSWER = 32 * 1024 * 1024;
-
     /** The bound on one daemon reply: one wire message, less room for its envelope. */
     private static final int MAXIMUM_REPLY =
             org.fuin.porelo.wire.varlink.VarlinkConnection.MAX_MESSAGE - 64 * 1024;
@@ -39,38 +31,7 @@ public final class HostPullRequestReader {
     private final PoreloContext context;
     private final Path conf;
     private final RootOwnedFile.Attributes attributes;
-    private final Exchange exchange;
-
-    @FunctionalInterface
-    interface Exchange {
-        Answer get(URI address, String token);
-    }
-
-    /**
-     * What the forge answered: its status, its headers and its body, which the reader judges.
-     *
-     * @param status The HTTP status.
-     * @param body The body.
-     * @param headers The headers, their names in any case; a list's pages say there whether more
-     *     follow.
-     */
-    record Answer(int status, byte[] body, Map<String, List<String>> headers) {
-
-        /** Keeps the forge's headers as they were answered. */
-        Answer {
-            headers = Map.copyOf(headers);
-        }
-
-        /**
-         * An answer without headers.
-         *
-         * @param status The HTTP status.
-         * @param body The body.
-         */
-        Answer(final int status, final byte[] body) {
-            this(status, body, Map.of());
-        }
-    }
+    private final java.util.function.Supplier<HostReview> reviews;
 
     /**
      * A repository whose reviews could not be read this round, while the others' were.
@@ -224,43 +185,39 @@ public final class HostPullRequestReader {
     private static final class RepositoryRefused extends RuntimeException {
         private static final long serialVersionUID = 1L;
         private final String reason;
-        private final int status;
-        private final String path;
 
-        RepositoryRefused(String reason, int status, String path, String message) {
+        RepositoryRefused(String reason, String message) {
             super(message, null, false, false);
             this.reason = reason;
-            this.status = status;
-            this.path = path;
         }
 
         Refusal of(String repository) {
-            return new Refusal(repository, reason, status, path, String.valueOf(getMessage()));
+            return new Refusal(repository, reason, null, null, String.valueOf(getMessage()));
         }
     }
 
-    /** Uses the host's checked configuration and a direct loopback-only HTTP client. */
+    /** Uses the host's checked configuration and the host forge's installed adapter. */
     public HostPullRequestReader(PoreloContext context) {
         this(
                 context,
                 context.paths().hostDirectory().resolve("forge.conf"),
                 HostCentral.ATTRIBUTES,
-                (address, token) -> http(address, token, context.limits()));
+                HostReview.installed(context));
     }
 
     HostPullRequestReader(
             PoreloContext context,
             Path conf,
             RootOwnedFile.Attributes attributes,
-            Exchange exchange) {
+            java.util.function.Supplier<HostReview> reviews) {
         this.context = context;
         this.conf = conf;
         this.attributes = attributes;
-        this.exchange = exchange;
+        this.reviews = reviews;
     }
 
     HostPullRequestReader(PoreloContext context, Path conf, RootOwnedFile.Attributes attributes) {
-        this(context, conf, attributes, (address, token) -> http(address, token, context.limits()));
+        this(context, conf, attributes, HostReview.installed(context));
     }
 
     /** Reads a named project's open reviews, including one not yet placed by a start. */
@@ -351,12 +308,14 @@ public final class HostPullRequestReader {
         }
         final String token = personToken(settings);
         final Map<String, URI> repositories = sources.apply(settings);
+        final HostReviews forge = new HostReviews(reviews, settings.port());
+        final Map<String, List<PullRequestRow>> scanned = new LinkedHashMap<>();
         final Map<String, Pull> current = new LinkedHashMap<>();
         final Map<String, Refusal> refused = new LinkedHashMap<>();
         for (var repository : repositories.entrySet()) {
             final Map<String, Pull> rows = new LinkedHashMap<>();
             try {
-                read(project, repository.getKey(), repository.getValue(), token, rows);
+                read(project, repository.getKey(), repository.getValue(), token, forge, rows);
             } catch (RepositoryRefused ex) {
                 refused.put(repository.getKey(), ex.of(repository.getKey()));
                 continue;
@@ -386,19 +345,12 @@ public final class HostPullRequestReader {
             }
             final Pull now;
             try {
-                now =
-                        row(
-                                project,
-                                old.repository(),
-                                repository,
-                                request(URI.create(repository + "/pulls/" + old.number()), token),
-                                token);
+                now = ended(project, old, repository, token, forge, scanned);
             } catch (RepositoryRefused ex) {
                 refused.put(old.repository(), ex.of(old.repository()));
                 kept.add(old);
                 continue;
             }
-            if (now.number() != old.number()) throw malformed();
             if (now.state().equals("open")) current.put(key(now), now);
             else ended.add(now);
         }
@@ -438,29 +390,83 @@ public final class HostPullRequestReader {
         return value;
     }
 
-    /**
-     * Reads every page of one repository's open list into rows, as far as the forge says the list
-     * goes: a forge may answer fewer than asked on every page, so a short page is no end. A forge
-     * that says nothing either way is read to its first empty page. A page repeating a pull already
-     * read is refused, so a forge ignoring the page asked ends.
-     */
+    /** Reads one repository's open list into rows. */
     private void read(
-            String project, String name, URI repository, String token, Map<String, Pull> rows) {
-        long read = 0;
-        for (int page = 1; ; page++) {
-            final URI address = URI.create(repository + "/pulls?state=open&limit=50&page=" + page);
-            final Answer answer = answer(address, token);
-            // More pulls than the page asked for is not a forge's answer to it.
-            if (!(parsed(answer) instanceof List<?> pulls) || pulls.size() > 50) throw malformed();
-            for (Object object : pulls) {
-                final Pull pull = row(project, name, repository, object, token);
-                if (!pull.state().equals("open") || rows.putIfAbsent(key(pull), pull) != null)
-                    throw malformed();
-            }
-            read += pulls.size();
-            if (pulls.isEmpty() || ForgePages.after(answer.headers(), read) == ForgePages.More.NO)
-                break;
+            String project,
+            String name,
+            URI repository,
+            String token,
+            HostReviews forge,
+            Map<String, Pull> rows) {
+        final List<PullRequestRow> listed;
+        try {
+            listed = forge.rows(repository, token, ReviewFacts.State.OPEN);
+        } catch (HostReviews.Refusal ex) {
+            throw translated(ex, false);
         }
+        for (final PullRequestRow each : listed) {
+            final Pull pull = pull(project, name, repository, each, token);
+            if (rows.putIfAbsent(key(pull), pull) != null) throw malformed();
+        }
+    }
+
+    /**
+     * Finds a pull request that left the open list among the merged and then the closed ones of its
+     * repository, each list read once a round.
+     */
+    private Pull ended(
+            String project,
+            Pull old,
+            URI repository,
+            String token,
+            HostReviews forge,
+            Map<String, List<PullRequestRow>> scanned) {
+        List<PullRequestRow> rows = scanned.get(old.repository());
+        if (rows == null) {
+            rows = new ArrayList<>();
+            try {
+                rows.addAll(forge.rows(repository, token, ReviewFacts.State.MERGED));
+                rows.addAll(forge.rows(repository, token, ReviewFacts.State.CLOSED));
+            } catch (HostReviews.Refusal ex) {
+                throw translated(ex, true);
+            }
+            scanned.put(old.repository(), rows);
+        }
+        // Found exactly once across both lists: a number listed as merged and as closed is two
+        // answers that contradict each other, and neither is taken.
+        final List<PullRequestRow> found =
+                rows.stream().filter(each -> each.number() == old.number()).toList();
+        if (found.size() == 1) {
+            return pull(project, old.repository(), repository, found.get(0), token);
+        }
+        throw translated(new HostReviews.Refusal(HostReviews.Kind.ANSWER), true);
+    }
+
+    /**
+     * What a refused call is in the reader's words: the token refuses the whole read, any other
+     * only the repository asked, whose reason says whether the forge or its answer failed.
+     */
+    private static RuntimeException translated(HostReviews.Refusal ex, boolean repository) {
+        return switch (ex.kind()) {
+            case TOKEN ->
+                    new Refused(
+                            "forge-token",
+                            "the host forge refuses the person token; renew it with porelo host forge-token");
+            case ACCESS ->
+                    new RepositoryRefused(
+                            "forge-access",
+                            "the host forge's repository is not there for this person - its first copy is not made yet or the person is not admitted; an administrator of the host makes it or admits them");
+            case FORGE ->
+                    new RepositoryRefused(
+                            "forge",
+                            "the host forge failed or could not be asked through its adapter; ask for reviews again later");
+            case ANSWER ->
+                    repository
+                            ? new RepositoryRefused(
+                                    "forge-answer",
+                                    "the host forge returned an unusable review answer; repair the forge and ask again")
+                            : malformed();
+        };
     }
 
     private Map<String, URI> repositories(Project project, HostForgeSettings settings) {
@@ -503,7 +509,7 @@ public final class HostPullRequestReader {
     }
 
     private static URI api(HostForgeSettings settings, String copy) {
-        return URI.create("http://127.0.0.1:" + settings.port() + "/api/v1/repos/" + copy);
+        return HostReviews.address(settings.port(), copy);
     }
 
     private HostCentral.Status status(String project) {
@@ -528,74 +534,10 @@ public final class HostPullRequestReader {
         return status;
     }
 
-    private Object request(URI address, String token) {
-        return parsed(answer(address, token));
-    }
-
-    /** Asks the forge, refusing any answer but a success. */
-    private Answer answer(URI address, String token) {
-        final Answer answer = exchange.get(address, token);
-        if (answer.status() / 100 != 2) {
-            // The path is built from the checked copy name alone: no address, port, query or token.
-            final String path = address.getPath();
-            final String said = "the host forge answers " + answer.status() + " to " + path + ": ";
-            switch (answer.status()) {
-                case 401 ->
-                        throw new Refused(
-                                "forge-token",
-                                said
-                                        + "it refuses the person token; renew it with porelo host forge-token");
-                case 403, 404 ->
-                        throw new RepositoryRefused(
-                                "forge-access",
-                                answer.status(),
-                                path,
-                                said
-                                        + "the repository is not there for this person - its first copy is not made yet or the person is not admitted; an administrator of the host makes it or admits them");
-                default ->
-                        throw new RepositoryRefused(
-                                "forge",
-                                answer.status(),
-                                path,
-                                said
-                                        + (answer.status() / 100 == 5
-                                                ? "the forge failed; ask for reviews again later"
-                                                : "the forge does not answer a review list there; check the host's forge settings"));
-            }
-        }
-        return answer;
-    }
-
-    /** Returns a successful answer's body as JSON, refusing one too large or malformed. */
-    private static Object parsed(Answer answer) {
-        final byte[] bytes = answer.body();
-        if (bytes.length > MAXIMUM_ANSWER)
-            throw new Refused("bounds", "the forge answer exceeds its size bound");
-        try {
-            final Object value = Json.parseExact(new String(bytes, StandardCharsets.UTF_8));
-            if (value == null) throw malformed();
-            return value;
-        } catch (org.fuin.porelo.wire.JsonException ex) {
-            throw malformed();
-        }
-    }
-
-    private Pull row(String project, String repository, URI source, Object value, String token) {
-        if (!(value instanceof Map<?, ?> fields)
-                || !(fields.get("number") instanceof Number number)
-                || !(number instanceof Long || number instanceof Integer)
-                || number.longValue() <= 0
-                || !(fields.get("title") instanceof String title)
-                || !(fields.get("head") instanceof Map<?, ?> head)
-                || !(head.get("sha") instanceof String commit)
-                || !commit.matches("[0-9a-f]{40}|[0-9a-f]{64}")
-                || commit.contains(token)
-                || !(fields.get("state") instanceof String state)
-                || !(fields.get("merged") instanceof Boolean merged)
-                || !(state.equals("open") || state.equals("closed"))
-                || state.equals("open") && merged) throw malformed();
+    private Pull pull(
+            String project, String repository, URI source, PullRequestRow row, String token) {
         final String[] makers =
-                reviewMakers(project, repository, source, number.longValue(), commit, token);
+                reviewMakers(project, repository, source, row.number(), row.head(), token);
         final List<String> trailers =
                 java.util.Arrays.stream(makers)
                         .skip(3)
@@ -605,13 +547,13 @@ public final class HostPullRequestReader {
                         .toList();
         return new Pull(
                 repository,
-                number.longValue(),
-                shown(title, token),
-                commit,
+                row.number(),
+                shown(row.title(), token),
+                row.head(),
                 shown(makers[1], token),
                 shown(makers[2], token),
                 trailers,
-                merged ? "merged" : state);
+                row.state().wire());
     }
 
     private String[] reviewMakers(
@@ -746,34 +688,6 @@ public final class HostPullRequestReader {
                     /* The process is already stopped. */
                 }
             }
-        }
-    }
-
-    private static Answer http(URI address, String token, LimitFactors limits) {
-        try (HttpClient client =
-                HttpClient.newBuilder()
-                        .proxy(HttpClient.Builder.NO_PROXY)
-                        .followRedirects(HttpClient.Redirect.NEVER)
-                        .connectTimeout(limits.services(Duration.ofSeconds(10)))
-                        .build()) {
-            final var response =
-                    client.send(
-                            HttpRequest.newBuilder(address)
-                                    .timeout(limits.services(Duration.ofSeconds(20)))
-                                    .header("Authorization", "token " + token)
-                                    .header("Accept", "application/json")
-                                    .build(),
-                            HttpResponse.BodyHandlers.limiting(
-                                    HttpResponse.BodyHandlers.ofByteArray(), MAXIMUM_ANSWER));
-            return new Answer(response.statusCode(), response.body(), response.headers().map());
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            throw new Refused(
-                    "forge", "the host forge request was interrupted; ask for reviews again");
-        } catch (IOException | IllegalArgumentException ex) {
-            throw new Refused(
-                    "forge",
-                    "the host forge could not supply a bounded review answer; check the forge and ask again");
         }
     }
 

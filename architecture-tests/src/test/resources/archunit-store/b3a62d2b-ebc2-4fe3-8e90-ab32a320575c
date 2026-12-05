@@ -1,4 +1,3 @@
-Class <org.fuin.porelo.app.GateSupport> depends on <org.fuin.porelo.app.HostPullRequests>
 Class <org.fuin.porelo.app.HostGiveUpCommand> depends on <org.fuin.porelo.app.OrganizationAccess>
 Class <org.fuin.porelo.app.IdentityOrganization> depends on <org.fuin.porelo.app.OrganizationAccess>
 Class <org.fuin.porelo.app.IdentityProposeCommand> depends on <org.fuin.porelo.app.OrganizationAccess>
@@ -14,6 +13,3 @@ Class <org.fuin.porelo.app.ProjectShowCommand> depends on <org.fuin.porelo.app.O
 Class <org.fuin.porelo.app.ProjectSignCommand> depends on <org.fuin.porelo.app.OrganizationAccess>
 Class <org.fuin.porelo.app.ProjectSignRepositoryFileCommand> depends on <org.fuin.porelo.app.OrganizationAccess>
 Class <org.fuin.porelo.app.ProjectTaking> depends on <org.fuin.porelo.app.OrganizationAccess>
-Class <org.fuin.porelo.daemon.GateMethods> depends on <org.fuin.porelo.app.HostPullRequestReader>
-Class <org.fuin.porelo.daemon.PullRequestPages$Snapshot> depends on <org.fuin.porelo.app.HostPullRequestReader>
-Class <org.fuin.porelo.daemon.PullRequestPages> depends on <org.fuin.porelo.app.HostPullRequestReader>

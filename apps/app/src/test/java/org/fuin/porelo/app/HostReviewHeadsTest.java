@@ -1,6 +1,7 @@
 package org.fuin.porelo.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -49,9 +50,7 @@ class HostReviewHeadsTest {
             HostReviewHeads.fetch(
                     store,
                     URI.create(
-                            "http://127.0.0.1:"
-                                    + forge.getAddress().getPort()
-                                    + "/api/v1/repos/demo/demo"),
+                            "http://127.0.0.1:" + forge.getAddress().getPort() + "/demo/demo.git"),
                     7,
                     head,
                     "test-token",
@@ -143,6 +142,36 @@ class HostReviewHeadsTest {
             Thread.currentThread().interrupt();
             throw new IOException(ex);
         }
+    }
+
+    @Test
+    void theHeadIsFetchedFromTheCopysGitAddressAndNoForgeApiIsNamed() throws Exception {
+        final List<List<String>> commands = new ArrayList<>();
+        final Path store = directory.resolve("kept.git");
+
+        assertThatThrownBy(
+                        () ->
+                                HostReviewHeads.fetch(
+                                        store,
+                                        URI.create("http://127.0.0.1:3456/demo/demo.git"),
+                                        7,
+                                        "a".repeat(40),
+                                        "marker",
+                                        LimitFactors.DEFAULT,
+                                        builder -> {
+                                            commands.add(builder.command());
+                                            if (builder.command().contains("fetch"))
+                                                throw new IOException("stopped before the fetch");
+                                            return builder.start();
+                                        }))
+                .isInstanceOf(IOException.class);
+
+        assertThat(commands.getLast())
+                .as("the fetch names the copy's git address and the pull request's ref")
+                .contains(
+                        "http://127.0.0.1:3456/demo/demo.git",
+                        "+refs/pull/7/head:refs/porelo/review")
+                .noneMatch(argument -> argument.contains("/api/"));
     }
 
     @Test

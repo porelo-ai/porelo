@@ -5,119 +5,33 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.PrintWriter;
 import java.io.Writer;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
+import org.fuin.porelo.build.api.ForgeAccess;
+import org.fuin.porelo.build.api.ForgeReviewRefused;
+import org.fuin.porelo.build.api.PullRequestOpening;
+import org.fuin.porelo.build.api.PullRequestPage;
+import org.fuin.porelo.build.api.PullRequestRow;
+import org.fuin.porelo.build.api.ReviewFacts;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectReader;
 import org.fuin.porelo.wire.Json;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class HostPullRequestReaderTest {
-    @Test
-    void aRedirectNeverReceivesThePersonsToken() throws Exception {
-        // A forge redirect must not carry the person's credential to a different HTTP endpoint.
-        final var requests = new java.util.concurrent.atomic.AtomicInteger();
-        final var server =
-                com.sun.net.httpserver.HttpServer.create(
-                        new java.net.InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext(
-                "/",
-                exchange -> {
-                    requests.incrementAndGet();
-                    exchange.getResponseHeaders()
-                            .add(
-                                    "Location",
-                                    "http://127.0.0.1:"
-                                            + server.getAddress().getPort()
-                                            + "/stolen");
-                    exchange.sendResponseHeaders(307, -1);
-                    exchange.close();
-                });
-        server.start();
-        try {
-            Files.writeString(
-                    conf,
-                    "name=forge.example\naccount=forge\ngit_port="
-                            + server.getAddress().getPort()
-                            + "\n");
-            holdToken(server.getAddress().getPort());
-            final var reader =
-                    new HostPullRequestReader(
-                            context,
-                            conf,
-                            path ->
-                                    Map.of(
-                                            "uid",
-                                            0,
-                                            "mode",
-                                            Files.isDirectory(path) ? 0040755 : 0100644));
-            assertThat(reader.poll(project, List.of()).refused())
-                    .as("a redirect refuses its repository without a second request")
-                    .singleElement()
-                    .satisfies(
-                            refusal ->
-                                    assertThat(refusal.status())
-                                            .as("the redirect's own status")
-                                            .isEqualTo(307));
-            assertThat(requests.get()).as("no credential-bearing redirect request").isEqualTo(1);
-        } finally {
-            server.stop(0);
-        }
-    }
-
-    @Test
-    void anHttpBodyOverTheSizeBoundIsRefused() throws Exception {
-        // The actual HTTP transport must bound bytes before accumulating an outside response.
-        final var server =
-                com.sun.net.httpserver.HttpServer.create(
-                        new java.net.InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext(
-                "/",
-                exchange -> {
-                    final byte[] bytes =
-                            (" ".repeat(32 * 1024 * 1024) + "[]").getBytes(StandardCharsets.UTF_8);
-                    exchange.sendResponseHeaders(200, bytes.length);
-                    try (var out = exchange.getResponseBody()) {
-                        out.write(bytes);
-                    }
-                });
-        server.start();
-        try {
-            Files.writeString(
-                    conf,
-                    "name=forge.example\naccount=forge\ngit_port="
-                            + server.getAddress().getPort()
-                            + "\n");
-            holdToken(server.getAddress().getPort());
-            final var reader =
-                    new HostPullRequestReader(
-                            context,
-                            conf,
-                            path ->
-                                    Map.of(
-                                            "uid",
-                                            0,
-                                            "mode",
-                                            Files.isDirectory(path) ? 0040755 : 0100644));
-            assertThatThrownBy(() -> reader.open(project))
-                    .as("an oversized HTTP body is a refusal")
-                    .isInstanceOf(HostPullRequestReader.Refused.class)
-                    .hasMessageContaining("bounded");
-        } finally {
-            server.stop(0);
-        }
-    }
-
     @TempDir Path dir;
     private PoreloContext context;
     private Project project;
@@ -256,33 +170,115 @@ class HostPullRequestReaderTest {
                 .trimmedOutput();
     }
 
-    /**
-     * A reader of a forge that answers its one list on the first page and an empty second page, as
-     * a real forge ends a list the reader walks to its first empty page.
-     */
-    private HostPullRequestReader reader(HostPullRequestReader.Exchange forge) {
-        return pagingReader(
-                (address, token) ->
-                        address.getPath().endsWith("/pulls")
-                                        && address.getQuery() != null
-                                        && !address.getQuery().endsWith("page=1")
-                                ? none()
-                                : forge.get(address, token));
+    /** What the stand-in adapter is asked for one page. */
+    private record Ask(String upstream, ReviewFacts.State state, @Nullable String cursor) {
+        /** The repository asked, as {@code <owner>/<repo>}. */
+        String copy() {
+            final String path = URI.create(upstream).getPath();
+            return path.substring(1, path.length() - ".git".length());
+        }
+
+        /** Whether the repository asked is this copy. */
+        boolean of(String copy) {
+            return copy().equals(copy);
+        }
     }
 
-    /** A reader of a forge that answers each page itself. */
-    private HostPullRequestReader pagingReader(HostPullRequestReader.Exchange forge) {
+    /** A stand-in for the host forge's adapter. */
+    @FunctionalInterface
+    private interface Forge {
+        PullRequestPage answer(Ask ask);
+    }
+
+    /** A reader whose adapter is the given stand-in, asked only as the host forge is. */
+    private HostPullRequestReader reader(Forge forge) {
+        final Supplier<HostReview> review =
+                () ->
+                        new HostReview() {
+                            @Override
+                            public PullRequestPage page(
+                                    ForgeAccess access,
+                                    String upstream,
+                                    ReviewFacts.State state,
+                                    @Nullable String cursor) {
+                                assertThat(access.api())
+                                        .as("only the configured host forge's loopback")
+                                        .isEqualTo("http://127.0.0.1:" + port() + "/");
+                                assertThat(access.token())
+                                        .as("the person's stored token is used")
+                                        .isEqualTo(TOKEN);
+                                return forge.answer(new Ask(upstream, state, cursor));
+                            }
+
+                            @Override
+                            public String open(
+                                    ForgeAccess access,
+                                    String upstream,
+                                    String branch,
+                                    String title,
+                                    String body) {
+                                throw new AssertionError("a read opens nothing");
+                            }
+
+                            @Override
+                            public void close() {}
+                        };
         return new HostPullRequestReader(
                 context,
                 conf,
                 path -> Map.of("uid", 0, "mode", Files.isDirectory(path) ? 0040755 : 0100644),
-                (address, token) -> {
-                    assertThat(address.getScheme()).isEqualTo("http");
-                    assertThat(address.getHost()).isEqualTo("127.0.0.1");
-                    assertThat(address.getUserInfo()).isNull();
-                    assertThat(address.getFragment()).isNull();
-                    return forge.get(address, token);
-                });
+                review);
+    }
+
+    /** The port the host's forge settings name now. */
+    private int port() {
+        try {
+            for (String line : Files.readAllLines(conf)) {
+                if (line.startsWith("git_port=")) return Integer.parseInt(line.substring(9));
+            }
+        } catch (java.io.IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
+        throw new AssertionError("no git_port");
+    }
+
+    private PullRequestRow row(Ask ask, long number, ReviewFacts.State state) {
+        return new PullRequestRow(
+                "http://127.0.0.1:" + port() + "/" + ask.copy() + "/pulls/" + number,
+                number,
+                "Review\nthis\u001b[31m",
+                head,
+                state,
+                PullRequestOpening.UNKNOWN);
+    }
+
+    private static PullRequestPage page(PullRequestRow... rows) {
+        return new PullRequestPage(List.of(rows), null);
+    }
+
+    /** The forge's one open review, number 7, in the repository asked. */
+    private PullRequestPage openList(Ask ask) {
+        return ask.state() == ReviewFacts.State.OPEN
+                ? page(row(ask, 7, ReviewFacts.State.OPEN))
+                : none();
+    }
+
+    private static PullRequestPage none() {
+        return page();
+    }
+
+    /** The forge's review 7 as it ends: merged once {@code merged} is set. */
+    private PullRequestPage lifecycle(Ask ask, AtomicBoolean merged) {
+        return switch (ask.state()) {
+            case OPEN -> merged.get() ? none() : openList(ask);
+            case MERGED -> merged.get() ? page(row(ask, 7, ReviewFacts.State.MERGED)) : none();
+            case CLOSED -> none();
+        };
+    }
+
+    /** A forge that refuses every call, as the adapter says it. */
+    private static PullRequestPage refused(ForgeReviewRefused.Reason reason) {
+        throw new ForgeReviewRefused(reason);
     }
 
     private void carriedFor(String account) throws Exception {
@@ -324,16 +320,15 @@ class HostPullRequestReaderTest {
         final List<String> asked = new java.util.ArrayList<>();
         final var reader =
                 reader(
-                        (address, token) -> {
-                            asked.add(address.getPath());
-                            return openList();
+                        ask -> {
+                            asked.add(ask.copy());
+                            return openList(ask);
                         });
 
         assertThat(reader.open("demo"))
                 .extracting(HostPullRequestReader.Pull::repository)
                 .containsExactly("demo", "shop");
-        assertThat(asked)
-                .containsExactly("/api/v1/repos/demo/demo/pulls", "/api/v1/repos/demo/shop/pulls");
+        assertThat(asked).containsExactly("demo/demo", "demo/shop");
     }
 
     @Test
@@ -341,12 +336,7 @@ class HostPullRequestReaderTest {
         carriedFor(System.getProperty("user.name"));
         takeForReview();
         final AtomicBoolean merged = new AtomicBoolean();
-        final var reader =
-                reader(
-                        (address, token) ->
-                                address.getPath().endsWith("/7")
-                                        ? ok(pull("closed", true))
-                                        : merged.get() ? none() : openList());
+        final var reader = reader(ask -> lifecycle(ask, merged));
         final var first = reader.poll("demo", List.of());
         merged.set(true);
 
@@ -364,7 +354,7 @@ class HostPullRequestReaderTest {
         carriedFor(System.getProperty("user.name") + "-other");
         final var reader =
                 reader(
-                        (address, token) -> {
+                        ask -> {
                             throw new AssertionError(
                                     "another person's repositories must not be read");
                         });
@@ -380,7 +370,7 @@ class HostPullRequestReaderTest {
         final Path record = conf.resolveSibling("organization/projects/demo.json");
         Files.writeString(record, Files.readString(record).replace("[\"shop\",\"docs\"]", "[]"));
         takeForReview();
-        final var reader = reader((address, token) -> openList());
+        final var reader = reader(ask -> openList(ask));
 
         assertThat(reader.open("demo"))
                 .extracting(HostPullRequestReader.Pull::repository)
@@ -402,7 +392,7 @@ class HostPullRequestReaderTest {
                 image:
                   from: ubuntu:24.04
                 """);
-        final var reader = reader((address, token) -> openList());
+        final var reader = reader(ask -> openList(ask));
 
         assertThat(reader.open("demo"))
                 .extracting(HostPullRequestReader.Pull::repository)
@@ -427,12 +417,7 @@ class HostPullRequestReaderTest {
         git(forge, "update-ref", "refs/pull/7/head", head);
         try (var server = new ReviewForge(forge)) {
             final var rows =
-                    reader(
-                                    (address, token) ->
-                                            address.getPath().contains("/demo/shop/")
-                                                    ? none()
-                                                    : openList())
-                            .open("demo");
+                    reader(ask -> ask.of("demo/shop") ? none() : openList(ask)).open("demo");
             assertThat(rows)
                     .singleElement()
                     .satisfies(
@@ -508,12 +493,7 @@ class HostPullRequestReaderTest {
         }
         git(forge, "update-ref", "refs/pull/7/head", head);
         try (var server = new ReviewForge(forge)) {
-            final var reader =
-                    reader(
-                            (address, token) ->
-                                    address.getPath().contains("/demo/shop/")
-                                            ? none()
-                                            : openList());
+            final var reader = reader(ask -> ask.of("demo/shop") ? none() : openList(ask));
             assertThat(reader.open("demo")).hasSize(1);
             assertThat(reader.open("demo")).hasSize(1);
             assertThat(server.asked.stream().filter(path -> path.endsWith("/info/refs")))
@@ -551,13 +531,7 @@ class HostPullRequestReaderTest {
         Files.createDirectories(store);
         git(store, "init", "--bare", "--object-format=sha256");
         try (var server = new ReviewForge(forge)) {
-            assertThat(
-                            reader(
-                                            (address, token) ->
-                                                    address.getPath().contains("/demo/shop/")
-                                                            ? none()
-                                                            : openList())
-                                    .open("demo"))
+            assertThat(reader(ask -> ask.of("demo/shop") ? none() : openList(ask)).open("demo"))
                     .singleElement()
                     .satisfies(
                             row ->
@@ -577,12 +551,7 @@ class HostPullRequestReaderTest {
         try (var server = new ReviewForge(forge, true)) {
             assertThatThrownBy(
                             () ->
-                                    reader(
-                                                    (address, token) ->
-                                                            address.getPath()
-                                                                            .contains("/demo/shop/")
-                                                                    ? none()
-                                                                    : openList())
+                                    reader(ask -> ask.of("demo/shop") ? none() : openList(ask))
                                             .open("demo"))
                     .isInstanceOfSatisfying(
                             HostPullRequestReader.Refused.class,
@@ -595,15 +564,13 @@ class HostPullRequestReaderTest {
 
     @Test
     void onlyAnUnplacedProjectCarriedForThisPersonIsTakenFirst() throws Exception {
-        assertThat(reader((address, token) -> openList()).takesFirst("demo"))
+        assertThat(reader(ask -> openList(ask)).takesFirst("demo"))
                 .as("not carried for this person: left to the read's own refusal, untaken")
                 .isFalse();
         carriedFor(System.getProperty("user.name"));
-        assertThat(reader((address, token) -> openList()).takesFirst("demo")).isTrue();
+        assertThat(reader(ask -> openList(ask)).takesFirst("demo")).isTrue();
         takeForReview();
-        assertThat(reader((address, token) -> openList()).takesFirst("demo"))
-                .as("placed already")
-                .isFalse();
+        assertThat(reader(ask -> openList(ask)).takesFirst("demo")).as("placed already").isFalse();
     }
 
     @Test
@@ -614,7 +581,7 @@ class HostPullRequestReaderTest {
         git(forge, "update-ref", "refs/pull/7/head", head);
         try (var server = new ReviewForge(forge)) {
             head = "b".repeat(40);
-            assertThatThrownBy(() -> reader((address, token) -> openList()).open(project))
+            assertThatThrownBy(() -> reader(ask -> openList(ask)).open(project))
                     .isInstanceOfSatisfying(
                             HostPullRequestReader.Refused.class,
                             refusal -> assertThat(refusal.reason()).isEqualTo("makers"));
@@ -629,8 +596,8 @@ class HostPullRequestReaderTest {
         final List<String> asked = new java.util.ArrayList<>();
         final var reader =
                 reader(
-                        (address, token) -> {
-                            asked.add(address.getPath());
+                        ask -> {
+                            asked.add(ask.copy());
                             return none();
                         });
         assertThatThrownBy(() -> reader.open("demo"))
@@ -646,14 +613,12 @@ class HostPullRequestReaderTest {
         takeForReview("product");
         final List<String> asked = new java.util.ArrayList<>();
         reader(
-                        (address, token) -> {
-                            asked.add(address.getPath());
+                        ask -> {
+                            asked.add(ask.copy());
                             return none();
                         })
                 .open("demo");
-        assertThat(asked)
-                .containsExactly(
-                        "/api/v1/repos/demo/demo/pulls", "/api/v1/repos/demo/product/pulls");
+        assertThat(asked).containsExactly("demo/demo", "demo/product");
     }
 
     private Map<String, String> snapshot(Path directory) throws Exception {
@@ -707,7 +672,7 @@ class HostPullRequestReaderTest {
         assertThatThrownBy(
                         () ->
                                 reader(
-                                                (address, token) -> {
+                                                ask -> {
                                                     throw new AssertionError(
                                                             "no request without carrying");
                                                 })
@@ -736,7 +701,7 @@ class HostPullRequestReaderTest {
                                     java.time.Instant.now().toString(),
                                     "repositories",
                                     List.of())));
-        assertThatThrownBy(() -> reader((address, token) -> openList()).takesFirst("demo"))
+        assertThatThrownBy(() -> reader(ask -> openList(ask)).takesFirst("demo"))
                 .isInstanceOfSatisfying(
                         HostPullRequestReader.Refused.class,
                         refusal -> assertThat(refusal.reason()).isEqualTo("not-carried"));
@@ -756,7 +721,7 @@ class HostPullRequestReaderTest {
         assertThatThrownBy(
                         () ->
                                 reader(
-                                                (address, token) -> {
+                                                ask -> {
                                                     throw new AssertionError(
                                                             "no request from a malformed record");
                                                 })
@@ -919,38 +884,20 @@ class HostPullRequestReaderTest {
         }
     }
 
-    private byte[] pull(String state, boolean merged) {
-        return Json.write(
-                        Map.of(
-                                "number",
-                                7,
-                                "title",
-                                "Review\nthis\u001b[31m",
-                                "head",
-                                Map.of("sha", head),
-                                "state",
-                                state,
-                                "merged",
-                                merged,
-                                "user",
-                                Map.of("name", "FORGED MAKER")))
-                .getBytes(StandardCharsets.UTF_8);
-    }
-
     @Test
     void anOpenReviewNamesOnlyTheMakersOfItsMirrorCommit() {
         // Forge-supplied maker names must not impersonate the people whose work is reviewed.
         final var reader =
                 reader(
-                        (address, token) -> {
-                            assertThat(address.toString())
-                                    .as("only the configured host forge receives the token")
-                                    .isEqualTo(
-                                            "http://127.0.0.1:3001/api/v1/repos/demo/demo/pulls?state=open&limit=50&page=1");
-                            assertThat(token)
-                                    .as("the person's stored token is used")
-                                    .isEqualTo(TOKEN);
-                            return openList();
+                        ask -> {
+                            assertThat(ask.upstream())
+                                    .as("the copy's git address at the configured host forge")
+                                    .isEqualTo("http://127.0.0.1:3001/demo/demo.git");
+                            assertThat(ask.state())
+                                    .as("the open ones")
+                                    .isEqualTo(ReviewFacts.State.OPEN);
+                            assertThat(ask.cursor()).as("the first page").isNull();
+                            return openList(ask);
                         });
 
         assertThat(reader.open(project))
@@ -981,12 +928,7 @@ class HostPullRequestReaderTest {
     void aReviewThatMergesBetweenPollsEndsWithMerged() {
         // A vanished open row must not leave an already merged review awaiting approval forever.
         final AtomicBoolean merged = new AtomicBoolean();
-        final var reader =
-                reader(
-                        (address, token) ->
-                                address.getPath().endsWith("/7")
-                                        ? ok(pull("closed", true))
-                                        : merged.get() ? none() : openList());
+        final var reader = reader(ask -> lifecycle(ask, merged));
         final var first = reader.open(project);
         merged.set(true);
 
@@ -1007,18 +949,230 @@ class HostPullRequestReaderTest {
     }
 
     @Test
-    void anOversizedForgeAnswerIsRefused() {
-        // An untrusted forge must not exhaust daemon memory with a response of unbounded size.
+    void aReviewThatClosesBetweenPollsEndsWithClosedFoundAfterTheMergedList() {
+        final AtomicBoolean gone = new AtomicBoolean();
+        final List<ReviewFacts.State> asked = new java.util.ArrayList<>();
         final var reader =
                 reader(
-                        (address, token) ->
-                                ok(
-                                        (" ".repeat(32 * 1024 * 1024) + "[]")
-                                                .getBytes(StandardCharsets.UTF_8)));
+                        ask -> {
+                            asked.add(ask.state());
+                            return switch (ask.state()) {
+                                case OPEN -> gone.get() ? none() : openList(ask);
+                                case MERGED -> none();
+                                case CLOSED -> page(row(ask, 7, ReviewFacts.State.CLOSED));
+                            };
+                        });
+        final var first = reader.open(project);
+        gone.set(true);
 
-        assertThatThrownBy(() -> reader.open(project))
-                .as("the response is refused before JSON parsing")
-                .hasMessageContaining("size bound");
+        final var round = reader.poll(project, first);
+
+        assertThat(round.ended())
+                .singleElement()
+                .satisfies(row -> assertThat(row.state()).as("closed").isEqualTo("closed"));
+        assertThat(asked.subList(asked.size() - 3, asked.size()))
+                .as("the open list, then the merged, then the closed")
+                .containsExactly(
+                        ReviewFacts.State.OPEN, ReviewFacts.State.MERGED, ReviewFacts.State.CLOSED);
+    }
+
+    @Test
+    void aReviewFoundInNeitherEndedListIsKeptAndRefusedAsAnUnusableAnswer() {
+        final AtomicBoolean gone = new AtomicBoolean();
+        final var reader = reader(ask -> gone.get() ? none() : openList(ask));
+        final var first = reader.open(project);
+        gone.set(true);
+
+        final var round = reader.poll(project, first);
+
+        assertThat(round.ended()).as("never ended on the forge's silence").isEmpty();
+        assertThat(round.kept()).as("kept").isEqualTo(first);
+        assertThat(round.refused())
+                .singleElement()
+                .satisfies(
+                        refusal -> {
+                            assertThat(refusal.reason()).isEqualTo("forge-answer");
+                            assertThat(refusal.asMap())
+                                    .as("what crosses the wire: no status, no path")
+                                    .isEqualTo(
+                                            Map.of(
+                                                    "repository",
+                                                    "demo",
+                                                    "reason",
+                                                    "forge-answer",
+                                                    "message",
+                                                    "the host forge returned an unusable review answer; repair the forge and ask again"));
+                        });
+    }
+
+    @Test
+    void anEndedListPastTheBoundKeepsTheReviewAndRefusesTheRepository() {
+        final AtomicBoolean gone = new AtomicBoolean();
+        final var mergedPages = new java.util.concurrent.atomic.AtomicInteger();
+        final var reader =
+                reader(
+                        ask -> {
+                            if (ask.state() == ReviewFacts.State.MERGED)
+                                mergedPages.incrementAndGet();
+                            return ask.state() == ReviewFacts.State.OPEN
+                                    ? gone.get() ? none() : openList(ask)
+                                    : endless(ask);
+                        });
+        final var first = reader.open(project);
+        gone.set(true);
+
+        final var round = reader.poll(project, first);
+
+        assertThat(mergedPages.get())
+                .as("the merged scan stops at the bound")
+                .isEqualTo(HostReviews.MOST_PAGES);
+        assertThat(round.kept()).as("kept past the bound").isEqualTo(first);
+        assertThat(round.refused())
+                .singleElement()
+                .satisfies(refusal -> assertThat(refusal.reason()).isEqualTo("forge-answer"));
+    }
+
+    @Test
+    void aNumberTwiceInAnEndedListKeepsTheReviewAndRefusesTheRepository() {
+        final AtomicBoolean gone = new AtomicBoolean();
+        final var reader =
+                reader(
+                        ask ->
+                                switch (ask.state()) {
+                                    case OPEN -> gone.get() ? none() : openList(ask);
+                                    case MERGED ->
+                                            page(
+                                                    row(ask, 7, ReviewFacts.State.MERGED),
+                                                    row(ask, 7, ReviewFacts.State.MERGED));
+                                    case CLOSED -> none();
+                                });
+        final var first = reader.open(project);
+        gone.set(true);
+
+        final var round = reader.poll(project, first);
+
+        assertThat(round.ended()).as("not ended on an answer that repeats a number").isEmpty();
+        assertThat(round.kept()).as("kept").isEqualTo(first);
+        assertThat(round.refused())
+                .singleElement()
+                .satisfies(refusal -> assertThat(refusal.reason()).isEqualTo("forge-answer"));
+    }
+
+    @Test
+    void aNumberBothMergedAndClosedKeepsTheReviewAndRefusesTheRepository() {
+        final AtomicBoolean gone = new AtomicBoolean();
+        final var reader =
+                reader(
+                        ask ->
+                                switch (ask.state()) {
+                                    case OPEN -> gone.get() ? none() : openList(ask);
+                                    case MERGED -> page(row(ask, 7, ReviewFacts.State.MERGED));
+                                    case CLOSED -> page(row(ask, 7, ReviewFacts.State.CLOSED));
+                                });
+        final var first = reader.open(project);
+        gone.set(true);
+
+        final var round = reader.poll(project, first);
+
+        assertThat(round.ended())
+                .as("not ended on two answers that contradict each other")
+                .isEmpty();
+        assertThat(round.kept()).as("kept").isEqualTo(first);
+        assertThat(round.refused())
+                .singleElement()
+                .satisfies(refusal -> assertThat(refusal.reason()).isEqualTo("forge-answer"));
+    }
+
+    /** A list that never ends: a page with the next one's number as its cursor, past the bound. */
+    private PullRequestPage endless(Ask ask) {
+        final int page = ask.cursor() == null ? 0 : Integer.parseInt(ask.cursor());
+        return new PullRequestPage(
+                List.of(row(ask, 1000L + page, ask.state())), String.valueOf(page + 1));
+    }
+
+    @Test
+    void anAnswerNotTheHostForgesIsRefusedAsAnUnusableAnswer() {
+        final String origin = "http://127.0.0.1:3001/demo/demo/pulls/7";
+        for (final PullRequestRow bad :
+                List.of(
+                        withUrl("http://127.0.0.1:3002/demo/demo/pulls/7"),
+                        withUrl("https://127.0.0.1:3001/demo/demo/pulls/7"),
+                        withUrl("http://localhost:3001/demo/demo/pulls/7"),
+                        withUrl("http://127.0.0.1:3001/demo/shop/pulls/7"),
+                        withUrl("http://127.0.0.1:3001/demo/demo/pulls/8"),
+                        withUrl("http://u@127.0.0.1:3001/demo/demo/pulls/7"),
+                        withUrl(origin + "?t=" + TOKEN),
+                        withUrl("http://127.0.0.1:3001/demo/demo/pulls/7#" + TOKEN),
+                        withState(ReviewFacts.State.MERGED),
+                        withHead(TOKEN),
+                        withHead("a".repeat(39)))) {
+            final var reader = reader(ask -> page(bad));
+
+            assertThatThrownBy(() -> reader.open(project))
+                    .as(bad.toString())
+                    .isInstanceOfSatisfying(
+                            HostPullRequestReader.Refused.class,
+                            ex -> assertThat(ex.reason()).isEqualTo("forge-answer"))
+                    .hasMessageNotContaining(TOKEN);
+        }
+    }
+
+    private PullRequestRow withUrl(String url) {
+        return new PullRequestRow(
+                url, 7, "Review", head, ReviewFacts.State.OPEN, PullRequestOpening.UNKNOWN);
+    }
+
+    private PullRequestRow withState(ReviewFacts.State state) {
+        return new PullRequestRow(
+                "http://127.0.0.1:3001/demo/demo/pulls/7",
+                7,
+                "Review",
+                head,
+                state,
+                PullRequestOpening.UNKNOWN);
+    }
+
+    private PullRequestRow withHead(String commit) {
+        return new PullRequestRow(
+                "http://127.0.0.1:3001/demo/demo/pulls/7",
+                7,
+                "Review",
+                commit,
+                ReviewFacts.State.OPEN,
+                PullRequestOpening.UNKNOWN);
+    }
+
+    @Test
+    void aNumberTwiceOrACursorRepeatedIsRefused() {
+        final var twice =
+                reader(
+                        ask ->
+                                page(
+                                        row(ask, 7, ReviewFacts.State.OPEN),
+                                        row(ask, 7, ReviewFacts.State.OPEN)));
+        final var pages = new java.util.concurrent.atomic.AtomicInteger();
+        final var repeated =
+                reader(
+                        ask -> {
+                            pages.incrementAndGet();
+                            return new PullRequestPage(
+                                    List.of(
+                                            row(
+                                                    ask,
+                                                    ask.cursor() == null ? 1 : 2,
+                                                    ReviewFacts.State.OPEN)),
+                                    "same");
+                        });
+
+        for (final var reader : List.of(twice, repeated)) {
+            assertThatThrownBy(() -> reader.open(project))
+                    .isInstanceOfSatisfying(
+                            HostPullRequestReader.Refused.class,
+                            ex -> assertThat(ex.reason()).isEqualTo("forge-answer"));
+        }
+        assertThat(pages.get())
+                .as("the repeated cursor is refused at the second page, not at the bound")
+                .isEqualTo(2);
     }
 
     @Test
@@ -1028,7 +1182,7 @@ class HostPullRequestReaderTest {
         context.vault().write(Map.of(), PASSWORD.clone());
         final var reader =
                 reader(
-                        (address, token) -> {
+                        ask -> {
                             throw new AssertionError("no request without the person's token");
                         });
 
@@ -1130,23 +1284,19 @@ class HostPullRequestReaderTest {
         final List<String> asked = new java.util.ArrayList<>();
         final var reader =
                 reader(
-                        (address, token) -> {
-                            asked.add(address.getPath());
+                        ask -> {
+                            asked.add(ask.copy());
                             // Only the copies taken here exist on the host's forge.
-                            return address.getPath().matches("/api/v1/repos/demo/(demo|r[123])/.*")
+                            return ask.copy().matches("demo/(demo|r[123])")
                                     ? none()
-                                    : status(404);
+                                    : refused(ForgeReviewRefused.Reason.NO_SUCH_REPOSITORY);
                         });
 
         final var round = reader.poll(nineteen, List.of());
 
         assertThat(asked)
                 .as("the project's own and the three the host status names taken")
-                .containsExactly(
-                        "/api/v1/repos/demo/demo/pulls",
-                        "/api/v1/repos/demo/r1/pulls",
-                        "/api/v1/repos/demo/r2/pulls",
-                        "/api/v1/repos/demo/r3/pulls");
+                .containsExactly("demo/demo", "demo/r1", "demo/r2", "demo/r3");
         assertThat(round.refused()).as("no repository not carried is refused").isEmpty();
     }
 
@@ -1156,8 +1306,8 @@ class HostPullRequestReaderTest {
         hostStatus("not json");
         final var reader =
                 reader(
-                        (address, token) -> {
-                            throw new AssertionError("nothing is asked: " + address.getPath());
+                        ask -> {
+                            throw new AssertionError("nothing is asked: " + ask.copy());
                         });
 
         assertThatThrownBy(() -> reader.poll(project, List.of()))
@@ -1177,8 +1327,8 @@ class HostPullRequestReaderTest {
                         + "\"state\":\"held\",\"why\":\"held by the organization\"}");
         final var reader =
                 reader(
-                        (address, token) -> {
-                            throw new AssertionError("nothing is asked: " + address.getPath());
+                        ask -> {
+                            throw new AssertionError("nothing is asked: " + ask.copy());
                         });
 
         assertThatThrownBy(() -> reader.poll(project, List.of()))
@@ -1189,70 +1339,46 @@ class HostPullRequestReaderTest {
                 .hasMessageContaining("held");
     }
 
-    private static HostPullRequestReader.Answer ok(byte[] body) {
-        return new HostPullRequestReader.Answer(200, body);
-    }
-
-    private HostPullRequestReader.Answer openList() {
-        return ok(
-                ("[" + new String(pull("open", false), StandardCharsets.UTF_8) + "]")
-                        .getBytes(StandardCharsets.UTF_8));
-    }
-
-    private static HostPullRequestReader.Answer none() {
-        return ok("[]".getBytes(StandardCharsets.UTF_8));
-    }
-
-    private static HostPullRequestReader.Answer status(int status) {
-        return new HostPullRequestReader.Answer(
-                status,
-                ("{\"message\":\"" + TOKEN + " forge words\"}").getBytes(StandardCharsets.UTF_8));
-    }
-
     @Test
-    void aRefusedTokenRefusesTheWholeReadAndSaysWhereItWasAsked() {
+    void aRefusedTokenRefusesTheWholeReadAndSaysHowToRenewIt() {
         // A token the forge refuses is shared by every repository; the person must learn to renew
         // it.
-        final var reader = reader((address, token) -> status(401));
+        final var reader = reader(ask -> refused(ForgeReviewRefused.Reason.CREDENTIAL_REFUSED));
 
         assertThatThrownBy(() -> reader.open(project))
-                .as("a 401 refuses the read as the token's, with the status and the path")
+                .as("a refused token refuses the read as the token's")
                 .isInstanceOfSatisfying(
                         HostPullRequestReader.Refused.class,
                         ex ->
                                 assertThat(ex.reason())
                                         .as("the token's own reason")
                                         .isEqualTo("forge-token"))
-                .hasMessageContainingAll(
-                        "401", "/api/v1/repos/demo/demo/pulls", "porelo host forge-token")
+                .hasMessage(
+                        "the host forge refuses the person token; renew it with porelo host forge-token")
                 .satisfies(
                         ex ->
                                 assertThat(ex.getMessage())
-                                        .as(
-                                                "neither the token, the host's address nor the forge's words")
-                                        .doesNotContain(
-                                                TOKEN, "127.0.0.1", "forge words", "page="));
+                                        .as("neither the token nor the host's address")
+                                        .doesNotContain(TOKEN, "127.0.0.1"));
     }
 
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.CsvSource({
-        "403,forge-access",
-        "404,forge-access",
-        "503,forge"
+        "NO_SUCH_REPOSITORY,forge-access,the host forge's repository is not there for this person - its first copy is not made yet or the person is not admitted; an administrator of the host makes it or admits them",
+        "UNREACHABLE,forge,the host forge failed or could not be asked through its adapter; ask for reviews again later",
+        "RATE_LIMITED,forge,the host forge failed or could not be asked through its adapter; ask for reviews again later"
     })
-    void oneRepositorysErrorRefusesThatRepositoryAloneAndSaysWhy(int code, String reason)
-            throws Exception {
+    void oneRepositorysErrorRefusesThatRepositoryAloneAndSaysWhy(
+            ForgeReviewRefused.Reason said, String reason, String words) throws Exception {
         // One repository's error must not hide the reviews of the others, nor leave which one
         // unsaid.
         final Project three = threeRepositories("demo,shop,docs");
         final var reader =
                 reader(
-                        (address, token) ->
-                                address.getPath().contains("/demo/shop/")
-                                        ? status(code)
-                                        : address.getPath().contains("/demo/demo/")
-                                                ? openList()
-                                                : none());
+                        ask ->
+                                ask.of("demo/shop")
+                                        ? refused(said)
+                                        : ask.of("demo/demo") ? openList(ask) : none());
 
         final var round = reader.poll(three, List.of());
 
@@ -1262,31 +1388,27 @@ class HostPullRequestReaderTest {
                 .satisfies(
                         row -> assertThat(row.repository()).as("its repository").isEqualTo("demo"));
         assertThat(round.refused())
-                .as("the refused repository is named with its reason, status and path")
+                .as("the refused repository is named with its reason")
                 .singleElement()
                 .satisfies(
-                        refusal -> {
-                            assertThat(refusal.repository())
-                                    .as("which repository")
-                                    .isEqualTo("shop");
-                            assertThat(refusal.reason())
-                                    .as("the cause by its status")
-                                    .isEqualTo(reason);
-                            assertThat(refusal.status())
-                                    .as("the status the forge answered")
-                                    .isEqualTo(code);
-                            assertThat(refusal.path())
-                                    .as("the path asked, without host or query")
-                                    .isEqualTo("/api/v1/repos/demo/shop/pulls");
-                            assertThat(refusal.message())
-                                    .as(
-                                            "the message says status and path, never secrets or forge words")
-                                    .contains(String.valueOf(code), "/api/v1/repos/demo/shop/pulls")
-                                    .doesNotContain(TOKEN, "127.0.0.1", "forge words");
-                        });
+                        refusal ->
+                                assertThat(refusal.asMap())
+                                        .as(
+                                                "the reply map pinned: its keys and values, with no status and no path")
+                                        .isEqualTo(
+                                                Map.of(
+                                                        "repository",
+                                                        "shop",
+                                                        "reason",
+                                                        reason,
+                                                        "message",
+                                                        words)));
         assertThat(round.asMap())
                 .as("the refusal crosses the wire beside the open list")
                 .containsKey("refused");
+        assertThat(Json.write(round.asMap()))
+                .as("no status, no path, no secret, no address")
+                .doesNotContain("\"status\"", "\"path\"", TOKEN, "127.0.0.1", "/api/");
     }
 
     @Test
@@ -1296,12 +1418,10 @@ class HostPullRequestReaderTest {
         final AtomicBoolean merged = new AtomicBoolean();
         final var reader =
                 reader(
-                        (address, token) ->
+                        ask ->
                                 refused.get()
-                                        ? status(503)
-                                        : address.getPath().endsWith("/7")
-                                                ? ok(pull("closed", true))
-                                                : merged.get() ? none() : openList());
+                                        ? refused(ForgeReviewRefused.Reason.UNREACHABLE)
+                                        : lifecycle(ask, merged));
         final var first = reader.open(project);
         refused.set(true);
         merged.set(true);
@@ -1331,10 +1451,10 @@ class HostPullRequestReaderTest {
         final AtomicBoolean gone = new AtomicBoolean();
         final var reader =
                 reader(
-                        (address, token) ->
-                                address.getPath().endsWith("/7")
-                                        ? status(503)
-                                        : gone.get() ? none() : openList());
+                        ask ->
+                                ask.state() != ReviewFacts.State.OPEN
+                                        ? refused(ForgeReviewRefused.Reason.UNREACHABLE)
+                                        : gone.get() ? none() : openList(ask));
         final var first = reader.open(project);
         gone.set(true);
 
@@ -1343,13 +1463,9 @@ class HostPullRequestReaderTest {
         assertThat(round.ended()).as("not ended").isEmpty();
         assertThat(round.kept()).as("kept").isEqualTo(first);
         assertThat(round.refused())
-                .as("the repository is refused with the review's own path")
+                .as("the repository is refused with the forge's reason")
                 .singleElement()
-                .satisfies(
-                        refusal ->
-                                assertThat(refusal.path())
-                                        .as("the confirming path")
-                                        .isEqualTo("/api/v1/repos/demo/demo/pulls/7"));
+                .satisfies(refusal -> assertThat(refusal.reason()).isEqualTo("forge"));
     }
 
     @Test
@@ -1361,11 +1477,11 @@ class HostPullRequestReaderTest {
                         "shop", 3, "Old", head, "Writer", "Signer", List.of(), "open");
         final var reader =
                 reader(
-                        (address, token) -> {
-                            assertThat(address.getPath())
+                        ask -> {
+                            assertThat(ask.copy())
                                     .as("a repository the host does not carry is never asked")
-                                    .doesNotContain("/demo/shop/");
-                            return address.getPath().contains("/demo/demo/") ? openList() : none();
+                                    .isNotEqualTo("demo/shop");
+                            return ask.of("demo/demo") ? openList(ask) : none();
                         });
 
         final var round = reader.poll(three, List.of(old));
@@ -1397,12 +1513,10 @@ class HostPullRequestReaderTest {
                         .toList();
         final var reader =
                 reader(
-                        (address, token) ->
-                                address.getPath().contains("/demo/shop/")
-                                        ? status(503)
-                                        : address.getPath().contains("/demo/demo/")
-                                                ? openList()
-                                                : none());
+                        ask ->
+                                ask.of("demo/shop")
+                                        ? refused(ForgeReviewRefused.Reason.UNREACHABLE)
+                                        : ask.of("demo/demo") ? openList(ask) : none());
 
         final var round = reader.poll(three, earlier);
 
@@ -1411,14 +1525,14 @@ class HostPullRequestReaderTest {
     }
 
     @Test
-    void aForgeWithMoreThanFiveHundredOpenPullsIsReadWhole() {
-        // Every page is read: a project's open reviews are never cut at a count.
+    void aForgeWithMoreThanFiveHundredOpenPullsIsReadWholeWithinTheBound() {
+        // Every page up to the bound is read: a project's open reviews are never cut at a count.
         final List<String> asked = new java.util.concurrent.CopyOnWriteArrayList<>();
         final var reader =
-                pagingReader(
-                        (address, token) -> {
-                            asked.add(address.getQuery());
-                            return openPage(address, 501, "");
+                reader(
+                        ask -> {
+                            asked.add(String.valueOf(ask.cursor()));
+                            return numbered(ask, 501, 50);
                         });
 
         assertThat(reader.open(project))
@@ -1427,138 +1541,37 @@ class HostPullRequestReaderTest {
                 .containsExactlyElementsOf(
                         java.util.stream.LongStream.rangeClosed(1, 501).boxed().toList());
         assertThat(asked)
-                .as("eleven pages of pulls, then the empty twelfth that ends the list")
-                .hasSize(12)
-                .last()
-                .isEqualTo("state=open&limit=50&page=12");
+                .as("eleven pages, each asked with the cursor the one before gave")
+                .containsExactly(
+                        "null", "50", "100", "150", "200", "250", "300", "350", "400", "450",
+                        "500");
+    }
+
+    /** The first {@code total} open pulls, {@code size} to a page, the offset as the cursor. */
+    private PullRequestPage numbered(Ask ask, long total, int size) {
+        final int from = ask.cursor() == null ? 0 : Integer.parseInt(ask.cursor());
+        final List<PullRequestRow> rows = new java.util.ArrayList<>();
+        for (long n = from + 1L; n <= Math.min(total, from + size); n++) {
+            rows.add(row(ask, n, ReviewFacts.State.OPEN));
+        }
+        return new PullRequestPage(rows, from + size < total ? String.valueOf(from + size) : null);
     }
 
     @Test
-    @org.junit.jupiter.api.Tag("slow")
-    void aReadWalksPastPageOneHundred() {
-        // No page count ends a read: the forge's own last page does.
+    void aReadPastTheLastPageTheBoundAllowsIsRefusedAsAnUnusableAnswer() {
         final List<String> asked = new java.util.concurrent.CopyOnWriteArrayList<>();
         final var reader =
-                pagingReader(
-                        (address, token) -> {
-                            asked.add(address.getQuery());
-                            return address.getQuery().endsWith("page=101")
-                                    ? status(503)
-                                    : openPage(address, 100L * 50, "");
-                        });
-
-        assertThat(reader.poll(project, List.of()).refused())
-                .as("the hundred-and-first page was asked and answered")
-                .singleElement()
-                .satisfies(refusal -> assertThat(refusal.status()).as("its status").isEqualTo(503));
-        assertThat(asked).as("past page 100").contains("state=open&limit=50&page=101");
-    }
-
-    @Test
-    void aPageOfAboutTwoMiBIsTaken() {
-        // A legal page of pulls with long multibyte bodies is far above one MiB.
-        final String body = "€".repeat(65_536);
-        final var reader = pagingReader((address, token) -> openPage(address, 11, body));
-        assertThat(openPage(java.net.URI.create("http://x/?page=1"), 11, body).body())
-                .as("the page is about 2 MiB")
-                .hasSizeGreaterThan(2 * 1024 * 1024);
-
-        assertThat(reader.open(project)).as("the whole page is read").hasSize(11);
-    }
-
-    @Test
-    void aForgeRepeatingAFullPageIsRefused() {
-        // A forge that ignores the page asked would otherwise be read forever.
-        final List<String> asked = new java.util.concurrent.CopyOnWriteArrayList<>();
-        final var reader =
-                pagingReader(
-                        (address, token) -> {
-                            asked.add(address.getQuery());
-                            return openPage(java.net.URI.create("http://x/?page=1"), 50, "");
+                reader(
+                        ask -> {
+                            asked.add(String.valueOf(ask.cursor()));
+                            return endless(ask);
                         });
 
         assertThatThrownBy(() -> reader.open(project))
-                .as("a page repeating pulls already read is an unusable answer")
                 .isInstanceOfSatisfying(
                         HostPullRequestReader.Refused.class,
                         ex -> assertThat(ex.reason()).as("why").isEqualTo("forge-answer"));
-        assertThat(asked).as("refused at the second page").hasSize(2);
-    }
-
-    @Test
-    void aForgeThatPagesByTwentyWithALinkHeaderIsReadWhole() {
-        // A Forgejo whose MAX_RESPONSE_ITEMS is 20 answers 20 to every page that asks for 50: its
-        // Link header, not a short page, says whether another follows.
-        final List<String> asked = new java.util.concurrent.CopyOnWriteArrayList<>();
-        final var reader =
-                pagingReader(
-                        (address, token) -> {
-                            asked.add(address.getQuery());
-                            final int page =
-                                    Integer.parseInt(
-                                            address.getQuery().replaceFirst(".*page=", ""));
-                            final List<Object> pulls =
-                                    java.util.stream.LongStream.rangeClosed(
-                                                    (page - 1) * 20L + 1, Math.min(page * 20L, 45))
-                                            .<Object>mapToObj(
-                                                    n ->
-                                                            Map.of(
-                                                                    "number",
-                                                                    n,
-                                                                    "title",
-                                                                    "Review " + n,
-                                                                    "head",
-                                                                    Map.of("sha", head),
-                                                                    "state",
-                                                                    "open",
-                                                                    "merged",
-                                                                    false))
-                                            .toList();
-                            final String link =
-                                    page < 3
-                                            ? "<" + address + ">; rel=\"next\""
-                                            : "<" + address + ">; rel=\"prev\"";
-                            return new HostPullRequestReader.Answer(
-                                    200,
-                                    Json.write(pulls).getBytes(StandardCharsets.UTF_8),
-                                    Map.of("Link", List.of(link), "X-Total-Count", List.of("45")));
-                        });
-
-        assertThat(reader.open(project))
-                .as("all 45 open pulls")
-                .extracting(HostPullRequestReader.Pull::number)
-                .containsExactlyElementsOf(
-                        java.util.stream.LongStream.rangeClosed(1, 45).boxed().toList());
-        assertThat(asked)
-                .as("the three pages the forge named, and none after the last")
-                .containsExactly(
-                        "state=open&limit=50&page=1",
-                        "state=open&limit=50&page=2",
-                        "state=open&limit=50&page=3");
-    }
-
-    private HostPullRequestReader.Answer openPage(java.net.URI address, long total, String body) {
-        final int page = Integer.parseInt(address.getQuery().replaceFirst(".*page=", ""));
-        final List<Object> pulls =
-                java.util.stream.LongStream.rangeClosed((page - 1) * 50L + 1, total)
-                        .limit(50)
-                        .<Object>mapToObj(
-                                n ->
-                                        Map.of(
-                                                "number",
-                                                n,
-                                                "title",
-                                                "Review " + n,
-                                                "body",
-                                                body,
-                                                "head",
-                                                Map.of("sha", head),
-                                                "state",
-                                                "open",
-                                                "merged",
-                                                false))
-                        .toList();
-        return ok(Json.write(pulls).getBytes(StandardCharsets.UTF_8));
+        assertThat(asked).as("exactly the bound's pages").hasSize(HostReviews.MOST_PAGES);
     }
 
     @Test
@@ -1568,13 +1581,15 @@ class HostPullRequestReaderTest {
         final Project three = threeRepositories("demo,shop,docs");
         final var reader =
                 reader(
-                        (address, token) ->
-                                address.getPath().contains("/demo/demo/")
+                        ask ->
+                                ask.of("demo/demo")
                                         ? none()
-                                        : address.getPath().endsWith("/pulls/4")
-                                                ? status(503)
-                                                : address.getPath().contains("/demo/shop/")
-                                                        ? status(503)
+                                        : ask.state() != ReviewFacts.State.OPEN
+                                                ? refused(ForgeReviewRefused.Reason.UNREACHABLE)
+                                                : ask.of("demo/shop")
+                                                        ? refused(
+                                                                ForgeReviewRefused.Reason
+                                                                        .UNREACHABLE)
                                                         : none());
         final var docs =
                 new HostPullRequestReader.Pull(

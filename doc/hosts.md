@@ -427,19 +427,16 @@ to read work awaiting human judgment.
 
 ### Network and process bounds
 
-HTTP stays on the configured port at `127.0.0.1`, with no proxy or redirects, a ten-second connection timeout and
-a twenty-second request timeout. Each HTTP response is limited to 32 MiB, above the largest legal page of pull
-requests, and each daemon reply to one varlink message (4 MiB), the rest in pages as above.
+The host forge is asked through its adapter, over the loopback at the configured port and with the person's
+token lent for each call, never through a request of Porelo's own. Each daemon reply is limited to one varlink message
+(4 MiB), the rest in pages as above.
 
-Every page of open
-pull requests is read, as far as the forge says the list goes: a forge may answer fewer than the 50 asked on every
-page, as a Forgejo whose `MAX_RESPONSE_ITEMS` is lower does, so a short page is no end.
-
-The list ends where the
-`Link` header names no `rel="next"` page or, without a `Link` header, where `X-Total-Count` pull requests are read;
-a forge that says neither is read to its first empty page. Only the header's word is taken, never its address: the
-next page is asked of the same forge by its number. A page that repeats a pull request already read is refused as an
-unusable answer.
+Every page of open pull requests is read, each asked with the cursor the one before gave, until a page gives none; the
+list is cut at 100 pages, which refuses the read as an unusable answer. A page whose rows are not in the state asked,
+repeat a number, whose cursor repeats, or whose address is not the host forge's own pull request of that repository and
+number, is refused as an unusable answer. A review that left the open list is looked up in the merged and then the
+closed list of its repository, each cut at 100 pages: one found there ends as `merged` or `closed`, and one found in
+neither stays kept, with a refusal of that repository as `forge-answer`.
 
 Maker queries allow ten seconds and 64
 KiB of output. Review fetches are shallow, keep what they receive in one pack whatever its size, and allow twenty
@@ -450,14 +447,14 @@ Shown fields keep at most 1000 code points,
 and at most 50 help trailers are returned.
 ### Partial failures and carried repositories
 
-A repository the forge answers with an error is refused alone, in the answer's `refused`, with its status, the
-path asked (`/api/v1/repos/<copy>/pulls`, never the host's address or the token) and a reason: `forge-access` for 403
-or 404 (its copy is not made yet or the person is not admitted: an administrator of the host makes it or admits
-them; the forge answers both alike), `forge` for any other status (ask again later), and `not-carried` for an earlier
-row of a repository the host no longer carries.
+A repository the forge or its adapter cannot answer is refused alone, in the answer's `refused`, with a reason and
+words, never a status or a path: `forge-access` when the forge says the repository is not there for the person (its
+copy is not made yet or the person is not admitted: an administrator of the host makes it or admits them), `forge`
+for any other failure of the forge or its adapter (ask again later), `forge-answer` for a review found in neither
+ended list, and `not-carried` for an earlier row of a repository the host no longer carries.
 
 The other repositories still answer, and a refused repository's
-earlier rows are kept, not ended, until it answers again. A 401 refuses the whole read with `forge-token`: the forge
+earlier rows are kept, not ended, until it answers again. A refused token refuses the whole read with `forge-token`: the forge
 refuses the person token, renewed with `porelo host forge-token`. Only the repositories the window shows as carried here are asked: those the host's published progress names taken
 (the project's own goes with the project), within those its project record names.
 

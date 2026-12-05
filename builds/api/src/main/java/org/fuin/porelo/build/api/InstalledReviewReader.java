@@ -473,7 +473,10 @@ public final class InstalledReviewReader implements AutoCloseable {
      * @param state Which pull requests.
      * @param author The login whose pull requests to list; {@code null} for every author's.
      * @param cursor Where the page starts, as the previous page said; {@code null} for the first.
-     * @return The page.
+     * @return The page; each row's address is https, or http at exactly the loopback origin of an
+     *     http {@code api}.
+     * @throws IllegalArgumentException When {@code api} is plain http anywhere but the loopback
+     *     with a port; nothing is sent.
      * @throws FunctionNotSupported When the adapter does not serve {@code list}; nothing is sent.
      * @throws ForgeReviewRefused When the forge would not answer.
      * @throws BuildReaderException When the adapter failed, or answered something that is no page
@@ -486,6 +489,11 @@ public final class InstalledReviewReader implements AutoCloseable {
             final @Nullable String author,
             final @Nullable String cursor) {
         description().requireServes(SERVICE, "list");
+        if (access.api().regionMatches(true, 0, "http:", 0, 5)
+                && AdapterText.loopbackOrigin(access.api()) == null) {
+            throw new IllegalArgumentException(
+                    "a plain http instance is asked only on this machine's loopback, with a port");
+        }
         final Map<String, Object> parameters = parameters(access);
         parameters.put("upstream", upstream);
         parameters.put("state", state.wire());
@@ -502,7 +510,7 @@ public final class InstalledReviewReader implements AutoCloseable {
             }
             final List<PullRequestRow> rows = new ArrayList<>();
             for (final Object each : listed) {
-                rows.add(row(each));
+                rows.add(row(each, access.api()));
             }
             final Object next = answer.get("cursor");
             if (next != null
@@ -519,7 +527,7 @@ public final class InstalledReviewReader implements AutoCloseable {
         }
     }
 
-    private static PullRequestRow row(final @Nullable Object value) {
+    private static PullRequestRow row(final @Nullable Object value, final String api) {
         if (!(value instanceof Map<?, ?> map)
                 || !(map.get("url") instanceof String url)
                 || !(map.get("number") instanceof Number number)
@@ -529,7 +537,7 @@ public final class InstalledReviewReader implements AutoCloseable {
             throw new IllegalArgumentException(
                     "a row is no object of url, number, title, head and state");
         }
-        if (!AdapterText.isPullRequest(url)) {
+        if (!AdapterText.isPullRequest(url, api)) {
             throw new IllegalArgumentException("a row's url is no pull request's address");
         }
         if (number.longValue() <= 0 || number.doubleValue() != number.longValue()) {

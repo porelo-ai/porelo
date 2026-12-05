@@ -234,7 +234,7 @@ public final class GateSupport {
                     new HostPullRequests(
                             forwardTo,
                             task -> new TaskSecrets(context).forgeToken(project.name(), task),
-                            context.limits()));
+                            HostReview.installed(context)));
         }
         return gate;
     }

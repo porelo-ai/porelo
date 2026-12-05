@@ -35,17 +35,6 @@ class ForgeUrlScanTest {
     private static final Map<String, Known> KNOWN =
             Map.ofEntries(
                     forgeCall(
-                            "apps/app-model" + MAIN + "org/fuin/porelo/app/HostPullRequests.java",
-                            "/api/v1/"),
-                    forgeCall(
-                            "apps/app-model" + MAIN + "org/fuin/porelo/app/HostReviewHeads.java",
-                            "/api/v1/"),
-                    forgeCall(
-                            "apps/app-model"
-                                    + MAIN
-                                    + "org/fuin/porelo/app/HostPullRequestReader.java",
-                            "/api/v1/"),
-                    forgeCall(
                             "organization/git-tree"
                                     + MAIN
                                     + "org/fuin/porelo/organization/gittree/HttpForgeAdmin.java",
@@ -68,13 +57,7 @@ class ForgeUrlScanTest {
                             "builds/api/src/main/resources/org/fuin/porelo/build/api/"
                                     + "org.fuin.porelo.Review2.varlink",
                             "no call: the contract's documentation of the base a reader derives",
-                            "api.github.com"),
-                    entry(
-                            "wire/src/main/resources/varlink/org.fuin.porelo.Tasks1/"
-                                    + "35-gate.varlink",
-                            "no call: the contract's documentation of the path a pull request page"
-                                    + " asks",
-                            "/api/v1/"));
+                            "api.github.com"));
 
     /** What a known file holds and what it does with it. */
     private record Known(List<String> marks, String reason) {}
@@ -111,8 +94,8 @@ class ForgeUrlScanTest {
         assertThat(found)
                 .as("the scan of this repository")
                 .containsEntry(
-                        "apps/app-model/src/main/java/org/fuin/porelo/app/HostPullRequests.java",
-                        List.of("/api/v1/"));
+                        "organization/git-tree/src/main/java/org/fuin/porelo/organization/gittree/ForgeReadKey.java",
+                        List.of("api.github.com"));
     }
 
     @Test

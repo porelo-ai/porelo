@@ -55,11 +55,7 @@ final class HostReviewHeads {
             Starter starter)
             throws IOException {
         final Duration bound = bound(limits);
-        final String address =
-                "http://127.0.0.1:"
-                        + repository.getPort()
-                        + repository.getPath().substring("/api/v1/repos".length())
-                        + ".git";
+        final String address = repository.toString();
         final String format = head.length() == 64 ? "sha256" : "sha1";
         if (Files.exists(store, LinkOption.NOFOLLOW_LINKS)
                 && !format.equals(formatOf(store, bound, starter))) {

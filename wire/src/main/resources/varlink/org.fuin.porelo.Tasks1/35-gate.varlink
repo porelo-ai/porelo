@@ -80,14 +80,16 @@ type HostPullRequest (
 type HostPullRequestRefusal (
   # The repository key in project.yml.
   repository: string,
-  # forge-access (403 or 404: its copy is not made yet or the person is not admitted), forge (any
-  # other status), or not-carried (an earlier row of a repository the host no longer carries).
+  # forge-access (the forge says its copy is not there for the person: not made yet or the person is not
+  # admitted), forge (the forge or its adapter did not answer), forge-answer (the answer cannot be taken, or a
+  # review is found in neither ended list), or not-carried (an earlier row of a repository the host no longer
+  # carries).
   reason: string,
-  # The forge's HTTP status; absent when the forge was not asked.
+  # The forge's HTTP status; always absent, since the forge is asked through its adapter, which gives none.
   status: ?int,
-  # The path asked, as /api/v1/repos/<copy>/pulls or /pulls/<n>: never the host's address or query.
+  # The path asked; always absent for the same reason.
   path: ?string,
-  # Porelo's words with the status, the path and what to do; never the forge's words or the token.
+  # Porelo's words with what to do; never the forge's words, an address or the token.
   message: string
 )
 
@@ -97,13 +99,11 @@ type HostPullRequestRefusal (
 # Takes an unplaced carried project once before reading, checking its signed project file as a start does.
 # Missing mirror heads are fetched from their loopback copies into the reader's own state store.
 # The person token reaches git only in its environment; redirects stay off and the gate mirror is never written.
-# Every page of every carried repository is read, as far as the forge says the list goes: a page shorter
-# than asked is no end; a Link header without a rel="next" page, or failing that X-Total-Count, is. A forge
-# that says neither is read to its first empty page. One HTTP answer may hold 32 MiB.
+# Every page of every carried repository is read, each asked with the cursor the one before gave, until a page
+# gives none; a list past 100 pages is refused. The forge is asked through its adapter on the loopback.
 # A bound is a refusal, never a truncated successful list.
-# HTTP has no proxy or redirects, connects within 10 seconds and answers within 20 seconds.
 # Each git maker query has a 10-second deadline and a 64 KiB output limit.
-# A review fetch is shallow, with 20 seconds per git command and a 32 MiB pack/file limit.
+# A review fetch is shallow, with 20 seconds per git command.
 # refused, present only when a repository was refused, names each; the other repositories still answer.
 # A reply fits one message: when the rows do not, pullRequests and ended hold their first rows, paged says how
 # many there are, and PullRequestsPage gives the rest of this same reading. Absent when every row is here.

@@ -116,17 +116,19 @@ import org.jspecify.annotations.Nullable;
  * branches, and {@code <owner>:<branch>} for a branch of that owner's fork: a call names both, and
  * one never matches the other. {@code PullRequests} answers the rows {@code pullRequests} lists for
  * the upstream, in the state asked - in every state where {@code everyState} is true, as a broken
- * adapter would - and, when one is named, by that author, on one page; each row is {@code url},
- * {@code number}, {@code title}, {@code head}, {@code state} and the opening fields the answers
- * give. {@code Fork} answers {@code https://<upstream's host>/<account>/<name>}, the account the
- * one the token stands for, or the address {@code forks} names for the upstream, forked the first
- * time for that upstream and account. {@code Close} of an open pull request posts its comment, then
- * closes it: its facts answer closed from then on. One already closed or merged is done with no
- * comment; a comment the account already posted there with the same text is not posted again, but
- * on a pull request {@code repeatComments} names, as an adapter would that does not look; a pull
- * request {@code loseClose} names loses the answer of a close that posted its comment, after the
- * comment, and one {@code loseCloses} names loses every close's answer before it closes, each
- * answered {@code WriteOutcomeUnknown}. {@code CreateRepository} answers {@code https://<api's
+ * adapter would - and, when one is named, by that author, on one page, or {@code pageSize} rows to
+ * a page with the next page's offset as the cursor ({@code loopCursor} answers the same cursor on
+ * every page, as a broken adapter would); each row is {@code url}, {@code number}, {@code title},
+ * {@code head}, {@code state} and the opening fields the answers give. {@code Fork} answers {@code
+ * https://<upstream's host>/<account>/<name>}, the account the one the token stands for, or the
+ * address {@code forks} names for the upstream, forked the first time for that upstream and
+ * account. {@code Close} of an open pull request posts its comment, then closes it: its facts
+ * answer closed from then on. One already closed or merged is done with no comment; a comment the
+ * account already posted there with the same text is not posted again, but on a pull request {@code
+ * repeatComments} names, as an adapter would that does not look; a pull request {@code loseClose}
+ * names loses the answer of a close that posted its comment, after the comment, and one {@code
+ * loseCloses} names loses every close's answer before it closes, each answered {@code
+ * WriteOutcomeUnknown}. {@code CreateRepository} answers {@code https://<api's
  * host>/<organization>/<name>}, created unless {@code repositories} lists {@code
  * <organization>/<name>}; {@code adminRefuse} refuses it, a reason of {@link
  * ForgeAdminRefused.Reason}. Each open, close, fork and repository made is written as one line to
@@ -476,7 +478,9 @@ public final class StubReader implements BuildReader, ReviewReader, DirectoryRea
             final ReviewFacts.State state,
             final @Nullable String author,
             final @Nullable String cursor) {
-        if (cursor != null) {
+        final Map<?, ?> answers = reviews(access);
+        final int size = answers.get("pageSize") instanceof Number number ? number.intValue() : 0;
+        if (cursor != null && size <= 0) {
             throw new IllegalArgumentException("the stub answers one page and no cursor");
         }
         final List<PullRequestRow> rows = new ArrayList<>();
@@ -502,7 +506,15 @@ public final class StubReader implements BuildReader, ReviewReader, DirectoryRea
                 }
             }
         }
-        return new PullRequestPage(rows, null);
+        if (size <= 0) {
+            return new PullRequestPage(rows, null);
+        }
+        final int from = cursor == null ? 0 : Integer.parseInt(cursor);
+        final int to = Math.min(rows.size(), from + size);
+        final boolean loops = Boolean.TRUE.equals(answers.get("loopCursor"));
+        return new PullRequestPage(
+                rows.subList(Math.min(from, to), to),
+                loops ? "0" : to < rows.size() ? String.valueOf(to) : null);
     }
 
     private static ReviewFacts.State stateOf(final Map<?, ?> row) {

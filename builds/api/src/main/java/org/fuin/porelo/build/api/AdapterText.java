@@ -33,6 +33,12 @@ final class AdapterText {
     private static final Pattern PULL_REQUEST =
             Pattern.compile(HOST + "(?:" + SEGMENT + "){2,10}/[0-9]{1,100}");
 
+    private static final Pattern LOOPBACK =
+            Pattern.compile("http://(127\\.0\\.0\\.1|\\[::1\\]|localhost):([1-9][0-9]{0,4})/?");
+
+    private static final Pattern LOOPBACK_PULL_REQUEST =
+            Pattern.compile("(?:" + SEGMENT + "){2,10}/[0-9]{1,100}");
+
     private AdapterText() {
         throw new UnsupportedOperationException("Utility class");
     }
@@ -117,6 +123,41 @@ final class AdapterText {
     static boolean sameHost(final String api, final String upstream) {
         final String forge = host(api);
         return forge != null && forge.equals(host(upstream));
+    }
+
+    /**
+     * Returns the origin an {@code api} names when it is plain http on this machine's loopback.
+     *
+     * @param api The instance's address as lent.
+     * @return {@code http://<host>:<port>} with the host as written, or {@code null} when {@code
+     *     api} is no loopback http address with a port.
+     */
+    static @Nullable String loopbackOrigin(final String api) {
+        final java.util.regex.Matcher matcher = LOOPBACK.matcher(api);
+        if (!matcher.matches() || Integer.parseInt(matcher.group(2)) > 65535) {
+            return null;
+        }
+        return "http://" + matcher.group(1) + ":" + matcher.group(2);
+    }
+
+    /**
+     * Tells whether a text is a pull request's address as profile 2 shapes it, in the instance the
+     * call was lent: https as {@link #isPullRequest(String)} says, or, when {@code api} itself is
+     * http on the loopback with a port, http at exactly that scheme, host and port. An https {@code
+     * api} never accepts an http address, and an address with userinfo or a query is refused either
+     * way.
+     *
+     * @param text The text.
+     * @param api The instance's address as lent.
+     * @return Whether the text is a pull request's address there.
+     */
+    static boolean isPullRequest(final String text, final String api) {
+        final @Nullable String origin = loopbackOrigin(api);
+        if (origin == null) {
+            return isPullRequest(text);
+        }
+        return text.startsWith(origin + "/")
+                && LOOPBACK_PULL_REQUEST.matcher(text.substring(origin.length())).matches();
     }
 
     /**
