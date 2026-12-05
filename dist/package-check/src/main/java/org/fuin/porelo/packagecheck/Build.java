@@ -67,8 +67,8 @@ final class Build {
      * Checks that no module but an agent produced a package.
      *
      * <p>The {@code dist} profile lives in {@code agents/pom.xml} so adding an agent needs no
-     * packaging config, and the aggregator and {@code porelo-agent-api} inherit it with no binary
-     * to package.
+     * packaging config, and the aggregator, {@code porelo-agent-api} and {@code
+     * porelo-agent-support} inherit it with no binary to package.
      *
      * @param notAgents the {@code target} directories of the modules that must package nothing
      * @param report where the verdict goes
@@ -87,7 +87,8 @@ final class Build {
             }
         }
         if (strays.isEmpty()) {
-            report.pass("the aggregator and porelo-agent-api produce no package");
+            report.pass(
+                    "the aggregator, porelo-agent-api and porelo-agent-support produce no package");
         } else {
             report.fail("a non-agent module produced a package");
             strays.forEach(stray -> report.info(stray.getFileName().toString()));

@@ -30,6 +30,7 @@ class PublishedModulesTest {
                 .containsExactlyInAnyOrder(
                         "porelo-wire",
                         "porelo-agent-api",
+                        "porelo-agent-support",
                         "porelo-build-api",
                         "porelo-ecosystem-api",
                         "porelo-bom",
@@ -39,6 +40,7 @@ class PublishedModulesTest {
                 .containsExactlyInAnyOrder(
                         "porelo-wire",
                         "porelo-agent-api",
+                        "porelo-agent-support",
                         "porelo-build-api",
                         "porelo-ecosystem-api",
                         "porelo-bom",

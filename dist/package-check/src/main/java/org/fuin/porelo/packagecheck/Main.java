@@ -105,7 +105,8 @@ public final class Main {
     static final String HOST_BINARY = "host/target/porelo-host";
 
     /** Modules that must not leave a package: only agents are packaged. */
-    static final List<String> STRAYS = List.of("agents/target", "agents/api/target");
+    static final List<String> STRAYS =
+            List.of("agents/target", "agents/api/target", "agents/support/target");
 
     /**
      * Runs every check.

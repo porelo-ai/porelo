@@ -1,0 +1,2 @@
+title: "`porelo-agent-support` is published beside the agent API with the code the agent adapters share: log text helpers, a bounded read of a regular file, a configuration JSON file with its state, the container-setup checks and the formatter of Pi's JSON event stream"
+type: added

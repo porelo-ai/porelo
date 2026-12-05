@@ -86,7 +86,9 @@ class BuildTest {
                 out.report);
 
         assertThat(out.text())
-                .contains("PASS  the aggregator and porelo-agent-api produce no package");
+                .contains(
+                        "PASS  the aggregator, porelo-agent-api and porelo-agent-support produce no"
+                                + " package");
     }
 
     private Path file(String name, long seconds) throws IOException {

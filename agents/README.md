@@ -8,11 +8,12 @@ binary that is already there.
 ```
 agents/
 ├── api/          porelo-agent-api       the agent contract; both sides link it
+├── support/      porelo-agent-support   code the agent adapters share
 └── stub/         porelo-agent-stub      → the agent the acceptance suite drives
 ```
 
-The two modules here: [api](api/README.md), the contract, and [stub](stub/README.md), the agent the acceptance
-suite drives.
+The three modules here: [api](api/README.md), the contract, [support](support/README.md), the code the agent
+adapters share, and [stub](stub/README.md), the agent the acceptance suite drives.
 
 **Every shipped agent lives in its own repository**, building against the published
 contract, releasing on its own cadence, with this repository containing no reference
@@ -57,10 +58,11 @@ installs. Names are not unique in this field, and an agent that only says "Pi" o
 ### 1. `agents/<name>/pom.xml`
 
 Copy an existing one. Two dependencies: `porelo-agent-api`, and `porelo-wire` for
-`Json`. These are the agent's two allowed production dependencies. Maven Central also
-holds `porelo-acceptance-kit`, `porelo-bom`, `porelo-build-api`, `porelo-ecosystem-api`,
-`porelo-ffm-check` and `porelo-cpu-check`, making eight published artifacts;
-the acceptance kit is test-only for an agent. **Do not add a dependency on
+`Json`. These are the agent's two allowed production dependencies, and
+`porelo-agent-support`, which builds against those two alone, may join them for the
+code the agents share. Maven Central also holds `porelo-acceptance-kit`, `porelo-bom`,
+`porelo-build-api`, `porelo-ecosystem-api`, `porelo-ffm-check` and `porelo-cpu-check`,
+making nine published artifacts; the acceptance kit is test-only for an agent. **Do not add a dependency on
 another agent** — the build will reject it.
 
 Declare **two** things:

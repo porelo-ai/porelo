@@ -36,7 +36,7 @@
         <!-- Signing is off for local and CI builds and on for releases, where the key exists.
              §12 says the shipped packages are signed; this is the switch, not an exemption. -->
         <rpm.sign.skip>true</rpm.sign.skip>
-        <!-- Off here: the aggregator and the API jar inherit dist but have no binary to package. -->
+        <!-- Off here: the aggregator, the API jar and the support jar inherit dist but have no binary to package. -->
         <agent.package.skip>true</agent.package.skip>
     </properties>
 
@@ -268,6 +268,7 @@
 
     <modules>
         <module>api</module>
+        <module>support</module>
         <module>stub</module>
     </modules>
 

@@ -6,7 +6,7 @@
   agents at runtime, and `AgentIsolationTest` fails the build otherwise. A difference between agents is a new field
   in the agent definition, never a branch in Porelo.
 - **An agent builds only against `porelo-agent-api` and `porelo-wire`**, with `porelo-acceptance-kit` in test scope and
-  `porelo-bom` imported - these, `porelo-build-api`, `porelo-ecosystem-api`, `porelo-ffm-check` and `porelo-cpu-check` are the eight artifacts this repository publishes to Central.
+  `porelo-bom` imported, and may use `porelo-agent-support` beside them - these, `porelo-build-api`, `porelo-ecosystem-api`, `porelo-ffm-check` and `porelo-cpu-check` are the nine artifacts this repository publishes to Central.
 - **Every shipped agent has its own repository** (`porelo-claude-code`, `porelo-pi`, `porelo-omp`); `agents/` holds the
   contract and the **stub**, which the acceptance suite drives, so every scenario that starts a task names
   `--agent stub` and reads what it asserts about it from `porelo agents --verbose`.
