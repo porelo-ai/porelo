@@ -33,6 +33,26 @@
         <porelo.native.test.skip>false</porelo.native.test.skip>
     </properties>
 
+    <dependencies>
+
+        <!-- test -->
+
+        <!-- Holds the published machine list cases to the published schema; the module itself stays free of dependencies. -->
+
+        <dependency>
+            <groupId>com.networknt</groupId>
+            <artifactId>json-schema-validator</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-nop</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+    </dependencies>
+
     <build>
 
         <!-- The module's own license, in the jar, beside the classes it covers. -->

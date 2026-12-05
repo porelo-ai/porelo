@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://porelo.org/schemas/wire/machines-1.schema.json",
+  "title": "The machine list in frontend.json, version 1",
+  "description": "The window's machine list: the machines array of frontend.json and the machinesVersion beside it. The file's other fields are the window's own and not described here. An entry's fields beyond those named are ignored; an optional field that is null is absent.",
+  "type": "object",
+  "properties": {
+    "machinesVersion": {
+      "description": "The list's version; absent means 1.",
+      "const": 1
+    },
+    "machines": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/machine" }
+    }
+  },
+  "$defs": {
+    "machine": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "description": "What the person calls the machine.",
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "description": "host: a server reached over ssh through host. wsl: a WSL distribution, reached on Windows only. Absent: a socket. Another kind is kept and shown as one the reader does not reach.",
+          "type": ["string", "null"]
+        },
+        "socket": {
+          "description": "The local socket's path.",
+          "type": ["string", "null"]
+        },
+        "host": {
+          "description": "The ssh destination; its configuration is porelo/ssh/<host>.conf beside frontend.json.",
+          "type": ["string", "null"]
+        },
+        "remoteSocket": {
+          "description": "The daemon's socket on host.",
+          "type": ["string", "null"]
+        },
+        "distribution": {
+          "description": "The WSL distribution's name.",
+          "type": ["string", "null"]
+        }
+      }
+    }
+  }
+}

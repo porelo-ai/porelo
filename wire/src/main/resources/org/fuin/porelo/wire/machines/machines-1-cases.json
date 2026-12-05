@@ -1,0 +1,111 @@
+{
+  "good": [
+    {
+      "about": "the window's other settings beside the list are ignored; a file without machinesVersion is version 1",
+      "document": {
+        "theme": "dark",
+        "machines": [
+          {"name": "this machine", "socket": "/run/user/1000/porelo/porelod.sock"},
+          {"name": "vm", "socket": "/run/user/1000/porelo-tunnel-vm.sock", "host": "somebody@192.0.2.10", "remoteSocket": "/run/user/1012/porelo/porelod.sock"},
+          {"name": "buildhost", "kind": "host", "host": "buildhost", "remoteSocket": "/run/user/1000/porelo/porelod.sock"},
+          {"name": "Ubuntu on this PC", "kind": "wsl", "distribution": "Ubuntu"}
+        ]
+      },
+      "version": 1,
+      "machines": [
+        {"name": "this machine", "socket": "/run/user/1000/porelo/porelod.sock"},
+        {"name": "vm", "socket": "/run/user/1000/porelo-tunnel-vm.sock", "host": "somebody@192.0.2.10", "remoteSocket": "/run/user/1012/porelo/porelod.sock"},
+        {"name": "buildhost", "kind": "host", "host": "buildhost", "remoteSocket": "/run/user/1000/porelo/porelod.sock"},
+        {"name": "Ubuntu on this PC", "kind": "wsl", "distribution": "Ubuntu"}
+      ]
+    },
+    {
+      "about": "a kind this version does not know is read with its known fields, its others ignored",
+      "document": {"machinesVersion": 1, "machines": [{"name": "later", "kind": "teleport", "cluster": "x", "port": 7}]},
+      "version": 1,
+      "machines": [{"name": "later", "kind": "teleport"}]
+    },
+    {
+      "about": "a file naming no machines holds an empty list",
+      "document": {"theme": "light"},
+      "version": 1,
+      "machines": []
+    },
+    {
+      "about": "an optional field that is null is absent",
+      "document": {"machines": [{"name": "vm", "kind": null, "socket": "/run/a.sock", "host": null}]},
+      "version": 1,
+      "machines": [{"name": "vm", "socket": "/run/a.sock"}]
+    },
+    {
+      "about": "version 1 written as 1.0 or 1e0 is version 1: the version is a number, compared exactly",
+      "text": "{\"machinesVersion\": 1.0, \"machines\": [{\"name\": \"a\", \"socket\": \"/run/a.sock\"}], \"other\": 1e0}",
+      "version": 1,
+      "machines": [{"name": "a", "socket": "/run/a.sock"}]
+    },
+    {
+      "about": "version 1 written as 1e0",
+      "text": "{\"machinesVersion\": 1e0, \"machines\": []}",
+      "version": 1,
+      "machines": []
+    },
+    {
+      "about": "a name of spaces is a name: only an empty one is none",
+      "document": {"machines": [{"name": " ", "socket": "/run/a.sock"}]},
+      "version": 1,
+      "machines": [{"name": " ", "socket": "/run/a.sock"}]
+    }
+  ],
+  "bad": [
+    {
+      "about": "a version this reader does not know",
+      "document": {"machinesVersion": 2, "machines": []},
+      "words": "machinesVersion 2"
+    },
+    {
+      "about": "a version written as text",
+      "text": "{\"machinesVersion\": \"1\", \"machines\": []}",
+      "words": "machinesVersion \"1\""
+    },
+    {
+      "about": "a version that is a fraction",
+      "text": "{\"machinesVersion\": 1.5, \"machines\": []}",
+      "words": "machinesVersion 1.5"
+    },
+    {
+      "about": "a version that is null",
+      "document": {"machinesVersion": null, "machines": []},
+      "words": "machinesVersion null"
+    },
+    {
+      "about": "the list is not a list",
+      "document": {"machines": {"name": "vm"}},
+      "words": "machines in frontend.json is not a list"
+    },
+    {
+      "about": "the list is null",
+      "document": {"machines": null},
+      "words": "machines in frontend.json is not a list"
+    },
+    {
+      "about": "an entry is not an object",
+      "document": {"machines": ["vm"]},
+      "words": "machine 1 in frontend.json is not an object"
+    },
+    {
+      "about": "an entry without a name",
+      "document": {"machines": [{"name": "a", "socket": "/run/a.sock"}, {"socket": "/run/b.sock"}]},
+      "words": "machine 2 in frontend.json has no name"
+    },
+    {
+      "about": "an entry whose name is empty",
+      "document": {"machines": [{"name": "", "socket": "/run/a.sock"}]},
+      "words": "machine 1 in frontend.json has no name"
+    },
+    {
+      "about": "a known field that is not text",
+      "document": {"machines": [{"name": "vm", "socket": 7}]},
+      "words": "socket of machine 1 in frontend.json is not text"
+    }
+  ]
+}
