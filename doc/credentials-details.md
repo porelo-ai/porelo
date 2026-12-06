@@ -525,6 +525,62 @@ auth_prefix: "Bearer "
 A task then names it as `--credential github-copilot=github-mcp` and reaches the server at
 `$PORELO_URL_GITHUB_COPILOT/mcp/`.
 
+## The listing as JSON
+
+`porelo vault list --json` and `porelo credentials list --json` print their entries as one JSON document on standard
+output instead of text: an array with one object per entry. `vault list` gives the vault's plain entries, in the order
+it reads them, then the model providers' records by their ids; `credentials list` gives every credential record, in the
+registry's order. A field without a value is left out; no secret and no length of one is ever in it, and a name is
+written as it is, a `/` included. The text form is unchanged.
+
+On a shut vault `vault list --json` writes nothing on standard output, says on standard error that `porelo vault
+unlock` opens it and exits 70, as the text form fails; `credentials list --json` lists the records, says the same on
+standard error when a record's secret is in the vault, and exits 0, with no `missing` flag, since a shut vault cannot
+say whether it holds a secret.
+
+| Field | JSON type | Present | Value |
+|---|---|---|---|
+| `name` | string | always | the entry's or record's name, as its section heading |
+| `type` | string | always | `token`, `ssh-key`, `basic`, `header`, `oauth`, ...; `unknown` for an entry that names none |
+| `for` | object | a record with an adapter | `{"adapter": "<adapter>", "address": "<address with its path>"}` |
+| `only` | string | a record with an exception | the service and its functions, such as `git` or `git: push` |
+| `holder` | string | a record | `Person`, `Task <id>`, `Project <name>`, `Host` or `Organization` |
+| `account` | string | when known | the login on the instance |
+| `confirmed` | boolean | a record | |
+| `source` | object | always | `{"place": "vault"}`, with `"missing": true` for a record whose secret the vault does not hold; `{"place": "ssh-agent"}` with `"fingerprint"` when one is named; `{"place": "file", "path": "<path>"}`; `{"place": "environment", "variable": "<name>"}` |
+| `expires` | string | when it ends | the date, `YYYY-MM-DD` |
+| `expired` | boolean | with `expires` | `true` once the date has passed |
+| `parameters` | object | when the kind has any | the non-secret values by name, such as `{"header": "X-Api-Key"}` |
+| `carried` | array of strings | when a call sends any | the names of the values a call sends beside the secret |
+
+The object of a vault entry or a provider record has `name`, `type`, `source` and, when they exist, `expires`, `expired` and `parameters` (the entry's settings other than its end; a provider record's are `tokenUrl` and `clientId`, as `credentials list` gives them).
+
+Example, either command on the same machine:
+
+```json
+[
+  {"name": "github-porelo-ai-token", "type": "token",
+   "for": {"adapter": "github", "address": "https://github.com/porelo-ai/"},
+   "holder": "Person", "account": "example-login", "confirmed": true, "source": {"place": "vault"}},
+  {"name": "github-fuinorg-ssh", "type": "ssh-key",
+   "for": {"adapter": "git", "address": "ssh://github.com/fuinorg/"},
+   "holder": "Person", "confirmed": false,
+   "source": {"place": "file", "path": "~/keys/example-login/id_rsa"}},
+  {"name": "anthropic-oauth", "type": "oauth",
+   "for": {"adapter": "anthropic", "address": "https://api.anthropic.com/"},
+   "holder": "Person", "confirmed": true, "source": {"place": "vault"},
+   "expires": "2026-11-20", "expired": true,
+   "parameters": {"tokenUrl": "https://console.anthropic.com/v1/oauth/token", "clientId": "example-client"}},
+  {"name": "PORELO_ACCEPTANCE_TOKEN-record", "type": "token",
+   "for": {"adapter": "github", "address": "https://github.com/porelo-ai/"},
+   "holder": "Person", "confirmed": true,
+   "source": {"place": "environment", "variable": "PORELO_ACCEPTANCE_TOKEN"}},
+  {"name": "anthropic", "type": "oauth", "source": {"place": "vault"}, "expires": "2026-11-20", "expired": true}
+]
+```
+
+A test reads it with `jq`, for instance `porelo credentials list --json | jq -e '.[] | select(.name == "anthropic-oauth" and .type == "oauth" and .for.adapter == "anthropic")'`.
+
 ## A credential nothing ends
 
 Some providers issue only a key that never ends. Porelo stores it, and says so when it does:

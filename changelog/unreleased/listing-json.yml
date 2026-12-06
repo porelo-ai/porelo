@@ -1,0 +1,2 @@
+title: "`porelo vault list --json` and `porelo credentials list --json` print their entries as one JSON array with name, type, holder, source, end, parameters and carried names, never a value or its length"
+type: added

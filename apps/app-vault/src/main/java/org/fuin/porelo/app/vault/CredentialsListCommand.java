@@ -1,6 +1,8 @@
 package org.fuin.porelo.app.vault;
 
 import java.io.PrintWriter;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
@@ -8,6 +10,7 @@ import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.model.CredentialDeclarations;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
+import picocli.CommandLine.Option;
 import picocli.CommandLine.Spec;
 
 /** Lists what this machine is configured to connect out with. */
@@ -16,6 +19,13 @@ import picocli.CommandLine.Spec;
         mixinStandardHelpOptions = true,
         description = "Lists the credentials this machine connects out with.")
 public class CredentialsListCommand implements Callable<Integer>, PoreloFactory.ContextAware {
+
+    @Option(
+            names = "--json",
+            description =
+                    "Prints the records as one JSON array instead of text: name, type, source and"
+                            + " end for each, never a value or its length.")
+    private boolean json;
 
     @Spec private CommandSpec spec;
 
@@ -28,7 +38,44 @@ public class CredentialsListCommand implements Callable<Integer>, PoreloFactory.
 
     @Override
     public Integer call() {
-        return render(context, spec.commandLine().getOut());
+        return json
+                ? renderJson(context, spec.commandLine().getOut(), spec.commandLine().getErr())
+                : render(context, spec.commandLine().getOut());
+    }
+
+    /**
+     * Renders the records as one JSON array, in the registry's order.
+     *
+     * @param context The machine.
+     * @param out Where the array goes.
+     * @param err Where the shut vault is said.
+     * @return Exit code.
+     */
+    Integer renderJson(final PoreloContext context, final PrintWriter out, final PrintWriter err) {
+        final List<org.fuin.porelo.core.credential.Credential> records =
+                context.credentialRegistry().all();
+        final CredentialDeclarations declarations = new CredentialDeclarations(context);
+        final boolean read = context.opener().isPresent();
+        final Instant now = Instant.now();
+        final List<ListingEntry> listed = new ArrayList<>();
+        boolean unknown = false;
+        for (final org.fuin.porelo.core.credential.Credential record : records) {
+            final boolean inVault =
+                    record.source() == org.fuin.porelo.core.credential.Credential.Source.VAULT;
+            // A shut vault cannot say whether it holds a secret, so nothing is said of it.
+            unknown |= inVault && !read;
+            listed.add(
+                    ListingEntry.of(
+                            record, inVault && read && !declarations.holdsValue(record), now));
+        }
+        if (unknown) {
+            err.println(
+                    "the vault is shut: 'porelo vault unlock' opens it, and then says whether it holds each secret");
+            err.flush();
+        }
+        out.println(ListingEntry.json(listed));
+        out.flush();
+        return 0;
     }
 
     /**

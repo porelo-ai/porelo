@@ -1,7 +1,10 @@
 package org.fuin.porelo.app.vault;
 
 import java.io.PrintWriter;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
@@ -11,6 +14,7 @@ import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.vault.VaultException;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
+import picocli.CommandLine.Option;
 import picocli.CommandLine.Spec;
 
 /** Lists what the vault holds, without showing any of it. */
@@ -19,6 +23,13 @@ import picocli.CommandLine.Spec;
         mixinStandardHelpOptions = true,
         description = "Lists the names the vault holds. Never the values.")
 public class VaultListCommand implements Callable<Integer>, PoreloFactory.ContextAware {
+
+    @Option(
+            names = "--json",
+            description =
+                    "Prints the entries as one JSON array instead of text: name, type, source and"
+                            + " end for each, never a value or its length.")
+    private boolean json;
 
     @Spec private CommandSpec spec;
 
@@ -36,6 +47,9 @@ public class VaultListCommand implements Callable<Integer>, PoreloFactory.Contex
         final PrintWriter err = spec.commandLine().getErr();
 
         try {
+            if (json) {
+                return listAsJson(out, err);
+            }
             if (!context.vault().exists()) {
                 out.println("no vault at " + context.vault().path());
                 out.flush();
@@ -78,5 +92,37 @@ public class VaultListCommand implements Callable<Integer>, PoreloFactory.Contex
             err.flush();
             return 70;
         }
+    }
+
+    private org.fuin.porelo.vault.VaultFile.Opener opened(final PrintWriter err) {
+        try {
+            return context.requireOpener();
+        } catch (VaultException ex) {
+            err.println("the vault is shut: 'porelo vault unlock' opens it");
+            throw ex;
+        }
+    }
+
+    private int listAsJson(final PrintWriter out, final PrintWriter err) {
+        final List<ListingEntry> listed = new ArrayList<>();
+        if (!context.vault().exists()) {
+            err.println("no vault at " + context.vault().path());
+        } else {
+            final var held = context.opener();
+            if (held.isEmpty()) {
+                // A vault only a device's share opens says how it is opened instead.
+                context.requirePassphraseSlot();
+            }
+            final var all = context.vault().read(held.orElseGet(() -> opened(err)));
+            final Instant now = Instant.now();
+            TaskSecrets.credentialsOnly(all)
+                    .forEach((name, entry) -> listed.add(ListingEntry.of(name, entry, now)));
+            ProviderListing.of(context, all)
+                    .forEach(
+                            (name, entry) -> listed.add(ListingEntry.ofProvider(name, entry, now)));
+        }
+        out.println(ListingEntry.json(listed));
+        out.flush();
+        return 0;
     }
 }

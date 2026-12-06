@@ -224,6 +224,9 @@
       "type": "org.fuin.porelo.app.vault.CredentialsListCommand",
       "fields": [
         {
+          "name": "json"
+        },
+        {
           "name": "spec"
         }
       ],
@@ -821,6 +824,9 @@
     {
       "type": "org.fuin.porelo.app.vault.VaultListCommand",
       "fields": [
+        {
+          "name": "json"
+        },
         {
           "name": "spec"
         }
