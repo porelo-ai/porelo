@@ -120,7 +120,13 @@ class NoAgentTaskTest {
         assertThatThrownBy(
                         () ->
                                 launch(context)
-                                        .runAgent(context.tasks(), null, TASK, Map.of(), out, out))
+                                        .runAgent(
+                                                context.tasks(),
+                                                null,
+                                                TASK,
+                                                Map.of(),
+                                                new PrintedNotices(out, out))
+                                        .exitCode())
                 .as("the direct run cannot start an agent")
                 .hasMessage(REFUSAL);
         assertThat(runner.lines()).isEmpty();
@@ -130,7 +136,12 @@ class NoAgentTaskTest {
     void anExistingAgentRunIsRefusedBeforeSelectingAnAgent() throws Exception {
         final PoreloContext context = context();
         record(context);
-        assertThatThrownBy(() -> launch(context).runAgentInExisting(TASK, null, out, out))
+        assertThatThrownBy(
+                        () ->
+                                launch(context)
+                                        .runAgentInExisting(
+                                                TASK, null, new PrintedNotices(out, out))
+                                        .exitCode())
                 .as("an existing run cannot start an agent")
                 .hasMessage(REFUSAL);
         assertThat(runner.lines()).isEmpty();
@@ -140,7 +151,11 @@ class NoAgentTaskTest {
     void anInboxAgentRunIsRefusedBeforeSelectingAnAgent() throws Exception {
         final PoreloContext context = context();
         record(context);
-        assertThatThrownBy(() -> launch(context).runAgentFromInbox(TASK, null, out, out))
+        assertThatThrownBy(
+                        () ->
+                                launch(context)
+                                        .runAgentFromInbox(TASK, null, new PrintedNotices(out, out))
+                                        .exitCode())
                 .as("an inbox run cannot start an agent")
                 .hasMessage(REFUSAL);
         assertThat(runner.lines()).isEmpty();
@@ -216,7 +231,7 @@ class NoAgentTaskTest {
                         new StartSteps(step -> {}),
                         new HostPerson(context),
                         null);
-        assertThatThrownBy(() -> launch.startExisting(out, out))
+        assertThatThrownBy(() -> launch.startExisting(new PrintedNotices(out, out), false))
                 .as("the daemon and CLI start share this refusal")
                 .hasMessage(REFUSAL);
         assertThat(runner.lines()).noneMatch(line -> line.contains("podman start"));

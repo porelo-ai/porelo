@@ -135,4 +135,44 @@ class HostFollowCommandTest {
                 .contains("sudo rule");
         assertThat(out.toString()).as("no completed answer was obtained").isEmpty();
     }
+
+    @Test
+    void theHostAnswerIsWhatAStartThatNeedsCentralsNewestMainGets() {
+        runner.failing("sudo -n /usr/sbin/porelo-host org follow-now", 73, "", "");
+        final var context =
+                new PoreloContext(
+                        runner,
+                        new PoreloPaths(
+                                XdgPaths.of(name -> null, directory), directory.resolve("bin")),
+                        args -> 0);
+
+        final int code = HostFollow.now(context, path -> path, name -> Path.of("/usr/bin", name));
+
+        assertThat(code).as("the host program's own code").isEqualTo(73);
+        assertThat(runner.invocations().getFirst().arguments())
+                .as("one checked sudo invocation")
+                .containsExactly(
+                        "/usr/bin/sudo", "-n", "/usr/sbin/porelo-host", "org", "follow-now");
+    }
+
+    @Test
+    void aHostProgramThatCannotBeTrustedAnswers69WithoutAskingAnything() {
+        final var context =
+                new PoreloContext(
+                        runner,
+                        new PoreloPaths(
+                                XdgPaths.of(name -> null, directory), directory.resolve("bin")),
+                        args -> 0);
+
+        final int code =
+                HostFollow.now(
+                        context,
+                        path -> {
+                            throw new UncheckedIOException(new IOException("not root's"));
+                        },
+                        name -> Path.of("/usr/bin", name));
+
+        assertThat(code).isEqualTo(69);
+        assertThat(runner.invocations()).as("nothing was run").isEmpty();
+    }
 }

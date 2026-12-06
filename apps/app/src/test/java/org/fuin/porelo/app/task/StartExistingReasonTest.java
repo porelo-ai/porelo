@@ -443,7 +443,7 @@ class StartExistingReasonTest {
                         TaskControl.Outcome.NEEDS_VAULT,
                         TaskControl.Outcome.TOKENS_NOT_KEPT)) {
             final int code =
-                    TaskResumeCommand.render(
+                    ResumeLines.render(
                             new TaskControl.Resumed(outcome, 0, 1, null, null, List.of()),
                             CONTAINER,
                             new PrintWriter(new StringWriter()),

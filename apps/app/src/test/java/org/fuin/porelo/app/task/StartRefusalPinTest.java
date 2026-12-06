@@ -718,11 +718,12 @@ class StartRefusalPinTest {
         final int code =
                 launch(context, request(projectFile(dir, MINIMAL)).build())
                         .launch(
-                                new PrintWriter(out, true),
-                                new PrintWriter(err, true),
+                                new PrintedNotices(
+                                        new PrintWriter(out, true), new PrintWriter(err, true)),
                                 running -> {
                                     throw new AssertionError("a dry run must never start");
-                                });
+                                })
+                        .exitCode();
 
         assertThat(code).isZero();
         assertThat(err.toString()).isEqualTo("");
@@ -762,7 +763,10 @@ class StartRefusalPinTest {
         assertThatThrownBy(
                         () ->
                                 launch.launch(
-                                        new PrintWriter(out), new PrintWriter(err), running -> 0))
+                                                new PrintedNotices(
+                                                        new PrintWriter(out), new PrintWriter(err)),
+                                                running -> 0)
+                                        .exitCode())
                 .isSameAs(failure);
         assertThat(err.toString()).isEqualTo("");
         assertThat(out.toString()).doesNotContain("reachable", "hooks", "container");

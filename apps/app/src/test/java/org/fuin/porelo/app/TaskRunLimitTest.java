@@ -13,6 +13,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.app.model.AgentEnding;
 import org.fuin.porelo.app.model.RunLimit;
+import org.fuin.porelo.app.task.PrintingNotices;
 import org.fuin.porelo.app.task.TaskControl;
 import org.fuin.porelo.app.task.TaskLaunch;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -58,7 +59,12 @@ class TaskRunLimitTest {
         final StringWriter said = new StringWriter();
 
         final boolean stopped =
-                TaskLaunch.endAtLimit(context, TASK, 1, new PrintWriter(said, true));
+                TaskLaunch.endAtLimit(
+                        context,
+                        TASK,
+                        1,
+                        new PrintingNotices(
+                                new PrintWriter(said, true), new PrintWriter(said, true)));
 
         assertThat(stopped).as("its stop went through").isTrue();
         assertThat(Files.readString(state.resolve(RunLimit.GIVEN)))
@@ -92,7 +98,12 @@ class TaskRunLimitTest {
         final StringWriter said = new StringWriter();
 
         final boolean stopped =
-                TaskLaunch.endAtLimit(context, TASK, 1, new PrintWriter(said, true));
+                TaskLaunch.endAtLimit(
+                        context,
+                        TASK,
+                        1,
+                        new PrintingNotices(
+                                new PrintWriter(said, true), new PrintWriter(said, true)));
 
         assertThat(stopped).as("its stop did not go through").isFalse();
         assertThat(Files.readString(state.resolve(RunLimit.GIVEN)))
@@ -142,7 +153,13 @@ class TaskRunLimitTest {
                         + ID
                         + "\tall\n");
 
-        TaskLaunch.endAtLimit(context, TASK, 1, new PrintWriter(new StringWriter(), true));
+        TaskLaunch.endAtLimit(
+                context,
+                TASK,
+                1,
+                new PrintingNotices(
+                        new PrintWriter(new StringWriter(), true),
+                        new PrintWriter(new StringWriter(), true)));
 
         assertThat(RunLimit.endedBy(state))
                 .as("the stop that ended it was the operator's, not the limit's")
@@ -219,7 +236,10 @@ class TaskRunLimitTest {
 
         final int code =
                 launch.promptEnded(
-                        TASK, 124, new PrintWriter(out, true), new PrintWriter(err, true));
+                        TASK,
+                        124,
+                        new PrintingNotices(
+                                new PrintWriter(out, true), new PrintWriter(err, true)));
 
         assertThat(code).as("the run's own code").isEqualTo(124);
         assertThat(runner.invocations())

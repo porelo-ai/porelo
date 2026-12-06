@@ -20,6 +20,7 @@ import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.model.StartStep;
 import org.fuin.porelo.app.model.StartSteps;
 import org.fuin.porelo.app.model.TaskInventory;
+import org.fuin.porelo.app.task.PrintingNotices;
 import org.fuin.porelo.app.task.TaskLaunch;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.CommandException;
@@ -277,9 +278,13 @@ class StartProgressReviewTest {
                             () ->
                                     result.set(
                                             launch.launch(
-                                                    new PrintWriter(new StringWriter()),
-                                                    new PrintWriter(new StringWriter()),
-                                                    running -> 0)));
+                                                            new PrintingNotices(
+                                                                    new PrintWriter(
+                                                                            new StringWriter()),
+                                                                    new PrintWriter(
+                                                                            new StringWriter())),
+                                                            running -> 0)
+                                                    .exitCode()));
         } finally {
             System.setErr(previous);
         }
@@ -486,8 +491,10 @@ class StartProgressReviewTest {
             final TaskLaunch.Existing result =
                     new TaskLaunch(context, request(projectFile(true)), new StartSteps(events::add))
                             .startExisting(
-                                    new PrintWriter(new StringWriter()),
-                                    new PrintWriter(new StringWriter()));
+                                    new PrintingNotices(
+                                            new PrintWriter(new StringWriter()),
+                                            new PrintWriter(new StringWriter())),
+                                    false);
             assertThat(result)
                     .as("a conversation warning must preserve the existing resume result")
                     .isNotNull();
@@ -524,8 +531,10 @@ class StartProgressReviewTest {
         final TaskLaunch.Existing result =
                 new TaskLaunch(context, request(projectFile(false)), new StartSteps(events::add))
                         .startExisting(
-                                new PrintWriter(new StringWriter()),
-                                new PrintWriter(new StringWriter()));
+                                new PrintingNotices(
+                                        new PrintWriter(new StringWriter()),
+                                        new PrintWriter(new StringWriter())),
+                                false);
         assertThat(result).as("a helper warning must preserve the resume answer").isNotNull();
         assertThat(result.code())
                 .as("missing helper records keep their existing successful resume result")
@@ -551,7 +560,10 @@ class StartProgressReviewTest {
         final List<StartStep> events = new ArrayList<>();
         new TaskLaunch(context, request(projectFile(false)), new StartSteps(events::add))
                 .startExisting(
-                        new PrintWriter(new StringWriter()), new PrintWriter(new StringWriter()));
+                        new PrintingNotices(
+                                new PrintWriter(new StringWriter()),
+                                new PrintWriter(new StringWriter())),
+                        false);
         assertThat(events)
                 .as("every helper step of a resume names the container brought back")
                 .filteredOn(event -> event.step() == StartStep.Step.HELPERS)
@@ -574,9 +586,11 @@ class StartProgressReviewTest {
         final List<StartStep> events = new ArrayList<>();
         new TaskLaunch(context, request(projectFile(false)), new StartSteps(events::add))
                 .launch(
-                        new PrintWriter(new StringWriter()),
-                        new PrintWriter(new StringWriter()),
-                        running -> 0);
+                        new PrintingNotices(
+                                new PrintWriter(new StringWriter()),
+                                new PrintWriter(new StringWriter())),
+                        running -> 0)
+                .exitCode();
         assertThat(events)
                 .as("a no-gate start must not report workspace work it never performs")
                 .noneMatch(event -> event.step() == StartStep.Step.WORKSPACE);
@@ -604,9 +618,11 @@ class StartProgressReviewTest {
         final int result =
                 new TaskLaunch(context, request(projectFile(false)), new StartSteps(events::add))
                         .launch(
-                                new PrintWriter(new StringWriter()),
-                                new PrintWriter(new StringWriter()),
-                                running -> 0);
+                                new PrintingNotices(
+                                        new PrintWriter(new StringWriter()),
+                                        new PrintWriter(new StringWriter())),
+                                running -> 0)
+                        .exitCode();
         assertThat(events)
                 .as("container failures must retain the dependency's last stderr line")
                 .filteredOn(

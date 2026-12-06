@@ -81,7 +81,7 @@ import org.fuin.porelo.app.vault.AgentLogin;
 import org.fuin.porelo.app.vault.AgentSignInRuns;
 import org.fuin.porelo.app.vault.AuthorizationsNeeded;
 import org.fuin.porelo.app.vault.CredentialChoice;
-import org.fuin.porelo.app.vault.HostFollowCommand;
+import org.fuin.porelo.app.vault.HostFollow;
 import org.fuin.porelo.core.process.CommandException;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.core.project.ProjectException;
@@ -1446,7 +1446,7 @@ public final class TaskLaunch {
                         "Allow it for " + repository.name() + " on this machine?",
                         "",
                         true)) {
-            steps.refusal(refused);
+            steps.reasoned(java.util.List.of(refused));
             warn(notices, StartLines.PREFIX + refused);
             return null;
         }
@@ -1533,7 +1533,7 @@ public final class TaskLaunch {
                                 + " on this machine?",
                         "",
                         true)) {
-            steps.refusal(String.valueOf(asked.getMessage()));
+            steps.reasoned(java.util.List.of(String.valueOf(asked.getMessage())));
             warn(notices, StartLines.PREFIX + asked.getMessage());
             return false;
         }
@@ -1878,46 +1878,6 @@ public final class TaskLaunch {
 
     private static String baseName(final String word) {
         return word.substring(word.lastIndexOf('/') + 1);
-    }
-
-    /**
-     * Brings back the task's container when it already has one.
-     *
-     * <p>Here rather than in the command, because the daemon starts tasks too: while this lived in
-     * {@code TaskRunCommand}, Start over the socket treated a stopped task as a new one, asked
-     * which agent to install and never reached the reason it could not come back.
-     *
-     * <p>A task name maps to exactly one container, so it either exists or it does not. Running is
-     * refused rather than started twice - a second container for one task would share the project's
-     * mirror and its gate with the first.
-     *
-     * @param out Where to report.
-     * @param err Where to refuse.
-     * @return What happened, or {@code null} when there is nothing to bring back and the task has
-     *     to be created.
-     */
-    public @Nullable Existing startExisting(PrintWriter out, PrintWriter err) {
-        return startExisting(out, err, false);
-    }
-
-    /**
-     * Brings an existing task back, or says it is running.
-     *
-     * @param out Where to report.
-     * @param err Where to refuse.
-     * @param goingIn Whether the caller goes into a running task itself, as a person's start at a
-     *     terminal does: then a running task is answered with code 0 and {@code RUNNING}, and
-     *     nothing is said of it here.
-     * @return What happened, or {@code null} when there is nothing to bring back and the task has
-     *     to be created.
-     */
-    public @Nullable Existing startExisting(PrintWriter out, PrintWriter err, boolean goingIn) {
-        final PrintedNotices printed = new PrintedNotices(out, err);
-        try {
-            return startExisting(printed, goingIn);
-        } finally {
-            printed.flush();
-        }
     }
 
     /**
@@ -2474,7 +2434,7 @@ public final class TaskLaunch {
                 // Before its credentials: no key stored now brings back the tokens it was never
                 // kept with, so a refusal naming a credential sends a person the wrong way.
                 final int code =
-                        TaskResumeCommand.render(
+                        ResumeLines.render(
                                 new TaskControl.Resumed(
                                         TaskControl.Outcome.TOKENS_NOT_KEPT,
                                         0,
@@ -2500,7 +2460,7 @@ public final class TaskLaunch {
                                 true,
                                 null);
                 final int code =
-                        TaskResumeCommand.render(
+                        ResumeLines.render(
                                 new TaskControl.Resumed(
                                         TaskControl.Outcome.NEEDS_VAULT,
                                         0,
@@ -2639,8 +2599,7 @@ public final class TaskLaunch {
         steps.started(StartStep.Step.HELPERS);
         try {
             final TaskControl.Resumed resumed = new TaskControl(context).resume(container);
-            final int code =
-                    TaskResumeCommand.render(resumed, container, out, reporting(err), null);
+            final int code = ResumeLines.render(resumed, container, out, reporting(err), null);
             // Only once it runs again: its container takes the move, and its gate serves the fetch.
             final String unmoved =
                     code == 0 && resumedAt != null && resumedAt.beginsRun()
@@ -2649,7 +2608,7 @@ public final class TaskLaunch {
                             : null;
             if (unmoved != null) {
                 refuse(reporter, StartRefusal.RUN_PLACE_NOT_REACHED, false, unmoved);
-                steps.refusal(unmoved);
+                steps.reasoned(java.util.List.of(unmoved));
                 steps.finish(69);
                 return Existing.refused(
                         container, project.name(), StartRefusal.RUN_PLACE_NOT_REACHED, null);
@@ -2672,7 +2631,8 @@ public final class TaskLaunch {
             steps.dependencyFailed(ex.standardError());
             throw ex;
         } catch (RuntimeException ex) {
-            steps.refusal(java.util.Objects.requireNonNullElse(ex.getMessage(), ""));
+            steps.reasoned(
+                    java.util.List.of(java.util.Objects.requireNonNullElse(ex.getMessage(), "")));
             steps.finish(70);
             throw ex;
         } finally {
@@ -3195,25 +3155,6 @@ public final class TaskLaunch {
     }
 
     /**
-     * Shows what a host this machine never met offers, and records its key when a person says it is
-     * the one its owner publishes: a trust decision, so it defaults to no and is never taken by
-     * {@code --yes}.
-     *
-     * @param host The host.
-     * @param err Where it is shown and a refusal said.
-     * @return Whether the host is known now.
-     */
-    boolean trustUnmet(final String host, final PrintWriter err) {
-        final PrintedNotices printed =
-                new PrintedNotices(new PrintWriter(java.io.Writer.nullWriter()), err);
-        try {
-            return trustUnmet(host, printed);
-        } finally {
-            printed.flush();
-        }
-    }
-
-    /**
      * Shows what a host this machine never met offers as notices, and records its key when a person
      * says it is the one its owner publishes; the question is asked of the person by the command,
      * as before.
@@ -3449,7 +3390,7 @@ public final class TaskLaunch {
         }
         final CentralFreshness.Follow asked = launchState.follow;
         return CentralFreshness.refusal(
-                asked != null ? asked : () -> HostFollowCommand.now(context),
+                asked != null ? asked : () -> HostFollow.now(context),
                 HostCentral.published(),
                 project,
                 placed,
@@ -3497,18 +3438,6 @@ public final class TaskLaunch {
     }
 
     /**
-     * Starts a task and reports every entered stage to its listener, printing what it says.
-     *
-     * @param out Existing progress output.
-     * @param err Refusals.
-     * @param after The action once running.
-     * @return The launch's exit code.
-     */
-    public int launch(PrintWriter out, PrintWriter err, AfterStart after) {
-        return launch(new PrintedNotices(out, err), after).exitCode();
-    }
-
-    /**
      * Starts a task and reports every entered stage to its listener.
      *
      * @param notices Where what the start says goes, as it says it, and how it ended.
@@ -3545,11 +3474,11 @@ public final class TaskLaunch {
                             java.util.List.of(String.valueOf(ex.getMessage())),
                             false));
         } catch (final TaskReservations.LeftoverNotDeleted ex) {
-            steps.refusal(ex.detail());
-            return ended(
-                    notices,
+            final StartResult.Failed failed =
                     new StartResult.Failed(
-                            StartRefusal.LEFTOVER_NOT_DELETED, java.util.List.of(ex.detail())));
+                            StartRefusal.LEFTOVER_NOT_DELETED, java.util.List.of(ex.detail()));
+            steps.reasoned(failed.detail());
+            return ended(notices, failed);
         } catch (org.fuin.porelo.vault.VaultException ex) {
             launchState.credentialRefusal = new CredentialRefusal("", true, null);
             return ended(
@@ -3561,7 +3490,7 @@ public final class TaskLaunch {
         } catch (java.io.IOException ex) {
             throw new java.io.UncheckedIOException(ex);
         } catch (RuntimeException ex) {
-            steps.refusal(String.valueOf(ex.getMessage()));
+            steps.reasoned(java.util.List.of(String.valueOf(ex.getMessage())));
             steps.finish(70);
             throw ex;
         } finally {
@@ -4335,10 +4264,10 @@ public final class TaskLaunch {
                     String.valueOf(ex.getMessage()));
         } catch (CredentialWiring.BrokerDown ex) {
             // Said where it happened; a start without the broker it asked for is no start.
-            steps.refusal(String.valueOf(ex.getMessage()));
+            steps.reasoned(java.util.List.of(String.valueOf(ex.getMessage())));
             return failed(runner, container, reporter, StartRefusal.BROKER_DOWN);
         } catch (McpWiring.Refused ex) {
-            steps.refusal(String.valueOf(ex.getMessage()));
+            steps.reasoned(java.util.List.of(String.valueOf(ex.getMessage())));
             return failed(
                     runner,
                     container,
@@ -4348,7 +4277,7 @@ public final class TaskLaunch {
                             : StartRefusal.MCP_FAILED,
                     String.valueOf(ex.getMessage()));
         } catch (ProfileNotKept ex) {
-            steps.refusal(String.valueOf(ex.getMessage()));
+            steps.reasoned(java.util.List.of(String.valueOf(ex.getMessage())));
             return failed(
                     runner,
                     container,
@@ -5930,28 +5859,6 @@ public final class TaskLaunch {
     }
 
     /**
-     * Runs the agent against the prompt this task was started with, printing what it says.
-     *
-     * @param runner Runs the container.
-     * @param selected The agent, or {@code null} when none is installed.
-     * @param container Container name.
-     * @param environment What the container was given, so the agent runs with the same.
-     * @param out Where progress is reported.
-     * @param err Where a failure is reported.
-     * @return Exit code of the agent, or 69 when there is no agent to run.
-     */
-    public int runAgent(
-            TaskRunner runner,
-            @Nullable InstalledAgent selected,
-            String container,
-            java.util.Map<String, String> environment,
-            PrintWriter out,
-            PrintWriter err) {
-        return runAgent(runner, selected, container, environment, new PrintedNotices(out, err))
-                .exitCode();
-    }
-
-    /**
      * Runs the agent against the prompt this task was started with.
      *
      * <p>In the launch rather than in the CLI, because a task started over the socket is as
@@ -6012,7 +5919,7 @@ public final class TaskLaunch {
             steps.finish(result.exitCode());
             return result;
         } catch (RuntimeException ex) {
-            steps.refusal(String.valueOf(ex.getMessage()));
+            steps.reasoned(java.util.List.of(String.valueOf(ex.getMessage())));
             steps.finish(StartRefusal.START_FAILED.exitCode());
             throw ex;
         } finally {
@@ -6054,20 +5961,6 @@ public final class TaskLaunch {
      */
     public long runLinesDropped() {
         return launchState.runLinesDropped;
-    }
-
-    /**
-     * Ends a run whose time limit passed as a stop ends a task, printing what it says.
-     *
-     * @param context The machine.
-     * @param container The task.
-     * @param minutes The limit that passed.
-     * @param err Where a failure is said, and what the stop left running.
-     * @return Whether the stop went through: a task stopped, with nothing of it left running.
-     */
-    public static boolean endAtLimit(
-            PoreloContext context, String container, int minutes, PrintWriter err) {
-        return endAtLimit(context, container, minutes, new PrintedNotices(err, err));
     }
 
     /**
@@ -6505,28 +6398,8 @@ public final class TaskLaunch {
             final String container, final int code, final PrintWriter out, final PrintWriter err) {
         // Its start handed it over long ago.
         launchState.handedOver = true;
-        promptEnded(container, code, out, err);
+        promptEnded(container, code, new PrintedNotices(out, err));
         return !launchState.cleanUpFailed;
-    }
-
-    /**
-     * Runs the prompt in a task that existed already and is up again, as {@link
-     * #runAgentInExisting(String, java.util.function.BiConsumer, StartNotices)} does, printing what
-     * it says.
-     *
-     * @param container The task's container, running.
-     * @param rendered What shows the run to a person afterwards, given the agent; the daemon passes
-     *     nothing.
-     * @param out Where progress is reported.
-     * @param err Where a failure is reported.
-     * @return Exit code of the agent, or {@link #NO_AGENT} when its agent is not installed.
-     */
-    public int runAgentInExisting(
-            String container,
-            java.util.function.@Nullable BiConsumer<InstalledAgent, String> rendered,
-            PrintWriter out,
-            PrintWriter err) {
-        return runAgentInExisting(container, rendered, new PrintedNotices(out, err)).exitCode();
     }
 
     /**
@@ -6565,26 +6438,6 @@ public final class TaskLaunch {
                 org.fuin.porelo.wire.TaskProfile.readFrom(
                         context.paths().tasks().containerState(container));
         return profile != null && profile.mode() == org.fuin.porelo.wire.TaskMode.UNATTENDED;
-    }
-
-    /**
-     * Runs the agent of a task that existed already from its inbox, as {@link
-     * #runAgentFromInbox(String, java.util.function.BiConsumer, StartNotices)} does, printing what
-     * it says.
-     *
-     * @param container The task's container, running.
-     * @param rendered What shows the run to a person afterwards, given the agent; the daemon passes
-     *     nothing.
-     * @param out Where progress is reported.
-     * @param err Where a failure is reported.
-     * @return Exit code of the agent, or {@link #NO_AGENT} when its agent is not installed.
-     */
-    public int runAgentFromInbox(
-            String container,
-            java.util.function.@Nullable BiConsumer<InstalledAgent, String> rendered,
-            PrintWriter out,
-            PrintWriter err) {
-        return runAgentFromInbox(container, rendered, new PrintedNotices(out, err)).exitCode();
     }
 
     /**
@@ -7864,23 +7717,6 @@ public final class TaskLaunch {
 
     /**
      * Checks a new start's credentials before the daemon asks an upstream for a host key, saying
-     * what refuses it to the writers.
-     *
-     * @param out Where progress goes.
-     * @param err Where a refusal goes.
-     * @return Whether the credentials are ready.
-     */
-    public boolean credentialsReady(PrintWriter out, PrintWriter err) {
-        final PrintedNotices printed = new PrintedNotices(out, err);
-        try {
-            return credentialsReady(printed).isEmpty();
-        } finally {
-            printed.flush();
-        }
-    }
-
-    /**
-     * Checks a new start's credentials before the daemon asks an upstream for a host key, saying
      * what refuses it as notices.
      *
      * <p>The refusal's lines are said once, as the check finds it; the answer names the reason, and
@@ -8856,27 +8692,8 @@ public final class TaskLaunch {
     }
 
     /**
-     * Ends a run with a prompt: a task that reads its whole project is stopped and kept, or removed
-     * when its start asked for that, whatever the run's exit, as an attached session's end does;
-     * any other task is left as the run left it.
-     *
-     * <p>Called by whoever runs the prompt, after it showed the run: the removal takes the task's
-     * logs with it.
-     *
-     * @param container The task.
-     * @param code The run's exit code.
-     * @param out Where the removal is said.
-     * @param err Where what survived it is said.
-     * @return The run's code, or 70 when a run that succeeded could not be removed.
-     */
-    public int promptEnded(
-            final String container, final int code, final PrintWriter out, final PrintWriter err) {
-        return promptEnded(container, code, new PrintedNotices(out, err));
-    }
-
-    /**
-     * Ends a run with a prompt, as {@link #promptEnded(String, int, PrintWriter, PrintWriter)}
-     * does.
+     * Ends a run with a prompt: a task that reads its project is stopped and kept at its run's end,
+     * any other removed, as at a terminal.
      *
      * @param container The task.
      * @param code The run's exit code.

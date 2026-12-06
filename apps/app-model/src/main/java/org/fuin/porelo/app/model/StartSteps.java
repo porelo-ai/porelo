@@ -125,7 +125,20 @@ public final class StartSteps implements TaskRunner.StartProgress {
     }
 
     /**
-     * Keeps the first printed refusal of this stage.
+     * Keeps the first reason's detail of this stage as its cause, in the words the refusal is said
+     * in, without Porelo's prefix: for a start that ended for a reason it knows.
+     *
+     * @param detail The lines the refusal says, in order; the first is the cause.
+     */
+    public void reasoned(java.util.List<String> detail) {
+        if (!detail.isEmpty()) {
+            refusal(detail.getFirst());
+        }
+    }
+
+    /**
+     * Keeps the first printed refusal of this stage: for text a collaborator printed, until those
+     * print notices; a start that ended for a reason it knows uses {@link #reasoned}.
      *
      * @param line The original error line.
      */

@@ -79,7 +79,11 @@ class HostKeyOfferTest {
     void theKeyIsShownAndTrustedWhenThePersonSaysSo() {
         assertThat(
                         launch(question -> "y", false)
-                                .trustUnmet("github.com", new PrintWriter(err, true)))
+                                .trustUnmet(
+                                        "github.com",
+                                        new PrintedNotices(
+                                                new PrintWriter(java.io.Writer.nullWriter()),
+                                                new PrintWriter(err, true))))
                 .isTrue();
         assertThat(err.toString()).contains("ssh-ed25519").contains("SHA256:");
         assertThat(asked)
@@ -94,7 +98,11 @@ class HostKeyOfferTest {
     void enterAloneOrYesTrustsNothing() {
         assertThat(
                         launch(question -> "", true)
-                                .trustUnmet("github.com", new PrintWriter(err, true)))
+                                .trustUnmet(
+                                        "github.com",
+                                        new PrintedNotices(
+                                                new PrintWriter(java.io.Writer.nullWriter()),
+                                                new PrintWriter(err, true))))
                 .isFalse();
         assertThat(err.toString()).contains("porelo credentials trust-host github.com");
     }

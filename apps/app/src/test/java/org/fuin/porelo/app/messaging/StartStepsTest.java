@@ -15,6 +15,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.app.model.StartStep;
 import org.fuin.porelo.app.model.StartSteps;
+import org.fuin.porelo.app.task.PrintingNotices;
 import org.fuin.porelo.app.task.TaskLaunch;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.Command;
@@ -128,9 +129,11 @@ class StartStepsTest {
             final int code =
                     new TaskLaunch(context, request, steps)
                             .launch(
-                                    new PrintWriter(new StringWriter()),
-                                    new PrintWriter(new StringWriter()),
-                                    running -> 0);
+                                    new PrintingNotices(
+                                            new PrintWriter(new StringWriter()),
+                                            new PrintWriter(new StringWriter())),
+                                    running -> 0)
+                            .exitCode();
             assertThat(events)
                     .as(
                             "a blocked conversation must expose its wait and the dependency's last error")
@@ -234,9 +237,11 @@ class StartStepsTest {
         final int code =
                 new TaskLaunch(context, request, steps)
                         .launch(
-                                new PrintWriter(new StringWriter()),
-                                new PrintWriter(new StringWriter()),
-                                running -> 0);
+                                new PrintingNotices(
+                                        new PrintWriter(new StringWriter()),
+                                        new PrintWriter(new StringWriter())),
+                                running -> 0)
+                        .exitCode();
         assertThat(events)
                 .as("a failed image must report podman's final error, without its wrapper or ANSI")
                 .extracting(
@@ -315,7 +320,8 @@ class StartStepsTest {
                         .repository("p")
                         .build();
         new TaskLaunch(context(new TransportTestRunner()), request, steps)
-                .launch(out, new PrintWriter(new StringWriter()), running -> 0);
+                .launch(new PrintingNotices(out, new PrintWriter(new StringWriter())), running -> 0)
+                .exitCode();
         assertThat(events)
                 .as("one launch must report source entry and its refusal to both consumers")
                 .extracting(StartStep::state)

@@ -435,7 +435,9 @@ class StartExistingPinTest {
         final TaskLaunch launch =
                 new TaskLaunch(context, request(dir).task("x").repository("web-app").build());
         final TaskLaunch.Existing existing =
-                launch.startExisting(new PrintWriter(out, true), new PrintWriter(err, true), false);
+                launch.startExisting(
+                        new PrintedNotices(new PrintWriter(out, true), new PrintWriter(err, true)),
+                        false);
 
         assertThat(existing.code()).isEqualTo(64);
         assertThat(existing.container()).isEqualTo("porelo-w_x");
@@ -453,7 +455,12 @@ class StartExistingPinTest {
         final PoreloContext context = context(dir);
         final TaskLaunch launch = new TaskLaunch(context, request(dir).dryRun(true).build());
 
-        assertThat(launch.credentialsReady(new PrintWriter(out, true), new PrintWriter(err, true)))
+        assertThat(
+                        launch.credentialsReady(
+                                        new PrintedNotices(
+                                                new PrintWriter(out, true),
+                                                new PrintWriter(err, true)))
+                                .isEmpty())
                 .isTrue();
         assertThat(launch.credentialCheckCode()).isEqualTo(69);
         assertThat(err.toString()).isEqualTo("");
@@ -470,7 +477,12 @@ class StartExistingPinTest {
                 new TaskLaunch(
                         context, request(dir).mode(TaskMode.UNATTENDED).prompt("work").build());
 
-        assertThat(launch.credentialsReady(new PrintWriter(out, true), new PrintWriter(err, true)))
+        assertThat(
+                        launch.credentialsReady(
+                                        new PrintedNotices(
+                                                new PrintWriter(out, true),
+                                                new PrintWriter(err, true)))
+                                .isEmpty())
                 .isFalse();
         assertThat(launch.credentialCheckCode()).isEqualTo(69);
         assertThat(err.toString())
@@ -497,7 +509,12 @@ class StartExistingPinTest {
                                         Map.of("kind", new Parameters.Given("feature", "--set")))
                                 .build());
 
-        assertThat(launch.credentialsReady(new PrintWriter(out, true), new PrintWriter(err, true)))
+        assertThat(
+                        launch.credentialsReady(
+                                        new PrintedNotices(
+                                                new PrintWriter(out, true),
+                                                new PrintWriter(err, true)))
+                                .isEmpty())
                 .isFalse();
         assertThat(launch.credentialCheckCode()).isEqualTo(64);
         assertThat(err.toString())
@@ -514,7 +531,12 @@ class StartExistingPinTest {
         final TaskLaunch launch =
                 new TaskLaunch(context, request(dir).agentName("nowhere").build());
 
-        assertThat(launch.credentialsReady(new PrintWriter(out, true), new PrintWriter(err, true)))
+        assertThat(
+                        launch.credentialsReady(
+                                        new PrintedNotices(
+                                                new PrintWriter(out, true),
+                                                new PrintWriter(err, true)))
+                                .isEmpty())
                 .isFalse();
         assertThat(launch.credentialCheckCode()).isEqualTo(69);
         assertThat(err.toString())
@@ -536,7 +558,12 @@ class StartExistingPinTest {
                                 .mode(TaskMode.AGENT)
                                 .build());
 
-        assertThat(launch.credentialsReady(new PrintWriter(out, true), new PrintWriter(err, true)))
+        assertThat(
+                        launch.credentialsReady(
+                                        new PrintedNotices(
+                                                new PrintWriter(out, true),
+                                                new PrintWriter(err, true)))
+                                .isEmpty())
                 .as("said: %s", err)
                 .isFalse();
         assertThat(launch.credentialCheckCode()).isEqualTo(69);
@@ -669,7 +696,10 @@ class StartExistingPinTest {
                                         false,
                                         yes,
                                         null));
-        return launch.trustUnmet("github.com", new PrintWriter(err, true));
+        return launch.trustUnmet(
+                "github.com",
+                new PrintedNotices(
+                        new PrintWriter(java.io.Writer.nullWriter()), new PrintWriter(err, true)));
     }
 
     private TaskLaunch.Existing start(
@@ -679,7 +709,8 @@ class StartExistingPinTest {
         final TaskLaunch launch = new TaskLaunch(context, request.build());
         final TaskLaunch.Existing existing =
                 launch.startExisting(
-                        new PrintWriter(out, true), new PrintWriter(err, true), goingIn);
+                        new PrintedNotices(new PrintWriter(out, true), new PrintWriter(err, true)),
+                        goingIn);
         assertThat(existing).as("said: %s %s", err, runner.lines()).isNotNull();
         return existing;
     }

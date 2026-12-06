@@ -18,6 +18,7 @@ import org.fuin.porelo.app.model.RepositoryAllowance;
 import org.fuin.porelo.app.model.RepositoryOwnSettings;
 import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.model.TaskSecrets;
+import org.fuin.porelo.app.task.PrintingNotices;
 import org.fuin.porelo.app.task.TaskLaunch;
 import org.fuin.porelo.app.task.TaskRunCommandTest;
 import org.fuin.porelo.app.testsupport.SocketPaths;
@@ -167,7 +168,7 @@ class StartCredentialEffectsTest {
         final PoreloContext context = context();
         requireStub(context);
         final TaskLaunch launch = launch(context);
-        assertThat(launch.launch(sink, sink, running -> 0))
+        assertThat(launch.launch(new PrintingNotices(sink, sink), running -> 0).exitCode())
                 .as("missing credential: %s", text)
                 .isEqualTo(69);
         nothingMade(context, launch);
@@ -199,7 +200,8 @@ class StartCredentialEffectsTest {
                 .writeTo(
                         Files.createDirectories(
                                 context.paths().tasks().taskRecord("porelo-p-work")));
-        final TaskLaunch.Existing existing = launch.startExisting(sink, sink);
+        final TaskLaunch.Existing existing =
+                launch.startExisting(new PrintingNotices(sink, sink), false);
         assertThat(existing).as("the stopped task is refused: %s", text).isNotNull();
         assertThat(existing.code()).as("no model credential means no resume").isEqualTo(69);
         nothingMade(context, launch);
@@ -240,7 +242,8 @@ class StartCredentialEffectsTest {
         Files.createDirectories(context.vault().path().getParent());
         context.vault().write(Map.of(), "test passphrase".toCharArray());
 
-        final TaskLaunch.Existing existing = launch.startExisting(sink, sink);
+        final TaskLaunch.Existing existing =
+                launch.startExisting(new PrintingNotices(sink, sink), false);
 
         assertThat(existing).as("the saved task is refused").isNotNull();
         assertThat(launch.credentialRefusal())
@@ -285,7 +288,8 @@ class StartCredentialEffectsTest {
                                         TaskHelpers.AFTER)))
                 .writeTo(saved);
 
-        final TaskLaunch.Existing existing = launch.startExisting(sink, sink);
+        final TaskLaunch.Existing existing =
+                launch.startExisting(new PrintingNotices(sink, sink), false);
 
         assertThat(existing).as("the saved task is refused: %s", text).isNotNull();
         assertThat(existing.action()).as("what Start did").isEqualTo("PREDATES_RESTART");
@@ -357,7 +361,7 @@ class StartCredentialEffectsTest {
                                     .minutes(1)
                                     .repository("p")
                                     .build());
-            assertThat(launch.credentialsReady(sink, sink))
+            assertThat(launch.credentialsReady(new PrintingNotices(sink, sink)).isEmpty())
                     .as("an authorized non-model grant must remain usable: %s", text)
                     .isTrue();
             assertThat(context.paths().hooksDirectory())
@@ -402,7 +406,9 @@ class StartCredentialEffectsTest {
                                 .minutes(1)
                                 .repository("p")
                                 .build());
-        assertThat(launch.credentialsReady(sink, sink)).as("%s", text).isFalse();
+        assertThat(launch.credentialsReady(new PrintingNotices(sink, sink)).isEmpty())
+                .as("%s", text)
+                .isFalse();
         assertThat(launch.credentialCheckCode()).isEqualTo(69);
         assertThat(text.toString())
                 .contains("the project names credential 'forge' for 'nowhere'")
@@ -462,7 +468,9 @@ class StartCredentialEffectsTest {
                                     .minutes(1)
                                     .repository("p")
                                     .build());
-            assertThat(launch.credentialsReady(sink, sink)).as("%s", text).isFalse();
+            assertThat(launch.credentialsReady(new PrintingNotices(sink, sink)).isEmpty())
+                    .as("%s", text)
+                    .isFalse();
             assertThat(text.toString())
                     .contains("credential 'forge': nobody has granted it yet")
                     .contains("porelo vault authorize forge");
@@ -513,10 +521,10 @@ class StartCredentialEffectsTest {
                                 .minutes(1)
                                 .repository("shop")
                                 .build());
-        assertThat(launch.credentialsReady(sink, sink))
+        assertThat(launch.credentialsReady(new PrintingNotices(sink, sink)).isEmpty())
                 .as("a repository-added missing credential refuses in preflight")
                 .isFalse();
-        assertThat(launch.launch(sink, sink, running -> 0))
+        assertThat(launch.launch(new PrintingNotices(sink, sink), running -> 0).exitCode())
                 .as("the actual launch applies the same credential check")
                 .isEqualTo(69);
         assertThat(context.paths().hooksDirectory())
@@ -532,14 +540,21 @@ class StartCredentialEffectsTest {
         final TaskLaunch launch = launch(context);
         org.assertj.core.api.Assertions.assertThatCode(
                         () ->
-                                assertThat(launch.launch(sink, sink, running -> 0))
+                                assertThat(
+                                                launch.launch(
+                                                                new PrintingNotices(sink, sink),
+                                                                running -> 0)
+                                                        .exitCode())
                                         .as("unknown agent is refused with exit 69")
                                         .isEqualTo(69))
                 .as("expected agent selection failures must be rendered, not thrown")
                 .doesNotThrowAnyException();
         org.assertj.core.api.Assertions.assertThatCode(
                         () ->
-                                assertThat(launch.credentialsReady(sink, sink))
+                                assertThat(
+                                                launch.credentialsReady(
+                                                                new PrintingNotices(sink, sink))
+                                                        .isEmpty())
                                         .as("daemon preflight refuses the unknown agent")
                                         .isFalse())
                 .as("preflight keeps the same ordinary refusal")
@@ -573,7 +588,8 @@ class StartCredentialEffectsTest {
                 .writeTo(
                         Files.createDirectories(
                                 context.paths().tasks().taskRecord("porelo-p-work")));
-        final TaskLaunch.Existing refused = launch.startExisting(sink, sink);
+        final TaskLaunch.Existing refused =
+                launch.startExisting(new PrintingNotices(sink, sink), false);
         assertThat(refused).as("the recorded provider credential is missing").isNotNull();
         assertThat(refused.code())
                 .as("a missing recorded credential refuses the start")
@@ -625,7 +641,7 @@ class StartCredentialEffectsTest {
                                     Map.of(),
                                     null),
                             opener.get());
-            assertThat(launch.startExisting(sink, sink))
+            assertThat(launch.startExisting(new PrintingNotices(sink, sink), false))
                     .as("the stopped task is handled")
                     .isNotNull();
             assertThat(machine.lines())
@@ -700,7 +716,9 @@ class StartCredentialEffectsTest {
         org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(
                 Duration.ofSeconds(2),
                 () ->
-                        assertThat(launch.launch(sink, sink, running -> 0))
+                        assertThat(
+                                        launch.launch(new PrintingNotices(sink, sink), running -> 0)
+                                                .exitCode())
                                 .as("the other credential refuses without waiting")
                                 .isEqualTo(69));
         assertThat(launch.credentialRefusal())

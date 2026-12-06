@@ -1137,9 +1137,10 @@ public class TaskRunCommandTest {
                                     new HostPerson(context, helper),
                                     null)
                             .launch(
-                                    new PrintWriter(out, true),
-                                    new PrintWriter(err, true),
-                                    running -> running.cleanUp().applyAsInt(0));
+                                    new PrintedNotices(
+                                            new PrintWriter(out, true), new PrintWriter(err, true)),
+                                    running -> running.cleanUp().applyAsInt(0))
+                            .exitCode();
             Files.writeString(events, "refused\n", java.nio.file.StandardOpenOption.APPEND);
         } finally {
             System.setProperty(PoreloBinary.NAMED, ownPorelo);
@@ -1842,12 +1843,13 @@ public class TaskRunCommandTest {
                                     socket,
                                     projects)
                             .launch(
-                                    new PrintWriter(out, true),
-                                    new PrintWriter(err, true),
+                                    new PrintedNotices(
+                                            new PrintWriter(out, true), new PrintWriter(err, true)),
                                     running -> {
                                         started.set(true);
                                         return 0;
-                                    });
+                                    })
+                            .exitCode();
             assertThat(code).as("the task must reach its helpers: %s", err).isZero();
             assertThat(started)
                     .as("missing build information must not prevent the task from starting")
@@ -3565,10 +3567,12 @@ public class TaskRunCommandTest {
         final TaskLaunch second = rerunLaunch(context, dir);
         final PrintWriter said = new PrintWriter(err);
 
-        final TaskLaunch.Existing found = first.startExisting(said, said);
+        final TaskLaunch.Existing found =
+                first.startExisting(new PrintedNotices(said, said), false);
         assertThat(found).isNotNull();
         assertThat(found.action()).as("said: %s", err).isEqualTo(TaskLaunch.RERUN);
-        final TaskLaunch.Existing between = second.startExisting(said, said);
+        final TaskLaunch.Existing between =
+                second.startExisting(new PrintedNotices(said, said), false);
 
         assertThat(between).isNotNull();
         assertThat(between.action())
@@ -3578,9 +3582,16 @@ public class TaskRunCommandTest {
 
         final int ran =
                 withEchoingPodman(
-                        dir, () -> first.runAgentInExisting("porelo-uc-shell", null, said, said));
+                        dir,
+                        () ->
+                                first.runAgentInExisting(
+                                                "porelo-uc-shell",
+                                                null,
+                                                new PrintedNotices(said, said))
+                                        .exitCode());
         assertThat(ran).as("said: %s", err).isZero();
-        final TaskLaunch.Existing after = rerunLaunch(context, dir).startExisting(said, said);
+        final TaskLaunch.Existing after =
+                rerunLaunch(context, dir).startExisting(new PrintedNotices(said, said), false);
         assertThat(after).isNotNull();
         assertThat(after.code())
                 .as("once its run began, the task is free and runs: %s", err)
@@ -3603,7 +3614,9 @@ public class TaskRunCommandTest {
                         context.paths().tasks().containerState("porelo-uc-shell"), "aaaa"),
                 "0\n");
 
-        rerunLaunch(context, dir).startExisting(new PrintWriter(out), new PrintWriter(err));
+        rerunLaunch(context, dir)
+                .startExisting(
+                        new PrintedNotices(new PrintWriter(out), new PrintWriter(err)), false);
 
         assertThat(new TaskWorkRecords(context).since("uc", java.time.Instant.EPOCH).getFirst())
                 .as("said: %s", err)
@@ -3623,7 +3636,10 @@ public class TaskRunCommandTest {
         unsettled(context);
 
         final TaskLaunch.Existing refused =
-                rerunLaunch(context, dir).startExisting(new PrintWriter(out), new PrintWriter(err));
+                rerunLaunch(context, dir)
+                        .startExisting(
+                                new PrintedNotices(new PrintWriter(out), new PrintWriter(err)),
+                                false);
 
         assertThat(refused).isNotNull();
         assertThat(refused.code()).as("said: %s", err).isEqualTo(75);
@@ -4274,7 +4290,8 @@ public class TaskRunCommandTest {
                                 .build(),
                         new StartSteps(step -> {}, said))
                 .offering(new Offer(question -> "1", false, false, said))
-                .launch(new PrintWriter(out, true), said, running -> 0);
+                .launch(new PrintedNotices(new PrintWriter(out, true), said), running -> 0)
+                .exitCode();
 
         assertThat(out.toString()).as(err.toString()).contains("agent first, provider beta");
     }
@@ -4853,7 +4870,8 @@ public class TaskRunCommandTest {
                                         .parent("porelo-uc-lead")
                                         .build(),
                                 new StartSteps(step -> {}, said))
-                        .launch(new PrintWriter(out, true), said, running -> 0);
+                        .launch(new PrintedNotices(new PrintWriter(out, true), said), running -> 0)
+                        .exitCode();
 
         assertThat(code).as("started: %s", err).isZero();
         assertThat(
@@ -5624,13 +5642,14 @@ public class TaskRunCommandTest {
                                             "https://review.stub.invalid/uc/uc/pull/7")))
                     .startingRuns(starts)
                     .launch(
-                            new PrintWriter(out, true),
-                            new PrintWriter(err, true),
+                            new PrintedNotices(
+                                    new PrintWriter(out, true), new PrintWriter(err, true)),
                             running -> {
                                 order.add("agent");
                                 agentRuns.run();
                                 return running.cleanUp().applyAsInt(0);
-                            });
+                            })
+                    .exitCode();
         } finally {
             System.setProperty(PoreloBinary.NAMED, ownPorelo);
             HelperStandIn.stop(helpers.getParent());
@@ -5742,7 +5761,11 @@ public class TaskRunCommandTest {
                                     .minutes(60)
                                     .repository("uc")
                                     .build())
-                    .launch(new PrintWriter(out, true), new PrintWriter(err, true), after);
+                    .launch(
+                            new PrintedNotices(
+                                    new PrintWriter(out, true), new PrintWriter(err, true)),
+                            after)
+                    .exitCode();
         } finally {
             System.setProperty(PoreloBinary.NAMED, ownPorelo);
             HelperStandIn.stop(helpers.getParent());
@@ -5898,7 +5921,8 @@ public class TaskRunCommandTest {
                                             .minutes(60)
                                             .repository("uc")
                                             .build())
-                            .launch(writer, writer, after);
+                            .launch(new PrintedNotices(writer, writer), after)
+                            .exitCode();
             return (both + "exit " + code + "\n").replace(dir.toString(), "<dir>");
         } finally {
             System.setProperty(PoreloBinary.NAMED, ownPorelo);
@@ -7267,7 +7291,11 @@ public class TaskRunCommandTest {
                                     .minutes(60)
                                     .repository("uc")
                                     .build());
-            assertThat(losing.startExisting(new PrintWriter(out, true), new PrintWriter(err, true)))
+            assertThat(
+                            losing.startExisting(
+                                    new PrintedNotices(
+                                            new PrintWriter(out, true), new PrintWriter(err, true)),
+                                    false))
                     .as("nothing to bring back yet: %s", err)
                     .isNull();
 
@@ -7297,7 +7325,10 @@ public class TaskRunCommandTest {
 
             final int code =
                     losing.launch(
-                            new PrintWriter(out, true), new PrintWriter(err, true), running -> 0);
+                                    new PrintedNotices(
+                                            new PrintWriter(out, true), new PrintWriter(err, true)),
+                                    running -> 0)
+                            .exitCode();
 
             assertThat(code).as("the losing start fails: %s", err).isNotZero();
             final java.util.Map<String, String> after = new java.util.TreeMap<>();
@@ -7550,9 +7581,10 @@ public class TaskRunCommandTest {
             final int first =
                     launch.get()
                             .launch(
-                                    new PrintWriter(out, true),
-                                    new PrintWriter(err, true),
-                                    running -> 0);
+                                    new PrintedNotices(
+                                            new PrintWriter(out, true), new PrintWriter(err, true)),
+                                    running -> 0)
+                            .exitCode();
             assertThat(first)
                     .as("the host refuses a task whose key is not kept: %s", err)
                     .isEqualTo(65);
@@ -7568,14 +7600,19 @@ public class TaskRunCommandTest {
 
             final TaskLaunch again = launch.get();
             final TaskLaunch.Existing existing =
-                    again.startExisting(new PrintWriter(out, true), new PrintWriter(err, true));
+                    again.startExisting(
+                            new PrintedNotices(
+                                    new PrintWriter(out, true), new PrintWriter(err, true)),
+                            false);
             final int second =
                     existing != null
                             ? existing.code()
                             : again.launch(
-                                    new PrintWriter(out, true),
-                                    new PrintWriter(err, true),
-                                    running -> 0);
+                                            new PrintedNotices(
+                                                    new PrintWriter(out, true),
+                                                    new PrintWriter(err, true)),
+                                            running -> 0)
+                                    .exitCode();
 
             assertThat(second)
                     .as("the second start is refused as the first was, not resumed: %s", err)
@@ -7871,7 +7908,9 @@ public class TaskRunCommandTest {
                                 .minutes(60)
                                 .build())
                 .startingRuns(starts)
-                .startExisting(new PrintWriter(out, true), new PrintWriter(err, true));
+                .startExisting(
+                        new PrintedNotices(new PrintWriter(out, true), new PrintWriter(err, true)),
+                        false);
     }
 
     @Test
@@ -8335,8 +8374,8 @@ public class TaskRunCommandTest {
                             .runAgentInExisting(
                                     "porelo-uc-shell",
                                     null,
-                                    new PrintWriter(out),
-                                    new PrintWriter(err));
+                                    new PrintedNotices(new PrintWriter(out), new PrintWriter(err)))
+                            .exitCode();
         } finally {
             System.setProperty(org.fuin.porelo.runtime.Podman.NAMED, standIn);
         }
@@ -8635,8 +8674,8 @@ public class TaskRunCommandTest {
                             .runAgentInExisting(
                                     "porelo-uc-shell",
                                     null,
-                                    new PrintWriter(out),
-                                    new PrintWriter(err));
+                                    new PrintedNotices(new PrintWriter(out), new PrintWriter(err)))
+                            .exitCode();
         } finally {
             if (standIn == null) {
                 System.clearProperty(org.fuin.porelo.runtime.Podman.NAMED);
@@ -8687,7 +8726,10 @@ public class TaskRunCommandTest {
                                     .build(),
                             new StartSteps(steps::add, new PrintWriter(err)))
                     .runAgentInExisting(
-                            "porelo-uc-shell", null, new PrintWriter(out), new PrintWriter(err));
+                            "porelo-uc-shell",
+                            null,
+                            new PrintedNotices(new PrintWriter(out), new PrintWriter(err)))
+                    .exitCode();
         } finally {
             System.setProperty(org.fuin.porelo.runtime.Podman.NAMED, standIn);
         }
@@ -8728,8 +8770,10 @@ public class TaskRunCommandTest {
                                                     (agent, task) -> {
                                                         throw new AssertionError("it died");
                                                     },
-                                                    new PrintWriter(out),
-                                                    new PrintWriter(err)))
+                                                    new PrintedNotices(
+                                                            new PrintWriter(out),
+                                                            new PrintWriter(err)))
+                                            .exitCode())
                     .hasMessage("it died");
             assertThat(Files.readString(given)).contains("\"closed\":true", "\"cleanUp\":0");
             assertThat(
@@ -8741,7 +8785,10 @@ public class TaskRunCommandTest {
 
             unattended(context, dir)
                     .runAgentInExisting(
-                            "porelo-uc-shell", null, new PrintWriter(out), new PrintWriter(err));
+                            "porelo-uc-shell",
+                            null,
+                            new PrintedNotices(new PrintWriter(out), new PrintWriter(err)))
+                    .exitCode();
             assertThat(Files.readString(given))
                     .as("%s", err)
                     .contains("\"closed\":true")
@@ -9277,8 +9324,8 @@ public class TaskRunCommandTest {
                         .runAgentInExisting(
                                 "porelo-uc-shell",
                                 null,
-                                new PrintWriter(said),
-                                new PrintWriter(said));
+                                new PrintedNotices(new PrintWriter(said), new PrintWriter(said)))
+                        .exitCode();
 
         assertThat(code).as("%s", said).isEqualTo(TaskLaunch.EFFORT_GONE);
         assertThat(said.toString()).contains("was started with effort 'high'");
@@ -9410,7 +9457,8 @@ public class TaskRunCommandTest {
                                 .parent("porelo-uc-lead")
                                 .build(),
                         new StartSteps(step -> {}, said))
-                .launch(new PrintWriter(out, true), said, running -> 0);
+                .launch(new PrintedNotices(new PrintWriter(out, true), said), running -> 0)
+                .exitCode();
     }
 
     @ParameterizedTest
@@ -9638,8 +9686,8 @@ public class TaskRunCommandTest {
                             .runAgentInExisting(
                                     "porelo-uc-shell",
                                     null,
-                                    new PrintWriter(out),
-                                    new PrintWriter(err));
+                                    new PrintedNotices(new PrintWriter(out), new PrintWriter(err)))
+                            .exitCode();
         } finally {
             System.setProperty(org.fuin.porelo.runtime.Podman.NAMED, standIn);
         }
@@ -10606,7 +10654,8 @@ public class TaskRunCommandTest {
                                         false,
                                         false,
                                         said))
-                        .launch(new PrintWriter(out, true), said, running -> 0);
+                        .launch(new PrintedNotices(new PrintWriter(out, true), said), running -> 0)
+                        .exitCode();
 
         assertThat(questions)
                 .as("asked once, naming the line")
@@ -10673,7 +10722,8 @@ public class TaskRunCommandTest {
                                         false,
                                         false,
                                         said))
-                        .launch(new PrintWriter(out, true), said, running -> 0);
+                        .launch(new PrintedNotices(new PrintWriter(out, true), said), running -> 0)
+                        .exitCode();
 
         assertThat(mirror).as("the start fetched it").exists();
         assertThat(questions)
@@ -11018,7 +11068,9 @@ public class TaskRunCommandTest {
                                 .minutes(60)
                                 .build());
         final var result =
-                launch.startExisting(new PrintWriter(out, true), new PrintWriter(err, true));
+                launch.startExisting(
+                        new PrintedNotices(new PrintWriter(out, true), new PrintWriter(err, true)),
+                        false);
         assertThat(result).as("the saved task was found").isNotNull();
         assertThat(result.code()).as("a legacy task still starts: %s", err).isZero();
         assertThat(out.toString())

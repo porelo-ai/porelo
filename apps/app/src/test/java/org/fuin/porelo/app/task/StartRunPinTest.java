@@ -199,8 +199,9 @@ class StartRunPinTest {
                                 null,
                                 CONTAINER,
                                 Map.of(),
-                                new PrintWriter(out, true),
-                                new PrintWriter(err, true));
+                                new PrintedNotices(
+                                        new PrintWriter(out, true), new PrintWriter(err, true)))
+                        .exitCode();
 
         assertThat(said(dir, code))
                 .isEqualTo(
@@ -227,8 +228,9 @@ class StartRunPinTest {
                                     stub,
                                     CONTAINER,
                                     Map.of(),
-                                    new PrintWriter(out, true),
-                                    new PrintWriter(err, true));
+                                    new PrintedNotices(
+                                            new PrintWriter(out, true), new PrintWriter(err, true)))
+                            .exitCode();
         }
 
         assertThat(said(dir, code))
@@ -260,8 +262,9 @@ class StartRunPinTest {
                                     stub,
                                     CONTAINER,
                                     Map.of(),
-                                    new PrintWriter(out, true),
-                                    new PrintWriter(err, true));
+                                    new PrintedNotices(
+                                            new PrintWriter(out, true), new PrintWriter(err, true)))
+                            .exitCode();
         }
 
         assertThat(said(dir, code))
@@ -283,8 +286,9 @@ class StartRunPinTest {
                         .runAgentInExisting(
                                 CONTAINER,
                                 null,
-                                new PrintWriter(out, true),
-                                new PrintWriter(err, true));
+                                new PrintedNotices(
+                                        new PrintWriter(out, true), new PrintWriter(err, true)))
+                        .exitCode();
 
         assertThat(said(dir, code))
                 .isEqualTo(
@@ -305,8 +309,9 @@ class StartRunPinTest {
                         .runAgentFromInbox(
                                 CONTAINER,
                                 null,
-                                new PrintWriter(out, true),
-                                new PrintWriter(err, true));
+                                new PrintedNotices(
+                                        new PrintWriter(out, true), new PrintWriter(err, true)))
+                        .exitCode();
 
         assertThat(said(dir, code))
                 .isEqualTo(
@@ -329,8 +334,9 @@ class StartRunPinTest {
                         .runAgentInExisting(
                                 CONTAINER,
                                 null,
-                                new PrintWriter(out, true),
-                                new PrintWriter(err, true));
+                                new PrintedNotices(
+                                        new PrintWriter(out, true), new PrintWriter(err, true)))
+                        .exitCode();
 
         assertThat(said(dir, code))
                 .isEqualTo(
@@ -351,8 +357,8 @@ class StartRunPinTest {
                         .promptEnded(
                                 CONTAINER,
                                 3,
-                                new PrintWriter(out, true),
-                                new PrintWriter(err, true));
+                                new PrintedNotices(
+                                        new PrintWriter(out, true), new PrintWriter(err, true)));
 
         assertThat(said(dir, code))
                 .isEqualTo(
@@ -372,11 +378,11 @@ class StartRunPinTest {
     private int launch(final PoreloContext context, final TaskLaunch.Request request) {
         return launcher(context, request)
                 .launch(
-                        new PrintWriter(out, true),
-                        new PrintWriter(err, true),
+                        new PrintedNotices(new PrintWriter(out, true), new PrintWriter(err, true)),
                         running -> {
                             throw new AssertionError("a refused launch must never start");
-                        });
+                        })
+                .exitCode();
     }
 
     private TaskLaunch launcher(final PoreloContext context, final TaskLaunch.Request request) {

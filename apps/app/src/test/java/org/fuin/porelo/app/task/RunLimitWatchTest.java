@@ -219,4 +219,60 @@ class RunLimitWatchTest {
                 .as("its pid, started at another time")
                 .isFalse();
     }
+
+    @Test
+    void aStopAtTheLimitThatLeftSomethingRunningIsLoggedAsEachLineOfTheStopSaysIt()
+            throws Exception {
+        final String container = "porelo-uc-all";
+        final String id = "c0ffee".repeat(10) + "abcd";
+        final org.fuin.porelo.app.StoppingCommandRunner stopping =
+                new org.fuin.porelo.app.StoppingCommandRunner();
+        final PoreloContext context =
+                new PoreloContext(
+                        stopping,
+                        new PoreloPaths(
+                                org.fuin.porelo.core.config.XdgPaths.of(
+                                        name ->
+                                                switch (name) {
+                                                    case "XDG_CONFIG_HOME" ->
+                                                            dir.resolve("config").toString();
+                                                    case "XDG_DATA_HOME" ->
+                                                            dir.resolve("data").toString();
+                                                    case "XDG_STATE_HOME" ->
+                                                            dir.resolve("state").toString();
+                                                    case "XDG_RUNTIME_DIR" ->
+                                                            dir.resolve("run").toString();
+                                                    default -> null;
+                                                },
+                                        dir),
+                                dir.resolve("bin")),
+                        args -> 0);
+        org.fuin.porelo.app.TaskIdentityFixture.record(context.paths(), container, "uc", "all", id);
+        RunLimit.started(context.paths().tasks().containerState(container), 1, START, GONE);
+        stopping.answering(
+                "ps",
+                container + "\tUp 4 minutes\t1700000000\t0\tuc\tguarded\t\t\t" + id + "\tall\n");
+        stopping.afterStop("running");
+        final RunLimitWatch watch =
+                new RunLimitWatch(
+                        context,
+                        Duration.ofMinutes(1),
+                        said::add,
+                        () -> START.plusSeconds(61),
+                        waiter -> false,
+                        null,
+                        () -> "12345678-1234-1234-1234-123456789abc",
+                        new AgentEnding(
+                                stopping, java.time.Clock.systemUTC(), (agent, lines) -> null));
+
+        assertThat(watch.passOnce()).as("its stop did not go through").isEmpty();
+
+        assertThat(said)
+                .as("what the stop could not end, a line each, with the container named")
+                .contains(
+                        container
+                                + ": porelo: still running: container "
+                                + container
+                                + " stop unconfirmed");
+    }
 }

@@ -6,7 +6,7 @@ import java.nio.file.Path;
 import java.util.List;
 import org.fuin.porelo.app.base.EventLog;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.messaging.TalkReadCommand;
+import org.fuin.porelo.app.base.TerminalText;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.RepositoryAddress;
@@ -174,9 +174,9 @@ final class CheckoutApproval {
                             "Bring "
                                     + captured.commit()
                                     + " into "
-                                    + TalkReadCommand.shown(top.toString())
+                                    + TerminalText.line(top.toString())
                                     + " as "
-                                    + TalkReadCommand.shown(branch)
+                                    + TerminalText.line(branch)
                                     + "? [y/N]");
             if (answer == null
                     || !List.of("y", "yes")
@@ -202,7 +202,7 @@ final class CheckoutApproval {
                     ex.getMessage() + "; nothing moved, the work still waits at the gate");
         }
         out.println(
-                TalkReadCommand.shown(
+                TerminalText.line(
                         "brought   "
                                 + chosen.name()
                                 + " into "
@@ -362,7 +362,7 @@ final class CheckoutApproval {
             wanted =
                     asker.ask(
                             "Work of several tasks waits: "
-                                    + TalkReadCommand.shown(String.join(", ", names))
+                                    + TerminalText.line(String.join(", ", names))
                                     + ". Which one?");
             if (wanted == null) {
                 chosenRefusal = refuse(AMBIGUOUS, "no task named; nothing brought back");
@@ -447,7 +447,7 @@ final class CheckoutApproval {
                     "... "
                             + (diff.size() - SHOWN_LINES)
                             + " more lines; "
-                            + TalkReadCommand.shown(
+                            + TerminalText.line(
                                     GateReviewCommand.fullView(
                                             java.util.Objects.requireNonNull(gateProject).name(),
                                             java.util.Objects.requireNonNull(gateRepository),
@@ -462,7 +462,7 @@ final class CheckoutApproval {
     /** The command that brings back exactly the captured commit without asking. */
     private static String bound(final String name, final GitGate.Waiting captured) {
         return "porelo approve "
-                + TalkReadCommand.shown(GateApprovalHint.quoted(name))
+                + TerminalText.line(GateApprovalHint.quoted(name))
                 + " --yes --commit "
                 + captured.commit();
     }
@@ -527,7 +527,7 @@ final class CheckoutApproval {
     }
 
     private int refuse(final int code, final String why) {
-        err.println("porelo: " + TalkReadCommand.shown(why));
+        err.println("porelo: " + TerminalText.line(why));
         err.flush();
         return code;
     }

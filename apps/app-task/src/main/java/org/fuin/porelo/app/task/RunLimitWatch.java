@@ -1,7 +1,5 @@
 package org.fuin.porelo.app.task;
 
-import java.io.PrintWriter;
-import java.io.StringWriter;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -188,11 +186,33 @@ public final class RunLimitWatch implements AutoCloseable {
     }
 
     private boolean endAtLimit(final String container, final int minutes) {
-        final StringWriter said = new StringWriter();
-        final boolean stopped;
-        try (PrintWriter err = new PrintWriter(said)) {
-            stopped = TaskLaunch.endAtLimit(context, container, minutes, err);
-        }
+        // What a part prints comes in pieces, a line of it across several notices, so the text is
+        // kept whole and split into lines at the end, as a printed stream is read.
+        final StringBuilder said = new StringBuilder();
+        final boolean stopped =
+                TaskLaunch.endAtLimit(
+                        context,
+                        container,
+                        minutes,
+                        new StartNotices() {
+                            /** {@inheritDoc} */
+                            @Override
+                            public void notice(final Notice notice) {
+                                if (notice.kind() == Notice.Kind.PRINTED) {
+                                    said.append(notice.text());
+                                    return;
+                                }
+                                StartLines.lines(notice)
+                                        .forEach(line -> said.append(line).append('\n'));
+                            }
+
+                            /** {@inheritDoc} */
+                            @Override
+                            public void ended(final StartResult result) {
+                                StartLines.lines(result)
+                                        .forEach(line -> said.append(line).append('\n'));
+                            }
+                        });
         if (stopped || !failing.contains(container)) {
             // A stop that fails again says nothing new.
             said.toString().lines().forEach(line -> log.accept(container + ": " + line));
