@@ -66,8 +66,8 @@ method PullRequestOf(api: string, token: string, upstream: string, branch: strin
 # the account from owns (its fork of upstream; absent, upstream itself), or answers the one already open from that
 # owner's branch, matched by owner and branch together, never by the branch alone: url is its https address, opened
 # whether this call opened it. Absent, the title is the subject of the branch's newest commit. body is its
-# description, absent for none; it passes the text rules of Post's document: UTF-8, at most 1 MiB. A call cut off
-# after the forge opened it finds it open the next time.
+# description, absent for none; it passes the text rules of Post's messages: UTF-8, at most 65,536 characters
+# (Unicode scalar values). A call cut off after the forge opened it finds it open the next time.
 method OpenPullRequest(api: string, token: string, upstream: string, branch: string, title: ?string, from: ?string,
                        body: ?string)
     -> (url: string, opened: bool)
@@ -82,7 +82,8 @@ method Comments(api: string, token: string, url: string, cursor: ?string)
 # the call needs: true, a new thread (thread-open); false, an answer in a thread (comment). An adapter that does not
 # serve that function answers NotSupported with it, before any request. A document that disagrees with opens (a result
 # naming porelo/replyTo with opens true, or none with opens false) is refused NotInProfile naming that field, before
-# any request; Porelo never sends one. thread is the thread answered, or the id of
+# any request; Porelo never sends one. The document is UTF-8 and at most 1 MiB as a whole, and each message it
+# carries holds at most 65,536 characters (Unicode scalar values). thread is the thread answered, or the id of
 # the new thread's root. A thread id is the forge's native id as a decimal string; for GitHub its root comment's REST id.
 method Post(api: string, token: string, url: string, document: string, opens: bool) -> (thread: string)
 
@@ -125,8 +126,8 @@ type PullRequestRow (
 )
 
 # Closes a pull request without merging it; optional function close. comment, when given, is posted on the pull
-# request as the token's account before it is closed; it passes the text rules of Post's document: UTF-8, at most
-# 1 MiB. One already closed or merged is done and gets no comment. A call made again after WriteOutcomeUnknown posts
+# request as the token's account before it is closed; it passes the text rules of Post's messages: UTF-8, at most
+# 65,536 characters (Unicode scalar values). One already closed or merged is done and gets no comment. A call made again after WriteOutcomeUnknown posts
 # no second comment: the adapter skips one its account already posted there with the same text. A lost answer,
 # whether to the comment or to the close after it, is WriteOutcomeUnknown, and Porelo reads the pull request before it
 # closes it again.
