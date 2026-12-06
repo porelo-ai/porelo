@@ -191,9 +191,11 @@ jobs:
         name: Leg - ${{ matrix.os }}
         # Pinned, not ubuntu-latest: the packages' C library floor is measured on what this builds.
         runs-on: ubuntu-24.04
-        # A leg's suite takes 40 to 46 minutes. The step that rents the machine stops at 60, so the clean-up below
-        # still runs inside this limit and deletes what the run created.
-        timeout-minutes: 75
+        # A leg's step took 50 to 63 minutes: 1 to 2 to rent, 10 to 12 to build, 30 to 41 for the features beside each
+        # other and 7 to 8 for what runs alone. The step that rents the machine stops at 80, which the machine's own
+        # time limit in acceptance/legs matches, so the clean-up below still runs inside this limit and deletes what
+        # the run created.
+        timeout-minutes: 95
         needs: [proven]
         # Not when a run already proved this tree: 'proven' is skipped on a tag and a dispatch, which always run.
         if: >-
@@ -225,7 +227,7 @@ jobs:
             # Four accounts run the features beside each other, and a restart runs alone afterwards: the
             # scenarios mostly wait, so a faster machine did not shorten them and doing four at once does.
             - name: Build, install and run the acceptance suite on ${{ matrix.os }}
-              timeout-minutes: 60
+              timeout-minutes: 80
               env:
                   HETZNER_API: ${{ secrets.HETZNER_API }}
                   HETZNER_SSH: ${{ secrets.HETZNER_SSH }}

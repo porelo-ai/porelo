@@ -3,6 +3,7 @@ package org.fuin.porelo.legs;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.Consumer;
@@ -27,6 +28,13 @@ public final class Main {
     /** Where the private key is read from, as material rather than a path. */
     static final String SSH_KEY = "HETZNER_SSH";
 
+    /**
+     * How long a leg holds its machine: the limit of build.yml's step that runs the leg, so the
+     * machine's expiry label outlasts the step and the hourly sweep of everyone's servers does not
+     * delete it while its suite still runs.
+     */
+    static final Duration TIME_LIMIT = Duration.ofMinutes(80);
+
     private Main() {
         throw new UnsupportedOperationException("Utility class");
     }
@@ -44,10 +52,11 @@ public final class Main {
                             COMPLAIN,
                             () ->
                                     Machines.setup(
-                                            token(System.getenv(API_TOKEN)),
-                                            runId(
-                                                    System.getenv("GITHUB_RUN_ID"),
-                                                    System.getenv("PORELO_CI_LEG")))));
+                                                    token(System.getenv(API_TOKEN)),
+                                                    runId(
+                                                            System.getenv("GITHUB_RUN_ID"),
+                                                            System.getenv("PORELO_CI_LEG")))
+                                            .forJobsOf(TIME_LIMIT)));
         } catch (IOException | IllegalStateException | IllegalArgumentException ex) {
             // The refusals made on purpose; anything else keeps its stack trace.
             COMPLAIN.accept(ex.getMessage());
