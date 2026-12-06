@@ -1098,7 +1098,7 @@ class PoreloDaemonTest {
     }
 
     /** Installs the agent example, whose binary is example, with the provider alpha. */
-    private static void installedExample(final PoreloContext context) throws IOException {
+    static void installedExample(final PoreloContext context) throws IOException {
         final Path providers =
                 Files.createDirectories(context.paths().xdg().data().resolve("providers"));
         Files.writeString(

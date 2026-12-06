@@ -1561,14 +1561,6 @@ public final class TaskLaunch {
         return own == null ? project : own.project();
     }
 
-    private boolean newCredentialsReady(
-            Project project,
-            Path file,
-            org.fuin.porelo.core.project.Repository repository,
-            LaunchReporter reporter) {
-        return credentialRefusal(project, file, repository, reporter) == null;
-    }
-
     /**
      * Checks the credentials of a new start, saying what refuses it as notices.
      *
@@ -3871,9 +3863,10 @@ public final class TaskLaunch {
         if (!launchState.request.dryRun()) {
             reserveTask(project, startContainer(project), reporter.err());
             try {
-                if (!newCredentialsReady(project, projectFile, repository, reporter)) {
-                    return java.util.Optional.of(
-                            new StartResult.Ended(launchState.credentialCheckCode));
+                final StartRefusal credential =
+                        credentialRefusal(project, projectFile, repository, reporter);
+                if (credential != null) {
+                    return java.util.Optional.of(said(credential));
                 }
             } catch (ProjectException ex) {
                 // The repository's own settings, as the dry run refuses them before its preview.
@@ -4019,7 +4012,7 @@ public final class TaskLaunch {
                                         + given.origin()
                                         + ")"));
         if (!settleSubagents(project, reporter.notices())) {
-            return java.util.Optional.of(new StartResult.Ended(64));
+            return java.util.Optional.of(said(StartRefusal.WRONG_USE));
         }
         if (!launchState.request.noGate() && !launchState.request.reads()) {
             // Settled here, before anything exists, and kept with the task: a resume and a later
@@ -4118,12 +4111,12 @@ public final class TaskLaunch {
             }
             final InstalledAgent selected = choice.agent();
             if (selected != null && refusesSubagents(selected, reporter.notices())) {
-                return java.util.Optional.of(new StartResult.Ended(64));
+                return java.util.Optional.of(said(StartRefusal.WRONG_USE));
             }
             // As the start refuses it; where several agents are installed none is chosen yet.
             if ((selected != null || choice.refusal() == null)
                     && refusesEffort(selected, reporter.notices())) {
-                return java.util.Optional.of(new StartResult.Ended(64));
+                return java.util.Optional.of(said(StartRefusal.WRONG_USE));
             }
             SelectedProvider serving = null;
             if (selected != null) {
@@ -4144,7 +4137,7 @@ public final class TaskLaunch {
             }
             // As the start refuses it, so a dry run promises no start that would not come.
             if (refusesModel(selected, project, at.projectFile(), reporter.notices())) {
-                return java.util.Optional.of(new StartResult.Ended(2));
+                return java.util.Optional.of(said(StartRefusal.AGENT_REFUSED));
             }
             EgressReport.reportReachable(
                     project,
@@ -4203,7 +4196,7 @@ public final class TaskLaunch {
         }
 
         if (!hooksReady(reporter.notices())) {
-            return java.util.Optional.of(new StartResult.Ended(69));
+            return java.util.Optional.of(said(StartRefusal.MACHINE_UNSUPPORTED));
         }
         return LaunchState.CARRY_ON;
     }
@@ -7828,6 +7821,17 @@ public final class TaskLaunch {
                 StartRefusal.CREDENTIAL_REFUSED,
                 java.util.List.of(refusal.reason(), refusal.remedy()),
                 false);
+    }
+
+    /**
+     * A refusal whose lines were said already, as notices: it names its reason and prints nothing
+     * more.
+     *
+     * @param reason Why.
+     * @return The refusal, with no lines of its own.
+     */
+    private static StartResult.Refused said(final StartRefusal reason) {
+        return new StartResult.Refused(reason, java.util.List.of(), false);
     }
 
     /**

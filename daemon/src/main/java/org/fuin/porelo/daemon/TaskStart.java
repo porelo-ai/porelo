@@ -12,13 +12,14 @@ import static org.fuin.porelo.daemon.VarlinkParameters.flag;
 import static org.fuin.porelo.daemon.VarlinkParameters.text;
 
 import java.io.IOException;
-import java.io.PrintWriter;
-import java.io.StringWriter;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.task.Notice;
+import org.fuin.porelo.app.task.StartRefusal;
+import org.fuin.porelo.app.task.StartResult;
 import org.fuin.porelo.app.task.TaskLaunch;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
@@ -28,7 +29,7 @@ import org.jspecify.annotations.Nullable;
  * One {@code Start} call: what it refuses before anything is made, the launch it makes, and the one
  * reply it answers with. Its fields are what the call was given and what its output is written to;
  * everything the call finds out as it goes is passed from one step to the next, except {@code
- * started}, the one field a step writes for the reply.
+ * started} and {@code why}, the two fields a step writes for the reply.
  */
 final class TaskStart {
 
@@ -39,8 +40,8 @@ final class TaskStart {
     private final Map<String, Object> parameters;
     private final VarlinkServer.Replies replies;
     private final StartReplies progress;
-    private final StringWriter collected = new StringWriter();
-    private final PrintWriter sink;
+    private final StartAnswer answer;
+    private @Nullable StartRefusal why;
     private final AtomicReference<String> started = new AtomicReference<>("");
 
     private TaskStart(
@@ -57,13 +58,13 @@ final class TaskStart {
         this.parameters = parameters;
         this.replies = replies;
         this.progress = new StartReplies(replies, flag(parameters, "steps"));
-        this.sink =
+        this.answer =
                 replies.streaming()
                         // Streamed as it happens: building an image takes minutes, and an
                         // interface showing nothing for that long is indistinguishable from one
                         // that hung.
-                        ? new PrintWriter(progress.stream(), true)
-                        : new PrintWriter(collected, true);
+                        ? StartAnswer.streamed(line -> progress.stream().send(Map.of("line", line)))
+                        : StartAnswer.collected();
     }
 
     /**
@@ -106,14 +107,13 @@ final class TaskStart {
         final TaskLaunch launch = launchOf(asked, unnamed, callerKey);
         // A task that already exists is brought back, not created again - the same call the CLI
         // makes first, so a stopped task answers the same over the socket as at a terminal.
-        final TaskLaunch.Existing existing = launch.startExisting(sink, sink);
+        final TaskLaunch.Existing existing = launch.startExisting(answer, false);
         refuseBroughtBack(existing, launch);
         if (existing == null && refusedBeforeAnythingIsMade(starting, asked, launch)) {
             return;
         }
         credentialRefused(launch.credentialRefusal());
         final int code = existing != null ? runExisting(existing, launch) : launchNew(launch);
-        sink.flush();
         containerNameRefused(launch.containerNameTaken());
         credentialRefused(launch.credentialRefusal());
         if (existing == null && code != 0) {
@@ -138,7 +138,9 @@ final class TaskStart {
         if (wrongUse == null) {
             return false;
         }
-        nothingMade("porelo: " + wrongUse, 64);
+        final StartResult.Refused refused =
+                new StartResult.Refused(StartRefusal.WRONG_USE, List.of(wrongUse), true);
+        nothingMade(refused, refused.exitCode());
         return true;
     }
 
@@ -149,18 +151,23 @@ final class TaskStart {
             starting.take(text(parameters, "project"));
             return false;
         } catch (final org.fuin.porelo.app.task.ProjectTaking.Refused ex) {
-            nothingMade("porelo: " + ex.reason() + ": " + ex.getMessage(), ex.code());
+            // The organization's own code, which names which of its answers it was.
+            nothingMade(
+                    new StartResult.Refused(
+                            StartRefusal.ORGANIZATION_REFUSED,
+                            List.of(ex.reason() + ": " + ex.getMessage()),
+                            true),
+                    ex.code());
             return true;
         }
     }
 
     /** Says why nothing was created and answers as a start that would have created. */
-    private void nothingMade(final String why, final int code) throws IOException {
-        sink.println(why);
-        sink.println("porelo: nothing was created");
-        sink.flush();
+    private void nothingMade(final StartResult.Refused refused, final int code) throws IOException {
+        answer.ended(refused);
+        why = refused.reason();
         System.out.println(startLine(text(parameters, "task"), "", code));
-        answerNothingMade(code, List.of(collected.toString().split("\n", -1)));
+        answerNothingMade(code, answer.output());
     }
 
     /**
@@ -171,8 +178,10 @@ final class TaskStart {
         final Map<String, Object> reply = new LinkedHashMap<>();
         reply.put("container", "");
         reply.put("exitCode", code);
+        putReason(reply);
         reply.put("action", "CREATE");
-        reply.put("output", replies.streaming() ? List.of() : output);
+        reply.put("output", output);
+        answer.close();
         progress.finish(reply);
         replies.last(reply);
     }
@@ -199,7 +208,7 @@ final class TaskStart {
                 new TaskLaunch(
                                 context,
                                 asked,
-                                new org.fuin.porelo.app.model.StartSteps(progress, sink))
+                                new org.fuin.porelo.app.model.StartSteps(progress, answer.writer()))
                         .waitingForSignIn(signIns, flag(parameters, "waitForSignIn"))
                         .keyedBy(callerKey)
                         .at(runPlace)
@@ -292,17 +301,20 @@ final class TaskStart {
                         address(parameters, "upstream"),
                         credentials(parameters),
                         asked.allRepositories()));
-        if (launch.credentialsReady(sink, sink)) {
+        final java.util.Optional<StartResult.Refused> refused = launch.credentialsReady(answer);
+        if (refused.isEmpty()) {
             return false;
         }
+        why = refused.orElseThrow().reason();
         containerNameRefused(launch.containerNameTaken());
         credentialRefused(launch.credentialRefusal());
         final Map<String, Object> reply = new LinkedHashMap<>();
         reply.put("container", "");
         reply.put("exitCode", launch.credentialCheckCode());
+        putReason(reply);
         reply.put("action", "CREATE");
-        reply.put(
-                "output", replies.streaming() ? List.of() : collected.toString().lines().toList());
+        reply.put("output", answer.lines());
+        answer.close();
         progress.finish(reply);
         replies.last(reply);
         return true;
@@ -341,31 +353,76 @@ final class TaskStart {
         // performed. An opening text is a new attended task's: one that exists has had its first
         // turn, or is of another mode, and would silently drop it.
         if (existing.code() == 0 && launch.opening() != null) {
-            sink.println(
-                    "porelo: "
-                            + existing.container()
-                            + " exists, and only a new attended task takes a"
-                            + " prompt as its first turn: attach to it, or start"
-                            + " a new task");
-            sink.flush();
+            answer.notice(
+                    Notice.warning(
+                            "porelo: "
+                                    + existing.container()
+                                    + " exists, and only a new attended task takes a"
+                                    + " prompt as its first turn: attach to it, or start"
+                                    + " a new task"));
         }
         if (existing.code() != 0) {
+            why = existing.reason();
             return existing.code();
         }
         if (launch.opening() != null) {
+            why = StartRefusal.WRONG_USE;
             return 64;
         }
         if (empty(parameters, "prompt") != null) {
-            return launch.runAgentInExisting(existing.container(), null, sink, sink);
+            return ended(launch.runAgentInExisting(existing.container(), null, answer));
         }
         return !"RUNNING".equals(existing.action())
                         && launch.continuesFromInbox(existing.container())
-                ? launch.runAgentFromInbox(existing.container(), null, sink, sink)
+                ? ended(launch.runAgentFromInbox(existing.container(), null, answer))
                 : 0;
     }
 
     private int launchNew(final TaskLaunch launch) {
-        return launch.launch(sink, sink, running -> afterLaunch(launch, running));
+        return ended(launch.launch(answer, running -> afterLaunch(launch, running)));
+    }
+
+    /**
+     * The code a start ended with, taking its reason when it was refused or failed; a start that
+     * ran leaves a reason already taken as it is.
+     */
+    private int ended(final StartResult result) {
+        final @Nullable StartRefusal reason = reasonOf(result);
+        if (reason != null) {
+            why = reason;
+        }
+        return result.exitCode();
+    }
+
+    /** The reason a start was refused or failed for, or none when it ran. */
+    private static @Nullable StartRefusal reasonOf(final StartResult result) {
+        return switch (result) {
+            case StartResult.Refused refused -> refused.reason();
+            case StartResult.Failed failed -> failed.reason();
+            default -> null;
+        };
+    }
+
+    /**
+     * Names why the start ended without a task, or a task not brought back or whose run was
+     * refused, as the contract's word, when it did.
+     *
+     * @param reply The final reply.
+     */
+    private void putReason(final Map<String, Object> reply) {
+        if (why != null) {
+            reply.put("reason", word(why));
+        }
+    }
+
+    /**
+     * The contract's word for a reason: its name in lower case.
+     *
+     * @param reason The reason.
+     * @return The word.
+     */
+    static String word(final StartRefusal reason) {
+        return reason.name().toLowerCase(java.util.Locale.ROOT);
     }
 
     private int afterLaunch(final TaskLaunch launch, final TaskLaunch.Running running) {
@@ -383,17 +440,21 @@ final class TaskStart {
         if (empty(parameters, "prompt") == null) {
             return 0;
         }
-        final int ran =
+        final StartResult run =
                 launch.runAgent(
                         running.runner(),
                         running.selected(),
                         running.container(),
                         running.environment(),
-                        sink,
-                        sink);
+                        answer);
+        final int ran = run.exitCode();
+        final @Nullable StartRefusal refused = reasonOf(run);
+        if (refused != null) {
+            why = refused;
+        }
         // A task that reads its project is stopped and kept at its run's end, or removed with rm,
         // as at a terminal.
-        final int ended = launch.promptEnded(running.container(), ran, sink, sink);
+        final int ended = launch.promptEnded(running.container(), ran, answer);
         return ran == TaskLaunch.NO_AGENT ? ran : ended;
     }
 
@@ -454,6 +515,7 @@ final class TaskStart {
         final Map<String, Object> reply = new LinkedHashMap<>();
         reply.put("container", container);
         reply.put("exitCode", code);
+        putReason(reply);
         if (launch.nameNote() != null) {
             reply.put("nameNote", launch.nameNote());
         }
@@ -461,9 +523,7 @@ final class TaskStart {
             reply.put("baseBranch", launch.startingBranch().branch());
             reply.put("baseSource", launch.startingBranch().source());
         }
-        reply.put(
-                "output",
-                replies.streaming() ? List.of() : List.of(collected.toString().split("\n", -1)));
+        reply.put("output", answer.output());
         final String action = existing == null ? "CREATE" : existing.action();
         if (action != null) {
             // A run again is answered only when the agent's run began: a start refused before it
@@ -492,6 +552,7 @@ final class TaskStart {
                                             + " of the run's lines were not sent,"
                                             + " read too slowly; Logs has them all"));
         }
+        answer.close();
         progress.finish(reply);
         replies.last(reply);
     }

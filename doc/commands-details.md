@@ -590,6 +590,10 @@ is in `Start`'s stream only.
 A waiting phase includes ` - waiting on <waitingOn>` after the step's text, and the phase clears
 when the start ends.
 Typed error replies (`ContainerNameTaken`, `EarlierWorkWaits`, `UpstreamUnreadable`, `SignInNeeded`, `VaultLocked`) carry no `steps`.
+A start that ends without a task, or without bringing back the task it named, says why in its final reply's
+`reason`: one word, such as `wrong_use` (64) or `vault_needed` (77), each with one exit code, which the comment of
+Tasks1 `Start` lists; `organization_refused` comes with the organization's own code. It names the cause, `action`
+names what an interface may offer, and the typed errors stay. A client shows a word it does not know as it is.
 A start reserves its actual container name before making task files, helpers or secrets. `ContainerNameTaken`
 answers exit 64 on the CLI: choose another task name.
 

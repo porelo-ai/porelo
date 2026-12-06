@@ -163,7 +163,14 @@ public enum StartRefusal {
     EFFORT_GONE(64),
 
     /** The task's container is gone, so there is nothing to bring back. */
-    CONTAINER_GONE(69);
+    CONTAINER_GONE(69),
+
+    /**
+     * The organization's project refused the start; the daemon answers with the organization's own
+     * code beside it (65 a refused state, 66 not opened, 69 it cannot say, 78 no homeserver), and
+     * its line names the organization's word.
+     */
+    ORGANIZATION_REFUSED(69);
 
     private final int exitCode;
 

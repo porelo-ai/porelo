@@ -292,7 +292,9 @@ class StartRefusalPinTest {
                 porelo: --subagents takes 0 or more, not -1
                 porelo: nothing was created
                 """);
-        assertThat(described()).as("how the start ended, as a value").isEqualTo("ended 64");
+        assertThat(described())
+                .as("how the start ended, as a value")
+                .isEqualTo("refused WRONG_USE");
     }
 
     @Test
@@ -365,7 +367,9 @@ class StartRefusalPinTest {
                 porelo: no agent runs in this task, so the effort high would change nothing; start it without --effort
                 porelo: nothing was created
                 """);
-        assertThat(described()).as("how the start ended, as a value").isEqualTo("ended 64");
+        assertThat(described())
+                .as("how the start ended, as a value")
+                .isEqualTo("refused WRONG_USE");
     }
 
     @Test
@@ -378,7 +382,9 @@ class StartRefusalPinTest {
                 porelo: no agent runs in this task, so the model model-a would change nothing; start it without --model
                 porelo: nothing was created
                 """);
-        assertThat(described()).as("how the start ended, as a value").isEqualTo("ended 2");
+        assertThat(described())
+                .as("how the start ended, as a value")
+                .isEqualTo("refused AGENT_REFUSED");
     }
 
     @Test
@@ -424,7 +430,9 @@ class StartRefusalPinTest {
                 """
                 porelo: the hook descriptors name binaries that are not installed, run 'porelo setup' again
                 """);
-        assertThat(described()).as("how the start ended, as a value").isEqualTo("ended 69");
+        assertThat(described())
+                .as("how the start ended, as a value")
+                .isEqualTo("refused MACHINE_UNSUPPORTED");
     }
 
     @Test
@@ -663,7 +671,9 @@ class StartRefusalPinTest {
                 porelo: no agent runs in this task, so the effort high would change nothing; start it without --effort
                 porelo: nothing was created
                 """);
-        assertThat(described()).as("how the start ended, as a value").isEqualTo("ended 64");
+        assertThat(described())
+                .as("how the start ended, as a value")
+                .isEqualTo("refused WRONG_USE");
     }
 
     @Test
@@ -679,7 +689,9 @@ class StartRefusalPinTest {
                 porelo: stub can only switch its subagents off, so it can enforce 0 and not --subagents 1; start it with --subagents 0, or with an agent whose definition declares 'subagents: count'
                 porelo: nothing was created
                 """);
-        assertThat(described()).as("how the start ended, as a value").isEqualTo("ended 64");
+        assertThat(described())
+                .as("how the start ended, as a value")
+                .isEqualTo("refused WRONG_USE");
     }
 
     @Test

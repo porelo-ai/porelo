@@ -1041,6 +1041,64 @@ method Start(
   baseSource: ?string,
   # What the launch returned. 0 is success. Set on the final reply.
   exitCode: ?int,
+  # Why the start ended without a task, or without bringing back the task it named, as one word; set
+  # on the final reply of such a start and absent otherwise. It names the cause; action names what an
+  # interface may offer for it, and the typed errors stay as they are. Each word comes with one exit
+  # code, but "organization_refused", which comes with the organization's own:
+  # "wrong_use" (64): the options, names or values given cannot go together or are not allowed.
+  # "not_set_up" (69): this machine is not set up for tasks yet.
+  # "project_refused" (2): the project file cannot be read, or the project refuses the start.
+  # "central_behind" (69): a task given work needs central's newest main, and this copy is behind.
+  # "settings_refused" (64): the repository's own settings or its image cannot be used.
+  # "agent_refused" (2): the agent or provider asked for cannot run this start.
+  # "machine_unsupported" (69): podman, OpenSSH or the commit hooks are below what a task needs.
+  # "tool_settings_refused" (69): the tool repositories cannot be matched to a credential or set up.
+  # "name_taken" (64): another task already holds the container's name.
+  # "leftover_not_deleted" (70): what an earlier start left under the name could not be deleted.
+  # "vault_locked" (69): the vault is shut and the start needs it open.
+  # "vault_needed" (77): the vault is shut and the task's messages or shell are not allowed without it.
+  # "sign_in_needed" (69): the agent's provider needs a sign-in first.
+  # "task_running" (65): the task is running, or its agent's run still goes.
+  # "task_kept_as_made" (64): the task was made another way than this start asks, and stays so.
+  # "task_of_another_project" (64): the task belongs to another project than the one named.
+  # "parts_broken" (64): what the task may do, as it recorded it, breaks a rule of Porelo's own.
+  # "rights_changed" (69): this start's parts or place are not the ones the task recorded.
+  # "last_run_not_kept" (70): what the task's last run left could not be kept.
+  # "last_run_just_ended" (75): the task's last run ended just now and how cannot be read yet.
+  # "run_place_not_reached" (69): the task's workspace could not be moved to where its run begins.
+  # "task_predates_restart" (69): the machine restarted since the task ran, and it cannot come back.
+  # "helpers_not_up" (70): the task's helpers did not all come up.
+  # "credential_refused" (69): a credential the task needs is missing, cannot be lent, or goes nowhere.
+  # "host_never_met" (69): this machine has never met the host the repository is at.
+  # "upstream_unreadable" (69): the repository's upstream cannot be read, and no mirror stands in.
+  # "agent_missing" (69): no agent is installed to attach to or to run the prompt.
+  # "agent_unavailable" (69): the task's agent cannot be chosen, asked or built.
+  # "branch_taken" (64): another task of this machine works on the task's branch.
+  # "earlier_work" (65): earlier work under the task's name waits at its gate.
+  # "secrets_found" (65): what the task would be given holds a secret.
+  # "gate_not_open" (69): the task needs its gate, and the gate did not open.
+  # "conversations_unreachable" (69): the task cannot take part in its project's conversations.
+  # "nothing_to_read" (69): no repository the task was to read could be read.
+  # "host_refused" (65): the Porelo host refused the task.
+  # "host_unreachable" (69): the Porelo host's helper could not be run.
+  # "certification_refused" (65): the task would run without a certificate, and that is not allowed.
+  # "certificates_refused" (70): the certificates the task is handed cannot be read or placed.
+  # "broker_down" (70): the credential broker the task asked for did not come up.
+  # "mcp_missing" (69): the task's MCP endpoint needs something this machine does not have or reach.
+  # "mcp_failed" (70): the task's MCP endpoint did not come up.
+  # "profile_not_kept" (70): the session end chosen for the task cannot be recorded.
+  # "command_failed" (70): a command the start ran failed.
+  # "setup_failed" (70): a file or helper the task needs could not be set up.
+  # "start_failed" (70): the start failed for a reason no other word names.
+  # "no_prompt" (2): the task was started without a prompt, so its agent has nothing to run.
+  # "binary_refused" (70): the agent's binary in the task cannot be trusted or checked.
+  # "run_not_begun" (70): the run could not begin.
+  # "effort_gone" (64): the task was started with an effort its agent no longer takes.
+  # "container_gone" (69): the task's container is gone, so there is nothing to bring back.
+  # "organization_refused" (64, 65, 66, 69, 70 or 78): the organization's project refused the start;
+  # the output names the organization's word.
+  # A client shows a word it does not know by itself; this list may grow.
+  reason: ?string,
   # Set on the final reply when a start without task took the repository's name followed by a number
   # because the name itself was held: "name my-first is held by the task my-first; this task is my-first-2".
   # The holder is "the task <name>", "a container of that name" or "a start reserving it". Absent when

@@ -1255,4 +1255,46 @@ class InterfaceDescriptionTest {
             }
         }
     }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(org.fuin.porelo.app.task.StartRefusal.class)
+    void everyReasonAStartEndsWithHasItsWordAndCodeInStartsReply(
+            final org.fuin.porelo.app.task.StartRefusal reason) {
+        final Matcher reply =
+                Pattern.compile("(?ms)^method Start\\(.*?^\\) -> \\((.*?)^\\)")
+                        .matcher(PoreloDaemon.description());
+        assertThat(reply.find()).as("Start's reply is declared").isTrue();
+        assertThat(reply.group(1)).contains("  reason: ?string,");
+        final String word = TaskStart.word(reason);
+        assertThat(word).matches("[a-z]+(_[a-z]+)*");
+        final String said =
+                reason == org.fuin.porelo.app.task.StartRefusal.ORGANIZATION_REFUSED
+                        ? "\"" + word + "\" (64, 65, 66, 69, 70 or 78): "
+                        : "\"" + word + "\" (" + reason.exitCode() + "): ";
+        assertThat(reply.group(1)).as("the reply's comment names %s", reason).contains(said);
+    }
+
+    @Test
+    void theWordsInStartsReplyAreExactlyThoseOfStartRefusal() {
+        final Matcher reply =
+                Pattern.compile("(?ms)^method Start\\(.*?^\\) -> \\((.*?)^\\)")
+                        .matcher(PoreloDaemon.description());
+        assertThat(reply.find()).as("Start's reply is declared").isTrue();
+        final java.util.List<String> described = new java.util.ArrayList<>();
+        final Matcher entry =
+                Pattern.compile("(?m)^\\s*#\\s+\"([a-z_]+)\" \\([0-9, or]+\\):")
+                        .matcher(reply.group(1));
+        while (entry.find()) {
+            described.add(entry.group(1));
+        }
+        final java.util.List<String> declared =
+                java.util.Arrays.stream(org.fuin.porelo.app.task.StartRefusal.values())
+                        .map(TaskStart::word)
+                        .toList();
+
+        assertThat(described)
+                .as("no stale, extra or repeated entry, and none missing")
+                .doesNotHaveDuplicates()
+                .containsExactlyInAnyOrderElementsOf(declared);
+    }
 }
