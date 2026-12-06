@@ -20,6 +20,12 @@ final class LaunchReporter {
 
     private final PrintWriter err;
 
+    /** Whether the start's end was said already, ahead of its clean-up. */
+    private boolean ended;
+
+    /** Whether the end said is still being said, or its saying threw. */
+    private boolean saying;
+
     /**
      * Reports to notices, handing the parts that still print the writers given.
      *
@@ -70,15 +76,6 @@ final class LaunchReporter {
         return err;
     }
 
-    /**
-     * Says a line of progress, without flushing.
-     *
-     * @param line The line.
-     */
-    void say(final String line) {
-        notices.notice(Notice.said(line));
-    }
-
     /** Says an empty line, without flushing. */
     void blank() {
         notices.notice(Notice.blank());
@@ -111,19 +108,71 @@ final class LaunchReporter {
      * @return {@code code}.
      */
     int refuse(final int code, final String... lines) {
-        warn(lines);
+        TaskLaunch.warn(notices, lines);
         return code;
     }
 
     /**
-     * Says lines that warn, line by line, and flushes them.
+     * Where a part of the start says its notices itself: each goes to the notices this reporter
+     * forwards to, in the order it is said.
      *
-     * @param lines The lines, in order.
+     * @return The notices, in the order they are said.
      */
-    void warn(final String... lines) {
-        for (final String line : lines) {
-            notices.notice(Notice.warning(line));
+    StartNotices notices() {
+        return new StartNotices() {
+            /** {@inheritDoc} */
+            @Override
+            public void notice(final Notice notice) {
+                notices.notice(notice);
+            }
+
+            /** {@inheritDoc} */
+            @Override
+            public void ended(final StartResult result) {
+                endNow(result);
+            }
+
+            /** {@inheritDoc} */
+            @Override
+            public void flush() {
+                flushSaid();
+            }
+        };
+    }
+
+    /**
+     * Ends the start now, before what its clean-up says: once, and the launch then ends with it
+     * without saying it again. An end whose saying threw is not said again, and is not an error to
+     * end a second time: the clean-up that follows the failure goes on, and the failure is its
+     * cause.
+     *
+     * @param result How it ended.
+     * @param <T> Its kind.
+     * @return {@code result}.
+     */
+    <T extends StartResult> T endNow(final T result) {
+        if (ended) {
+            if (saying) {
+                // The first end threw: its cause is what ends the start now, and nothing may stop
+                // the clean-up that follows.
+                saying = false;
+                return result;
+            }
+            throw new IllegalStateException("a start ends once");
         }
-        notices.flush();
+        ended = true;
+        saying = true;
+        notices.ended(result);
+        saying = false;
+        return result;
+    }
+
+    /**
+     * Says whether the start's end was said already, by {@link #endNow}.
+     *
+     * @return {@code true} once it was.
+     */
+    boolean endSaid() {
+        return ended;
     }
 }

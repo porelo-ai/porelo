@@ -21,7 +21,11 @@ public enum StartRefusal {
     /** The repository's own settings or its image cannot be used for this start. */
     SETTINGS_REFUSED(64),
 
-    /** The agent or provider asked for cannot run this start. */
+    /**
+     * The agent, provider or model asked for cannot run this start; answers 2. An agent that cannot
+     * be had while a task is brought back or a new start's credentials are checked is {@link
+     * #CREDENTIAL_REFUSED}, which answers 69; the model check of those credentials is this one.
+     */
     AGENT_REFUSED(2),
 
     /** This machine's podman, OpenSSH or commit hooks are below what a task needs. */
@@ -40,7 +44,126 @@ public enum StartRefusal {
     VAULT_LOCKED(69),
 
     /** The vault is shut and the task's messages or its shell are not allowed without it. */
-    VAULT_NEEDED(77);
+    VAULT_NEEDED(77),
+
+    /** The agent's provider needs a sign-in before the start can go on. */
+    SIGN_IN_NEEDED(69),
+
+    /** The task is running, or its agent's run still goes. */
+    TASK_RUNNING(65),
+
+    /** The task was made another way than this start asks, and stays so. */
+    TASK_KEPT_AS_MADE(64),
+
+    /** The task belongs to another project than the one this start names. */
+    TASK_OF_ANOTHER_PROJECT(64),
+
+    /** What the task may do, as it recorded it, breaks a rule of Porelo's own. */
+    PARTS_BROKEN(64),
+
+    /** This start's parts or place are not the ones the task recorded, or there is no record. */
+    RIGHTS_CHANGED(69),
+
+    /** What the task's last run left could not be kept, so it was not started. */
+    LAST_RUN_NOT_KEPT(70),
+
+    /** The task's last run ended just now and how cannot be read yet. */
+    LAST_RUN_JUST_ENDED(75),
+
+    /** The task's workspace could not be moved to the place its run begins at. */
+    RUN_PLACE_NOT_REACHED(69),
+
+    /** The machine restarted since the task ran, and it cannot come back whole. */
+    TASK_PREDATES_RESTART(69),
+
+    /** The task's helpers did not all come up, so it was not brought back. */
+    HELPERS_NOT_UP(70),
+
+    /**
+     * A credential the task needs is not there, cannot be brokered or bought, or goes nowhere; also
+     * an agent that cannot be had while a task is brought back or a new start's credentials are
+     * checked. Answers 69, where the same agent elsewhere in a start is {@link #AGENT_REFUSED},
+     * which answers 2.
+     */
+    CREDENTIAL_REFUSED(69),
+
+    /** This machine has never met the host the repository is at. */
+    HOST_NEVER_MET(69),
+
+    /** The repository's upstream cannot be read, and no mirror stands in for it. */
+    UPSTREAM_UNREADABLE(69),
+
+    /** No agent is installed to attach to or to run the prompt. */
+    AGENT_MISSING(69),
+
+    /** The task's agent cannot be chosen, asked or built. */
+    AGENT_UNAVAILABLE(69),
+
+    /** Another task of this machine works on the task's branch. */
+    BRANCH_TAKEN(64),
+
+    /** Earlier work under the task's name waits at its gate. */
+    EARLIER_WORK(65),
+
+    /** What the task would be given holds a secret. */
+    SECRETS_FOUND(65),
+
+    /** The task needs its gate, and the gate did not open. */
+    GATE_NOT_OPEN(69),
+
+    /** The task cannot take part in its project's conversations. */
+    CONVERSATIONS_UNREACHABLE(69),
+
+    /** No repository the task was to read could be read. */
+    NOTHING_TO_READ(69),
+
+    /** The Porelo host refused the task. */
+    HOST_REFUSED(65),
+
+    /** The Porelo host's helper could not be run. */
+    HOST_UNREACHABLE(69),
+
+    /** The task would run without a certificate, and that is not allowed here. */
+    CERTIFICATION_REFUSED(65),
+
+    /** The certificates the task is handed cannot be read or placed. */
+    CERTIFICATES_REFUSED(70),
+
+    /** The credential broker the task asked for did not come up. */
+    BROKER_DOWN(70),
+
+    /** The task's MCP endpoint needs something this machine does not have or reach. */
+    MCP_MISSING(69),
+
+    /** The task's MCP endpoint did not come up. */
+    MCP_FAILED(70),
+
+    /** The session end chosen for the task cannot be recorded. */
+    PROFILE_NOT_KEPT(70),
+
+    /** A command the start ran failed. */
+    COMMAND_FAILED(70),
+
+    /** A file or helper the task needs could not be set up. */
+    SETUP_FAILED(70),
+
+    /** The start failed for a reason nothing else names. */
+    START_FAILED(70),
+
+    /** The task was started without a prompt, so its agent has nothing to run. */
+    NO_PROMPT(2),
+
+    /** The agent's binary in the task cannot be trusted or checked. */
+    BINARY_REFUSED(70),
+
+    /** The run could not begin: its log could not be emptied. */
+    RUN_NOT_BEGUN(70),
+
+    /** The task was started with an effort its agent no longer takes. */
+    EFFORT_GONE(64),
+
+    /** The task's container is gone, so there is nothing to bring back. */
+    CONTAINER_GONE(69);
 
     private final int exitCode;
 

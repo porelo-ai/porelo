@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.app.FixtureAgent;
 import org.fuin.porelo.app.NoPodman;
 import org.fuin.porelo.app.OwnPorelo;
 import org.fuin.porelo.app.base.PoreloContext;
@@ -346,7 +347,7 @@ class StartRefusalPinTest {
     void unknownAgentInDryRun(@TempDir Path dir) throws Exception {
         assertRefusal(
                 context(dir),
-                request(projectFile(dir, MINIMAL)).agentName("stub"),
+                request(projectFile(dir, MINIMAL)).agentName(FixtureAgent.name()),
                 2,
                 "porelo: No agent named 'stub' is installed. Found: none\n");
         assertThat(described())
@@ -672,7 +673,7 @@ class StartRefusalPinTest {
 
         assertRefusal(
                 context,
-                request(projectFile(dir, MINIMAL)).agentName("stub").subagents(1),
+                request(projectFile(dir, MINIMAL)).agentName(FixtureAgent.name()).subagents(1),
                 64,
                 """
                 porelo: stub can only switch its subagents off, so it can enforce 0 and not --subagents 1; start it with --subagents 0, or with an agent whose definition declares 'subagents: count'
@@ -688,7 +689,9 @@ class StartRefusalPinTest {
 
         assertRefusal(
                 context,
-                request(projectFile(dir, MINIMAL)).agentName("stub").providerName("missing"),
+                request(projectFile(dir, MINIMAL))
+                        .agentName(FixtureAgent.name())
+                        .providerName("missing"),
                 2,
                 "porelo: No provider 'missing' is declared. Found: preview\n");
         assertThat(described())
@@ -955,7 +958,7 @@ class StartRefusalPinTest {
                           endpoint: url
                           base_url_env: PREVIEW_BASE_URL
                         """);
-        final Path executable = org.fuin.porelo.testing.Adapters.file(agents, "stub");
+        final Path executable = org.fuin.porelo.testing.Adapters.file(agents, FixtureAgent.name());
         Files.writeString(
                 executable,
                 "#!/bin/sh\nexec "

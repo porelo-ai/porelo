@@ -19,7 +19,7 @@ public final class FixtureAgent {
     private FixtureAgent() {}
 
     /** The fixture's definition file in the source tree; there must be exactly one agent. */
-    static Path definition() {
+    public static Path definition() {
         try (Stream<Path> modules = Files.list(AGENTS)) {
             final List<Path> definitions =
                     modules.map(module -> module.resolve("src/main/resources/agent"))

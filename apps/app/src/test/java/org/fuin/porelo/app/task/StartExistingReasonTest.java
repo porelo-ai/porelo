@@ -1,0 +1,586 @@
+package org.fuin.porelo.app.task;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.fuin.porelo.app.FixtureAgent;
+import org.fuin.porelo.app.LegacyTaskFixture;
+import org.fuin.porelo.app.NoPodman;
+import org.fuin.porelo.app.OwnPorelo;
+import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.base.TaskHelpers;
+import org.fuin.porelo.app.base.TaskReservations;
+import org.fuin.porelo.app.model.RunLimit;
+import org.fuin.porelo.app.model.RunPlace;
+import org.fuin.porelo.core.config.XdgPaths;
+import org.fuin.porelo.core.project.Parameters;
+import org.fuin.porelo.gate.review.Right;
+import org.fuin.porelo.gate.review.TaskParts;
+import org.fuin.porelo.testing.FakeCommandRunner;
+import org.fuin.porelo.wire.TaskMode;
+import org.fuin.porelo.wire.TaskProfile;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * Tests that a start brought back to an existing task, and the check of a new start's credentials,
+ * answer why they refused as a value and say it as notices, so a caller needs no text to know. The
+ * lines themselves are pinned by {@link StartExistingPinTest}.
+ */
+@ExtendWith({OwnPorelo.class, NoPodman.class})
+class StartExistingReasonTest {
+
+    private static final String CONTAINER = "porelo-p-work";
+
+    private static final String STOPPED =
+            CONTAINER + "\tExited (0)\t\t\tp\tguarded\tp\t\tc0ffeec0ffee\n";
+
+    private static final String PROJECT =
+            """
+            project: {name: p, security_class: guarded}
+            image: {from: 'ubuntu:24.04'}
+            """;
+
+    private final FakeCommandRunner runner =
+            new FakeCommandRunner().answering("podman version", "5.8.1");
+
+    private final List<Notice> notices = new ArrayList<>();
+
+    private final List<StartResult> ended = new ArrayList<>();
+
+    private final StartNotices recording =
+            new StartNotices() {
+                @Override
+                public void notice(final Notice notice) {
+                    notices.add(notice);
+                }
+
+                @Override
+                public void ended(final StartResult result) {
+                    ended.add(result);
+                }
+            };
+
+    @Test
+    void aRefusalOfAnExistingTaskIsAValueAndOneWarning(@TempDir final Path dir) throws Exception {
+        final PoreloContext context = context(dir);
+        task(context, STOPPED);
+
+        final TaskLaunch.Existing existing =
+                new TaskLaunch(context, request(dir).branch("feature/x").build())
+                        .startExisting(recording, false);
+
+        assertThat(existing).isNotNull();
+        assertThat(existing.reason()).isEqualTo(StartRefusal.TASK_KEPT_AS_MADE);
+        assertThat(existing.code()).isEqualTo(StartRefusal.TASK_KEPT_AS_MADE.exitCode());
+        assertThat(existing.container()).isEqualTo(CONTAINER);
+        assertThat(existing.project()).isEqualTo("p");
+        assertThat(notices)
+                .containsExactly(
+                        Notice.warning(
+                                "porelo: "
+                                        + CONTAINER
+                                        + " was started with its branch, which stays as it was;"
+                                        + " start a new task for another branch"));
+        assertThat(ended).as("the end of the whole start is the launch's to say").isEmpty();
+    }
+
+    @Test
+    void aRunningTaskIsRefusedAsRunningWithAContinuationLine(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        installHooks(context);
+        task(context, STOPPED.replace("Exited (0)", "Up 4 minutes"));
+
+        final TaskLaunch.Existing existing =
+                new TaskLaunch(context, request(dir).build()).startExisting(recording, false);
+
+        assertThat(existing).isNotNull();
+        assertThat(existing.reason()).isEqualTo(StartRefusal.TASK_RUNNING);
+        assertThat(existing.code()).isEqualTo(65);
+        assertThat(existing.action()).isEqualTo("RUNNING");
+        assertThat(notices)
+                .containsExactly(
+                        Notice.warning("porelo: " + CONTAINER + " is already running"),
+                        Notice.warning(
+                                "       go into it with 'porelo task attach " + CONTAINER + "'."));
+    }
+
+    @Test
+    void aTaskGoneIntoAtATerminalIsNotRefused(@TempDir final Path dir) throws Exception {
+        final PoreloContext context = context(dir);
+        installHooks(context);
+        task(context, STOPPED.replace("Exited (0)", "Up 4 minutes"));
+
+        final TaskLaunch.Existing existing =
+                new TaskLaunch(context, request(dir).build()).startExisting(recording, true);
+
+        assertThat(existing).isNotNull();
+        assertThat(existing.reason()).isNull();
+        assertThat(existing.code()).isZero();
+        assertThat(existing.action()).isEqualTo("RUNNING");
+        assertThat(notices).isEmpty();
+    }
+
+    @Test
+    void hooksThatAreNotRegisteredRefuseAsAMachineThatCannotRunTasks(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        task(context, STOPPED);
+
+        final TaskLaunch.Existing existing =
+                new TaskLaunch(context, request(dir).build()).startExisting(recording, false);
+
+        assertThat(existing).isNotNull();
+        assertThat(existing.reason()).isEqualTo(StartRefusal.MACHINE_UNSUPPORTED);
+        assertThat(existing.code()).isEqualTo(69);
+        assertThat(notices)
+                .as("what it says and what it refuses with are notices of their own kinds")
+                .containsExactly(
+                        Notice.said("hooks     registered with podman, 7 files"),
+                        Notice.warning(
+                                "porelo: the hook descriptors name binaries that are not"
+                                        + " installed, run 'porelo setup' again"));
+    }
+
+    @Test
+    void aMissingRecordedProviderCredentialRefusesAsASignInNeeded(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        task(context, STOPPED);
+        Files.writeString(
+                Files.createDirectories(context.paths().tasks().taskRecord(CONTAINER))
+                        .resolve(TaskProfile.FILE),
+                "{\"version\":5,\"agent\":\"example\",\"mode\":\"agent\","
+                        + "\"provider\":\"anthropic\"}");
+
+        final TaskLaunch launch =
+                new TaskLaunch(context, request(dir).mode(TaskMode.AGENT).build());
+        final TaskLaunch.Existing existing = launch.startExisting(recording, false);
+
+        assertThat(existing).isNotNull();
+        assertThat(existing.reason()).isEqualTo(StartRefusal.SIGN_IN_NEEDED);
+        assertThat(existing.code()).isEqualTo(69);
+        assertThat(launch.credentialRefusal())
+                .isEqualTo(new TaskLaunch.CredentialRefusal("example", false, null));
+        assertThat(notices.getFirst())
+                .isEqualTo(Notice.warning("porelo: the vault holds no credential for 'anthropic'"));
+    }
+
+    @Test
+    void aStartWithNothingToCheckIsNotRefusedByItsCredentials(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+
+        final TaskLaunch launch = new TaskLaunch(context, request(dir).dryRun(true).build());
+
+        assertThat(launch.credentialsReady(recording)).isEmpty();
+        assertThat(notices).isEmpty();
+    }
+
+    @Test
+    void anUndeclaredDestinationRefusesTheCredentialsWithItsReason(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        Files.writeString(dir.resolve("project.yml"), PROJECT + "credentials: {forge: nowhere}\n");
+        final TaskLaunch launch =
+                new TaskLaunch(
+                        context, request(dir).mode(TaskMode.UNATTENDED).prompt("work").build());
+
+        final var refused = launch.credentialsReady(recording);
+
+        assertThat(refused).isPresent();
+        assertThat(refused.orElseThrow().reason()).isEqualTo(StartRefusal.CREDENTIAL_REFUSED);
+        assertThat(refused.orElseThrow().exitCode()).isEqualTo(launch.credentialCheckCode());
+        assertThat(notices)
+                .extracting(Notice::kind)
+                .containsExactly(Notice.Kind.WARNING, Notice.Kind.WARNING);
+        assertThat(notices.getFirst().text())
+                .isEqualTo(
+                        "porelo: the project names credential 'forge' for 'nowhere', and no"
+                                + " destination or provider of that name is declared here");
+        assertThat(notices.getLast().text())
+                .startsWith("porelo: nothing was created; declare it in ");
+    }
+
+    @Test
+    void aValueTheProjectDoesNotDeclareRefusesTheCredentialsAsWrongUse(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        final TaskLaunch launch =
+                new TaskLaunch(
+                        context,
+                        request(dir)
+                                .parameters(
+                                        Map.of("kind", new Parameters.Given("feature", "--set")))
+                                .build());
+
+        final var refused = launch.credentialsReady(recording);
+
+        assertThat(refused).isPresent();
+        assertThat(refused.orElseThrow().reason()).isEqualTo(StartRefusal.WRONG_USE);
+        assertThat(launch.credentialCheckCode()).isEqualTo(64);
+        assertThat(notices)
+                .extracting(Notice::text)
+                .containsExactly(
+                        "porelo: no parameter 'kind' is declared; the project declares none",
+                        "porelo: nothing was created");
+    }
+
+    @Test
+    void aNameAnotherStartHoldsRefusesAsTheNameTaken(@TempDir final Path dir) throws Exception {
+        final PoreloContext context = context(dir);
+        try (var claim =
+                new TaskReservations(context).reserve("web", "x", "porelo-w_x", "first")) {}
+        Files.writeString(
+                dir.resolve("project.yml"),
+                "project: {name: web-app, short: w, security_class: guarded}\n"
+                        + "image: {from: 'ubuntu:24.04'}\n");
+
+        final TaskLaunch.Existing existing =
+                new TaskLaunch(context, request(dir).task("x").repository("web-app").build())
+                        .startExisting(recording, false);
+
+        assertThat(existing).isNotNull();
+        assertThat(existing.reason()).isEqualTo(StartRefusal.NAME_TAKEN);
+        assertThat(existing.code()).isEqualTo(64);
+        assertThat(existing.container()).isEqualTo("porelo-w_x");
+        assertThat(notices).extracting(Notice::kind).containsOnly(Notice.Kind.WARNING);
+    }
+
+    @Test
+    void partsThatBreakARuleRefuseAsBroken(@TempDir final Path dir) throws Exception {
+        final PoreloContext context = context(dir);
+        task(context, STOPPED);
+        RunPlace.recordParts(
+                context.paths().tasks().taskRecord(CONTAINER),
+                TaskParts.anothersWork(List.of(Right.PUSH)));
+
+        final TaskLaunch.Existing existing =
+                new TaskLaunch(context, request(dir).build()).startExisting(recording, false);
+
+        assertThat(existing).isNotNull();
+        assertThat(existing.reason()).isEqualTo(StartRefusal.PARTS_BROKEN);
+        assertThat(existing.code()).isEqualTo(64);
+        assertThat(notices.getFirst().text()).contains("StartRuleBroken: foreignWorkLeadsOut");
+    }
+
+    @Test
+    void aTaskWithNoRecordOfItsPartsRefusesAsChangedRights(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        LegacyTaskFixture.record(context, CONTAINER, "p", "c0ffeec0ffee");
+        runner.answering("ps", STOPPED);
+
+        final TaskLaunch.Existing existing =
+                new TaskLaunch(context, request(dir).build()).startExisting(recording, false);
+
+        assertThat(existing).isNotNull();
+        assertThat(existing.reason()).isEqualTo(StartRefusal.RIGHTS_CHANGED);
+        assertThat(existing.code()).isEqualTo(69);
+        assertThat(notices.getFirst().text()).contains("it has no record of what it may do");
+    }
+
+    @Test
+    void aRunWhoseEndCannotBeReadYetRefusesAsJustEnded(@TempDir final Path dir) throws Exception {
+        final PoreloContext context = context(dir);
+        task(context, STOPPED);
+        profile(context, "{\"version\":5,\"agent\":\"example\",\"mode\":\"shell\"}");
+        final Path state =
+                Files.createDirectories(context.paths().tasks().containerState(CONTAINER));
+        Files.writeString(state.resolve("task.log"), "ended\n");
+        new TaskWorkRecords(context)
+                .started(CONTAINER, "p", null, null, "preview", null, "default");
+        RunLimit.started(
+                state,
+                30,
+                java.time.Instant.now().minusSeconds(60),
+                new RunLimit.Waiter(Integer.MAX_VALUE, "2026-11-14T08:59:00Z"),
+                new RunLimit.Run("aaaa", MachineBoot.current(), true));
+
+        final TaskLaunch.Existing existing =
+                new TaskLaunch(context, request(dir).build()).startExisting(recording, false);
+
+        assertThat(existing).isNotNull();
+        assertThat(existing.reason()).isEqualTo(StartRefusal.LAST_RUN_JUST_ENDED);
+        assertThat(existing.code()).isEqualTo(75);
+    }
+
+    @Test
+    void anEffortItsAgentNoLongerTakesRefusesAsTheEffortGone(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        task(context, STOPPED);
+        stub(context);
+        profile(
+                context,
+                "{\"version\":5,\"agent\":\""
+                        + FixtureAgent.name()
+                        + "\",\"mode\":\"shell\",\"effort\":\"high\"}");
+
+        final TaskLaunch.Existing existing =
+                new TaskLaunch(context, request(dir).build()).startExisting(recording, false);
+
+        assertThat(existing).isNotNull();
+        assertThat(existing.reason()).as("said: %s", notices).isEqualTo(StartRefusal.EFFORT_GONE);
+        assertThat(existing.code()).isEqualTo(64);
+        assertThat(notices.getFirst().text()).contains("was started with effort 'high'");
+    }
+
+    @Test
+    void aRepositoryTheProjectDoesNotNameRefusesAsWrongUse(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        task(context, STOPPED);
+
+        final TaskLaunch.Existing existing =
+                new TaskLaunch(context, request(dir).repository("nowhere").build())
+                        .startExisting(recording, false);
+
+        assertThat(existing).isNotNull();
+        assertThat(existing.reason()).isEqualTo(StartRefusal.WRONG_USE);
+        assertThat(existing.code()).isEqualTo(64);
+    }
+
+    @Test
+    void aDestinationNobodyDeclaredRefusesTheTaskComingBackAsACredentialRefusal(
+            @TempDir final Path dir) throws Exception {
+        final PoreloContext context = context(dir);
+        task(context, STOPPED);
+        Files.writeString(dir.resolve("project.yml"), PROJECT + "credentials: {forge: nowhere}\n");
+
+        final TaskLaunch.Existing existing =
+                new TaskLaunch(context, request(dir).mode(TaskMode.UNATTENDED).build())
+                        .startExisting(recording, false);
+
+        assertThat(existing).isNotNull();
+        assertThat(existing.reason()).isEqualTo(StartRefusal.CREDENTIAL_REFUSED);
+        assertThat(existing.code()).isEqualTo(69);
+        assertThat(notices).extracting(Notice::kind).containsOnly(Notice.Kind.WARNING);
+    }
+
+    @Test
+    void aSavedTaskWhoseTokensAreNotKeptRefusesAsPredatingTheRestart(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        task(context, STOPPED);
+        new TaskHelpers(
+                        List.of(
+                                new TaskHelpers.Helper(
+                                        "gate",
+                                        List.of("porelo", "gate", "serve"),
+                                        Map.of(),
+                                        TaskHelpers.AFTER)))
+                .writeTo(Files.createDirectories(context.paths().tasks().taskRecord(CONTAINER)));
+
+        final TaskLaunch.Existing existing =
+                new TaskLaunch(context, request(dir).build()).startExisting(recording, false);
+
+        assertThat(existing).isNotNull();
+        assertThat(existing.reason()).isEqualTo(StartRefusal.TASK_PREDATES_RESTART);
+        assertThat(existing.code()).isEqualTo(69);
+        assertThat(existing.action()).isEqualTo("PREDATES_RESTART");
+    }
+
+    @Test
+    void anAgentNobodyInstalledRefusesTheCredentialsAsACredentialRefusal(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        final TaskLaunch launch =
+                new TaskLaunch(context, request(dir).agentName("nowhere").build());
+
+        final var refused = launch.credentialsReady(recording);
+
+        assertThat(refused).isPresent();
+        assertThat(refused.orElseThrow().reason()).isEqualTo(StartRefusal.CREDENTIAL_REFUSED);
+        assertThat(refused.orElseThrow().exitCode())
+                .as("the agent cannot be had here, which answers 69, not the 2 of an agent refused")
+                .isEqualTo(69)
+                .isEqualTo(launch.credentialCheckCode());
+    }
+
+    @Test
+    void aModelThatIsNotOneWordRefusesTheCredentialsAsAnAgentRefusal(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        stub(context);
+        final TaskLaunch launch =
+                new TaskLaunch(
+                        context,
+                        request(dir).agentName(FixtureAgent.name()).model("two words").build());
+
+        final var refused = launch.credentialsReady(recording);
+
+        assertThat(refused).as("said: %s", notices).isPresent();
+        assertThat(refused.orElseThrow().reason()).isEqualTo(StartRefusal.AGENT_REFUSED);
+        assertThat(refused.orElseThrow().exitCode()).isEqualTo(2);
+        assertThat(launch.credentialCheckCode()).isEqualTo(2);
+    }
+
+    @Test
+    void everyResumeThatEndsWithACodeHasAReasonWithThatCode() {
+        // The outcomes a resume of a task can end with; the others are a stop's or a removal's.
+        for (final TaskControl.Outcome outcome :
+                List.of(
+                        TaskControl.Outcome.NOT_A_TASK,
+                        TaskControl.Outcome.NO_CONTAINER,
+                        TaskControl.Outcome.ALREADY_RUNNING,
+                        TaskControl.Outcome.RESUMED,
+                        TaskControl.Outcome.NO_HELPERS_RECORDED,
+                        TaskControl.Outcome.HELPERS_INCOMPLETE,
+                        TaskControl.Outcome.NOT_TAKEN_BACK,
+                        TaskControl.Outcome.PREDATES_RESTART,
+                        TaskControl.Outcome.NEEDS_VAULT,
+                        TaskControl.Outcome.TOKENS_NOT_KEPT)) {
+            final int code =
+                    TaskResumeCommand.render(
+                            new TaskControl.Resumed(outcome, 0, 1, null, null, List.of()),
+                            CONTAINER,
+                            new PrintWriter(new StringWriter()),
+                            new PrintWriter(new StringWriter()),
+                            null);
+            if (code != 0) {
+                assertThat(TaskLaunch.resumeRefusal(outcome))
+                        .as("the reason of %s, which answers %s", outcome, code)
+                        .isNotNull()
+                        .extracting(StartRefusal::exitCode)
+                        .isEqualTo(code);
+            }
+        }
+        assertThat(TaskLaunch.resumeRefusal(TaskControl.Outcome.NO_CONTAINER))
+                .isEqualTo(StartRefusal.CONTAINER_GONE);
+    }
+
+    @Test
+    void anAnswerWhoseCodeIsNotItsReasonsCodeIsRefused() {
+        assertThatThrownBy(
+                        () ->
+                                new TaskLaunch.Existing(
+                                        CONTAINER, "p", 64, null, StartRefusal.NOT_SET_UP))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("NOT_SET_UP answers 69, not 64");
+        assertThat(
+                        new TaskLaunch.Existing(CONTAINER, "p", 69, null, StartRefusal.NOT_SET_UP)
+                                .code())
+                .isEqualTo(69);
+        assertThat(new TaskLaunch.Existing(CONTAINER, "p", 0, "RUNNING").reason()).isNull();
+    }
+
+    private static void profile(final PoreloContext context, final String json) throws IOException {
+        Files.writeString(
+                Files.createDirectories(context.paths().tasks().taskRecord(CONTAINER))
+                        .resolve(TaskProfile.FILE),
+                json);
+    }
+
+    private static void stub(final PoreloContext context) throws Exception {
+        final Path agents =
+                Files.createDirectories(context.paths().xdg().data().resolve("adapters"));
+        final String name = FixtureAgent.name();
+        final Path definition = agents.resolve(name + ".yaml");
+        Files.copy(FixtureAgent.definition(), definition);
+        final Path executable = org.fuin.porelo.testing.Adapters.file(agents, name);
+        Files.writeString(
+                executable,
+                "#!/bin/sh\nexec '"
+                        + Path.of(System.getProperty("java.home"), "bin", "java")
+                        + "' -cp '"
+                        + System.getProperty("java.class.path")
+                        + "' '"
+                        + TaskRunCommandTest.PreviewAgent.class.getName()
+                        + "' '"
+                        + definition
+                        + "' \"$@\"\n");
+        executable.toFile().setExecutable(true);
+    }
+
+    private static TaskLaunch.Request.Builder request(final Path dir) throws IOException {
+        final Path file = dir.resolve("project.yml");
+        if (!Files.exists(file)) {
+            Files.writeString(file, PROJECT);
+        }
+        return TaskLaunch.Request.builder()
+                .task("work")
+                .projectFile(file)
+                .agentName(null)
+                .providerName(null)
+                .credentialType(null)
+                .tokenHours(8)
+                .upstream(null)
+                .noGate(false)
+                .dryRun(false)
+                .clearance("deny")
+                .keep(true)
+                .mode(TaskMode.SHELL)
+                .minutes(1)
+                .repository("p");
+    }
+
+    private void task(final PoreloContext context, final String row) throws IOException {
+        LegacyTaskFixture.record(context, CONTAINER, "p", "c0ffeec0ffee");
+        RunPlace.recordParts(context.paths().tasks().taskRecord(CONTAINER), TaskParts.ownWork());
+        runner.answering("ps", row);
+    }
+
+    private PoreloContext context(final Path dir) throws IOException {
+        final XdgPaths paths =
+                XdgPaths.of(
+                        name ->
+                                switch (name) {
+                                    case "XDG_CONFIG_HOME" -> dir.resolve("config").toString();
+                                    case "XDG_DATA_HOME" -> dir.resolve("data").toString();
+                                    case "XDG_STATE_HOME" -> dir.resolve("state").toString();
+                                    case "XDG_RUNTIME_DIR" -> dir.resolve("run").toString();
+                                    default -> null;
+                                },
+                        dir);
+        final XdgPaths xdg =
+                new XdgPaths(
+                        paths.config(),
+                        paths.data(),
+                        paths.state(),
+                        org.fuin.porelo.app.testsupport.SocketPaths.shortest(paths.runtime()),
+                        paths.home());
+        final PoreloContext context =
+                new PoreloContext(
+                        runner,
+                        new PoreloPaths(xdg, dir.resolve("bin")),
+                        arguments -> {
+                            throw new AssertionError("a start brought back must never attach");
+                        });
+        final Path providers =
+                Files.createDirectories(context.paths().xdg().data().resolve("providers"));
+        Files.writeString(
+                providers.resolve("anthropic.yaml"),
+                """
+                name: anthropic
+                upstream: https://provider.example.org
+                dialects: {anthropic-messages: ""}
+                token_env: {_default: ANTHROPIC_API_KEY}
+                """);
+        return context;
+    }
+
+    private static void installHooks(final PoreloContext context) throws IOException {
+        final Path bin = Files.createDirectories(context.paths().binaryDirectory());
+        for (final String name :
+                List.of("porelo-hook-nft", "porelo-hook-supervisor", "porelo-hook-reader")) {
+            final Path binary = Files.writeString(bin.resolve(name), "#!/bin/sh\n");
+            Files.setPosixFilePermissions(
+                    binary, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        }
+        new org.fuin.porelo.runtime.HookInstaller(
+                        context.paths().hooksDirectory(), context.paths().binaryDirectory())
+                .install();
+    }
+}

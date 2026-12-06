@@ -2949,7 +2949,11 @@ public class TaskRunCommandTest {
 
         assertThat(out.toString())
                 .contains("'acme' names this repository as 'storefront'")
-                .contains("porelo project default remove shop");
+                .contains("porelo project default remove shop")
+                .contains(
+                        "\nnamed          'acme' names this repository as 'storefront', and a start"
+                                + " from its checkout goes there; 'porelo project default remove"
+                                + " shop' takes it out of 'default'\n");
         assertThat(leaveDefaultAsked).hasSize(1);
         assertThat(String.join("\n", runner.lines())).contains("porelo-default_shop");
         assertThat(inDefault(context)).containsExactly("shop", "notes");
@@ -2962,6 +2966,10 @@ public class TaskRunCommandTest {
         final PoreloContext context = startInDefaultNamedByTheOrganization(dir, true, "y");
 
         assertThat(String.join("\n", runner.lines())).contains("porelo-default_shop");
+        assertThat(out.toString())
+                .contains(
+                        "\nremoved        shop from 'default'; its mirror and anything waiting in it"
+                                + " stay\n");
         assertThat(inDefault(context)).containsExactly("notes");
     }
 
@@ -5687,6 +5695,105 @@ public class TaskRunCommandTest {
         assertThat(runner.lines())
                 .as("the container it made is removed: %s", runner.lines())
                 .anyMatch(line -> line.contains("podman rm") || line.contains("podman stop"));
+    }
+
+    @Test
+    void aStartThatFailsOnceHandedOverSaysItsCauseAndThenItsCleanUp(@TempDir Path dir)
+            throws IOException {
+        // One stream for both, as a terminal shows them: the cause first, then what the clean-up
+        // did with the task, each line as it is said.
+        final PoreloContext context = countingContext(dir);
+        runner.answering("{{.State.Pid}}", "4711\n");
+        runner.answering("container inspect", "c0ffee\n");
+
+        final String said =
+                saidOnOneStream(
+                        context,
+                        dir,
+                        running -> {
+                            throw new org.fuin.porelo.agent.api.AgentException(
+                                    "marker agent refusal");
+                        });
+
+        assertThat(said.substring(said.indexOf("porelo: marker agent refusal")))
+                .isEqualTo(
+                        """
+                        porelo: marker agent refusal
+                        kept      porelo-uc_shell - it failed, so nothing was removed
+                                  look with 'porelo task list', go back in with 'porelo task attach porelo-uc_shell'
+                                  - which offers to start it again -
+                                  discard with 'porelo task remove porelo-uc_shell'
+                        exit 69
+                        """);
+    }
+
+    @Test
+    void aStartWhoseContainerDoesNotStartSaysItsCauseAndThenItsCleanUp(@TempDir Path dir)
+            throws IOException {
+        final PoreloContext context = countingContext(dir);
+        runner.answering("container inspect", "c0ffee\n");
+        runner.failing("start", 125, "hook failed");
+
+        final String said =
+                saidOnOneStream(
+                        context,
+                        dir,
+                        running -> {
+                            throw new AssertionError("a container that did not start is no task");
+                        });
+
+        assertThat(said.substring(said.indexOf("porelo: ")))
+                .isEqualTo(
+                        """
+                        porelo: 'podman start porelo-uc_shell' failed with exit code 125: hook failed
+                        kept      porelo-uc_shell - it failed, so nothing was removed
+                                  look with 'porelo task list', go back in with 'porelo task attach porelo-uc_shell'
+                                  - which offers to start it again -
+                                  discard with 'porelo task remove porelo-uc_shell'
+                        exit 70
+                        """);
+    }
+
+    /**
+     * Starts a shell task through the launch with its output and its error stream on one writer,
+     * and answers what it said there, with the exit code on a last line and the test's folder
+     * named.
+     */
+    private String saidOnOneStream(
+            final PoreloContext context, final Path dir, final TaskLaunch.AfterStart after)
+            throws IOException {
+        projectFile(dir, MINIMAL);
+        final Path helpers = helperStandIns(dir);
+        final String ownPorelo = System.getProperty(PoreloBinary.NAMED);
+        System.setProperty(PoreloBinary.NAMED, helpers.toString());
+        final StringWriter both = new StringWriter();
+        final PrintWriter writer = new PrintWriter(both, true);
+        try {
+            final int code =
+                    new TaskLaunch(
+                                    context,
+                                    TaskLaunch.Request.builder()
+                                            .task("shell")
+                                            .projectFile(dir.resolve("project.yml"))
+                                            .agentName("preview")
+                                            .providerName(null)
+                                            .credentialType(null)
+                                            .tokenHours(8)
+                                            .upstream(null)
+                                            .noGate(true)
+                                            .dryRun(false)
+                                            .clearance("deny")
+                                            .keep(false)
+                                            .mode(org.fuin.porelo.wire.TaskMode.SHELL)
+                                            .minutes(60)
+                                            .repository("uc")
+                                            .build())
+                            .launch(writer, writer, after);
+            return (both + "exit " + code + "\n").replace(dir.toString(), "<dir>");
+        } finally {
+            System.setProperty(PoreloBinary.NAMED, ownPorelo);
+            HelperStandIn.stop(helpers.getParent());
+        }
     }
 
     @Test
@@ -10667,10 +10774,14 @@ public class TaskRunCommandTest {
                         Path.class,
                         String.class,
                         org.fuin.porelo.core.project.Repository.class,
-                        PrintWriter.class);
+                        StartNotices.class);
         moved.setAccessible(true);
         moved.invoke(
-                launch, projectFile, "uc", project.repository("uc"), new PrintWriter(out, true));
+                launch,
+                projectFile,
+                "uc",
+                project.repository("uc"),
+                new PrintedNotices(new PrintWriter(out, true), new PrintWriter(out, true)));
 
         assertThat(out.toString())
                 .as("new settings found with no earlier task record")

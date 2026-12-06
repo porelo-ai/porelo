@@ -48,6 +48,62 @@ class StartLinesTest {
     }
 
     @Test
+    void theExitCodesOfTheRefusalsOfAnExistingTaskAreThoseItAnsweredAsNumbers() {
+        assertThat(StartRefusal.CREDENTIAL_REFUSED.exitCode()).isEqualTo(69);
+        assertThat(StartRefusal.SIGN_IN_NEEDED.exitCode()).isEqualTo(69);
+        assertThat(StartRefusal.TASK_RUNNING.exitCode()).isEqualTo(65);
+        assertThat(StartRefusal.TASK_KEPT_AS_MADE.exitCode()).isEqualTo(64);
+        assertThat(StartRefusal.TASK_OF_ANOTHER_PROJECT.exitCode()).isEqualTo(64);
+        assertThat(StartRefusal.PARTS_BROKEN.exitCode()).isEqualTo(64);
+        assertThat(StartRefusal.RIGHTS_CHANGED.exitCode()).isEqualTo(69);
+        assertThat(StartRefusal.LAST_RUN_NOT_KEPT.exitCode()).isEqualTo(70);
+        assertThat(StartRefusal.LAST_RUN_JUST_ENDED.exitCode()).isEqualTo(75);
+        assertThat(StartRefusal.RUN_PLACE_NOT_REACHED.exitCode()).isEqualTo(69);
+        assertThat(StartRefusal.TASK_PREDATES_RESTART.exitCode()).isEqualTo(69);
+        assertThat(StartRefusal.HELPERS_NOT_UP.exitCode()).isEqualTo(70);
+    }
+
+    @Test
+    void theExitCodesOfTheRefusalsOfAStartsAgentAndHelpersAreThoseItAnsweredAsNumbers() {
+        assertThat(StartRefusal.HOST_NEVER_MET.exitCode()).isEqualTo(69);
+        assertThat(StartRefusal.UPSTREAM_UNREADABLE.exitCode()).isEqualTo(69);
+        assertThat(StartRefusal.AGENT_MISSING.exitCode()).isEqualTo(69);
+        assertThat(StartRefusal.AGENT_UNAVAILABLE.exitCode()).isEqualTo(69);
+        assertThat(StartRefusal.BRANCH_TAKEN.exitCode()).isEqualTo(64);
+        assertThat(StartRefusal.EARLIER_WORK.exitCode()).isEqualTo(65);
+        assertThat(StartRefusal.SECRETS_FOUND.exitCode()).isEqualTo(65);
+        assertThat(StartRefusal.GATE_NOT_OPEN.exitCode()).isEqualTo(69);
+        assertThat(StartRefusal.CONVERSATIONS_UNREACHABLE.exitCode()).isEqualTo(69);
+        assertThat(StartRefusal.NOTHING_TO_READ.exitCode()).isEqualTo(69);
+        assertThat(StartRefusal.HOST_REFUSED.exitCode()).isEqualTo(65);
+        assertThat(StartRefusal.HOST_UNREACHABLE.exitCode()).isEqualTo(69);
+        assertThat(StartRefusal.CERTIFICATION_REFUSED.exitCode()).isEqualTo(65);
+        assertThat(StartRefusal.CERTIFICATES_REFUSED.exitCode()).isEqualTo(70);
+        assertThat(StartRefusal.BROKER_DOWN.exitCode()).isEqualTo(70);
+        assertThat(StartRefusal.MCP_MISSING.exitCode()).isEqualTo(69);
+        assertThat(StartRefusal.MCP_FAILED.exitCode()).isEqualTo(70);
+        assertThat(StartRefusal.PROFILE_NOT_KEPT.exitCode()).isEqualTo(70);
+        assertThat(StartRefusal.COMMAND_FAILED.exitCode()).isEqualTo(70);
+        assertThat(StartRefusal.SETUP_FAILED.exitCode()).isEqualTo(70);
+        assertThat(StartRefusal.START_FAILED.exitCode()).isEqualTo(70);
+        assertThat(StartRefusal.NO_PROMPT.exitCode()).isEqualTo(2);
+        assertThat(StartRefusal.BINARY_REFUSED.exitCode()).isEqualTo(70);
+        assertThat(StartRefusal.RUN_NOT_BEGUN.exitCode()).isEqualTo(70);
+        assertThat(StartRefusal.EFFORT_GONE.exitCode()).isEqualTo(64);
+    }
+
+    @Test
+    void aLineThatBeginsWithASpaceGoesOnWithTheLineBeforeItWithoutThePrefix() {
+        assertThat(
+                        StartLines.lines(
+                                new StartResult.Refused(
+                                        StartRefusal.TASK_RUNNING,
+                                        List.of("marker is running", "       go into it"),
+                                        false)))
+                .containsExactly("porelo: marker is running", "       go into it");
+    }
+
+    @Test
     void aRefusalBeforeAnythingIsMadeEndsWithTheLineThatSaysSo() {
         assertThat(
                         StartLines.lines(

@@ -60,8 +60,9 @@ public final class StartLines {
     private static List<String> prefixed(final List<String> detail) {
         final List<String> lines = new ArrayList<>(detail.size() + 1);
         for (final String each : detail) {
-            // A detail of several lines prints as it always did: the prefix on its first line.
-            lines.addAll((PREFIX + each).lines().toList());
+            // A detail of several lines prints as it always did: the prefix on its first line; a
+            // line that begins with a space goes on with the line before it, as printed.
+            lines.addAll((each.startsWith(" ") ? each : PREFIX + each).lines().toList());
         }
         return lines;
     }

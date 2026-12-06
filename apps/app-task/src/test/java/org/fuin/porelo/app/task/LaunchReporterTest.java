@@ -1,6 +1,7 @@
 package org.fuin.porelo.app.task;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -95,26 +96,13 @@ class LaunchReporterTest {
     }
 
     @Test
-    void aWarningPrintsEachLineAndFlushes() {
-        final Recording out = new Recording();
-        final Recording err = new Recording();
-
-        printing(out, err).warn("porelo: first", "porelo: second");
-
-        assertThat(err.calls)
-                .containsExactly("println:porelo: first", "println:porelo: second", "flush");
-        assertThat(out.calls).noneMatch(call -> call.startsWith("println"));
-    }
-
-    @Test
-    void progressIsSaidWithoutAFlushUntilOneIsAsked() {
+    void aBlankLineIsSaidWithoutAFlushUntilOneIsAsked() {
         final Recording out = new Recording();
         final Recording err = new Recording();
         final LaunchReporter reporter = printing(out, err);
 
-        reporter.say("task           marker");
         reporter.blank();
-        assertThat(out.calls).containsExactly("println:task           marker", "println");
+        assertThat(out.calls).containsExactly("println");
 
         reporter.flushSaid();
         assertThat(out.calls).last().isEqualTo("flush");
@@ -150,7 +138,7 @@ class LaunchReporterTest {
                 new LaunchReporter(notices, out, NoticeWriter.of(notices, Notice.Stream.ERR));
 
         out.print("marker begun ");
-        reporter.say("task           marker");
+        reporter.notices().notice(Notice.said("task           marker"));
 
         assertThat(said)
                 .containsExactly(
@@ -182,5 +170,101 @@ class LaunchReporterTest {
                             assertThat(step.state()).isEqualTo(StartStep.State.FAILED);
                             assertThat(step.cause()).contains("marker refused");
                         });
+    }
+
+    /** Notices whose end says what it is given, or throws once when asked to. */
+    private static final class Ending implements StartNotices {
+
+        private final List<StartResult> ended = new ArrayList<>();
+
+        private boolean throwing;
+
+        @Override
+        public void notice(final Notice notice) {}
+
+        @Override
+        public void ended(final StartResult result) {
+            ended.add(result);
+            if (throwing) {
+                throw new IllegalArgumentException("marker end not said");
+            }
+        }
+    }
+
+    private static StartResult.Failed failed() {
+        return new StartResult.Failed(StartRefusal.START_FAILED, List.of("marker"));
+    }
+
+    @Test
+    void anEndSaysItsResultOnceAndAnswersIt() {
+        final Ending notices = new Ending();
+        final LaunchReporter reporter =
+                new LaunchReporter(
+                        notices,
+                        new PrintWriter(new StringWriter()),
+                        new PrintWriter(new StringWriter()));
+        final StartResult.Failed result = failed();
+
+        assertThat(reporter.endSaid()).isFalse();
+        assertThat(reporter.endNow(result)).isSameAs(result);
+
+        assertThat(reporter.endSaid()).isTrue();
+        assertThat(notices.ended).containsExactly(result);
+    }
+
+    @Test
+    void aSecondEndAfterOneThatWasSaidIsRefused() {
+        final Ending notices = new Ending();
+        final LaunchReporter reporter =
+                new LaunchReporter(
+                        notices,
+                        new PrintWriter(new StringWriter()),
+                        new PrintWriter(new StringWriter()));
+        reporter.endNow(failed());
+
+        assertThatThrownBy(() -> reporter.endNow(failed()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("a start ends once");
+        assertThat(notices.ended).hasSize(1);
+    }
+
+    @Test
+    void anEndThroughTheNoticesIsTheStartsEndOnce() {
+        final Ending notices = new Ending();
+        final LaunchReporter reporter =
+                new LaunchReporter(
+                        notices,
+                        new PrintWriter(new StringWriter()),
+                        new PrintWriter(new StringWriter()));
+        final StartResult.Failed result = failed();
+
+        reporter.notices().ended(result);
+
+        assertThat(reporter.endSaid()).isTrue();
+        assertThat(notices.ended).containsExactly(result);
+    }
+
+    @Test
+    void aSecondEndAfterOneThatThrewIsNotSaidAgainAndMasksNothing() {
+        final Ending notices = new Ending();
+        notices.throwing = true;
+        final LaunchReporter reporter =
+                new LaunchReporter(
+                        notices,
+                        new PrintWriter(new StringWriter()),
+                        new PrintWriter(new StringWriter()));
+        assertThatThrownBy(() -> reporter.endNow(failed()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("marker end not said");
+        final StartResult.Failed cause = failed();
+
+        final StartResult second = reporter.endNow(cause);
+
+        assertThat(second).isSameAs(cause);
+        assertThat(reporter.endSaid()).as("the start's end was tried").isTrue();
+        assertThat(notices.ended).as("said once, not again").hasSize(1);
+        assertThatThrownBy(() -> reporter.endNow(failed()))
+                .as("a third end is the programming error it always was")
+                .isInstanceOf(IllegalStateException.class);
     }
 }
