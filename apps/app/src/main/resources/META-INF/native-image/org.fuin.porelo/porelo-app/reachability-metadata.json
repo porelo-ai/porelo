@@ -1,8 +1,8 @@
 {
   "comment": [
     "Only this module's own: its commands, recorded with the tracing agent in NativeAppCommandsTest,",
-    "and the completion scripts CompletionCommand reads. Every other module and the forge clients ship",
-    "their own metadata; NativeAppCommandsTest and ForgeClientMetadataTest hold this file to that."
+    "and the completion scripts CompletionCommand reads. Every other module ships its own metadata;",
+    "NativeAppCommandsTest builds every command from this file and those, and holds its org.fuin types to this module's classes; other types are not held."
   ],
   "reflection": [
     {
