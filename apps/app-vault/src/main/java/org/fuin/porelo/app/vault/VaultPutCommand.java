@@ -335,6 +335,14 @@ public class VaultPutCommand implements Callable<Integer>, PoreloFactory.Context
         final PrintWriter out = json ? err : answer;
 
         try {
+            if (VaultPutting.isForgeCredential(context, name)) {
+                throw new VaultPutting.Invalid(
+                        VaultPutting.Problem.NAME,
+                        "'"
+                                + name
+                                + "' names a forge credential; use porelo credentials declare;"
+                                + " nothing was stored");
+            }
             // Also checked in the service; here it refuses before any input is read.
             VaultPutting.requireName(name);
         } catch (VaultPutting.Invalid ex) {

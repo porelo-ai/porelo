@@ -285,12 +285,12 @@ public final class FollowCredential implements AutoCloseable {
         }
         // Nothing lent still needs the destination's policy: an ssh origin reached with the
         // developer's own agent key is checked against this machine's known hosts, strictly, or ssh
-        // refuses a host this machine vouched for. At a terminal a shut vault is opened here for
-        // this command; the daemon has none and waits as before.
-        return switch (chosen(
-                context, url, purpose, () -> context.openIfShut(true, false, STDERR))) {
+        // refuses a host this machine vouched for.
+        return switch (chosen(context, url)) {
             case Token.Found found -> lend(context, found.credential(), url, label);
-            case Token.Shut shut -> nothingLent(true);
+            // A shut vault without a record for this address says nothing about the address: a
+            // public destination goes on without a token, as before the move was retried here.
+            case Token.Shut shut -> nothingLent(false);
             case Token.None none -> nothingLent(false);
         };
     }
@@ -318,8 +318,8 @@ public final class FollowCredential implements AutoCloseable {
 
     /**
      * Returns the credential a lend would hand git for an https address, by the same rule: the
-     * credential the account declared for it, else the first of the names the address implies that
-     * the vault holds. Never prompts: the caller is git, at no terminal.
+     * credential the account declared for it, opening an available vault on a miss so its old forge
+     * entries move before choosing again. Never prompts: the caller is git, at no terminal.
      *
      * @param context The machine.
      * @param url The https address.
@@ -337,7 +337,7 @@ public final class FollowCredential implements AutoCloseable {
             // An address with a user part may be taken for two hosts, so it names no token.
             return new Token.None();
         }
-        final Token chosen = chosen(context, url, "git", () -> {});
+        final Token chosen = chosen(context, url);
         if (!(chosen instanceof Token.Found found)) {
             return chosen;
         }
@@ -357,20 +357,22 @@ public final class FollowCredential implements AutoCloseable {
     }
 
     /**
-     * The one rule a URL's credential is chosen by: the record declared for it, else none.
-     *
-     * @param beforeTheVault Run before a vault is read; unused while only records choose.
+     * Chooses the declared record, retrying a miss after an available vault's opening hook has
+     * moved its old forge entries. A shut vault stays shut and nobody is asked.
      */
-    private static Token chosen(
-            final PoreloContext context,
-            final String url,
-            final String purpose,
-            final Runnable beforeTheVault) {
+    private static Token chosen(final PoreloContext context, final String url) {
         final Credential declared = new NeedCredentials(context).git(url, null);
         if (declared != null) {
             return new Token.Found(declared, null);
         }
-        return new Token.None();
+        if (!context.vault().exists()) {
+            return new Token.None();
+        }
+        if (context.opener().isEmpty()) {
+            return new Token.Shut();
+        }
+        final Credential moved = new NeedCredentials(context).git(url, null);
+        return moved == null ? new Token.None() : new Token.Found(moved, null);
     }
 
     /**

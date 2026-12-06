@@ -18,6 +18,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.app.model.CredentialDeclarations;
 import org.fuin.porelo.app.model.CredentialSeams;
+import org.fuin.porelo.app.model.OldForgeEntries;
 import org.fuin.porelo.app.model.OrganizationAccess;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.credential.Credential;
@@ -63,6 +64,7 @@ class VaultCredentialForTest {
 
     @AfterEach
     void forgetThePassphrase() {
+        PoreloContext.onOpening(null);
         PoreloContext.forgetAsked();
     }
 
@@ -197,6 +199,59 @@ class VaultCredentialForTest {
                 .isEqualTo("username=x-access-token\npassword=" + DECLARED + "\n");
         assertThat(err.toString()).doesNotContain(DECLARED);
         assertThat(asked).as("nobody is asked").hasValue(0);
+    }
+
+    @Test
+    void anOldForgeEntryMovesBeforeTheHelperChoosesItsToken() {
+        final PoreloContext context =
+                openVault(Map.of("git.token.forge.example.org", VaultEntry.of(IMPLIED)));
+        PoreloContext.onOpening(OldForgeEntries.hook());
+
+        final int exit =
+                run(context, request("forge.example.org", "acme/p.git"), "--for", FOR, "get");
+
+        assertThat(exit).as(err.toString()).isZero();
+        assertThat(out.toString().equals("username=x-access-token\npassword=" + IMPLIED + "\n"))
+                .as("git receives the token from the old entry")
+                .isTrue();
+        assertThat(context.credentialRegistry().all())
+                .singleElement()
+                .satisfies(
+                        record -> {
+                            assertThat(record.instance())
+                                    .isEqualTo(
+                                            Credential.Instance.at(
+                                                    "git", "https://forge.example.org/"));
+                            assertThat(context.vault().read(PASSPHRASE))
+                                    .containsOnlyKeys(record.vaultName());
+                        });
+        assertThat(err.toString()).doesNotContain(IMPLIED);
+        assertThat(asked).as("the helper never prompts").hasValue(0);
+    }
+
+    @Test
+    void aShutVaultWithOnlyAnOldEntryFailsWithoutOpeningOrAsking() throws Exception {
+        final PoreloContext context =
+                shutVault(Map.of("git.token.forge.example.org", VaultEntry.of(IMPLIED)));
+        final byte[] before = java.nio.file.Files.readAllBytes(context.vault().path());
+        final AtomicInteger opened = new AtomicInteger();
+        PoreloContext.onOpening(
+                (machine, opener) -> {
+                    opened.incrementAndGet();
+                    return OldForgeEntries.hook().opened(machine, opener);
+                });
+
+        final int exit =
+                run(context, request("forge.example.org", "acme/p.git"), "--for", FOR, "get");
+
+        assertThat(exit).as("git fails when the vault is shut").isEqualTo(1);
+        assertThat(out.toString()).isEmpty();
+        assertThat(err.toString()).contains("vault is shut").hasLineCount(1);
+        assertThat(asked).as("the helper never prompts").hasValue(0);
+        assertThat(opened).as("a shut vault never runs the opening hook").hasValue(0);
+        assertThat(context.credentialRegistry().all()).isEmpty();
+        assertThat(java.nio.file.Files.readAllBytes(context.vault().path())).isEqualTo(before);
+        assertNoTokenAnywhere();
     }
 
     @Test

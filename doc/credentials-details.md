@@ -837,6 +837,8 @@ porelo credentials check git@github.com:acme/x.git    # what would be used, and 
   the old forge names `git.token`, `git.token.*`, `git.ssh`, `git.ssh.*`, `git.author.*`, `ssh.default`,
   `*.person` and `*.central`, naming `--for URL`. An entry an older Porelo kept under such a name is moved when the vault is
   first opened, as the next section says.
+- **`vault put` refuses those forge names and any declared record's id**, naming `porelo credentials declare`.
+  It reads no value and writes nothing; a plain vault entry still goes in by its name.
 
 ### A conversation's tokens are records at its homeserver
 
@@ -922,6 +924,10 @@ to credentials the first time a command or the daemon opens it, before the crede
 answered. The move runs at that opening, not at `porelo vault unlock`; `porelo credentials list` and `check` open the
 vault too and so may move, while a dry run (`--dry-run`) opens it without moving anything. There is no command for it
 and no daemon method, and a second process waits on the vault's lock.
+
+When `vault credential --for URL` finds no declared record, it opens an available vault through that same opening
+hook and asks the records again, so a token under an old forge name can answer git's first request. A shut vault
+stays shut: the helper answers nothing, says so on one line and exits non-zero without asking for a passphrase.
 
 - **Each entry that names a host becomes a credential of its holder, a person.** `git.token.<host>` and
   `git.author.<host>` are a token, `git.ssh.<host>` an ssh key limited to git, at the instance whose adapter hosts git

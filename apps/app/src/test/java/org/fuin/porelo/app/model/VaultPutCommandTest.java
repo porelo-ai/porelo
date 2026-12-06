@@ -16,6 +16,8 @@ import org.fuin.porelo.app.vault.HostIdentity;
 import org.fuin.porelo.app.vault.VaultPutCommand;
 import org.fuin.porelo.app.vault.VaultPutting;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Tests for reading a credential in.
@@ -1129,6 +1131,88 @@ class VaultPutCommandTest {
                 new java.util.ArrayList<>(java.util.List.of("vault", "put", name));
         all.addAll(java.util.List.of(more));
         return command.execute(all.toArray(String[]::new));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "git.token",
+                "git.token.forge.example.org",
+                "git.ssh",
+                "git.ssh.forge.example.org",
+                "git.author.forge.example.org",
+                "ssh.default",
+                "forge.person",
+                "forge.central",
+                "credential/forge-work",
+                "forge-work"
+            })
+    void aForgeNameIsRefusedBeforeInputAndLeavesTheVaultAndRecordsUnchanged(
+            final String name, @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir)
+            throws IOException {
+        final PoreloContext context = machine(dir);
+        try {
+            CredentialSeams.recordOnly(
+                    new CredentialDeclarations(context),
+                    TestCredentials.of(
+                            "forge-work",
+                            "token",
+                            "https://forge.example.org/",
+                            null,
+                            "git",
+                            org.fuin.porelo.core.credential.Credential.Source.VAULT));
+            context.vault()
+                    .update(
+                            context.requireOpener(),
+                            entries -> {
+                                entries.put(
+                                        name, org.fuin.porelo.vault.VaultEntry.of("kept-value"));
+                                return entries;
+                            });
+            final byte[] vaultBefore = java.nio.file.Files.readAllBytes(context.vault().path());
+            final byte[] recordsBefore =
+                    java.nio.file.Files.readAllBytes(context.paths().vault().credentialRegistry());
+            final byte[] value =
+                    "replacement-value".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            final var input = new java.io.ByteArrayInputStream(value);
+
+            final int exit = putInput(context, name, input);
+
+            assertThat(exit).as("a forge credential must be declared").isNotZero();
+            assertThat(err.toString()).contains("porelo credentials declare");
+            assertThat(out.toString()).isEmpty();
+            assertThat(input.available()).as("no secret was read").isEqualTo(value.length);
+            assertThat(java.nio.file.Files.readAllBytes(context.vault().path()))
+                    .isEqualTo(vaultBefore);
+            assertThat(
+                            java.nio.file.Files.readAllBytes(
+                                    context.paths().vault().credentialRegistry()))
+                    .isEqualTo(recordsBefore);
+        } finally {
+            PoreloContext.forgetAsked();
+        }
+    }
+
+    @Test
+    void anOrdinaryNameStillStoresItsValue(
+            @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) {
+        final PoreloContext context = machine(dir);
+        try {
+            final int exit =
+                    putInput(
+                            context,
+                            "room-token",
+                            new java.io.ByteArrayInputStream(
+                                    "room-value"
+                                            .getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+
+            assertThat(exit).as(err.toString()).isZero();
+            final var entries = context.vault().read(context.requireOpener());
+            assertThat(entries).containsOnlyKeys("room-token");
+            assertThat(entries.get("room-token").value().equals("room-value")).isTrue();
+        } finally {
+            PoreloContext.forgetAsked();
+        }
     }
 
     @Test

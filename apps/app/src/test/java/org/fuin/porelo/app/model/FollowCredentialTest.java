@@ -106,7 +106,37 @@ class FollowCredentialTest {
 
     @AfterEach
     void forgetThePassphrase() {
+        PoreloContext.onOpening(null);
         PoreloContext.forgetAsked();
+    }
+
+    @Test
+    void aGitLeaseMovesAnOldTokenAndReportsWhenItsHelperCannotOpenTheVault(@TempDir Path dir) {
+        final char[] passphrase = "test-passphrase".toCharArray();
+        final String value = "old-token-for-the-unit-test";
+        final PoreloContext context = context(dir).asking(prompt -> passphrase.clone());
+        context.vault()
+                .write(
+                        java.util.Map.of(
+                                "git.token.forge.example.org",
+                                org.fuin.porelo.vault.VaultEntry.of(value)),
+                        passphrase);
+        context.requireOpener();
+        PoreloContext.onOpening(OldForgeEntries.hook());
+
+        try (FollowCredential lent =
+                FollowCredential.open(context, "https://forge.example.org/acme/p.git", "test")) {
+            assertThat(lent.vaultShut())
+                    .as("the moved credential exists, but git cannot use this process's passphrase")
+                    .isTrue();
+            assertThat(lent.lent()).isFalse();
+            assertThat(context.credentialRegistry().all())
+                    .singleElement()
+                    .satisfies(
+                            record ->
+                                    assertThat(context.vault().read(passphrase))
+                                            .containsOnlyKeys(record.vaultName()));
+        }
     }
 
     private PoreloContext context(final Path dir) {

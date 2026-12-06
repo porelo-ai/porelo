@@ -134,7 +134,7 @@ public class VaultCredentialCommand implements Callable<Integer>, PoreloFactory.
                     "--for finds the token itself: it takes no --entry, --env or --file");
         }
 
-        if (entry != null && isForgeCredential(entry)) {
+        if (entry != null && VaultPutting.isForgeCredential(context, entry)) {
             err.println(
                     "porelo: '"
                             + entry
@@ -536,24 +536,6 @@ public class VaultCredentialCommand implements Callable<Integer>, PoreloFactory.
             final int second = text.indexOf(other);
             return first < 0 ? second : second < 0 ? first : Math.min(first, second);
         }
-    }
-
-    /**
-     * Tells whether a vault entry's name is a forge credential's: a credential record's secret or a
-     * name a forge's credential was once looked up by.
-     */
-    private boolean isForgeCredential(final String name) {
-        return name.startsWith("credential/")
-                || name.equals("git.token")
-                || name.equals("git.ssh")
-                || name.equals("ssh.default")
-                || name.startsWith("git.token.")
-                || name.startsWith("git.ssh.")
-                || name.startsWith("git.author.")
-                || name.endsWith(".person")
-                || name.endsWith(".central")
-                || context.credentialRegistry().all().stream()
-                        .anyMatch(record -> record.id().equals(name));
     }
 
     private static boolean oneLine(final String value) {
