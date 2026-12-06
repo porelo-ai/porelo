@@ -94,7 +94,7 @@ See [endpoint discovery and registration](credentials-details.md#a-service-that-
 ## A credential nothing ends
 
 You want to find keys that have no expiry. Run `porelo vault list`.
-Each such entry is marked `no expiry`.
+Each such entry is a section without an `Expires` line.
 
 If the provider gives an expiry, store it with `porelo vault put <name> --setting expires_at=<instant>`.
 Use an ISO-8601 instant. See [expiry settings](credentials-details.md#a-credential-nothing-ends).
@@ -105,7 +105,7 @@ You want to check whether Porelo renews a sign-in.
 
 1. Run `porelo vault renew <name>`.
 2. Start a new task. Its proxy renews the sign-in on the first request.
-3. Run `porelo vault list`. It shows the new expiry.
+3. Run `porelo vault list`. Its `Expires` line shows the new date.
 
 See [renewal rules](credentials-details.md#a-sign-in-that-ends-renewed-on-the-host).
 

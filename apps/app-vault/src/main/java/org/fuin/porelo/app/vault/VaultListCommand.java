@@ -3,25 +3,22 @@ package org.fuin.porelo.app.vault;
 import java.io.PrintWriter;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
-import org.fuin.porelo.app.base.VaultNames;
-import org.fuin.porelo.app.model.CredentialLifetime;
-import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.vault.VaultException;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Option;
 import picocli.CommandLine.Spec;
 
-/** Lists what the vault holds, without showing any of it. */
+/** Lists what the vault holds and what lies outside it, as sections, never a value. */
 @Command(
         name = "list",
         mixinStandardHelpOptions = true,
-        description = "Lists the names the vault holds. Never the values.")
+        description = "Lists what the vault holds and what lies outside it. Never the values.")
 public class VaultListCommand implements Callable<Integer>, PoreloFactory.ContextAware {
 
     @Option(
@@ -50,43 +47,11 @@ public class VaultListCommand implements Callable<Integer>, PoreloFactory.Contex
             if (json) {
                 return listAsJson(out, err);
             }
-            if (!context.vault().exists()) {
-                out.println("no vault at " + context.vault().path());
-                out.flush();
-                return 0;
-            }
-            final var all = context.vault().read(context.requireOpener());
-            final var entries = new LinkedHashMap<>(TaskSecrets.credentialsOnly(all));
-            // A provider's sign-in or key is a record, not an entry under the provider's name: it
-            // is listed by its id, with its end and renewal client as settings, never what renews
-            // it or what a call carries beside the token.
-            entries.putAll(ProviderListing.of(context, all));
-            if (entries.isEmpty()) {
-                out.println("the vault is empty");
-            } else {
-                entries.forEach(
-                        (name, entry) -> {
-                            // A secret nothing ends is marked: a leak of it does not decay.
-                            out.printf(
-                                    "%-20s %-10s %d characters%s%n",
-                                    name,
-                                    entry.type() == null ? "-" : entry.type(),
-                                    entry.value().length(),
-                                    CredentialLifetime.endless(
-                                                    entry, all.get(VaultNames.GRANT_PREFIX + name))
-                                            ? "  no expiry"
-                                            : "");
-                            // Configuration, so shown whole: a token URL or a client id is not a
-                            // secret.
-                            entry.settings()
-                                    .forEach(
-                                            (setting, text) ->
-                                                    out.printf(
-                                                            "%-20s %s = %s%n", "", setting, text));
-                        });
-            }
-            out.flush();
-            return 0;
+            // A shut vault is not read, which a script that asks the vault for its entries must
+            // learn from the exit code: the listing says so for a person and shows the records.
+            return CredentialListing.print(context, CredentialListing.Command.VAULT_LIST, out, err)
+                    ? 70
+                    : 0;
         } catch (VaultException ex) {
             err.println("porelo: " + ex.getMessage());
             err.flush();
@@ -113,13 +78,11 @@ public class VaultListCommand implements Callable<Integer>, PoreloFactory.Contex
                 // A vault only a device's share opens says how it is opened instead.
                 context.requirePassphraseSlot();
             }
-            final var all = context.vault().read(held.orElseGet(() -> opened(err)));
-            final Instant now = Instant.now();
-            TaskSecrets.credentialsOnly(all)
-                    .forEach((name, entry) -> listed.add(ListingEntry.of(name, entry, now)));
-            ProviderListing.of(context, all)
-                    .forEach(
-                            (name, entry) -> listed.add(ListingEntry.ofProvider(name, entry, now)));
+            final var join =
+                    CredentialListing.read(context, Optional.of(held.orElseGet(() -> opened(err))));
+            listed.addAll(
+                    join.vaultEntries(
+                            ProviderListing.of(context, join.everything()), Instant.now()));
         }
         out.println(ListingEntry.json(listed));
         out.flush();

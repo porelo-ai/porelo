@@ -373,4 +373,73 @@ class ListingJsonTest {
                 .containsEntry("source", Map.of("place", "vault"));
         assertThat(err.toString()).contains("porelo vault unlock");
     }
+
+    @Test
+    void aPlainEntryAndAProvidersRecordOfOneNameAreListedOnceAsTheTextListsThem(
+            @TempDir final Path dir) throws Exception {
+        final PoreloContext context = GrantedProvider.open(dir, "http://127.0.0.1:9", false);
+        context.vault()
+                .write(
+                        Map.of("example-oauth", new VaultEntry(SECRET, "token", Map.of())),
+                        GrantedProvider.PASSPHRASE);
+        new ProviderCredentials(context)
+                .store(
+                        GrantedProvider.provider(context),
+                        new ProviderCredentials.Signed(
+                                ProviderCredentials.OAUTH,
+                                SECRET,
+                                "refresh-marker",
+                                null,
+                                Map.of(
+                                        ProviderCredentials.TOKEN_URL,
+                                        "https://provider.example.org/token",
+                                        ProviderCredentials.CLIENT_ID,
+                                        "client-one"),
+                                Map.of(),
+                                null,
+                                Instant.parse("2031-01-01T00:00:00Z")));
+
+        assertThat(execute(context, "vault", "list", "--json")).as(err.toString()).isZero();
+
+        final List<Map<String, Object>> entries = parsed(out.toString());
+        assertThat(entries.stream().filter(each -> "example-oauth".equals(each.get("name"))))
+                .hasSize(1)
+                .allSatisfy(each -> assertThat(each).containsEntry("type", "oauth"));
+    }
+
+    @Test
+    void anEndThatIsNoInstantIsWrittenAsItWasAndJudgedNotAtAll(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = machine(dir, true);
+        context.vault()
+                .write(
+                        Map.of(
+                                "odd-end",
+                                new VaultEntry(SECRET, "token", Map.of("expires_at", "soon"))),
+                        PASSPHRASE);
+
+        assertThat(execute(context, "vault", "list", "--json")).as(err.toString()).isZero();
+
+        assertThat(named(parsed(out.toString()), "odd-end"))
+                .containsEntry("expires", "soon")
+                .doesNotContainKey("expired");
+    }
+
+    @Test
+    void noVaultAndAnEmptyVaultGiveAnEmptyArray(@TempDir final Path dir) throws Exception {
+        final PoreloContext none =
+                new PoreloContext(
+                        new FakeCommandRunner(),
+                        new PoreloPaths(XdgPaths.of(name -> null, dir), dir.resolve("bin")),
+                        arguments -> 0,
+                        name -> null);
+        assertThat(execute(none, "vault", "list", "--json")).as(err.toString()).isZero();
+        assertThat(out.toString().strip()).isEqualTo("[]");
+
+        out.getBuffer().setLength(0);
+        final PoreloContext empty =
+                GrantedProvider.open(dir.resolve("empty"), "http://127.0.0.1:9", false);
+        assertThat(execute(empty, "vault", "list", "--json")).as(err.toString()).isZero();
+        assertThat(out.toString().strip()).isEqualTo("[]");
+    }
 }

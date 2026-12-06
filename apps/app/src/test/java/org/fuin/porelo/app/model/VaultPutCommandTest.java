@@ -1018,13 +1018,17 @@ class VaultPutCommandTest {
                     .contains("expires   never - nothing ends this credential")
                     .contains("--setting expires_at=<instant>");
 
-            // And the list marks it, until something records its end.
+            // And the list shows no end for it, until something records one.
             out.getBuffer().setLength(0);
             final picocli.CommandLine list = PoreloCli.commandLine(context);
             list.setOut(new java.io.PrintWriter(out));
             list.setErr(new java.io.PrintWriter(err));
             assertThat(list.execute("vault", "list")).isZero();
-            assertThat(out.toString()).containsPattern("search-key .* characters  no expiry");
+            assertThat(out.toString())
+                    .startsWith("search-key\n")
+                    .doesNotContain("Expires:")
+                    .doesNotContain("characters")
+                    .doesNotContain("no expiry");
         } finally {
             PoreloContext.forgetAsked();
         }
@@ -1048,7 +1052,10 @@ class VaultPutCommandTest {
             list.setOut(new java.io.PrintWriter(out));
             list.setErr(new java.io.PrintWriter(err));
             assertThat(list.execute("vault", "list")).isZero();
-            assertThat(out.toString()).contains("search-key").doesNotContain("no expiry");
+            assertThat(out.toString())
+                    .startsWith("search-key\n")
+                    .contains("  Expires:    2027-01-31")
+                    .doesNotContain("no expiry");
         } finally {
             PoreloContext.forgetAsked();
         }

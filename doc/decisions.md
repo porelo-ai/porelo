@@ -98,7 +98,7 @@ would change the answer.
 | Doctor reports the daemon's hardening, not its own | read from the owner of the running daemon's `/proc/<pid>/environ` | [entry](#doctor-reports-the-daemons-hardening-not-its-own) |
 | A task's spending is capped in tokens, and in money where a price is known | tokens for every provider, the streamed count asked for; money from the reported cost, else the dated list price; no price refuses the money ceiling, never $0; under a subscription it caps list-price value (not yet built) | [entry](#a-tasks-spending-is-capped-in-tokens-and-in-money-where-a-price-is-known) |
 | A credential is entered only in a terminal | no daemon method takes a provider credential or passphrase; only a device's keyslot share crosses the socket | [entry](#a-credential-is-entered-only-in-a-terminal) |
-| A credential with no expiry is stored and named | accepted, never refused; the store says so and the list marks it (not yet built) | [entry](#a-credential-with-no-expiry-is-stored-and-named) |
+| A credential with no expiry is stored and named | accepted, never refused; the store says so and the list shows no end for it (not yet built) | [entry](#a-credential-with-no-expiry-is-stored-and-named) |
 | A storage class Porelo cannot prove is shown as user-scoped | stronger only by a slot the node enrolled or evidence it checks; a client's claim is recorded and shown as user-scoped (not yet built) | [entry](#a-storage-class-porelo-cannot-prove-is-shown-as-user-scoped) |
 | An organization is judged path by path, and a first card by the forge's public key list | each path by the signers its rule names, never the commit's signer alone; a first card trusted from `<forge>/<login>.keys`, not the forge's API; written by plain signed Git | [entry](#an-organization-is-judged-path-by-path-and-a-first-card-by-the-forges-public-key-list) |
 | Accept a proposed card by fast-forwarding the person's own commit | the person's signature stays unchanged; an authenticated admin leases the judged main tip; no new reader rule | [entry](#accept-a-proposed-card-by-fast-forwarding-the-persons-own-commit) |
@@ -649,7 +649,7 @@ start after a reboot needs the vault unlocked even for a task with no credential
 ## A credential's length is shown to its owner alone
 
 A length is no secret from the person who holds the credential, and to anyone else it narrows a guess. So `vault put`,
-`vault list`, `vault import`, `vault login`, the star per character of a prompt and the daemon's `length` and
+`vault import`, `vault login`, the star per character of a prompt and the daemon's `length` and
 `characters` say it, each read only by the account that holds the vault: the daemon's socket and its directory are
 owner-only, and no task's container mounts it or a directory above it. A credential's and a vault entry's `toString`
 say nothing of it, and no log line carries one. A phantom token has the same length whatever it stands for, so what
@@ -1081,9 +1081,9 @@ account.
 ## A credential with no expiry is stored and named
 
 A credential that carries no end is accepted, never refused: some providers issue nothing else. The store says it has
-no expiry and the list of credentials marks it, because a long-lived key is the one secret whose leak does not decay,
-and the person who could replace it with a shorter-lived one should see that every time they look. **Not yet built:**
-storing and listing a credential do not yet say or mark that it has no expiry.
+no expiry and the list of credentials shows it with no `Expires` line, because a long-lived key is the one secret whose
+leak does not decay, and the person who could replace it with a shorter-lived one should see that every time they look.
+**Not yet built:** storing and listing a credential do not yet say or mark that it has no expiry.
 
 ## A developer's build labels itself
 

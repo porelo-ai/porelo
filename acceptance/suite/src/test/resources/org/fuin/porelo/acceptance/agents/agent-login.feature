@@ -72,11 +72,12 @@ Feature: An agent's login is stored, through the same chain a real login takes
         And the terminal shows "Nothing more to do here."
         And the terminal does not show "the agent exited with"
         And the terminal does not show "porelo-stub-fixture-token"
-        # Kept whole: what renews it hidden, the rest as settings anybody may read.
+        # Kept whole: what renews it hidden, the rest as its end and its parameters, which anybody may read.
         When a script runs "porelo vault list"
-        Then its output contains "expires_at = 20"
-        And its output contains "token_url = https://example.com/porelo-stub/token"
-        And its output contains "client_id = porelo-stub"
+        Then its output contains "Source:     "
+        And its output contains "Expires:    20"
+        And its output contains "tokenUrl = https://example.com/porelo-stub/token"
+        And its output contains "clientId = porelo-stub"
         And its output does not contain "porelo-stub-fixture-refresh"
         # Each copy the login made of the agent's config directory, its credential among them, is gone with it. Made in
         # memory, under $XDG_RUNTIME_DIR, and never in the system's temporary directory, which may be a disk.

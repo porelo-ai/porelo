@@ -58,9 +58,10 @@ class VaultListCommandTest {
 
         assertThat(out.toString())
                 .contains("example-oauth")
-                .contains("expires_at = 2031-01-01T00:00:00Z")
-                .contains("token_url = https://provider.example.org/token")
-                .contains("client_id = client-one")
+                .contains("  Type:       oauth")
+                .contains("  Expires:    2031-01-01")
+                .contains("tokenUrl = https://provider.example.org/token")
+                .contains("clientId = client-one")
                 .doesNotContain("the vault is empty")
                 .doesNotContain("refresh-marker")
                 .doesNotContain("token-marker")

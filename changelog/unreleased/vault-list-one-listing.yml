@@ -1,0 +1,2 @@
+title: "`porelo vault list` and `porelo credentials list` print the same listing, one section per entry with `Type`, `For`, `Only`, `Holder`, `Account`, `Confirmed`, `Source`, `Expires`, `Parameters` and `Carried`, covering the vault's entries and every credential record whether its value lies in the vault or outside it; no value and no length of a value is shown, a passed end carries a warning sign, and a shut vault shows the records and names `porelo vault unlock`"
+type: changed

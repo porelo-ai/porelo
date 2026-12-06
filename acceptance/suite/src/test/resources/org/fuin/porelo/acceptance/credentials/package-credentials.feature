@@ -220,9 +220,9 @@ Feature: A package repository's credential is a record at its address and path
         Then the terminal shows "stored the credential 'corp-nexus-mirror-acceptance-invalid'"
         When a script runs:
             """
-            porelo credentials list | grep -c 'nexus.acceptance.invalid' | sed 's/^/first listed: /'
-            porelo credentials list | grep -c 'mirror.acceptance.invalid' | sed 's/^/second listed: /'
-            porelo credentials list | grep -c 'pom.acceptance.invalid' | sed 's/^/from the pom listed: /'
+            porelo credentials list | grep -c 'For: .*nexus.acceptance.invalid' | sed 's/^/first listed: /'
+            porelo credentials list | grep -c 'For: .*mirror.acceptance.invalid' | sed 's/^/second listed: /'
+            porelo credentials list | grep -c 'For: .*pom.acceptance.invalid' | sed 's/^/from the pom listed: /'
             for id in corp-nexus corp-nexus-mirror-acceptance-invalid; do porelo credentials forget "$id" > /dev/null 2>&1 || true; done
             rm -rf ~/package-draft
             """

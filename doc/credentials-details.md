@@ -499,7 +499,7 @@ porelo vault authorize forge
   later `authorize`, the broker and every task use them as they are, and nothing is registered again. A service
   without registration needs a `client_id` you registered there yourself.
 - **The grant is kept hidden and spent on the host.** `vault authorize` stores the refresh token as `grant/<name>`
-  with who granted it and when (`vault list` shows who and when, never the token); the broker buys each access
+  with who granted it and when (never the token); the broker buys each access
   token per task in memory and writes a rotated refresh token back to the vault, or attaches an access token that
   has no expiry and no refresh token as it is (one that expires without a refresh token is refused). Whom a task
   acted as is recorded in `task status` and in `$XDG_STATE_HOME/porelo/grants.log`, which outlives the task.
@@ -525,18 +525,66 @@ auth_prefix: "Bearer "
 A task then names it as `--credential github-copilot=github-mcp` and reaches the server at
 `$PORELO_URL_GITHUB_COPILOT/mcp/`.
 
+## The listing of credentials
+
+`porelo vault list` and `porelo credentials list` print the same sections: every plain entry the vault keeps and every
+credential record, whether its secret lies in the vault or outside it (the ssh-agent, a file, an environment
+variable). Each is one section headed by its name, with one `Key: value` line per field below it, as in the example
+below. The text has one form, no table, no value and no length of a value; `--json` gives the same entries as data.
+
+```
+github-porelo-ai-token
+  Type:       token
+  For:        github https://github.com/porelo-ai/
+  Holder:     Person
+  Account:    example-login
+  Confirmed:  yes
+  Source:     🔒 Vault
+
+github-fuinorg-ssh
+  Type:       ssh-key
+  For:        git ssh://github.com/fuinorg/
+  Holder:     Person
+  Confirmed:  no
+  Source:     ~/keys/example-login/id_rsa
+
+anthropic
+  Type:       oauth
+  Source:     🔒 Vault
+  Expires:    2026-11-20 ⚠
+```
+
+- **Fields, in this order, and one without a value is left out:** `Type` (`unknown` for an entry that names none),
+  `For` (the adapter and the address with its path), `Only` (the exception: a service and its functions, such as `git`
+  or `git: push`), `Holder` (Person, Task id, Project name, Host or Organization), `Account` (the login on the
+  instance), `Confirmed` (yes or no), `Source`, `Expires`, `Parameters` (the kind's non-secret values, such as
+  `header = X-Api-Key`) and `Carried` (the names of the values a call sends beside the secret).
+- **`Source`** is `🔒 Vault` for every value the vault keeps, plain entries and record secrets alike, and
+  `🔒 Vault ⚠ missing` for a record whose secret the vault does not hold. A value outside the vault shows its place:
+  `ssh-agent` (with the fingerprint when one is named), the file's path or the environment variable's name.
+- **`Expires`** is the date; one already passed carries `⚠` after it, with no word beside it.
+- **Without a UTF-8 terminal** (the first of `LC_ALL`, `LC_CTYPE` and `LANG` that is set must name UTF-8), `🔒` and `⚠`
+  are left out and the words stand alone.
+- **A shut vault:** `porelo vault list` asks for the passphrase, as it always did, and when none can be had it
+  lists nothing and exits 70. `porelo credentials list` never asks: it lists the records, says on standard error
+  that `porelo vault unlock` opens the vault for its other entries, and exits 0; standard output keeps the listing.
+  Only `porelo credentials list` says "Nothing is declared" when no record is.
+
 ## The listing as JSON
 
 `porelo vault list --json` and `porelo credentials list --json` print their entries as one JSON document on standard
-output instead of text: an array with one object per entry. `vault list` gives the vault's plain entries, in the order
-it reads them, then the model providers' records by their ids; `credentials list` gives every credential record, in the
-registry's order. A field without a value is left out; no secret and no length of one is ever in it, and a name is
-written as it is, a `/` included. The text form is unchanged.
+output instead of text: an array with one object per entry, each name once. `vault list --json` gives the vault's plain
+entries, sorted by name, with each model provider's record in place of a plain entry of its id; `credentials list
+--json` gives every credential record, in the registry's order. A field without a value is left out, as its line is in
+the text; no secret and no length of one is ever in it, and a name is written as it is, a `/` included, with each
+control character replaced by `?`. The text of both commands lists plain entries and every record alike, while
+`vault list --json` gives only the plain entries and the providers' records and `credentials list --json` gives
+every record in full.
 
 On a shut vault `vault list --json` writes nothing on standard output, says on standard error that `porelo vault
 unlock` opens it and exits 70, as the text form fails; `credentials list --json` lists the records, says the same on
 standard error when a record's secret is in the vault, and exits 0, with no `missing` flag, since a shut vault cannot
-say whether it holds a secret.
+say whether it holds a secret. With no vault, or an empty one, `vault list --json` writes `[]` and exits 0.
 
 | Field | JSON type | Present | Value |
 |---|---|---|---|
@@ -587,12 +635,10 @@ Some providers issue only a key that never ends. Porelo stores it, and says so w
 `vault put` prints `expires   never - nothing ends this credential; ...` after `stored`, and
 `vault login` and `vault import` say the same sentence after what they stored. The exit code stays 0.
 
-- **`vault list` marks each such entry with `no expiry`**, and `Credentials()` answers `noExpiry: true` for
-  it, so the one long-lived secret left stays in sight of whoever can replace it with one that ends. The mark
-  covers every entry without an end: a provider key, a forge token, an ssh key, and a grant held as an access
-  token that never expires.
-- A renewable sign-in, an entry whose `expires_at` names an end, and a grant renewed by a refresh token are
-  never marked, nor is a grant nobody has granted yet.
+- **`vault list` shows no `Expires` line for each such entry**, and `Credentials()` answers `noExpiry: true` for
+  it, so the one long-lived secret left stays in sight of whoever can replace it with one that ends. That
+  covers every entry without an end: a provider key, a forge token and an ssh key.
+- A renewable sign-in and an entry whose `expires_at` names an end show it as `Expires`.
 
 If the provider told you when a key ends, record it: `porelo vault put <name> --setting
 expires_at=<instant>`, with an ISO-8601 instant such as `2027-01-01T00:00:00Z`. A value that is no
@@ -601,8 +647,8 @@ such instant is refused (exit 2) and nothing is stored, since a typo would other
 ## A sign-in that ends, renewed on the host
 
 A subscription sign-in leaves an access token that ends within hours and a refresh token that
-renews it. **`porelo vault login` keeps both.** `vault list` shows the access token's settings
-(`expires_at`, `token_url`, `client_id`); the refresh token is stored beside it and shown nowhere.
+renews it. **`porelo vault login` keeps both.** `vault list` shows the access token's end as `Expires` and its
+renewal parameters as `Parameters`; the refresh token is stored beside it and shown nowhere.
 
 - **The broker renews it on the host, never in the task.** It uses the stored token until a minute before it
   ends, then renews it and writes the new token, its end and the rotated refresh token back into the vault.
@@ -613,7 +659,7 @@ renews it. **`porelo vault login` keeps both.** `vault list` shows the access to
 To see renewal work without waiting for the token to end, run `porelo vault renew <name>` to mark
 the sign-in due, then start a new task. Its broker renews the sign-in on the first request and
 prints `porelo: renewed the sign-in for '<name>' on the host; it now ends <instant>` to its standard
-error. `porelo vault list` shows the new end. A running task keeps its token until its own end.
+error. `porelo vault list` shows the new `Expires` date. A running task keeps its token until its own end.
 
 - **`vault import` is never renewed.** Renewing that copy would spend the refresh token the
   developer's own session uses. Import again when it has ended. Where the agent signs in here, the import says
@@ -840,8 +886,8 @@ porelo credentials check git@github.com:acme/x.git    # what would be used, and 
   host stays whole in its brackets, so `git@[2001:db8::1]:x` and `ssh://[2001:db8::1]/x` are one destination.
 - **Four sources.** `vault` is encrypted and shut when idle, and its secret is read on standard input, never from
   the command line. `file` (such as a key in the SSH folder) and `environment` are not protected by Porelo, and
-  `credentials list` says so. `agent` uses the account's own ssh-agent. `--location` selects one SHA256
-  fingerprint or public key line; only its public half is placed in a temporary file for SSH. A missing key?
+  `credentials list` shows their `Source` as the file's path or the variable's name, not as the vault. `agent` uses
+  the account's own ssh-agent. `--location` selects one SHA256 fingerprint or public key line; only its public half is placed in a temporary file for SSH. A missing key?
   Open KeePassXC, unlock it, and refresh the list.
 - **An SSH push requires a declared identity.** With none declared, or an agent declaration that names
   no single key, forwarding stops before contacting the forge. Fetches keep their existing fallback.

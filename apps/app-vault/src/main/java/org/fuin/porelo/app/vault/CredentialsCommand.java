@@ -47,6 +47,6 @@ public class CredentialsCommand implements Callable<Integer>, PoreloFactory.Cont
     @Override
     public Integer call() {
         final PrintWriter out = spec.commandLine().getOut();
-        return new CredentialsListCommand().render(context, out);
+        return new CredentialsListCommand().render(context, out, spec.commandLine().getErr());
     }
 }

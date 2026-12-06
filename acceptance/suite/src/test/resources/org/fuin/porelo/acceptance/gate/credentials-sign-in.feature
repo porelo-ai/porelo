@@ -26,7 +26,7 @@ Feature: A forge credential is stored by one sign-in
         And its output does not contain the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL"
         When a script runs "porelo credentials list"
         Then its output contains "porelo-reviewer-127-0-0-1"
-        And its output contains "person"
+        And its output contains "Holder:     Person"
         Given a guarded project called "signed" whose upstream is "{forge}/shop/app"
         And the stub forge has the pull request "{forge}/shop/app/pull/60", opened by "octocat"
         And in its next run the stub agent submits "submitted-comment.sarif.json"
@@ -54,7 +54,7 @@ Feature: A forge credential is stored by one sign-in
         And its output contains "my-forge"
         When a script runs "porelo credentials list"
         Then its output contains "my-forge"
-        And its output contains "person"
+        And its output contains "Holder:     Person"
 
     Scenario: a denied grant exits non-zero and stores nothing
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set

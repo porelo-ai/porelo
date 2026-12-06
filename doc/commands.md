@@ -231,7 +231,7 @@ You want to sign in and make the credential available to a task.
    - `porelo vault login AGENT` runs the agent’s sign-in, which Porelo renews.
    - `porelo vault import AGENT` copies a sign-in already on this machine instead, a copy nothing renews.
    - `porelo vault put NAME` reads a value from standard input.
-3. Run `porelo vault list`. It shows the stored names.
+3. Run `porelo vault list`. It shows each stored entry as a section of its own, never a value.
 
 Use `porelo vault unlock` to open the vault and `porelo vault lock` to close it.
 `porelo vault status` shows its state.
@@ -257,7 +257,7 @@ See [credentials](credentials.md) for sign-in and vault storage.
 | `porelo vault import [AGENT] [--provider NAME]` | Copies an agent’s existing sign-in into the vault. |
 | `porelo vault put NAME` | Reads and stores a value from standard input. |
 | `porelo vault authorize NAME` | Shows a link and code, or uses a browser, to authorize access. |
-| `porelo vault list [--json]` | Lists stored names; `--json` prints them as one JSON array. |
+| `porelo vault list [--json]` | Lists what is stored and where each value lies; `--json` prints it as one JSON array. |
 | `porelo vault remove NAME [--without-revoking]` | Removes a stored credential. |
 | `porelo vault unlock` | Opens the vault for later commands. |
 | `porelo vault lock` | Locks the vault. |
@@ -361,7 +361,7 @@ For `try-push`, choose `--agent --key FINGERPRINT` or `--file PATH`.
 
 | Command | What you get |
 |---|---|
-| `porelo credentials list [--json]` | Lists how this machine signs in to destinations; `--json` prints the records as one JSON array. |
+| `porelo credentials list [--json]` | Lists how this machine signs in to destinations, as `porelo vault list` does; `--json` prints the records as one JSON array. |
 | `porelo credentials declare --id ID --instance ADAPTER@ADDRESS --holder KIND --kind KIND` | Records a credential for an instance and its holder, and stores its secret from standard input. |
 | `porelo credentials sign-in --instance ADAPTER@ADDRESS [--id ID] [--account LOGIN]` | Signs you in at a forge instance and stores the token it grants as your credential. |
 | `porelo credentials check URL [--no-connect]` | Checks which credential an address uses. |

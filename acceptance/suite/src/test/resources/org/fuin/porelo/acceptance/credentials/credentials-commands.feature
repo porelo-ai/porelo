@@ -33,7 +33,8 @@ Feature: The credentials commands
         And its output contains "this machine does not protect it"
         When a script runs "porelo credentials list"
         Then its output contains "porelo-acceptance.invalid/declared"
-        And its output contains "its value is not there"
+        And its output contains "Source:     PORELO_ACCEPTANCE_TOKEN"
+        And its output does not contain "this machine does not protect it"
         When a script runs "porelo credentials check https://porelo-acceptance.invalid/declared/repo.git"
         Then it exits non-zero
         And its output contains "missing_value"

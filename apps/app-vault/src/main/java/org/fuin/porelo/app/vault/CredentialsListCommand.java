@@ -2,12 +2,11 @@ package org.fuin.porelo.app.vault;
 
 import java.io.PrintWriter;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
-import org.fuin.porelo.app.model.CredentialDeclarations;
+import org.fuin.porelo.core.credential.Credential;
+import org.fuin.porelo.vault.VaultException;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Option;
@@ -38,87 +37,45 @@ public class CredentialsListCommand implements Callable<Integer>, PoreloFactory.
 
     @Override
     public Integer call() {
-        return json
-                ? renderJson(context, spec.commandLine().getOut(), spec.commandLine().getErr())
-                : render(context, spec.commandLine().getOut());
+        return render(context, spec.commandLine().getOut(), spec.commandLine().getErr());
     }
 
     /**
-     * Renders the records as one JSON array, in the registry's order.
+     * Renders the listing: the text, or with {@code --json} the records as one JSON array in the
+     * registry's order.
      *
      * @param context The machine.
-     * @param out Where the array goes.
-     * @param err Where the shut vault is said.
+     * @param out Where to write.
+     * @param err Where a failure, or a shut vault with {@code --json}, is said.
      * @return Exit code.
      */
-    Integer renderJson(final PoreloContext context, final PrintWriter out, final PrintWriter err) {
-        final List<org.fuin.porelo.core.credential.Credential> records =
-                context.credentialRegistry().all();
-        final CredentialDeclarations declarations = new CredentialDeclarations(context);
-        final boolean read = context.opener().isPresent();
-        final Instant now = Instant.now();
-        final List<ListingEntry> listed = new ArrayList<>();
-        boolean unknown = false;
-        for (final org.fuin.porelo.core.credential.Credential record : records) {
-            final boolean inVault =
-                    record.source() == org.fuin.porelo.core.credential.Credential.Source.VAULT;
-            // A shut vault cannot say whether it holds a secret, so nothing is said of it.
-            unknown |= inVault && !read;
-            listed.add(
-                    ListingEntry.of(
-                            record, inVault && read && !declarations.holdsValue(record), now));
+    Integer render(final PoreloContext context, final PrintWriter out, final PrintWriter err) {
+        try {
+            if (json) {
+                return renderJson(context, out, err);
+            }
+            CredentialListing.print(context, CredentialListing.Command.CREDENTIALS_LIST, out, err);
+            return 0;
+        } catch (VaultException ex) {
+            err.println("porelo: " + ex.getMessage());
+            err.flush();
+            return 70;
         }
-        if (unknown) {
+    }
+
+    private Integer renderJson(
+            final PoreloContext context, final PrintWriter out, final PrintWriter err) {
+        final var opener = context.opener();
+        final var join = CredentialListing.read(context, opener);
+        // A shut vault cannot say whether it holds a secret, so nothing is said of it.
+        if (!opener.isPresent()
+                && join.records().stream()
+                        .anyMatch(record -> record.source() == Credential.Source.VAULT)) {
             err.println(
                     "the vault is shut: 'porelo vault unlock' opens it, and then says whether it holds each secret");
             err.flush();
         }
-        out.println(ListingEntry.json(listed));
-        out.flush();
-        return 0;
-    }
-
-    /**
-     * Renders the listing.
-     *
-     * @param context The machine.
-     * @param out Where to write.
-     * @return Exit code.
-     */
-    Integer render(final PoreloContext context, final PrintWriter out) {
-        final List<org.fuin.porelo.core.credential.Credential> records =
-                context.credentialRegistry().all();
-        if (records.isEmpty()) {
-            out.println(
-                    "Nothing is declared. A use finds its credential only through a record;"
-                            + " 'porelo credentials declare' stores one.");
-            out.flush();
-            return 0;
-        }
-        final CredentialDeclarations declarations = new CredentialDeclarations(context);
-        for (final org.fuin.porelo.core.credential.Credential record : records) {
-            out.println(
-                    record.id()
-                            + "  "
-                            + CredentialLine.of(record)
-                            + "  "
-                            + CredentialLine.confirmation(record)
-                            + "  "
-                            + record.holder().kind().toLowerCase(java.util.Locale.ROOT)
-                            + (record.holder().identity() == null
-                                    ? ""
-                                    : ":" + record.holder().identity())
-                            + "  "
-                            + record.source().name().toLowerCase(java.util.Locale.ROOT)
-                            + (declarations.holdsValue(record)
-                                    ? ""
-                                    : "  (its value is not there)"));
-            if (!record.protectedHere()) {
-                // Said every time, because it is the difference between a secret this machine can
-                // shut away and one it merely knows where to find.
-                out.println("    this machine does not protect it");
-            }
-        }
+        out.println(ListingEntry.json(join.recordEntries(Instant.now())));
         out.flush();
         return 0;
     }

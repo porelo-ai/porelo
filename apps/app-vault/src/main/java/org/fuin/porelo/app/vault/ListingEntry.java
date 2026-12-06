@@ -59,11 +59,11 @@ record ListingEntry(
      * @return The entry.
      */
     static ListingEntry of(final String name, final VaultEntry entry, final Instant now) {
-        final Map<String, String> parameters = new TreeMap<>(entry.settings());
+        final Map<String, String> parameters = cleaned(entry.settings());
         final String end = parameters.remove(ProviderViews.EXPIRES_AT);
         return new ListingEntry(
-                name,
-                entry.type() == null ? "unknown" : entry.type(),
+                clean(name),
+                entry.type() == null ? "unknown" : clean(entry.type()),
                 null,
                 null,
                 null,
@@ -135,16 +135,16 @@ record ListingEntry(
             case AGENT -> {
                 source.put("place", "ssh-agent");
                 if (record.location() != null) {
-                    source.put("fingerprint", record.location());
+                    source.put("fingerprint", clean(record.location()));
                 }
             }
             case FILE -> {
                 source.put("place", "file");
-                source.put("path", record.valueAt());
+                source.put("path", clean(record.valueAt()));
             }
             case ENVIRONMENT -> {
                 source.put("place", "environment");
-                source.put("variable", record.valueAt());
+                source.put("variable", clean(record.valueAt()));
             }
         }
         final Credential.Holder holder = record.holder();
@@ -152,25 +152,37 @@ record ListingEntry(
                 holder.kind().charAt(0) + holder.kind().substring(1).toLowerCase(Locale.ROOT);
         final Credential.Scope exception = record.exception();
         return new ListingEntry(
-                record.id(),
-                record.kind(),
-                record.instance().adapter(),
-                record.prefix(),
+                clean(record.id()),
+                clean(record.kind()),
+                clean(record.instance().adapter()),
+                clean(record.prefix()),
                 exception == null
                         ? null
-                        : exception.functions().isEmpty()
-                                ? exception.service()
-                                : exception.service()
-                                        + ": "
-                                        + String.join(", ", exception.functions()),
-                holder.identity() == null ? kind : kind + " " + holder.identity(),
-                record.login(),
+                        : clean(
+                                exception.functions().isEmpty()
+                                        ? exception.service()
+                                        : exception.service()
+                                                + ": "
+                                                + String.join(", ", exception.functions())),
+                holder.identity() == null ? kind : kind + " " + clean(holder.identity()),
+                record.login() == null ? null : clean(record.login()),
                 record.confirmed(),
                 source,
                 date(record.expires()),
                 expired(record.expires(), now),
-                new TreeMap<>(record.parameters()),
-                record.carried().keySet().stream().sorted().toList());
+                cleaned(record.parameters()),
+                record.carried().keySet().stream().sorted().map(ListingEntry::clean).toList());
+    }
+
+    /** Replaces what a terminal would act on, so that no name or value can steer it. */
+    private static String clean(final String text) {
+        return text.replaceAll("\\p{Cntrl}", "?");
+    }
+
+    private static Map<String, String> cleaned(final Map<String, String> values) {
+        final Map<String, String> cleaned = new TreeMap<>();
+        values.forEach((key, value) -> cleaned.put(key, clean(value)));
+        return cleaned;
     }
 
     private static @Nullable String date(final @Nullable String instant) {
@@ -180,7 +192,7 @@ record ListingEntry(
         try {
             return Instant.parse(instant).atZone(ZoneOffset.UTC).toLocalDate().toString();
         } catch (DateTimeParseException ex) {
-            return instant.replaceAll("\\p{Cntrl}", "?");
+            return clean(instant);
         }
     }
 
@@ -192,6 +204,61 @@ record ListingEntry(
             return !Instant.parse(instant).isAfter(now);
         } catch (DateTimeParseException ex) {
             return null;
+        }
+    }
+
+    /**
+     * Returns the entry as the section of the text listing: its name, then one {@code Key: value}
+     * line per field that has a value, the keys padded to one width.
+     *
+     * @param utf8 Whether the terminal shows UTF-8; without it the symbols are left out and the
+     *     words stand alone.
+     * @return The section's lines.
+     */
+    List<String> lines(final boolean utf8) {
+        final List<String> lines = new java.util.ArrayList<>();
+        lines.add(name);
+        line(lines, "Type", type);
+        line(lines, "For", adapter == null || address == null ? null : adapter + " " + address);
+        line(lines, "Only", only);
+        line(lines, "Holder", holder);
+        line(lines, "Account", account);
+        line(lines, "Confirmed", confirmed == null ? null : confirmed ? "yes" : "no");
+        line(lines, "Source", sourceText(utf8));
+        line(
+                lines,
+                "Expires",
+                expires == null
+                        ? null
+                        : expires + (utf8 && Boolean.TRUE.equals(expired) ? " \u26A0" : ""));
+        line(
+                lines,
+                "Parameters",
+                parameters.entrySet().stream()
+                        .map(each -> each.getKey() + " = " + each.getValue())
+                        .collect(java.util.stream.Collectors.joining(", ")));
+        line(lines, "Carried", String.join(", ", carried));
+        return lines;
+    }
+
+    private String sourceText(final boolean utf8) {
+        final Object place = source.get("place");
+        if ("vault".equals(place)) {
+            return (utf8 ? "\uD83D\uDD12 " : "")
+                    + "Vault"
+                    + (source.containsKey("missing") ? (utf8 ? " \u26A0 " : " ") + "missing" : "");
+        }
+        if ("ssh-agent".equals(place)) {
+            final Object fingerprint = source.get("fingerprint");
+            return "ssh-agent" + (fingerprint == null ? "" : " " + fingerprint);
+        }
+        return String.valueOf("file".equals(place) ? source.get("path") : source.get("variable"));
+    }
+
+    private static void line(
+            final List<String> lines, final String key, final @Nullable String value) {
+        if (value != null && !value.isEmpty()) {
+            lines.add("  " + String.format("%-12s", key + ":") + value);
         }
     }
 
