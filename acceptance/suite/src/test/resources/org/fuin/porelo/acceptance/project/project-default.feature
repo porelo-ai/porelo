@@ -37,6 +37,48 @@ Feature: Work starts without a project, in the project every machine has
         And its output contains "is always there and is never removed"
         And its output contains "still listed: 0"
 
+    @first-start-answers
+    Scenario: a repository removed from 'default' leaves no allowance behind for one added later under its name
+        Given a script runs:
+            """
+            set -eu
+            base=~/default-forget-probe
+            rm -rf "$base"
+            mkdir -p "$base"
+            git init -q --bare --initial-branch=main "$base/shop.git"
+            git init -q --initial-branch=main "$base/seed"
+            git -C "$base/seed" -c user.name=T -c user.email=t@example.org commit -q --allow-empty -m 'first'
+            git -C "$base/seed" push -q "$base/shop.git" HEAD:main
+            git clone -q "$base/shop.git" "$base/shop"
+            cat > "${XDG_DATA_HOME:-$HOME/.local/share}/porelo/adapters/stub-ecosystem/answers.json" <<'JSON'
+            {"detect":{"findings":[
+              {"part":"RULES","key":"host.nexus.forget.example","value":"yes","file":"pom.xml","line":2,"origin":"CHECKOUT","unknown":false,"note":""}
+            ],"unplaced":[]}}
+            JSON
+            """
+        Then it exits zero
+        Given a terminal on the machine
+        When I run "cd ~/default-forget-probe/shop && porelo task start probe --agent stub --detach --clearance deny --notes"
+        Then the terminal shows "[y/N]"
+        When I type "y"
+        Then the terminal shows "'default'"
+        When a script runs:
+            """
+            cd ~/default-forget-probe/shop
+            porelo task start second --agent stub --no-input --dry-run > "$HOME/default-forget-probe/before.out" 2>&1 || true
+            grep -c 'not allowed on this machine yet' "$HOME/default-forget-probe/before.out" | sed 's/^/asked before removal: /'
+            porelo task remove porelo-default_probe --force > /dev/null 2>&1 || true
+            porelo project default remove shop
+            ls "${XDG_STATE_HOME:-$HOME/.local/state}/porelo/default/allowed/" 2>/dev/null | grep -c '^shop.json$' | sed 's/^/allowance left: /'
+            """
+        Then its output contains "asked before removal: 0"
+        And its output contains "allowance left: 0"
+        When a script runs:
+            """
+            rm -rf ~/default-forget-probe
+            """
+        Then it exits zero
+
     Scenario: approved work in 'default' reaches an ssh origin with the developer's own key, which the task never holds
         # The developer's key is a throwaway one in an ssh agent, allowed into this account only while the scenario
         # runs; the origin is this machine itself over ssh. Its host key is vouched for from the machine's own key

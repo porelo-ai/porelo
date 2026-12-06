@@ -1,5 +1,7 @@
 package org.fuin.porelo.app.model;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -146,6 +148,8 @@ public final class DefaultNamed {
      * @param tasks The tasks this machine has.
      * @param repository Its name in {@code default}.
      * @return What was removed, or why nothing was.
+     * @throws UncheckedIOException When what its files were allowed cannot be forgotten, after the
+     *     repository is out.
      */
     public static Removal remove(
             final PoreloContext context,
@@ -171,9 +175,30 @@ public final class DefaultNamed {
         }
         final @Nullable Named named = naming(context, entry);
         final List<LeftDeployKeys.Key> keys = project.remove(repository);
-        return keys == null
-                ? new Removal.NotThere(repository)
-                : new Removal.Removed(entry, named, keys);
+        if (keys == null) {
+            return new Removal.NotThere(repository);
+        }
+        forgetAllowance(context, repository);
+        return new Removal.Removed(entry, named, keys);
+    }
+
+    /**
+     * What this machine allowed the repository's own files to add goes with it, so a repository
+     * added later under the name is asked about as a first start would.
+     */
+    private static void forgetAllowance(final PoreloContext context, final String repository) {
+        try {
+            new RepositoryAllowance(context, DefaultProject.NAME).forget(repository);
+        } catch (IOException ex) {
+            throw new UncheckedIOException(
+                    "'"
+                            + repository
+                            + "' is out of '"
+                            + DefaultProject.NAME
+                            + "', but what its files were allowed cannot be forgotten: "
+                            + ex.getMessage(),
+                    ex);
+        }
     }
 
     /** The checkout's origin first, which is what a project names; then the upstream itself. */

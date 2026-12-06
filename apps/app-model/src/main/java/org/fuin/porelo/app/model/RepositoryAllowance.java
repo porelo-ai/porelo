@@ -157,6 +157,21 @@ public final class RepositoryAllowance {
     }
 
     /**
+     * Forgets what was allowed for one repository, so one added later under the same name asks
+     * again for all of it. A repository with no record is no error.
+     *
+     * @param repository The repository's name.
+     * @throws IllegalArgumentException When the name is no file's.
+     * @throws IOException When the record cannot be removed.
+     */
+    public void forget(final String repository) throws IOException {
+        if (!NAME.matcher(repository).matches()) {
+            throw new IllegalArgumentException("not a repository's name: " + repository);
+        }
+        Files.deleteIfExists(directory.resolve(repository + ".json"));
+    }
+
+    /**
      * Forgets every yes of the project's repositories, so a project made again under its name asks
      * again for all of it.
      *

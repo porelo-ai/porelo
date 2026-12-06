@@ -128,8 +128,17 @@ public class ProjectDefaultCommand implements Callable<Integer>, PoreloFactory.C
                     return 64;
                 }
                 // The rule the daemon's LeaveDefault takes: a task of 'default' on it keeps it.
-                return switch (DefaultNamed.remove(
-                        context, new TaskInventory(context).tasks(), argument)) {
+                final DefaultNamed.Removal removal;
+                try {
+                    removal =
+                            DefaultNamed.remove(
+                                    context, new TaskInventory(context).tasks(), argument);
+                } catch (java.io.UncheckedIOException ex) {
+                    err.println("porelo: " + ex.getMessage());
+                    err.flush();
+                    return 74;
+                }
+                return switch (removal) {
                     case DefaultNamed.Removal.Removed removed -> {
                         out.println(
                                 "removed  "

@@ -1,0 +1,2 @@
+title: Removing a repository from the default project now also forgets what its own files were allowed to add, so one added later under the same name is asked about as new
+type: fixed

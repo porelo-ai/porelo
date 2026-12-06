@@ -3063,7 +3063,15 @@ public final class TaskLaunch {
             return;
         }
         launchState.leaveDefault = null;
-        switch (DefaultNamed.remove(context, new TaskInventory(context).tasks(), repository)) {
+        final DefaultNamed.Removal removal;
+        try {
+            removal = DefaultNamed.remove(context, new TaskInventory(context).tasks(), repository);
+        } catch (java.io.UncheckedIOException ex) {
+            // The repository is out of 'default'; only what its files were allowed is left behind.
+            notices.notice(Notice.warning(String.valueOf(ex.getMessage())));
+            return;
+        }
+        switch (removal) {
             case DefaultNamed.Removal.Removed removed -> {
                 notices.notice(
                         Notice.said(
