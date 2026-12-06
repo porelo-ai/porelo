@@ -159,6 +159,7 @@ Feature: A repository says what its tasks are built in
             repo=dimgprobe
             porelo task remove porelo-default_fromco --force > /dev/null 2>&1 || true
             porelo project default remove "$repo" > /dev/null 2>&1 || true
+            podman rmi "porelo/default_$repo" > /dev/null 2>&1 || true
             rm -rf "$base"
             git init -q --bare --initial-branch=main "$base/$repo.git"
             git init -q --initial-branch=main "$base/seed"
