@@ -159,6 +159,7 @@ public record AllowedSigner(String principal, String key, List<String> options) 
             throw new java.io.UncheckedIOException(UNWRITTEN, ex);
         }
         final List<AllowedSigner> signers = new ArrayList<>();
+        @Nullable Throwable primary = null;
         try {
             final boolean whole = parsed(runner, check, entries, environment) == null;
             for (int at = 0; at < entries.size(); at++) {
@@ -180,15 +181,31 @@ public record AllowedSigner(String principal, String key, List<String> options) 
                                     + ")");
                 }
             }
+        } catch (final IOException | RuntimeException | Error ex) {
+            primary = ex;
+            throw ex;
         } finally {
-            try {
-                Files.deleteIfExists(check);
-            } catch (final IOException ex) {
-                throw new java.io.UncheckedIOException(
-                        "the scratch file ssh-keygen read cannot be removed", ex);
-            }
+            removeCheck(check, primary);
         }
         return List.copyOf(signers);
+    }
+
+    /**
+     * Removes the scratch file ssh-keygen read; one that cannot be removed fails the read, unless
+     * the read already failed, whose failure then carries it.
+     */
+    private static void removeCheck(final Path check, final @Nullable Throwable primary) {
+        try {
+            Files.deleteIfExists(check);
+        } catch (final IOException ex) {
+            final java.io.UncheckedIOException failed =
+                    new java.io.UncheckedIOException(
+                            "the scratch file ssh-keygen read cannot be removed", ex);
+            if (primary == null) {
+                throw failed;
+            }
+            primary.addSuppressed(failed);
+        }
     }
 
     /**

@@ -11,7 +11,9 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.fuin.porelo.app.base.FileLocks;
@@ -82,6 +84,26 @@ public class OrgRefreshCommand extends OrgReading {
                 Executors.newSingleThreadExecutor(
                         Thread.ofPlatform().daemon(true).name("organization-refresh").factory());
         final var future = worker.submit(() -> refresh(machine));
+        final Map<String, @Nullable Object> answer;
+        try {
+            answer = awaited(future, machine);
+        } catch (RuntimeException | Error ex) {
+            // A worker that does not end fails the refresh, even one that refused.
+            if (!ended(future, worker, machine)) {
+                final Refused failed = failed();
+                failed.addSuppressed(ex);
+                throw failed;
+            }
+            throw ex;
+        }
+        // A worker that does not end fails the refresh, even one that answered.
+        if (!ended(future, worker, machine)) throw failed();
+        return answer;
+    }
+
+    /** The refresh's answer, within its limit; any other end is the refresh failing. */
+    private Map<String, @Nullable Object> awaited(
+            final Future<Map<String, @Nullable Object>> future, final PoreloContext machine) {
         try {
             return future.get(
                     refreshLimit(machine.limits(), limit).toMillis(), TimeUnit.MILLISECONDS);
@@ -93,24 +115,28 @@ public class OrgRefreshCommand extends OrgReading {
         } catch (ExecutionException ex) {
             if (ex.getCause() instanceof Refused refused) throw refused;
             throw failed();
-        } finally {
-            future.cancel(true);
-            worker.shutdownNow();
-            boolean interrupted = Thread.interrupted();
-            final long until = System.nanoTime() + workerEnd(machine.limits()).toNanos();
-            try {
-                while (!worker.isTerminated() && System.nanoTime() < until) {
-                    try {
-                        worker.awaitTermination(
-                                Math.max(1, until - System.nanoTime()), TimeUnit.NANOSECONDS);
-                    } catch (InterruptedException ex) {
-                        interrupted = true;
-                    }
+        }
+    }
+
+    /** Cancels the refresh and waits for its worker to end, within the worker's own limit. */
+    private static boolean ended(
+            final Future<?> future, final ExecutorService worker, final PoreloContext machine) {
+        future.cancel(true);
+        worker.shutdownNow();
+        boolean interrupted = Thread.interrupted();
+        final long until = System.nanoTime() + workerEnd(machine.limits()).toNanos();
+        try {
+            while (!worker.isTerminated() && System.nanoTime() < until) {
+                try {
+                    worker.awaitTermination(
+                            Math.max(1, until - System.nanoTime()), TimeUnit.NANOSECONDS);
+                } catch (InterruptedException ex) {
+                    interrupted = true;
                 }
-                if (!worker.isTerminated()) throw failed();
-            } finally {
-                if (interrupted) Thread.currentThread().interrupt();
             }
+            return worker.isTerminated();
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt();
         }
     }
 
