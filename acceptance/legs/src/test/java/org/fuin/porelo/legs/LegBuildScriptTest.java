@@ -39,6 +39,17 @@ class LegBuildScriptTest {
                 .contains("-pl \"$MODULES\" -am");
     }
 
+    @Test
+    void theScriptLeavesTheSharedFilesToTheBuildJob() throws IOException {
+        assertThat(Files.readString(ROOT.resolve(Leg.BUILD_SCRIPT)))
+                .contains("-Dporelo.shared.skip=true");
+        assertThat(Files.readString(ROOT.resolve("pom.xml")))
+                .as("the check-shared execution reads the switch")
+                .containsPattern(
+                        "<id>check-shared</id>(?:(?!</execution>)[\\s\\S])*"
+                                + "<skip>\\$\\{porelo.shared.skip\\}</skip>");
+    }
+
     private static List<String> modules() throws IOException {
         final Matcher list =
                 Pattern.compile("(?m)^MODULES=(\\S+)$")

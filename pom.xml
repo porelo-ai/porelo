@@ -51,6 +51,9 @@
              module that inherits it - and an agent module is on a different version.
              Kept equal to <version> above by maven-enforcer-plugin below. -->
         <porelo.version>0.5.1-SNAPSHOT</porelo.version>
+        <!-- The shared files are the Build job's to check; ci/leg-build.sh skips the check, so a shared change does not
+             redden a rented machine's build while its copies land. -->
+        <porelo.shared.skip>false</porelo.shared.skip>
         <!-- What distinguishes one snapshot package from the next.
              Without it every build of main produced 0.1.0~SNAPSHOT, which is the SAME version -
              so 'apt upgrade' saw nothing to do and somebody who installed yesterday stayed on it
@@ -831,6 +834,7 @@
                             <goal>exec</goal>
                         </goals>
                         <configuration>
+                            <skip>${porelo.shared.skip}</skip>
                             <executable>${java.home}/bin/java</executable>
                             <includeProjectDependencies>false</includeProjectDependencies>
                             <includePluginDependencies>true</includePluginDependencies>
