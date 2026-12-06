@@ -62,6 +62,35 @@ class PublishedModulesTest {
                 .isEqualTo("${env.PORELO_PUBLISHER_TOKEN}");
     }
 
+    @Test
+    void aSnapshotRepositoryNamedByTheEnvironmentIsNotTheDeployServer() throws Exception {
+        final var settings =
+                DocumentBuilderFactory.newInstance()
+                        .newDocumentBuilder()
+                        .parse(ROOT.resolve("settings.xml").toFile());
+        final var xpath = XPathFactory.newInstance().newXPath();
+        final String profile = "/settings/profiles/profile[id='forge']/";
+        assertThat(xpath.evaluate(profile + "activation/property/name", settings))
+                .isEqualTo("env.MAVEN_SNAPSHOTS_URL");
+        for (final String kind :
+                List.of("repositories/repository", "pluginRepositories/pluginRepository")) {
+            final String repository = profile + kind + "/";
+            assertThat(xpath.evaluate(repository + "url", settings))
+                    .isEqualTo("${env.MAVEN_SNAPSHOTS_URL}");
+            assertThat(xpath.evaluate(repository + "snapshots/enabled", settings))
+                    .isEqualTo("true");
+            assertThat(xpath.evaluate(repository + "snapshots/updatePolicy", settings))
+                    .as("each build takes the newest snapshot")
+                    .isEqualTo("always");
+            assertThat(xpath.evaluate(repository + "releases/enabled", settings))
+                    .isEqualTo("false");
+            assertThat(xpath.evaluate(repository + "id", settings))
+                    .as("the id of a server holds the publisher token")
+                    .isNotEmpty()
+                    .isNotEqualTo("porelo-forge");
+        }
+    }
+
     /** The modules whose skipPublishing resolves to false, with or without the snapshot switch. */
     private static List<String> published(final boolean snapshot) throws IOException {
         final Pattern skip = Pattern.compile("<skipPublishing>([^<]*)</skipPublishing>");

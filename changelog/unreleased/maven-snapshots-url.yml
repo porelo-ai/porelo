@@ -1,0 +1,2 @@
+title: A Maven run with MAVEN_SNAPSHOTS_URL set also resolves snapshots from that repository, for the parent and for plugins.
+type: changed
