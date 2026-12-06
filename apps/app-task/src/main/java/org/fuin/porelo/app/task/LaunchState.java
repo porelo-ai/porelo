@@ -170,7 +170,8 @@ final class LaunchState {
 
     TaskReservations.@Nullable ContainerNameTaken nameTaken;
 
-    int reservationVaultCode = 69;
+    /** Why a start whose reservation found the vault shut is refused. */
+    StartRefusal reservationVaultRefusal = StartRefusal.VAULT_LOCKED;
 
     /** Asks the host to follow before a start given work; a test puts a stand-in here. */
     CentralFreshness.@Nullable Follow follow;
@@ -276,6 +277,9 @@ final class LaunchState {
 
     /** What a step answers when the launch goes on: no exit code, and never {@code RETRY}. */
     static final int GO_ON = Integer.MIN_VALUE;
+
+    /** What an early step of the start answers when the launch goes on: no end yet. */
+    static final java.util.Optional<StartResult> CARRY_ON = java.util.Optional.empty();
 
     /** What the running {@code launchSteps} call settled so far; made new for every call. */
     Underway underway = new Underway();

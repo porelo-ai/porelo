@@ -108,8 +108,10 @@ import org.jspecify.annotations.Nullable;
  */
 public final class TaskLaunch {
 
-    private static final String MIRROR_IMAGE_AGE =
-            "porelo: repository image read from the mirror as of its last fetch";
+    private static final String MIRROR_IMAGE_AGE_DETAIL =
+            "repository image read from the mirror as of its last fetch";
+
+    private static final String MIRROR_IMAGE_AGE = StartLines.PREFIX + MIRROR_IMAGE_AGE_DETAIL;
 
     /**
      * What to start, as the operator asked for it.
@@ -1766,7 +1768,7 @@ public final class TaskLaunch {
             err.println("porelo: " + ex.getMessage());
             err.println("porelo: nothing was created");
             err.flush();
-            return new Existing("", "", launchState.reservationVaultCode);
+            return new Existing("", "", launchState.reservationVaultRefusal.exitCode());
         } catch (java.io.IOException ex) {
             throw new java.io.UncheckedIOException(ex);
         } finally {
@@ -3108,11 +3110,11 @@ public final class TaskLaunch {
 
     private void reserveTask(Project project, String container, PrintWriter err)
             throws java.io.IOException {
-        launchState.reservationVaultCode =
+        launchState.reservationVaultRefusal =
                 !project.mail().conversations().isEmpty()
                                 || launchState.request.mode() == org.fuin.porelo.wire.TaskMode.SHELL
-                        ? 77
-                        : 69;
+                        ? StartRefusal.VAULT_NEEDED
+                        : StartRefusal.VAULT_LOCKED;
         context.openIfShut(
                 context.vault().exists() && context.recordedId(container) == null, true, err);
         launchState.enrolling = false;
@@ -3146,7 +3148,7 @@ public final class TaskLaunch {
     }
 
     /**
-     * Starts a task and reports every entered stage to its listener.
+     * Starts a task and reports every entered stage to its listener, printing what it says.
      *
      * @param out Existing progress output.
      * @param err Refusals.
@@ -3154,37 +3156,55 @@ public final class TaskLaunch {
      * @return The launch's exit code.
      */
     public int launch(PrintWriter out, PrintWriter err, AfterStart after) {
+        return launch(new PrintedNotices(out, err), after).exitCode();
+    }
+
+    /**
+     * Starts a task and reports every entered stage to its listener.
+     *
+     * @param notices Where what the start says goes, as it says it, and how it ended.
+     * @param after The action once running.
+     * @return How it ended.
+     */
+    public StartResult launch(StartNotices notices, AfterStart after) {
         steps.started(StartStep.Step.SOURCE);
-        final PrintWriter reported = reporting(err);
+        final StartNotices fed = new StepsFed(notices, steps);
+        final NoticeWriter out = NoticeWriter.of(fed, Notice.Stream.OUT);
+        final NoticeWriter err = NoticeWriter.of(fed, Notice.Stream.ERR);
         try {
-            final int code = launchSteps(new LaunchReporter(out, reported), after);
-            steps.finish(code);
+            final StartResult result = launchSteps(new LaunchReporter(fed, out, err), after);
+            fed.ended(result);
+            steps.finish(result.exitCode());
             // The start went on in 'default' whatever was answered; only now does the repository
             // go, and only when no task of 'default' is left on it.
-            if (code != RETRY) {
-                leaveDefaultIfSaid(out, err);
+            if (result.exitCode() != RETRY) {
+                final NoticeWriter afterOut = NoticeWriter.of(notices, Notice.Stream.OUT);
+                final NoticeWriter afterErr = NoticeWriter.of(notices, Notice.Stream.ERR);
+                leaveDefaultIfSaid(afterOut, afterErr);
             }
-            return code;
+            return result;
         } catch (TaskReservations.ContainerNameTaken ex) {
             launchState.nameTaken = ex;
-            err.println("porelo: " + ex.getMessage());
-            err.flush();
-            steps.finish(64);
-            return 64;
+            return ended(
+                    notices,
+                    new StartResult.Refused(
+                            StartRefusal.NAME_TAKEN,
+                            java.util.List.of(String.valueOf(ex.getMessage())),
+                            false));
         } catch (final TaskReservations.LeftoverNotDeleted ex) {
             steps.refusal(ex.detail());
-            err.println("porelo: " + ex.detail());
-            err.flush();
-            steps.finish(70);
-            return 70;
+            return ended(
+                    notices,
+                    new StartResult.Failed(
+                            StartRefusal.LEFTOVER_NOT_DELETED, java.util.List.of(ex.detail())));
         } catch (org.fuin.porelo.vault.VaultException ex) {
             launchState.credentialRefusal = new CredentialRefusal("", true, null);
-            err.println("porelo: " + ex.getMessage());
-            err.println("porelo: nothing was created");
-            err.flush();
-            final int code = launchState.reservationVaultCode;
-            steps.finish(code);
-            return code;
+            return ended(
+                    notices,
+                    new StartResult.Refused(
+                            launchState.reservationVaultRefusal,
+                            java.util.List.of(String.valueOf(ex.getMessage())),
+                            true));
         } catch (java.io.IOException ex) {
             throw new java.io.UncheckedIOException(ex);
         } catch (RuntimeException ex) {
@@ -3197,48 +3217,73 @@ public final class TaskLaunch {
         }
     }
 
+    /** Hands a launch's end to its notices and ends its active stage with its exit code. */
+    private StartResult ended(final StartNotices notices, final StartResult result) {
+        notices.ended(result);
+        steps.finish(result.exitCode());
+        return result;
+    }
+
+    /**
+     * A start's notices that also hand each line on the error stream to the start's steps, which
+     * keep the first as the cause of a stage that fails. Printed text reaches them once its line is
+     * ended, as a line printed whole did before.
+     */
+    private static final class StepsFed implements StartNotices {
+
+        private final StartNotices notices;
+
+        private final StartSteps steps;
+
+        private final StringBuilder begun = new StringBuilder();
+
+        StepsFed(final StartNotices notices, final StartSteps steps) {
+            this.notices = notices;
+            this.steps = steps;
+        }
+
+        /** {@inheritDoc} */
+        @Override
+        public void notice(final Notice notice) {
+            if (notice.stream() == Notice.Stream.ERR) {
+                if (notice.kind() == Notice.Kind.PRINTED) {
+                    begun.append(notice.text());
+                    int end;
+                    while ((end = begun.indexOf("\n")) >= 0) {
+                        steps.refusal(begun.substring(0, end));
+                        begun.delete(0, end + 1);
+                    }
+                } else {
+                    StartLines.lines(notice).forEach(steps::refusal);
+                }
+            }
+            notices.notice(notice);
+        }
+
+        /** {@inheritDoc} */
+        @Override
+        public void ended(final StartResult result) {
+            StartLines.lines(result).forEach(steps::refusal);
+            notices.ended(result);
+        }
+
+        /** {@inheritDoc} */
+        @Override
+        public void flush() {
+            notices.flush();
+        }
+    }
+
     private PrintWriter reporting(PrintWriter err) {
         return LaunchReporter.reported(err, steps);
     }
 
-    private int launchSteps(final LaunchReporter reporter, final AfterStart after)
+    private StartResult launchSteps(final LaunchReporter reporter, final AfterStart after)
             throws java.io.IOException {
         launchState.underway = new LaunchState.Underway();
-        final int byRequest = refusedRequest(reporter);
-        if (byRequest != LaunchState.GO_ON) {
-            return byRequest;
-        }
-        final int byProject = readProject(reporter);
-        if (byProject != LaunchState.GO_ON) {
-            return byProject;
-        }
-        final int byRepository = settleRepository(reporter);
-        if (byRepository != LaunchState.GO_ON) {
-            return byRepository;
-        }
-        final int byImage = sayTaskAndImage(reporter);
-        if (byImage != LaunchState.GO_ON) {
-            return byImage;
-        }
-        final int byValues = settleValuesAndBranch(reporter);
-        if (byValues != LaunchState.GO_ON) {
-            return byValues;
-        }
-        final int byEgress = settleProjectEgress(reporter);
-        if (byEgress != LaunchState.GO_ON) {
-            return byEgress;
-        }
-        final int byDryRun = dryRun(reporter);
-        if (byDryRun != LaunchState.GO_ON) {
-            return byDryRun;
-        }
-        final int byMachine = refusedByMachine(reporter);
-        if (byMachine != LaunchState.GO_ON) {
-            return byMachine;
-        }
-        final int byToolSettings = settleToolSettings(reporter);
-        if (byToolSettings != LaunchState.GO_ON) {
-            return byToolSettings;
+        final java.util.Optional<StartResult> early = earlySteps(reporter);
+        if (early.isPresent()) {
+            return early.orElseThrow();
         }
         final LaunchState.Underway at = launchState.underway;
         final Project project = at.project();
@@ -3267,53 +3312,104 @@ public final class TaskLaunch {
         launchState.createdId = null;
         launchState.ownHelpers.clear();
 
-        return startWithAgents(runner, container, reporter, after);
+        return new StartResult.Ended(startWithAgents(runner, container, reporter, after));
+    }
+
+    /**
+     * The steps of a start before anything of the task is made, each refusing or going on in turn.
+     *
+     * @return The end, or {@link LaunchState#CARRY_ON} for a start that goes on.
+     */
+    private java.util.Optional<StartResult> earlySteps(final LaunchReporter reporter)
+            throws java.io.IOException {
+        final java.util.List<EarlyStep> inOrder =
+                java.util.List.of(
+                        this::refusedRequest,
+                        this::readProject,
+                        this::settleRepository,
+                        this::sayTaskAndImage,
+                        this::settleValuesAndBranch,
+                        this::settleProjectEgress,
+                        this::dryRun,
+                        this::refusedByMachine,
+                        this::settleToolSettings);
+        for (final EarlyStep step : inOrder) {
+            final java.util.Optional<StartResult> ended = step.take(reporter);
+            if (ended.isPresent()) {
+                return ended;
+            }
+        }
+        return LaunchState.CARRY_ON;
+    }
+
+    /** One early step of a start. */
+    @FunctionalInterface
+    private interface EarlyStep {
+
+        /**
+         * Takes the step.
+         *
+         * @param reporter Where it reports.
+         * @return The end, or {@link LaunchState#CARRY_ON} to go on.
+         * @throws java.io.IOException When the step cannot read or write what it needs.
+         */
+        java.util.Optional<StartResult> take(LaunchReporter reporter) throws java.io.IOException;
     }
 
     /** Refuses a request whose options cannot go together, or a machine not set up for tasks. */
-    private int refusedRequest(final LaunchReporter reporter) {
+    private java.util.Optional<StartResult> refusedRequest(final LaunchReporter reporter) {
         final java.util.Optional<String> badShort =
                 org.fuin.porelo.core.project.ShortName.refusal(launchState.request.shortName());
         if (badShort.isPresent()) {
-            return reporter.refuse(64, "porelo: --short: " + badShort.orElseThrow());
+            return java.util.Optional.of(
+                    reporter.refuse(
+                            StartRefusal.WRONG_USE, false, "--short: " + badShort.orElseThrow()));
         }
         final TaskWorkList work = launchState.request.work();
         final String workRefused = work == null ? null : work.refusal();
         if (workRefused != null) {
-            return reporter.refuse(64, "porelo: --work: " + workRefused);
+            return java.util.Optional.of(
+                    reporter.refuse(StartRefusal.WRONG_USE, false, "--work: " + workRefused));
         }
         final String readingRefused = launchState.request.allRepositoriesRefusal();
         if (readingRefused != null) {
-            return reporter.refuse(64, "porelo: " + readingRefused);
+            return java.util.Optional.of(
+                    reporter.refuse(StartRefusal.WRONG_USE, false, readingRefused));
         }
         final String readOnlyRefused = launchState.request.readOnlyRefusal();
         if (readOnlyRefused != null) {
-            return reporter.refuse(64, "porelo: " + readOnlyRefused);
+            return java.util.Optional.of(
+                    reporter.refuse(StartRefusal.WRONG_USE, false, readOnlyRefused));
         }
         final String resultRefused = launchState.request.resultRefusal();
         if (resultRefused != null) {
-            return reporter.refuse(64, "porelo: " + resultRefused);
+            return java.util.Optional.of(
+                    reporter.refuse(StartRefusal.WRONG_USE, false, resultRefused));
         }
         final String givenRefused = launchState.request.givenRefusal();
         if (givenRefused != null) {
-            return reporter.refuse(64, "porelo: " + givenRefused);
+            return java.util.Optional.of(
+                    reporter.refuse(StartRefusal.WRONG_USE, false, givenRefused));
         }
         final String sessionEndRefused = launchState.request.sessionEndRefusal();
         if (sessionEndRefused != null) {
-            return reporter.refuse(64, "porelo: " + sessionEndRefused);
+            return java.util.Optional.of(
+                    reporter.refuse(StartRefusal.WRONG_USE, false, sessionEndRefused));
         }
         // Even remembering the project would leave state for a task this machine cannot create.
         if (!launchState.request.dryRun()) {
             final java.util.Optional<String> missingInit = TaskInit.missing(context);
             if (missingInit.isPresent()) {
-                return reporter.refuse(69, "porelo: " + missingInit.get());
+                return java.util.Optional.of(
+                        reporter.refuse(StartRefusal.NOT_SET_UP, false, missingInit.get()));
             }
         }
-        return LaunchState.GO_ON;
+        return LaunchState.CARRY_ON;
     }
 
     /** Reads the project file, or the organization's when it judged one, and the task's name. */
-    private int readProject(final LaunchReporter reporter) throws java.io.IOException {
+    private java.util.Optional<StartResult> readProject(final LaunchReporter reporter)
+            throws java.io.IOException {
         final LaunchState.Underway at = launchState.underway;
         Project project;
         java.nio.file.Path projectFile = launchState.request.projectFile();
@@ -3322,7 +3418,8 @@ public final class TaskLaunch {
             if (DefaultProject.is(project.name())) {
                 final String refused = defaultRefuses();
                 if (refused != null) {
-                    return reporter.refuse(2, "porelo: " + refused);
+                    return java.util.Optional.of(
+                            reporter.refuse(StartRefusal.PROJECT_REFUSED, false, refused));
                 }
                 reporter.say(
                         "project        "
@@ -3348,7 +3445,9 @@ public final class TaskLaunch {
         } catch (ProjectException ex) {
             // A bad project file is the user's problem to fix, not a defect: report it as one line,
             // not as a stack trace.
-            return reporter.refuse(2, "porelo: " + ex.getMessage());
+            return java.util.Optional.of(
+                    reporter.refuse(
+                            StartRefusal.PROJECT_REFUSED, false, String.valueOf(ex.getMessage())));
         }
         at.project(project);
         at.projectFile(projectFile);
@@ -3361,16 +3460,18 @@ public final class TaskLaunch {
             // Before the plan, the dry run and anything written. podman refuses such a name only
             // when the container is created, after the image is built and the policy, resolver and
             // sidecar are on disk - and those stayed behind, named for a task that never was.
-            return reporter.refuse(64, "porelo: " + badName.get());
+            return java.util.Optional.of(
+                    reporter.refuse(StartRefusal.WRONG_USE, false, badName.get()));
         }
-        return LaunchState.GO_ON;
+        return LaunchState.CARRY_ON;
     }
 
     /**
      * Settles the repository the task works on, and, for a start that makes something, reserves the
      * task and checks its credentials.
      */
-    private int settleRepository(final LaunchReporter reporter) throws java.io.IOException {
+    private java.util.Optional<StartResult> settleRepository(final LaunchReporter reporter)
+            throws java.io.IOException {
         final LaunchState.Underway at = launchState.underway;
         final Project project = at.project();
         final java.nio.file.Path projectFile = at.projectFile();
@@ -3382,7 +3483,9 @@ public final class TaskLaunch {
         try {
             repository = chosenRepository(project);
         } catch (ProjectException ex) {
-            return reporter.refuse(64, "porelo: " + ex.getMessage());
+            return java.util.Optional.of(
+                    reporter.refuse(
+                            StartRefusal.WRONG_USE, false, String.valueOf(ex.getMessage())));
         }
         at.repository(repository);
 
@@ -3392,7 +3495,8 @@ public final class TaskLaunch {
             // copy still behind refuses the start.
             final String behind = centralRefusal(project, repository);
             if (behind != null) {
-                return reporter.refuse(69, "porelo: " + behind);
+                return java.util.Optional.of(
+                        reporter.refuse(StartRefusal.CENTRAL_BEHIND, false, behind));
             }
         }
         if (DefaultProject.is(project.name()) && !launchState.namedInDefaultSaid) {
@@ -3406,22 +3510,28 @@ public final class TaskLaunch {
             try {
                 if (!newCredentialsReady(
                         project, projectFile, repository, reporter.out(), reporter.err())) {
-                    return launchState.credentialCheckCode;
+                    return java.util.Optional.of(
+                            new StartResult.Ended(launchState.credentialCheckCode));
                 }
             } catch (ProjectException ex) {
-                return reporter.refuse(64, "porelo: " + ex.getMessage());
+                // The repository's own settings, as the dry run refuses them before its preview.
+                return java.util.Optional.of(
+                        reporter.refuse(
+                                StartRefusal.SETTINGS_REFUSED,
+                                false,
+                                String.valueOf(ex.getMessage())));
             }
             new ProjectRegistry(context.paths().projects().projectRegistry())
                     .remember(project.name(), projectFile.toAbsolutePath());
         }
-        return LaunchState.GO_ON;
+        return LaunchState.CARRY_ON;
     }
 
     /**
      * Says what is started and settles the image: the repository's own settings, the preview of the
      * image, and the project with that image applied.
      */
-    private int sayTaskAndImage(final LaunchReporter reporter) {
+    private java.util.Optional<StartResult> sayTaskAndImage(final LaunchReporter reporter) {
         final LaunchState.Underway at = launchState.underway;
         final Project project = at.project();
         final java.nio.file.Path projectFile = at.projectFile();
@@ -3460,11 +3570,12 @@ public final class TaskLaunch {
                     withOwnSettings(
                             project, projectFile, repository, reporter.out(), reporter.err());
         } catch (ProjectException ex) {
-            return reporter.refuse(
-                    64, "porelo: " + ex.getMessage(), LaunchReporter.NOTHING_CREATED);
+            return java.util.Optional.of(
+                    reporter.refuse(
+                            StartRefusal.SETTINGS_REFUSED, true, String.valueOf(ex.getMessage())));
         }
         if (settled == null) {
-            return reporter.refuse(64, LaunchReporter.NOTHING_CREATED);
+            return java.util.Optional.of(reporter.refuse(StartRefusal.SETTINGS_REFUSED, true));
         }
         at.settled(settled);
         final ImageChoice image;
@@ -3475,22 +3586,24 @@ public final class TaskLaunch {
             final ImageChoice.Preview preview =
                     allowedPreview(asDeclared, repository, reporter.out(), reporter.err());
             if (preview == null) {
-                return reporter.refuse(64, LaunchReporter.NOTHING_CREATED);
+                return java.util.Optional.of(reporter.refuse(StartRefusal.SETTINGS_REFUSED, true));
             }
             image = preview.choice();
             previewRefusal = preview.mirrorRefusal();
         } catch (ProjectException ex) {
-            return reporter.refuse(
-                    64, "porelo: " + ex.getMessage(), LaunchReporter.NOTHING_CREATED);
+            return java.util.Optional.of(
+                    reporter.refuse(
+                            StartRefusal.SETTINGS_REFUSED, true, String.valueOf(ex.getMessage())));
         }
         at.image(image);
         at.previewRefusal(previewRefusal);
         if (!gated && previewRefusal != null) {
-            return reporter.refuse(
-                    64,
-                    "porelo: " + previewRefusal.getMessage(),
-                    MIRROR_IMAGE_AGE,
-                    LaunchReporter.NOTHING_CREATED);
+            return java.util.Optional.of(
+                    reporter.refuse(
+                            StartRefusal.SETTINGS_REFUSED,
+                            true,
+                            String.valueOf(previewRefusal.getMessage()),
+                            MIRROR_IMAGE_AGE_DETAIL));
         }
         final Project applied = image.applyTo(settled, repository);
         at.project(applied);
@@ -3510,11 +3623,11 @@ public final class TaskLaunch {
         image.envFrom()
                 .forEach((name, from) -> reporter.say("image env      " + name + " from " + from));
         reporter.say("task image     " + applied.imageName());
-        return LaunchState.GO_ON;
+        return LaunchState.CARRY_ON;
     }
 
     /** Settles the values the task is started with, its subagents and its forge branch. */
-    private int settleValuesAndBranch(final LaunchReporter reporter) {
+    private java.util.Optional<StartResult> settleValuesAndBranch(final LaunchReporter reporter) {
         final LaunchState.Underway at = launchState.underway;
         final Project project = at.project();
         final org.fuin.porelo.core.project.Repository repository = at.repository();
@@ -3523,8 +3636,8 @@ public final class TaskLaunch {
         try {
             launchState.values = project.parameters().resolve(launchState.request.parameters());
         } catch (ProjectException ex) {
-            return reporter.refuse(
-                    64, "porelo: " + ex.getMessage(), LaunchReporter.NOTHING_CREATED);
+            return java.util.Optional.of(
+                    reporter.refuse(StartRefusal.WRONG_USE, true, String.valueOf(ex.getMessage())));
         }
         launchState.values.forEach(
                 (name, given) ->
@@ -3537,14 +3650,15 @@ public final class TaskLaunch {
                                         + given.origin()
                                         + ")"));
         if (!settleSubagents(project, reporter.out(), reporter.err())) {
-            return 64;
+            return java.util.Optional.of(new StartResult.Ended(64));
         }
         if (!launchState.request.noGate() && !launchState.request.reads()) {
             // Settled here, before anything exists, and kept with the task: a resume and a later
             // change to the project file leave it as it is.
             final String refused = settleForgeBranch(project, repository);
             if (refused != null) {
-                return reporter.refuse(64, "porelo: " + refused, LaunchReporter.NOTHING_CREATED);
+                return java.util.Optional.of(
+                        reporter.refuse(StartRefusal.WRONG_USE, true, refused));
             }
             reporter.say(
                     "branch         "
@@ -3555,30 +3669,30 @@ public final class TaskLaunch {
         } else {
             final String refused = StartCheck.hostServicesWithoutAGate(project);
             if (refused != null) {
-                return reporter.refuse(
-                        64,
-                        "porelo: "
-                                + (launchState.request.allRepositories()
-                                        ? "--all-repositories"
-                                        : launchState.request.readOnly()
-                                                ? "--read-only"
-                                                : "--no-gate")
-                                + ": "
-                                + refused
-                                + (launchState.request.allRepositories()
-                                        ? "; a task that reads them all has none"
-                                        : launchState.request.readOnly()
-                                                ? "; a task that reads its repository has none"
-                                                : "; start it with its gate"),
-                        LaunchReporter.NOTHING_CREATED);
+                return java.util.Optional.of(
+                        reporter.refuse(
+                                StartRefusal.WRONG_USE,
+                                true,
+                                (launchState.request.allRepositories()
+                                                ? "--all-repositories"
+                                                : launchState.request.readOnly()
+                                                        ? "--read-only"
+                                                        : "--no-gate")
+                                        + ": "
+                                        + refused
+                                        + (launchState.request.allRepositories()
+                                                ? "; a task that reads them all has none"
+                                                : launchState.request.readOnly()
+                                                        ? "; a task that reads its repository has none"
+                                                        : "; start it with its gate")));
             }
         }
         reporter.flushSaid();
-        return LaunchState.GO_ON;
+        return LaunchState.CARRY_ON;
     }
 
     /** Settles what the project lets the task reach, each with where it came from. */
-    private int settleProjectEgress(final LaunchReporter reporter) {
+    private java.util.Optional<StartResult> settleProjectEgress(final LaunchReporter reporter) {
         final LaunchState.Underway at = launchState.underway;
         // Resolved here rather than at the point of use: a set name that does not exist is a
         // mistake in the project file, and the place to report one of those is beside the other
@@ -3588,20 +3702,23 @@ public final class TaskLaunch {
             projectOrigins =
                     EgressReport.projectEgress(at.project(), context.paths().egress().egressSets());
         } catch (org.fuin.porelo.shield.EgressSetException ex) {
-            return reporter.refuse(2, "porelo: " + ex.getMessage());
+            return java.util.Optional.of(
+                    reporter.refuse(
+                            StartRefusal.PROJECT_REFUSED, false, String.valueOf(ex.getMessage())));
         }
         at.projectOrigins(projectOrigins);
-        return LaunchState.GO_ON;
+        return LaunchState.CARRY_ON;
     }
 
     /**
      * Says what a dry run would start, and ends it; a start that is no dry run goes on.
      *
-     * @return The dry run's exit code, or {@link LaunchState#GO_ON} for a start that is no dry run.
+     * @return The dry run's exit code, or {@link LaunchState#CARRY_ON} for a start that is no dry
+     *     run.
      */
-    private int dryRun(final LaunchReporter reporter) {
+    private java.util.Optional<StartResult> dryRun(final LaunchReporter reporter) {
         if (!launchState.request.dryRun()) {
-            return LaunchState.GO_ON;
+            return LaunchState.CARRY_ON;
         }
         final LaunchState.Underway at = launchState.underway;
         final Project project = at.project();
@@ -3625,16 +3742,17 @@ public final class TaskLaunch {
                 reporter.say(
                         "note           name an agent with --agent to include its hosts and refusals");
             } else if (choice.refusal() != null) {
-                return reporter.refuse(2, "porelo: " + choice.detail());
+                return java.util.Optional.of(
+                        reporter.refuse(StartRefusal.AGENT_REFUSED, false, choice.detail()));
             }
             final InstalledAgent selected = choice.agent();
             if (selected != null && refusesSubagents(selected, reporter.err())) {
-                return 64;
+                return java.util.Optional.of(new StartResult.Ended(64));
             }
             // As the start refuses it; where several agents are installed none is chosen yet.
             if ((selected != null || choice.refusal() == null)
                     && refusesEffort(selected, reporter.err())) {
-                return 64;
+                return java.util.Optional.of(new StartResult.Ended(64));
             }
             SelectedProvider serving = null;
             if (selected != null) {
@@ -3648,13 +3766,14 @@ public final class TaskLaunch {
                                         ? launchState.request.providerName()
                                         : choice.provider());
                 if (provider.refusal() != null) {
-                    return reporter.refuse(2, "porelo: " + provider.detail());
+                    return java.util.Optional.of(
+                            reporter.refuse(StartRefusal.AGENT_REFUSED, false, provider.detail()));
                 }
                 serving = provider.selection();
             }
             // As the start refuses it, so a dry run promises no start that would not come.
             if (refusesModel(selected, project, at.projectFile(), reporter.out(), reporter.err())) {
-                return 2;
+                return java.util.Optional.of(new StartResult.Ended(2));
             }
             EgressReport.reportReachable(
                     project,
@@ -3670,7 +3789,9 @@ public final class TaskLaunch {
                             .hostServices(),
                     reporter.out());
         } catch (org.fuin.porelo.agent.api.AgentException ex) {
-            return reporter.refuse(2, "porelo: " + ex.getMessage());
+            return java.util.Optional.of(
+                    reporter.refuse(
+                            StartRefusal.AGENT_REFUSED, false, String.valueOf(ex.getMessage())));
         }
         if ((launchState.request.repository() == null || launchState.request.repository().isBlank())
                 && !project.repositories().isEmpty()) {
@@ -3682,13 +3803,13 @@ public final class TaskLaunch {
                             + "' gets; name one with --repository to see what it adds");
         }
         reporter.flushSaid();
-        return 0;
+        return java.util.Optional.of(new StartResult.Previewed());
     }
 
     /**
      * Refuses a machine below podman's or OpenSSH's floor, or one whose commit hooks are not set.
      */
-    private int refusedByMachine(final LaunchReporter reporter) {
+    private java.util.Optional<StartResult> refusedByMachine(final LaunchReporter reporter) {
         final java.util.Optional<String> tooOld = context.podman().unsupportedVersion();
         if (tooOld.isPresent()) {
             // Refused rather than run with less than the guarantees Porelo describes. podman 4 has
@@ -3696,7 +3817,8 @@ public final class TaskLaunch {
             // on the operator's network. Ubuntu 24.04 LTS ships 4.9.3 and never will ship anything
             // newer - podman is in universe, and a stable release does not change major versions -
             // so this is a real refusal, and the way out is a newer distribution.
-            return reporter.refuse(69, "porelo: " + tooOld.get());
+            return java.util.Optional.of(
+                    reporter.refuse(StartRefusal.MACHINE_UNSUPPORTED, false, tooOld.get()));
         }
 
         // Beside podman's floor, before anything is made: otherwise this machine learns it from
@@ -3704,17 +3826,18 @@ public final class TaskLaunch {
         // doctor
         // says so.
         if (OpenSshFloor.ask(context.runner()) instanceof OpenSshFloor.TooOld old) {
-            return reporter.refuse(69, "porelo: " + old.refusal());
+            return java.util.Optional.of(
+                    reporter.refuse(StartRefusal.MACHINE_UNSUPPORTED, false, old.refusal()));
         }
 
         if (!hooksReady(reporter.out(), reporter.err())) {
-            return 69;
+            return java.util.Optional.of(new StartResult.Ended(69));
         }
-        return LaunchState.GO_ON;
+        return LaunchState.CARRY_ON;
     }
 
     /** Settles which credential reads each tool repository, and the tool settings placed. */
-    private int settleToolSettings(final LaunchReporter reporter) {
+    private java.util.Optional<StartResult> settleToolSettings(final LaunchReporter reporter) {
         final LaunchState.Underway at = launchState.underway;
         final Project project = at.project();
         // Asked before anything of the task is made: a build that cannot reach the repositories
@@ -3725,12 +3848,13 @@ public final class TaskLaunch {
         try {
             readBy = PackagesNeed.resolve(new NeedCredentials(context), project.toolRepositories());
         } catch (org.fuin.porelo.core.credential.CredentialException ex) {
-            return reporter.refuse(
-                    69,
-                    "porelo: the credentials this machine records cannot be read, so the project's"
-                            + " tool repositories cannot be matched to one: "
-                            + ex.getMessage(),
-                    LaunchReporter.NOTHING_CREATED);
+            return java.util.Optional.of(
+                    reporter.refuse(
+                            StartRefusal.TOOL_SETTINGS_REFUSED,
+                            true,
+                            "the credentials this machine records cannot be read, so the project's"
+                                    + " tool repositories cannot be matched to one: "
+                                    + ex.getMessage()));
         }
         at.readBy(readBy);
         final ToolSettings.Answer toolSettings =
@@ -3744,11 +3868,11 @@ public final class TaskLaunch {
                                 .map(each -> each.repository().name())
                                 .collect(java.util.stream.Collectors.toSet()));
         if (toolSettings instanceof ToolSettings.Answer.Refused refused) {
-            return reporter.refuse(
-                    69, "porelo: " + refused.reason(), LaunchReporter.NOTHING_CREATED);
+            return java.util.Optional.of(
+                    reporter.refuse(StartRefusal.TOOL_SETTINGS_REFUSED, true, refused.reason()));
         }
         at.toolFiles(((ToolSettings.Answer.Files) toolSettings).files());
-        return LaunchState.GO_ON;
+        return LaunchState.CARRY_ON;
     }
 
     /**

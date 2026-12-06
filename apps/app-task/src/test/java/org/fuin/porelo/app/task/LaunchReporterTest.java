@@ -56,20 +56,42 @@ class LaunchReporterTest {
         }
     }
 
+    /** A reporter whose notices are printed to the two writers, which it also hands on. */
+    private static LaunchReporter printing(final PrintWriter out, final PrintWriter err) {
+        return new LaunchReporter(new PrintedNotices(out, err), out, err);
+    }
+
     @Test
-    void aRefusalPrintsEachLineOnItsOwnThenFlushesAndAnswersItsCode() {
+    void aRefusalIsAValueThatSaysNothingUntilItsLinesAreMade() {
+        final Recording out = new Recording();
+        final Recording err = new Recording();
+
+        final StartResult.Refused refused =
+                printing(out, err).refuse(StartRefusal.WRONG_USE, true, "marker");
+
+        assertThat(refused.exitCode()).isEqualTo(64);
+        assertThat(refused.reason()).isEqualTo(StartRefusal.WRONG_USE);
+        assertThat(StartLines.lines(refused))
+                .containsExactly("porelo: marker", "porelo: nothing was created");
+        assertThat(err.calls).as("the launch prints a refusal once it ends with it").isEmpty();
+        assertThat(out.calls).isEmpty();
+    }
+
+    @Test
+    void aRefusalWithACodeOfItsOwnPrintsEachLineOnItsOwnThenFlushesAndAnswersItsCode() {
         final Recording out = new Recording();
         final Recording err = new Recording();
 
         final int code =
-                new LaunchReporter(out, err)
-                        .refuse(64, "porelo: marker", LaunchReporter.NOTHING_CREATED);
+                printing(out, err).refuse(64, "porelo: marker", LaunchReporter.NOTHING_CREATED);
 
         assertThat(code).isEqualTo(64);
         assertThat(err.calls)
                 .containsExactly(
                         "println:porelo: marker", "println:porelo: nothing was created", "flush");
-        assertThat(out.calls).as("a refusal says nothing on the output").isEmpty();
+        assertThat(out.calls)
+                .as("a refusal says nothing on the output")
+                .noneMatch(call -> call.startsWith("println"));
     }
 
     @Test
@@ -77,18 +99,18 @@ class LaunchReporterTest {
         final Recording out = new Recording();
         final Recording err = new Recording();
 
-        new LaunchReporter(out, err).warn("porelo: first", "porelo: second");
+        printing(out, err).warn("porelo: first", "porelo: second");
 
         assertThat(err.calls)
                 .containsExactly("println:porelo: first", "println:porelo: second", "flush");
-        assertThat(out.calls).isEmpty();
+        assertThat(out.calls).noneMatch(call -> call.startsWith("println"));
     }
 
     @Test
     void progressIsSaidWithoutAFlushUntilOneIsAsked() {
         final Recording out = new Recording();
         final Recording err = new Recording();
-        final LaunchReporter reporter = new LaunchReporter(out, err);
+        final LaunchReporter reporter = printing(out, err);
 
         reporter.say("task           marker");
         reporter.blank();
@@ -96,7 +118,7 @@ class LaunchReporterTest {
 
         reporter.flushSaid();
         assertThat(out.calls).last().isEqualTo("flush");
-        assertThat(err.calls).isEmpty();
+        assertThat(err.calls).noneMatch(call -> call.startsWith("println"));
     }
 
     @Test
@@ -104,10 +126,36 @@ class LaunchReporterTest {
         final Recording out = new Recording();
         final Recording err = new Recording();
 
-        final LaunchReporter reporter = new LaunchReporter(out, err);
+        final LaunchReporter reporter = printing(out, err);
 
         assertThat(reporter.out()).isSameAs(out);
         assertThat(reporter.err()).isSameAs(err);
+    }
+
+    @Test
+    void textACalleeBeganOnTheOutputComesBeforeTheNextLineSaid() {
+        final List<Notice> said = new ArrayList<>();
+        final StartNotices notices =
+                new StartNotices() {
+                    @Override
+                    public void notice(final Notice notice) {
+                        said.add(notice);
+                    }
+
+                    @Override
+                    public void ended(final StartResult result) {}
+                };
+        final NoticeWriter out = NoticeWriter.of(notices, Notice.Stream.OUT);
+        final LaunchReporter reporter =
+                new LaunchReporter(notices, out, NoticeWriter.of(notices, Notice.Stream.ERR));
+
+        out.print("marker begun ");
+        reporter.say("task           marker");
+
+        assertThat(said)
+                .containsExactly(
+                        Notice.printed(Notice.Stream.OUT, "marker begun "),
+                        Notice.said("task           marker"));
     }
 
     @Test
@@ -116,10 +164,9 @@ class LaunchReporterTest {
         final StartSteps steps =
                 new StartSteps(published::add, new PrintWriter(new StringWriter(), true));
         final StringWriter printed = new StringWriter();
-        final LaunchReporter reporter =
-                new LaunchReporter(
-                        new PrintWriter(new StringWriter()),
-                        LaunchReporter.reported(new PrintWriter(printed), steps));
+        final PrintWriter out = new PrintWriter(new StringWriter());
+        final PrintWriter err = LaunchReporter.reported(new PrintWriter(printed), steps);
+        final LaunchReporter reporter = printing(out, err);
         steps.started(StartStep.Step.CHECKS);
 
         // As a callee handed the reporter's error writer prints, not through the reporter.
