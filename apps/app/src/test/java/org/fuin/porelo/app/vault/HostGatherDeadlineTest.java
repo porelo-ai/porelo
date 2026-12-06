@@ -2,12 +2,15 @@ package org.fuin.porelo.app.vault;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import java.time.Duration;
 import org.fuin.porelo.core.process.Command;
 import org.junit.jupiter.api.Test;
 
 class HostGatherDeadlineTest {
+    private static final Duration BOUND = Duration.ofSeconds(5);
+
     @Test
     void disconnectedWindowStopsTheOwnedProcess() {
         // A disconnected caller must not leave an owned process running in the daemon indefinitely.
@@ -16,13 +19,18 @@ class HostGatherDeadlineTest {
                         Duration.ofSeconds(2),
                         () -> false,
                         org.fuin.porelo.wire.LimitFactors.DEFAULT)) {
+            // This command ends only when the runner kills it.
             final var error =
-                    assertThrows(
-                            HostGatherRefusal.class,
+                    assertTimeoutPreemptively(
+                            BOUND,
                             () ->
-                                    runner.run(
-                                            Command.of("/usr/bin/sleep", "0.2")
-                                                    .withChosenEnvironment(java.util.Map.of())));
+                                    assertThrows(
+                                            HostGatherRefusal.class,
+                                            () ->
+                                                    runner.run(
+                                                            Command.of("/usr/bin/sleep", "3600")
+                                                                    .withChosenEnvironment(
+                                                                            java.util.Map.of()))));
             assertThat(error.kind()).isEqualTo(HostGatherRefusal.Kind.CANCELLED);
         }
     }
@@ -35,12 +43,19 @@ class HostGatherDeadlineTest {
                         Duration.ofMillis(50),
                         () -> true,
                         org.fuin.porelo.wire.LimitFactors.DEFAULT)) {
-            assertThrows(
-                    HostGatherRefusal.class,
-                    () ->
-                            runner.run(
-                                    Command.of("/usr/bin/sleep", "0.2")
-                                            .withChosenEnvironment(java.util.Map.of())));
+            // This command ends only when the runner kills it.
+            final var error =
+                    assertTimeoutPreemptively(
+                            BOUND,
+                            () ->
+                                    assertThrows(
+                                            HostGatherRefusal.class,
+                                            () ->
+                                                    runner.run(
+                                                            Command.of("/usr/bin/sleep", "3600")
+                                                                    .withChosenEnvironment(
+                                                                            java.util.Map.of()))));
+            assertThat(error.kind()).isNotEqualTo(HostGatherRefusal.Kind.CANCELLED);
         }
     }
 
