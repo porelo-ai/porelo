@@ -30,14 +30,15 @@ import org.junit.jupiter.api.io.TempDir;
  * <p>A source scan, since the program is a string literal that no class file shows. Comments are
  * stripped first. A file starts one of these programs when it holds the program's name, alone or as
  * an absolute path, as a literal and also a token that starts a process or hands a command to a
- * runner; when the literal is the first argument, on a line of its own, of a call that builds a
- * command line; or when a shell is given {@code -c} and a script that names the program. The
- * designated files may start them, each group with its reason; every other file found today is a
- * frozen exception, named by file, and a file named here that no longer starts one fails. A file
- * that names a program without starting it is listed with what it does with the name, and fails
- * when a line of it holds a program's literal beside a start. The frozen and the named lists are
- * bounded at today's sizes, so they only shrink. Test tooling ({@code apps/app-test-support},
- * {@code acceptance/}) is out of scope.
+ * runner, where a constant that another class declares as such a literal, not private, counts as
+ * the literal in a file that reads it qualified or by static import; when the literal is the first
+ * argument, on a line of its own, of a call that builds a command line; or when a shell is given
+ * {@code -c} and a script that names the program. The designated files may start them, each group
+ * with its reason; every other file found today is a frozen exception, named by file, and a file
+ * named here that no longer starts one fails. A file that names a program without starting it is
+ * listed with what it does with the name, and fails when a line of it holds a program's literal
+ * beside a start. The frozen and the named lists are bounded at today's sizes, so they only shrink.
+ * Test tooling ({@code apps/app-test-support}, {@code acceptance/}) is out of scope.
  */
 class ProcessStartScanTest {
 
@@ -74,7 +75,7 @@ class ProcessStartScanTest {
     private static final int FROZEN_BOUND = 43;
 
     /** Today's size of the named list, which it may only fall below. */
-    private static final int NAMED_BOUND = 14;
+    private static final int NAMED_BOUND = 15;
 
     /** The program as the first argument, on a line of its own, of a call that builds a command. */
     private static final Pattern FIRST_ARGUMENT =
@@ -202,6 +203,10 @@ class ProcessStartScanTest {
             Map.ofEntries(
                     Map.entry(RUN_PLACE_CHECK, "ssh is a URL scheme, read for its default port"),
                     Map.entry(app("vault", "KeePassXcNeeds"), "ssh-agent is the name of a need"),
+                    Map.entry(
+                            app("vault", "KeePassXcKey"),
+                            "ssh-agent is the name of a need, read from KeePassXcNeeds to filter"
+                                    + " the needs; it starts the KeePassXC program only"),
                     Map.entry(
                             "gate" + MAIN + "org/fuin/porelo/gate/review/ReviewAnchors.java",
                             "git is the name of a parameter"),
@@ -446,6 +451,85 @@ class ProcessStartScanTest {
     }
 
     @Test
+    void aStartThatTakesTheProgramFromAnotherClassesConstantFails(@TempDir final Path directory)
+            throws IOException {
+        plant(directory, "Names.java", "class Names { static final String VCS = \"git\"; }\n");
+        final String starter =
+                plant(
+                        directory,
+                        "Starter.java",
+                        "class Starter { Object p = new ProcessBuilder(Names.VCS, \"status\"); }\n");
+
+        assertThat(misfits(scan(directory), Set.of(), Set.of(), Set.of()))
+                .as("the misfits of a starter that reads the program from another class")
+                .containsExactly("not listed: " + starter);
+        assertThat(programs(scan(directory)))
+                .as("the programs of the folder")
+                .containsOnly(Map.entry(starter, List.of("git")));
+    }
+
+    @Test
+    void aStartThatImportsTheConstantStaticallyIsFound(@TempDir final Path directory)
+            throws IOException {
+        plant(
+                directory,
+                "Names.java",
+                "package module;\npublic class Names { public static final String KEYGEN ="
+                        + " \"/usr/bin/ssh-keygen\"; }\n");
+        final String single =
+                plant(
+                        directory,
+                        "Single.java",
+                        "import static module.Names.KEYGEN;\n"
+                                + "class Single { Object c = Command.of(KEYGEN, \"-l\"); }\n");
+        final String all =
+                plant(
+                        directory,
+                        "All.java",
+                        "import static module.Names.*;\n"
+                                + "class All { Object c = Command.of(KEYGEN, \"-l\"); }\n");
+
+        assertThat(programs(scan(directory)))
+                .as("the scan of a folder whose starters import the constant")
+                .containsOnly(
+                        Map.entry(single, List.of("ssh-keygen")),
+                        Map.entry(all, List.of("ssh-keygen")));
+    }
+
+    @Test
+    void aConstantThatIsOnlyReadOrIsPrivateIsNotAStart(@TempDir final Path directory)
+            throws IOException {
+        plant(
+                directory,
+                "Names.java",
+                "class Names {\n  static final String VCS = \"git\";\n"
+                        + "  private static final String HIDDEN = \"curl\";\n}\n");
+        plant(directory, "Reads.java", "class Reads { String name = Names.VCS; }\n");
+        // The compiler refuses this read of a private constant, so it can start nothing.
+        plant(
+                directory,
+                "Other.java",
+                "class Other { Object p = new ProcessBuilder(Names.HIDDEN); }\n");
+
+        assertThat(scan(directory)).as("the scan of a folder with no start of a program").isEmpty();
+    }
+
+    @Test
+    void aNamedFileThatStartsThroughAnotherClassesConstantFails(@TempDir final Path directory)
+            throws IOException {
+        plant(directory, "Names.java", "class Names { static final String VCS = \"git\"; }\n");
+        final String named =
+                plant(
+                        directory,
+                        "Named.java",
+                        "class Named {\n  Object p = new ProcessBuilder(Names.VCS);\n}\n");
+
+        assertThat(misfits(scan(directory), Set.of(), Set.of(), Set.of(named)))
+                .as("the misfits of a named file that starts through a constant")
+                .containsExactly("named, but starts on line 2: " + named);
+    }
+
+    @Test
     void theScanFindsAFileAtTheRootsSourceFolder(@TempDir final Path directory) throws IOException {
         final Path file = directory.resolve("src/main/java/X.java");
         Files.createDirectories(file.getParent());
@@ -571,11 +655,12 @@ class ProcessStartScanTest {
     private static Map<String, Scanned> scan(final Path root) {
         try {
             final Map<String, Scanned> found = new HashMap<>();
+            final List<Constant> constants = constants(root);
             RepositoryFiles.of(root).stream()
                     .filter(file -> isMainSource(root, file))
                     .forEach(
                             file -> {
-                                final Scanned scanned = scanned(file);
+                                final Scanned scanned = scanned(file, constants);
                                 if (!scanned.programs().isEmpty()) {
                                     found.put(
                                             root.relativize(file).toString().replace('\\', '/'),
@@ -583,6 +668,70 @@ class ProcessStartScanTest {
                                 }
                             });
             return found;
+        } catch (IOException ex) {
+            throw new UncheckedIOException(ex);
+        }
+    }
+
+    /**
+     * A constant that holds a program's name, declared in a main source file and not private: the
+     * class that declares it, its name and the program.
+     */
+    private record Constant(String owner, String name, String program) {
+
+        /** A reference to the constant from another class: qualified, or by static import. */
+        Pattern reference(final String code) {
+            final String qualified = "\\b" + owner + "\\." + name + "\\b";
+            final boolean imported =
+                    Pattern.compile(
+                                    "import\\s+static\\s+[\\w.]*\\b"
+                                            + owner
+                                            + "\\.(?:"
+                                            + name
+                                            + "|\\*)\\s*;")
+                            .matcher(code)
+                            .find();
+            return Pattern.compile(imported ? qualified + "|\\b" + name + "\\b" : qualified);
+        }
+    }
+
+    /** A static final String constant that holds a program's name. */
+    private static final Pattern CONSTANT =
+            Pattern.compile(
+                    "((?:public|protected|private)\\s+)?static\\s+final\\s+String\\s+(\\w+)"
+                            + "\\s*=\\s*\""
+                            + FOLDERS
+                            + NAMES
+                            + "\"\\s*;");
+
+    /** The constants of every main source file that hold a program's name and others can read. */
+    private static List<Constant> constants(final Path root) throws IOException {
+        final List<Constant> constants = new ArrayList<>();
+        RepositoryFiles.of(root).stream()
+                .filter(file -> Files.isRegularFile(file))
+                .filter(file -> file.toString().endsWith(".java"))
+                .filter(
+                        file ->
+                                ("/" + root.relativize(file).toString().replace('\\', '/'))
+                                        .contains(MAIN))
+                .forEach(
+                        file -> {
+                            final String owner = file.getFileName().toString().replace(".java", "");
+                            final Matcher declared = CONSTANT.matcher(code(file));
+                            while (declared.find()) {
+                                if (!"private ".equals(declared.group(1))) {
+                                    constants.add(
+                                            new Constant(
+                                                    owner, declared.group(2), declared.group(3)));
+                                }
+                            }
+                        });
+        return constants;
+    }
+
+    private static String code(final Path file) {
+        try {
+            return stripped(Files.readString(file, StandardCharsets.UTF_8));
         } catch (IOException ex) {
             throw new UncheckedIOException(ex);
         }
@@ -596,18 +745,28 @@ class ProcessStartScanTest {
                 && OUT_OF_SCOPE.stream().noneMatch(path::startsWith);
     }
 
-    /** What a file starts, with comments stripped first; no programs when it starts none. */
-    private static Scanned scanned(final Path file) {
-        final String code;
-        try {
-            code = stripped(Files.readString(file, StandardCharsets.UTF_8));
-        } catch (IOException ex) {
-            throw new UncheckedIOException(ex);
-        }
+    /**
+     * What a file starts, with comments stripped first; no programs when it starts none. A
+     * program's name that another class declares as a constant counts as named where the file reads
+     * that constant, qualified or by static import.
+     */
+    private static Scanned scanned(final Path file, final List<Constant> constants) {
+        final String code = code(file);
+        final String own = file.getFileName().toString().replace(".java", "");
         final Set<String> named = new TreeSet<>();
         final Matcher literal = LITERAL.matcher(code);
         while (literal.find()) {
             named.add(literal.group(1));
+        }
+        final List<Pattern> references = new ArrayList<>();
+        for (final Constant constant : constants) {
+            if (!constant.owner().equals(own)) {
+                final Pattern reference = constant.reference(code);
+                if (reference.matcher(code).find()) {
+                    named.add(constant.program());
+                    references.add(reference);
+                }
+            }
         }
         final Set<String> scripted = new TreeSet<>();
         final Matcher shell = SHELL.matcher(code);
@@ -628,7 +787,10 @@ class ProcessStartScanTest {
         final String[] each = code.split("\n", -1);
         for (int index = 0; index < each.length; index++) {
             final String line = each[index];
-            if (LITERAL.matcher(line).find() && START.matcher(line).find()
+            if ((LITERAL.matcher(line).find()
+                                    || references.stream()
+                                            .anyMatch(ref -> ref.matcher(line).find()))
+                            && START.matcher(line).find()
                     || SHELL.matcher(line).find()) {
                 lines.add(index + 1);
             }

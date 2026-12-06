@@ -70,7 +70,8 @@ The command line and the daemon's logic are modules by area, `app-<area>`, submo
   shrinks. The build tools, the planner, the ecosystem adapters and the frontend's `forge.dart` are the exceptions.
 - **Only the designated files start `git`, `ssh`, its key tools, `scp`, `sftp` or `curl`** (the gate, the mirror, the
   transport, the organization's Git adapter, the host program's classes); every other starter is a frozen exception
-  in `ProcessStartScanTest`, by file, and that list only shrinks.
+  in `ProcessStartScanTest`, by file, and that list only shrinks. The scan follows a program name held in a constant
+  that another class declares (not private) and a file reads qualified or by static import.
 - **`host push` and `host pull` belong to the `host` command group but live in the project area's module**, added where
   the command line is assembled, because they run Git against the central forge and the vault's area starts no Git
   transfer.
