@@ -25,6 +25,7 @@ import org.fuin.porelo.app.model.StartSteps;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.project.Parameters;
 import org.fuin.porelo.testing.FakeCommandRunner;
+import org.fuin.porelo.wire.TaskMode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
@@ -619,6 +620,61 @@ class StartRefusalPinTest {
     }
 
     @Test
+    void aShellStartWhoseVaultStaysShutIsRefusedAsNeedingTheVault(@TempDir Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        shutVault(context);
+
+        assertEarlyRefusal(
+                context,
+                request(projectFile(dir, MINIMAL)).dryRun(false),
+                77,
+                """
+                porelo: the vault is locked; run 'porelo vault unlock' and start again
+                porelo: nothing was created
+                """);
+        assertThat(described())
+                .as("how the start ended, as a value")
+                .isEqualTo("refused VAULT_NEEDED, nothing created");
+    }
+
+    @Test
+    void anAgentStartWhoseVaultStaysShutIsRefusedAsLocked(@TempDir Path dir) throws Exception {
+        final PoreloContext context = context(dir);
+        shutVault(context);
+
+        assertEarlyRefusal(
+                context,
+                request(projectFile(dir, MINIMAL)).dryRun(false).mode(TaskMode.AGENT),
+                69,
+                """
+                porelo: the vault is locked; run 'porelo vault unlock' and start again
+                porelo: nothing was created
+                """);
+        assertThat(described())
+                .as("how the start ended, as a value")
+                .isEqualTo("refused VAULT_LOCKED, nothing created");
+    }
+
+    @Test
+    void anAgentFolderThatCannotBeListedRefusesTheDryRunAsAnAgentRefused(@TempDir Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        Files.createDirectories(context.paths().xdg().data());
+        final Path folder = Files.writeString(context.paths().xdg().data().resolve("adapters"), "");
+
+        assertRefusal(
+                context,
+                request(projectFile(dir, MINIMAL)),
+                2,
+                "porelo: Cannot list " + folder + "\n");
+        assertThat(folder).isRegularFile();
+        assertThat(described())
+                .as("how the start ended, as a value")
+                .isEqualTo("refused AGENT_REFUSED");
+    }
+
+    @Test
     void unreadableToolCredentialRecords(@TempDir Path dir) throws Exception {
         final PoreloContext context = context(dir);
         installHooks(context);
@@ -941,6 +997,12 @@ class StartRefusalPinTest {
         final DefaultProject project = new DefaultProject(context);
         project.add(checkout.toString(), "acme", checkout.toString(), "");
         return project.file();
+    }
+
+    /** A vault that is there and that nothing opens: written with a passphrase nobody gives. */
+    private static void shutVault(final PoreloContext context) throws IOException {
+        Files.createDirectories(context.vault().path().getParent());
+        context.vault().write(Map.of(), "test passphrase".toCharArray());
     }
 
     private static void installHooks(final PoreloContext context) throws IOException {

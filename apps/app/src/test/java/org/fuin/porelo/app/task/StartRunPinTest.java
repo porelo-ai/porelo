@@ -156,6 +156,160 @@ class StartRunPinTest {
     }
 
     @Test
+    void aCredentialTheRepositoryNamesForADestinationNobodyDeclared(@TempDir Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+
+        final int code =
+                launch(
+                        context,
+                        request(judgedWithCredentials(context, dir, "{builds: elsewhere}\n"))
+                                .build());
+
+        assertThat(said(dir, code))
+                .isEqualTo(
+                        """
+                exit 69
+                err:
+                porelo: the project names credential 'builds' for 'elsewhere', and no destination or provider of that name is declared here
+                porelo: nothing was created; declare it in <dir>/data/porelo/destinations, or correct the project file
+                out:
+                source         0123456789abcdef0123456789abcdef01234567 (the organization's, judged)
+                task           t1
+                project        acme
+                repository     acme (the project's own)
+                security class guarded
+                base image     ubuntu:24.04  (from the project's image (acme))
+                task image     porelo/acme
+                subagents      none
+                branch         porelo/t1
+                """);
+        assertThat(refusedFor()).as("why").isEqualTo(StartRefusal.CREDENTIAL_REFUSED);
+    }
+
+    @Test
+    void anUnattendedStartWithoutACredentialOnlyTheRepositoryNames(@TempDir Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        installStub(context);
+
+        final int code =
+                launch(
+                        context,
+                        request(judgedWithCredentials(context, dir, "{forge: preview}\n"))
+                                .agentName(FixtureAgent.name())
+                                .mode(TaskMode.UNATTENDED)
+                                .prompt("echo marker")
+                                .build());
+
+        assertThat(said(dir, code))
+                .isEqualTo(
+                        """
+                exit 69
+                err:
+                porelo: the project names credential 'forge', and the vault holds no credential for 'forge'
+                porelo: nothing was created; an unattended run cannot ask anybody, so it is refused rather than started to fail
+                out:
+                source         0123456789abcdef0123456789abcdef01234567 (the organization's, judged)
+                """);
+        assertThat(refusedFor()).as("why").isEqualTo(StartRefusal.CREDENTIAL_REFUSED);
+    }
+
+    @Test
+    void aRunThatAddsACredentialForADestinationNobodyDeclaredBesideTheRepositorys(@TempDir Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        installStub(context);
+
+        final int code =
+                launch(
+                        context,
+                        request(judgedWithCredentials(context, dir, "{builds: preview}\n"))
+                                .credentials(Map.of("marker", "nowhere"))
+                                .build());
+
+        assertThat(said(dir, code))
+                .isEqualTo(
+                        """
+                exit 69
+                err:
+                porelo: the run names credential 'marker' for 'nowhere', and no destination or provider of that name is declared here
+                porelo: nothing was created; declare it in <dir>/data/porelo/destinations, or correct what names it
+                out:
+                source         0123456789abcdef0123456789abcdef01234567 (the organization's, judged)
+                """);
+        assertThat(refusedFor()).as("why").isEqualTo(StartRefusal.CREDENTIAL_REFUSED);
+    }
+
+    @Test
+    void aRunThatPointsACredentialOfTheRepositoryElsewhere(@TempDir Path dir) throws Exception {
+        final PoreloContext context = context(dir);
+        installStub(context);
+
+        final int code =
+                launch(
+                        context,
+                        request(judgedWithCredentials(context, dir, "{forge: elsewhere}\n"))
+                                .credentials(Map.of("forge", "preview"))
+                                .build());
+
+        assertThat(said(dir, code))
+                .isEqualTo(
+                        """
+                exit 2
+                err:
+                porelo: the project already names credential 'forge' for 'elsewhere'; a run adds credentials and cannot point one of the project's elsewhere
+                out:
+                source         0123456789abcdef0123456789abcdef01234567 (the organization's, judged)
+                agent stub, the only one installed, cannot say whether it is signed in
+                task           t1
+                project        acme
+                repository     acme (the project's own)
+                security class guarded
+                base image     ubuntu:24.04  (from the project's image (acme))
+                task image     porelo/acme
+                subagents      none
+                branch         porelo/t1
+                """);
+        assertThat(refusedFor()).as("why").isEqualTo(StartRefusal.PROJECT_REFUSED);
+    }
+
+    @Test
+    void aRunThatNamesACredentialBesideOneOfTheRepositoryThatBecomesTheSameVariable(
+            @TempDir Path dir) throws Exception {
+        final PoreloContext context = context(dir);
+        installStub(context);
+
+        final int code =
+                launch(
+                        context,
+                        request(judgedWithCredentials(context, dir, "{a-b: preview}\n"))
+                                .credentials(Map.of("a_b", "preview"))
+                                .build());
+
+        assertThat(said(dir, code))
+                .isEqualTo(
+                        """
+                exit 2
+                err:
+                porelo: credentials 'a-b' and 'a_b' become one variable in a task, PORELO_TOKEN_A_B; name only one of them
+                porelo: nothing was created
+                out:
+                source         0123456789abcdef0123456789abcdef01234567 (the organization's, judged)
+                agent stub, the only one installed, cannot say whether it is signed in
+                task           t1
+                project        acme
+                repository     acme (the project's own)
+                security class guarded
+                base image     ubuntu:24.04  (from the project's image (acme))
+                task image     porelo/acme
+                subagents      none
+                branch         porelo/t1
+                """);
+        assertThat(refusedFor()).as("why").isEqualTo(StartRefusal.PROJECT_REFUSED);
+    }
+
+    @Test
     void anUpstreamAtAHostNeverMet(@TempDir Path dir) throws Exception {
         final PoreloContext context = context(dir);
         installStub(context);
@@ -324,6 +478,61 @@ class StartRunPinTest {
     }
 
     @Test
+    void aRunWhoseAgentEndsWithItsOwnCodeStartsWithThatCode(@TempDir Path dir) throws Exception {
+        final PoreloContext context = context(dir);
+        final Path file = projectFile(dir, MINIMAL);
+        installStub(context);
+        Files.createDirectories(context.paths().tasks().containerState(CONTAINER));
+        runsAsPreview(context);
+
+        final StartResult ran;
+        try (InstalledAgents agents = context.agents()) {
+            final InstalledAgent stub = agents.find(FixtureAgent.name()).orElseThrow();
+            ran =
+                    endingWith(
+                            dir,
+                            3,
+                            () ->
+                                    launcher(context, request(file).prompt("echo marker").build())
+                                            .runAgent(
+                                                    context.tasks(),
+                                                    stub,
+                                                    CONTAINER,
+                                                    Map.of(),
+                                                    new PrintedNotices(
+                                                            new PrintWriter(out, true),
+                                                            new PrintWriter(err, true))));
+        }
+
+        assertThat(ran).as("said: %s %s", out, err).isEqualTo(new StartResult.Started(3));
+    }
+
+    @Test
+    void aRunInATaskThatExistsWhoseAgentEndsWithItsOwnCodeBringsItBackWithThatCode(
+            @TempDir Path dir) throws Exception {
+        final PoreloContext context = context(dir);
+        final Path file = projectFile(dir, MINIMAL);
+        installStub(context);
+        profile(context, FixtureAgent.name(), "low");
+        runsAsPreview(context);
+
+        final StartResult back =
+                endingWith(
+                        dir,
+                        3,
+                        () ->
+                                launcher(context, request(file).prompt("echo marker").build())
+                                        .runAgentInExisting(
+                                                CONTAINER,
+                                                null,
+                                                new PrintedNotices(
+                                                        new PrintWriter(out, true),
+                                                        new PrintWriter(err, true))));
+
+        assertThat(back).as("said: %s %s", out, err).isEqualTo(new StartResult.BroughtBack(3));
+    }
+
+    @Test
     void aRunWhoseEffortIsGone(@TempDir Path dir) throws Exception {
         final PoreloContext context = context(dir);
         installStub(context);
@@ -369,6 +578,41 @@ class StartRunPinTest {
                 """);
     }
 
+    /**
+     * Has the stub run a program of the name its test agent says in its commands, which the
+     * container's root finds where it is meant to be.
+     */
+    private void runsAsPreview(final PoreloContext context) throws IOException {
+        final Path definition = context.paths().xdg().data().resolve("adapters/stub.yaml");
+        Files.writeString(
+                definition,
+                Files.readString(definition).replace("binary: stub", "binary: preview"));
+        runner.answering(
+                org.fuin.porelo.runtime.PinnedBinary.CHECKED_BY + " preview",
+                "run\t/usr/local/bin/preview\n");
+    }
+
+    /** Runs what starts an agent with a podman whose {@code exec} ends with the code given. */
+    private static StartResult endingWith(
+            final Path dir, final int code, final java.util.function.Supplier<StartResult> run)
+            throws IOException {
+        final Path podman = dir.resolve("ending-podman");
+        Files.writeString(podman, "#!/bin/sh\necho marker\nexit " + code + "\n");
+        Files.setPosixFilePermissions(
+                podman, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        final String before = System.getProperty(org.fuin.porelo.runtime.Podman.NAMED);
+        System.setProperty(org.fuin.porelo.runtime.Podman.NAMED, podman.toString());
+        try {
+            return run.get();
+        } finally {
+            if (before == null) {
+                System.clearProperty(org.fuin.porelo.runtime.Podman.NAMED);
+            } else {
+                System.setProperty(org.fuin.porelo.runtime.Podman.NAMED, before);
+            }
+        }
+    }
+
     /** The exit code, then what the error stream and the output said, the test's folder named. */
     private String said(final Path dir, final int code) {
         return ("exit " + code + "\nerr:\n" + err + "out:\n" + out)
@@ -376,13 +620,23 @@ class StartRunPinTest {
     }
 
     private int launch(final PoreloContext context, final TaskLaunch.Request request) {
-        return launcher(context, request)
-                .launch(
-                        new PrintedNotices(new PrintWriter(out, true), new PrintWriter(err, true)),
-                        running -> {
-                            throw new AssertionError("a refused launch must never start");
-                        })
-                .exitCode();
+        ended =
+                launcher(context, request)
+                        .launch(
+                                new PrintedNotices(
+                                        new PrintWriter(out, true), new PrintWriter(err, true)),
+                                running -> {
+                                    throw new AssertionError("a refused launch must never start");
+                                });
+        return ended.exitCode();
+    }
+
+    /** How the last launch ended. */
+    private @org.jspecify.annotations.Nullable StartResult ended;
+
+    /** The reason the last launch was refused with, never only its exit code. */
+    private StartRefusal refusedFor() {
+        return ((StartResult.Refused) java.util.Objects.requireNonNull(ended)).reason();
     }
 
     private TaskLaunch launcher(final PoreloContext context, final TaskLaunch.Request request) {
@@ -413,6 +667,32 @@ class StartRunPinTest {
 
     static Path projectFile(final Path dir, final String content) throws IOException {
         return Files.writeString(dir.resolve("project.yml"), content);
+    }
+
+    /**
+     * Places the organization's judged file of {@code acme}, which names the credentials given, and
+     * returns the file in the start's own directory, which names none: the two differ, as they do
+     * when somebody edits the directory's after the organization's was judged.
+     */
+    private static Path judgedWithCredentials(
+            final PoreloContext context, final Path dir, final String credentials)
+            throws IOException {
+        final Path clone =
+                Files.createDirectories(context.paths().projects().organizationClone("acme"));
+        Files.writeString(clone.resolve("project.yml"), MINIMAL + "credentials: " + credentials);
+        org.fuin.porelo.app.model.OrganizationProjects.of(context)
+                .write(
+                        new org.fuin.porelo.app.model.OrganizationProjects.Placed(
+                                "acme",
+                                "0123456789abcdef0123456789abcdef01234567",
+                                "https://central.example/acme.git",
+                                null,
+                                List.of(),
+                                null,
+                                null,
+                                null,
+                                List.of()));
+        return projectFile(dir, MINIMAL);
     }
 
     static void profile(final PoreloContext context, final String agent, final String effort)

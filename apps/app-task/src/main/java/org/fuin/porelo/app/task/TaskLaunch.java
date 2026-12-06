@@ -4502,27 +4502,10 @@ public final class TaskLaunch {
         return LaunchState.CARRY_ON;
     }
 
-    /** Refuses a credential nobody declared, or one the run would point elsewhere. */
+    /** Refuses a credential the run would point elsewhere, or names that become one variable. */
     private java.util.Optional<StartResult> refusedCredentialNames(final LaunchReporter reporter) {
         final LaunchState.Underway at = launchState.underway;
         final Project project = at.project();
-        // The same words and the same rule CanStart answers with, so a check and a start cannot
-        // disagree.
-        final String undeclared =
-                StartCheck.undeclared(
-                        context,
-                        launchState.request.projectFile(),
-                        launchState.request.credentials());
-        if (undeclared != null) {
-            return java.util.Optional.of(
-                    reporter.refuse(
-                            StartRefusal.CREDENTIAL_REFUSED,
-                            false,
-                            undeclared.substring(undeclared.indexOf('\n') + 1),
-                            "nothing was created; declare it in "
-                                    + context.paths().xdg().data().resolve("destinations")
-                                    + ", or correct what names it"));
-        }
         // The run adds to what the project declares, and never takes one away or points it
         // elsewhere.
         final java.util.Map<String, String> declaredOrAdded =
@@ -4603,24 +4586,6 @@ public final class TaskLaunch {
                                 "nothing was created; declare it in "
                                         + context.paths().xdg().data().resolve("destinations")
                                         + ", or correct the project file"));
-            }
-            if (launchState.request.mode() == org.fuin.porelo.wire.TaskMode.UNATTENDED
-                    && CredentialWiring.credentialUnavailable(
-                                    context.namedCredentials(), named.getKey())
-                            != StartCredentials.State.PRESENT) {
-                return java.util.Optional.of(
-                        reporter.refuse(
-                                StartRefusal.CREDENTIAL_REFUSED,
-                                false,
-                                "the project names credential '"
-                                        + named.getKey()
-                                        + "', and "
-                                        + CredentialWiring.reason(
-                                                CredentialWiring.credentialUnavailable(
-                                                        context.namedCredentials(), named.getKey()),
-                                                named.getKey()),
-                                "nothing was created; an unattended run cannot ask anybody, so it is refused"
-                                        + " rather than started to fail"));
             }
             extras.put(named.getKey(), destination);
         }

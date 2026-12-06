@@ -454,6 +454,9 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
     /** Checks the parts and place; a start is refused until the binary plugs its check in. */
     private @Nullable StartPlaces places;
 
+    /** Told why each start this command refuses itself is refused, once it has said so. */
+    private java.util.function.Consumer<StartRefusal> refusals = reason -> {};
+
     @Spec private CommandSpec spec;
 
     /** Whether a person is at a terminal; a test says so, since it has none. */
@@ -514,6 +517,18 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
     @Override
     public void setContext(PoreloContext context) {
         this.context = context;
+    }
+
+    /**
+     * Has the reason of every start this command refuses itself told to a listener, as well as
+     * said: the words and the exit code do not tell one reason from another with the same code.
+     *
+     * @param listener Told each reason once it has been said.
+     * @return This command.
+     */
+    TaskRunCommand refusingTo(final java.util.function.Consumer<StartRefusal> listener) {
+        this.refusals = java.util.Objects.requireNonNull(listener, "listener");
+        return this;
     }
 
     /**
@@ -853,12 +868,12 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
      * @param detail What a person is told, without Porelo's prefix.
      * @return The reason's exit code.
      */
-    private static int refused(
+    private int refused(
             final PrintWriter err, final StartRefusal reason, final @Nullable String detail) {
         return refused(err, reason, detail, false);
     }
 
-    private static int refused(
+    private int refused(
             final PrintWriter err,
             final StartRefusal reason,
             final @Nullable String detail,
@@ -867,6 +882,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                 .ended(
                         new StartResult.Refused(
                                 reason, java.util.List.of(String.valueOf(detail)), nothingCreated));
+        refusals.accept(reason);
         return reason.exitCode();
     }
 

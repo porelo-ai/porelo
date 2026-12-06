@@ -58,6 +58,20 @@ class StartExistingReasonTest {
 
     private final List<StartResult> ended = new ArrayList<>();
 
+    /**
+     * What the next listings of the runtime's containers answer instead of the runner, one each in
+     * order; the runner answers once they are used.
+     */
+    private final java.util.ArrayDeque<String> listings = new java.util.ArrayDeque<>();
+
+    /**
+     * Whether the runtime's names are asked next: the task listed as stopped has gone from the
+     * runtime, and from the records of this machine, by then.
+     */
+    private boolean vanishing;
+
+    private PoreloContext made;
+
     private final StartNotices recording =
             new StartNotices() {
                 @Override
@@ -473,6 +487,200 @@ class StartExistingReasonTest {
     }
 
     @Test
+    void aVaultThatStaysShutRefusesTheNameOfARetiredTaskAsNeedingTheVault(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        retiredAndVanishing(context);
+        shutVault(context);
+
+        final TaskLaunch.Existing existing =
+                new TaskLaunch(context, request(dir).build()).startExisting(recording, false);
+
+        assertThat(existing).isNotNull();
+        assertThat(existing.reason()).as("said: %s", notices).isEqualTo(StartRefusal.VAULT_NEEDED);
+        assertThat(existing.code()).isEqualTo(77);
+        assertThat(said(dir))
+                .isEqualTo(
+                        "porelo: the vault is locked; run 'porelo vault unlock' and start again\n"
+                                + "porelo: nothing was created");
+    }
+
+    @Test
+    void aVaultThatStaysShutRefusesAnAgentTaskWithoutConversationsAsLocked(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        retiredAndVanishing(context);
+        shutVault(context);
+
+        final TaskLaunch.Existing existing =
+                new TaskLaunch(context, request(dir).mode(TaskMode.AGENT).build())
+                        .startExisting(recording, false);
+
+        assertThat(existing).isNotNull();
+        assertThat(existing.reason()).as("said: %s", notices).isEqualTo(StartRefusal.VAULT_LOCKED);
+        assertThat(existing.code()).isEqualTo(69);
+        assertThat(said(dir))
+                .isEqualTo(
+                        "porelo: the vault is locked; run 'porelo vault unlock' and start again\n"
+                                + "porelo: nothing was created");
+    }
+
+    @Test
+    void aLeftoverMailboxThatCannotBeDeletedRefusesTheNameOfARetiredTask(@TempDir final Path dir)
+            throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(
+                "root".equals(System.getProperty("user.name")),
+                "root deletes from a directory without write permission");
+        final PoreloContext context = context(dir);
+        retiredAndVanishing(context);
+        final org.fuin.porelo.app.base.Mailbox mailbox =
+                new org.fuin.porelo.app.base.Mailbox(
+                        context.paths().messaging().mailbox(CONTAINER));
+        mailbox.create();
+        Files.writeString(mailbox.accepted().resolve("marker"), "echo marker");
+        Files.setPosixFilePermissions(
+                mailbox.accepted(),
+                java.nio.file.attribute.PosixFilePermissions.fromString("r-x------"));
+        final TaskLaunch.Existing existing;
+        try {
+            existing =
+                    new TaskLaunch(context, request(dir).build()).startExisting(recording, false);
+        } finally {
+            Files.setPosixFilePermissions(
+                    mailbox.accepted(),
+                    java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        }
+
+        assertThat(existing).isNotNull();
+        assertThat(existing.reason())
+                .as("said: %s", notices)
+                .isEqualTo(StartRefusal.LEFTOVER_NOT_DELETED);
+        assertThat(existing.code()).isEqualTo(70);
+        assertThat(said(dir))
+                .isEqualTo(
+                        "porelo: could not delete the retired task's leftover mailbox; run 'porelo"
+                                + " prune' and start again");
+    }
+
+    @Test
+    void aTaskListedUnderAnotherProjectIsRefusedAsOfAnotherProject(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        task(context, STOPPED);
+        // The listing that finds the task for the start says another project, the one the name is
+        // read from before it and the one the reservation reads say this one's: the refusal is the
+        // start's own, and no reservation's.
+        listings.add(STOPPED);
+        listings.add(STOPPED.replace("\tp\tguarded", "\tother\tguarded"));
+
+        final TaskLaunch.Existing existing =
+                new TaskLaunch(context, request(dir).build()).startExisting(recording, false);
+
+        assertThat(existing).as("said: %s", notices).isNotNull();
+        assertThat(existing.reason())
+                .as("said: %s", notices)
+                .isEqualTo(StartRefusal.TASK_OF_ANOTHER_PROJECT);
+        assertThat(existing.code()).isEqualTo(64);
+        assertThat(said(dir))
+                .isEqualTo(
+                        "porelo: porelo-p-work is a task of project 'other', not of 'p': the two"
+                                + " names meet. Give this task another name");
+    }
+
+    @Test
+    void aLastRunWhoseEndCannotBeKeptRefusesTheStartAsNotKept(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        task(context, STOPPED);
+        profile(context, "{\"version\":5,\"agent\":\"example\",\"mode\":\"shell\"}");
+        final Path state =
+                Files.createDirectories(context.paths().tasks().containerState(CONTAINER));
+        new TaskWorkRecords(context)
+                .started(CONTAINER, "p", null, null, "preview", null, "default");
+        RunLimit.started(
+                state,
+                30,
+                java.time.Instant.now().minusSeconds(60),
+                new RunLimit.Waiter(Integer.MAX_VALUE, "2026-11-14T08:59:00Z"),
+                new RunLimit.Run("aaaa", MachineBoot.current(), true));
+        // Its client wrote the code it ended with; what keeps it then completes the task's work
+        // record, which does not read.
+        Files.writeString(RunLimit.exitFile(state, "aaaa"), "0");
+        Files.writeString(context.paths().tasks().workRecord(CONTAINER), "echo marker");
+
+        final TaskLaunch.Existing existing =
+                new TaskLaunch(context, request(dir).build()).startExisting(recording, false);
+
+        assertThat(existing).isNotNull();
+        assertThat(existing.reason())
+                .as("said: %s", notices)
+                .isEqualTo(StartRefusal.LAST_RUN_NOT_KEPT);
+        assertThat(existing.code()).isEqualTo(70);
+        assertThat(said(dir))
+                .startsWith(
+                        "porelo: what the last run of porelo-p-work left could not be kept, so it"
+                                + " was not started: <dir>/state/porelo/work/porelo-p-work.json is no"
+                                + " task record");
+    }
+
+    @Test
+    void aWorkspaceThatCannotBeMovedToItsPinnedHeadRefusesTheStartAsNotReached(
+            @TempDir final Path dir) throws Exception {
+        final PoreloContext context = context(dir);
+        installHooks(context);
+        task(context, STOPPED);
+        Files.createDirectories(context.paths().tasks().containerState(CONTAINER));
+        new RunPlace(TaskParts.anothersWork(List.of()), null, "work")
+                .writeTo(context.paths().tasks().taskRecord(CONTAINER));
+        runner.answering("container inspect", "c0ffeec0ffee");
+
+        final TaskLaunch.Existing existing =
+                new TaskLaunch(context, request(dir).build()).startExisting(recording, false);
+
+        assertThat(existing).isNotNull();
+        assertThat(existing.reason())
+                .as("said: %s", notices)
+                .isEqualTo(StartRefusal.RUN_PLACE_NOT_REACHED);
+        assertThat(existing.code()).isEqualTo(69);
+        assertThat(notices.getLast().text())
+                .startsWith(
+                        "porelo: the workspace /workspace of porelo-p-work could not be moved to"
+                                + " the head its run was pinned to, see ")
+                .endsWith("/porelo-p-work/workspace-pinned.log");
+    }
+
+    @Test
+    void aHelperThatDoesNotComeUpRefusesTheStartAsHelpersNotUp(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        installHooks(context);
+        task(context, STOPPED);
+        new TaskHelpers(
+                        List.of(
+                                new TaskHelpers.Helper(
+                                        "notes",
+                                        List.of(dir.resolve("no-such-helper").toString()),
+                                        Map.of(),
+                                        TaskHelpers.BEFORE)))
+                .writeTo(
+                        Files.createDirectories(context.paths().tasks().containerState(CONTAINER)));
+        runner.answering("container inspect", "c0ffeec0ffee");
+
+        final TaskLaunch.Existing existing =
+                new TaskLaunch(context, request(dir).build()).startExisting(recording, false);
+
+        assertThat(existing).isNotNull();
+        assertThat(existing.reason())
+                .as("said: %s", notices)
+                .isEqualTo(StartRefusal.HELPERS_NOT_UP);
+        assertThat(existing.code()).isEqualTo(70);
+        assertThat(said(dir))
+                .contains(
+                        "porelo: porelo-p-work was not resumed: 0 of 1 helpers came up, so it was"
+                                + " stopped again with nothing of it left running");
+    }
+
+    @Test
     void everyResumeThatEndsWithACodeHasAReasonWithThatCode() {
         // The outcomes a resume of a task can end with; the others are a stop's or a removal's.
         for (final TaskControl.Outcome outcome :
@@ -571,6 +779,65 @@ class StartExistingReasonTest {
                 .repository("p");
     }
 
+    /** Everything the start said, a line to a line, the test's folder named. */
+    private String said(final Path dir) {
+        return notices.stream()
+                .map(Notice::text)
+                .filter(text -> !text.equals("\n"))
+                .collect(java.util.stream.Collectors.joining("\n"))
+                .replace(dir.toString(), "<dir>");
+    }
+
+    private org.fuin.porelo.core.process.CommandResult run(
+            final org.fuin.porelo.core.process.Command command) {
+        if (!listings.isEmpty() && command.describe().contains("--no-trunc")) {
+            return new org.fuin.porelo.core.process.CommandResult(command, 0, listings.poll(), "");
+        }
+        if (vanishing
+                && command.describe().contains("{{.Names}}")
+                && !command.describe().contains("--no-trunc")) {
+            vanishing = false;
+            try {
+                deleteTree(made.paths().tasks().taskRecord(CONTAINER));
+                deleteTree(made.paths().tasks().containerState(CONTAINER));
+            } catch (IOException ex) {
+                throw new java.io.UncheckedIOException(ex);
+            }
+            return new org.fuin.porelo.core.process.CommandResult(command, 0, "", "");
+        }
+        return runner.run(command);
+    }
+
+    private static void deleteTree(final Path root) throws IOException {
+        if (!Files.exists(root)) {
+            return;
+        }
+        try (var all = Files.walk(root)) {
+            for (final Path each : all.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                Files.delete(each);
+            }
+        }
+    }
+
+    /**
+     * A task the runtime lists as stopped, whose name a retired claim holds, and which is gone when
+     * the claim is read: it was listed, and the claim's holder removed it before the reservation
+     * looked.
+     */
+    private void retiredAndVanishing(final PoreloContext context) throws IOException {
+        task(context, STOPPED);
+        final TaskReservations reservations = new TaskReservations(context);
+        try (var original = reservations.reserve("p", "work", CONTAINER, "first")) {}
+        reservations.retire(CONTAINER);
+        vanishing = true;
+    }
+
+    /** A vault that is there and that nothing opens: written with a passphrase nobody gives. */
+    private static void shutVault(final PoreloContext context) throws IOException {
+        Files.createDirectories(context.vault().path().getParent());
+        context.vault().write(Map.of(), "test passphrase".toCharArray());
+    }
+
     private void task(final PoreloContext context, final String row) throws IOException {
         LegacyTaskFixture.record(context, CONTAINER, "p", "c0ffeec0ffee");
         RunPlace.recordParts(context.paths().tasks().taskRecord(CONTAINER), TaskParts.ownWork());
@@ -598,7 +865,7 @@ class StartExistingReasonTest {
                         paths.home());
         final PoreloContext context =
                 new PoreloContext(
-                        runner,
+                        this::run,
                         new PoreloPaths(xdg, dir.resolve("bin")),
                         arguments -> {
                             throw new AssertionError("a start brought back must never attach");
@@ -613,6 +880,7 @@ class StartExistingReasonTest {
                 dialects: {anthropic-messages: ""}
                 token_env: {_default: ANTHROPIC_API_KEY}
                 """);
+        made = context;
         return context;
     }
 

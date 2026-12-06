@@ -577,6 +577,9 @@ public class TaskRunCommandTest {
 
     private final StringWriter out = new StringWriter();
 
+    /** Why the start of each command refused itself, in order, as a value. */
+    private final List<org.fuin.porelo.app.task.StartRefusal> refusedWith = new ArrayList<>();
+
     private final StringWriter err = new StringWriter();
 
     /** What a test does to the machine before each command the start runs; nothing by default. */
@@ -1916,6 +1919,9 @@ public class TaskRunCommandTest {
         if (args.length > 1 && args[0].equals("task") && args[1].equals("start"))
             recordedTasks(context);
         final CommandLine cmd = PoreloCli.commandLine(context);
+        ((TaskRunCommand)
+                        cmd.getSubcommands().get("task").getSubcommands().get("start").getCommand())
+                .refusingTo(refusedWith::add);
         final RunPlace checked = checkedPlace;
         if (checked != null) {
             // The forge's reading of a place is measured by the check's own tests.
@@ -14665,5 +14671,130 @@ public class TaskRunCommandTest {
         assertThat(recorded).as("the recorded place").isNotNull();
         assertThat(recorded.parts()).as("its parts").isEqualTo(TaskParts.ownWork());
         assertThat(recorded.name()).as("its own push").isEqualTo("shell");
+    }
+
+    @Test
+    void aStartWhoseTaskCannotBeLookedUpAtAPlaceIsRefusedAsItsRecordUnreadable(@TempDir Path dir)
+            throws IOException {
+        final PoreloContext context = context(dir, true);
+        // A record whose sidecar cannot be read: the task's identity is refused as invalid.
+        final Path record =
+                Files.createDirectories(context.paths().tasks().taskRecord("porelo-uc_shell"));
+        Files.writeString(record.resolve("sidecar.json"), "not json");
+
+        final int code =
+                execute(
+                        context,
+                        "task",
+                        "start",
+                        "shell",
+                        "--place",
+                        "push:shell",
+                        "--detach",
+                        "-p",
+                        projectFile(dir, MINIMAL));
+
+        assertThat(code).as("said: %s", err).isEqualTo(69);
+        assertThat(err.toString())
+                .startsWith(
+                        "porelo: PlaceUnreadable: Unreachable, its identity record cannot be read: ")
+                .contains("porelo-uc_shell/sidecar.json cannot be read");
+        assertThat(refusedWith).containsExactly(StartRefusal.RECORD_UNREADABLE);
+        assertThat(runner.lines())
+                .as("nothing is made")
+                .noneMatch(line -> line.contains("podman create") || line.contains("podman build"));
+    }
+
+    @Test
+    void aBuildThatChecksNoStartsPartsRefusesEveryStartAsFailed(@TempDir Path dir)
+            throws IOException {
+        final PoreloContext context = context(dir, true);
+        final TaskRunCommand start = new TaskRunCommand().refusingTo(refusedWith::add);
+        start.setContext(context);
+        start.terminal = () -> false;
+        final CommandLine cmd = new CommandLine(start);
+        cmd.setOut(new PrintWriter(out));
+        cmd.setErr(new PrintWriter(err));
+
+        final int code =
+                cmd.execute(
+                        "shell",
+                        "-p",
+                        projectFile(dir, MINIMAL),
+                        "--repository",
+                        "uc",
+                        "--detach",
+                        "--no-input");
+
+        assertThat(code).as("said: %s", err).isEqualTo(70);
+        assertThat(err.toString())
+                .isEqualTo(
+                        "porelo: this build checks no start's parts and place; nothing was created\n");
+        assertThat(refusedWith).containsExactly(StartRefusal.START_FAILED);
+        assertThat(runner.lines())
+                .as("nothing is made")
+                .noneMatch(line -> line.contains("podman create") || line.contains("podman build"));
+    }
+
+    @Test
+    void aTaskBroughtBackAtAPlaceWhoseRunTheDaemonCannotBeginIsRefusedAsNotReached(
+            @TempDir Path dir) throws IOException {
+        final PoreloContext context = context(dir, true);
+        RunPlace.ownPush("uc", null, "shell")
+                .writeTo(
+                        Files.createDirectories(
+                                context.paths().tasks().containerState("porelo-uc-shell")));
+
+        final int code = broughtBackAt(context, dir, "author");
+
+        assertThat(code).as("said: %s", err).isEqualTo(69);
+        assertThat(err.toString()).contains("porelod does not answer");
+        assertThat(refusedWith).containsExactly(StartRefusal.RUN_PLACE_NOT_REACHED);
+    }
+
+    @Test
+    void aNewTasksAgentThatEndsWith69IsShownAsItsRunAndEndsTheStartWith70(@TempDir Path dir)
+            throws IOException {
+        final PoreloContext context = modelContext(dir, false);
+        final String project = projectFile(dir, MINIMAL);
+        ownMain(context, dir);
+        final Path podman = dir.resolve("echoing-podman");
+        // Only the agent's run ends with it; whatever else the start asks podman to run succeeds.
+        Files.writeString(
+                podman,
+                "#!/bin/sh\necho \"$@\"\ncase \"$*\" in *\"/usr/local/bin/preview work\"*) exit 69 ;; esac\nexit 0\n");
+        Files.setPosixFilePermissions(
+                podman, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        runner.answering("{{.State.Pid}}", "4711\n");
+        runner.answering("container inspect", "c0ffee\n");
+        final String standIn = System.getProperty(org.fuin.porelo.runtime.Podman.NAMED);
+        System.setProperty(org.fuin.porelo.runtime.Podman.NAMED, podman.toString());
+        final int code;
+        try {
+            code =
+                    execute(
+                            context,
+                            "task",
+                            "start",
+                            "--agent",
+                            "preview",
+                            "--prompt",
+                            "work",
+                            "-p",
+                            project);
+        } finally {
+            System.setProperty(org.fuin.porelo.runtime.Podman.NAMED, standIn);
+        }
+
+        assertThat(code)
+                .as("a failed command, never the 69 of a start that was refused: %s", err)
+                .isEqualTo(70);
+        assertThat(out.toString())
+                .contains("running   preview")
+                .contains("failed    Running the agent")
+                .contains("/usr/local/bin/preview work")
+                .contains("output kept at ");
+        assertThat(err.toString()).doesNotContain("nothing was created");
+        assertThat(refusedWith).as("not refused").isEmpty();
     }
 }
