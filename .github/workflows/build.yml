@@ -137,11 +137,6 @@ jobs:
         # About twenty images in quick build mode.
         timeout-minutes: 60
         if: ${{ !(github.event_name == 'workflow_dispatch' && github.event.inputs.publish_only == 'true') }}
-        # The plugin fetches the native test launcher and its JUnit parts at run time, which no earlier job does, so
-        # the Build job's cache lacks them; Central answers 429 to a burst of downloads, so every throttled request
-        # is tried again after a pause rather than failing the run.
-        env:
-            MAVEN_ARGS: -Daether.connector.http.retryHandler.count=8 -Daether.connector.http.retryHandler.interval=15000
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
@@ -361,10 +356,6 @@ jobs:
                 && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')))
             || (github.event_name == 'workflow_dispatch' && github.event.inputs.publish_only == 'true'
                 && github.ref == 'refs/heads/main' && needs.native.result == 'success'))
-        # Central answers 429 to a burst of downloads too, and this job fetches plugins no earlier job used: every
-        # Maven call here tries a throttled request again after a pause rather than failing the publish.
-        env:
-            MAVEN_ARGS: -Daether.connector.http.retryHandler.count=8 -Daether.connector.http.retryHandler.interval=15000
 
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -564,11 +555,9 @@ jobs:
                       set -- -Dgpg.skip=true -Dmaven.source.skip=true -Dmaven.javadoc.skip=true \
                           -DskipInternalPublishing=true
                   fi
-                  # Central's snapshot repository answers 429 to a burst of uploads: fewer at once, and each
-                  # throttled request tried again after a pause rather than failing the publish.
+                  # Central's snapshot repository answers 429 to a burst of uploads: fewer at once; .mvn/jvm.config
+                  # tries each throttled request again after a pause.
                   ./mvnw -B deploy -P"$PORELO_DEPLOY_PROFILE" -s settings.xml -DskipTests \
-                      -Daether.connector.http.retryHandler.count=8 \
-                      -Daether.connector.http.retryHandler.interval=15000 \
                       -Daether.connector.basic.threads=2 "$@"
 
             # Into the channel this run publishes to. A release that is already there is refused: a published release
