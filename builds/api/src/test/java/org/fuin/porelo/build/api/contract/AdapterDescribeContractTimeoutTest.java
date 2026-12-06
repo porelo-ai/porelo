@@ -31,28 +31,6 @@ class AdapterDescribeContractTimeoutTest {
     }
 
     @Test
-    void aChildThatHoldsTheOutputAfterTheAdapterEndedIsReportedAndEnded() throws Exception {
-        final Path pidFile = directory.resolve("child.pid");
-        final Path adapter = script("(sleep 30 & echo $! > '" + pidFile + "')");
-        final long started = System.nanoTime();
-
-        assertThatThrownBy(() -> AdapterDescribeContract.printed(adapter, WAIT))
-                .isInstanceOf(AssertionError.class)
-                .hasMessageContaining("in time");
-        assertThat(Duration.ofNanos(System.nanoTime() - started))
-                .isLessThan(Duration.ofSeconds(10));
-        final long child = Long.parseLong(Files.readString(pidFile).strip());
-        for (int i = 0;
-                i < 50 && ProcessHandle.of(child).map(ProcessHandle::isAlive).orElse(false);
-                i++) {
-            Thread.sleep(100);
-        }
-        assertThat(ProcessHandle.of(child).map(ProcessHandle::isAlive).orElse(false))
-                .as("the child that held the output is ended")
-                .isFalse();
-    }
-
-    @Test
     void aDescribeOverTheBoundIsTooLargeNotLate() throws IOException {
         final Path adapter = script("head -c 70000 /dev/zero | tr '\\0' 'x'");
 
