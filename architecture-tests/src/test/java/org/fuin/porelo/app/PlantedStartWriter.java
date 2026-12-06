@@ -2,6 +2,8 @@ package org.fuin.porelo.app;
 
 import java.io.PrintWriter;
 import java.io.Writer;
+import java.util.List;
+import java.util.function.Supplier;
 
 /**
  * A class with one member for each way a class may name a writer, and one that names none: the rule
@@ -18,6 +20,28 @@ final class PlantedStartWriter {
     /** Only a return. */
     PrintWriter gives() {
         return null;
+    }
+
+    /** Only an array of writers, as a field. */
+    private PrintWriter[] many;
+
+    /** Only a writer inside a generic type, as a field. */
+    private Supplier<PrintWriter> supplier;
+
+    /** Only an array of writers, as a parameter. */
+    void takesArray(final PrintWriter[] to) {}
+
+    /** Only a writer inside a generic type, as a parameter. */
+    void takesGeneric(final Supplier<PrintWriter> to) {}
+
+    /** Only a writer inside a generic type, as a return. */
+    List<PrintWriter> givesGeneric() {
+        return null;
+    }
+
+    /** Only the class object of a writer. */
+    Class<?> literal() {
+        return PrintWriter.class;
     }
 
     /** Only a local that is made and used. */

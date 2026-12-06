@@ -6,7 +6,7 @@ import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.Offer;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
-import org.fuin.porelo.app.messaging.TalkReadCommand;
+import org.fuin.porelo.app.base.TerminalText;
 import org.fuin.porelo.app.model.ApprovalBranch;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.core.project.Project;
@@ -131,7 +131,7 @@ public class GateApproveCommand implements Callable<Integer>, PoreloFactory.Cont
                             name,
                             branch);
         } catch (RuntimeException ex) {
-            err.println("porelo: " + TalkReadCommand.shown(String.valueOf(ex.getMessage())));
+            err.println("porelo: " + TerminalText.line(String.valueOf(ex.getMessage())));
             err.flush();
             return 64;
         }
@@ -158,25 +158,25 @@ public class GateApproveCommand implements Callable<Integer>, PoreloFactory.Cont
                                 .command();
                 err.println(
                         "porelo: waiting "
-                                + TalkReadCommand.shown(name)
+                                + TerminalText.line(name)
                                 + " at "
                                 + waiting.commit()
                                 + " "
-                                + TalkReadCommand.shown(waiting.subject()));
+                                + TerminalText.line(waiting.subject()));
                 err.println(
                         "porelo: approval requires the reviewed commit; after reviewing it, run "
-                                + TalkReadCommand.shown(command));
+                                + TerminalText.line(command));
                 err.flush();
                 return 70;
             } else {
                 bound = named.strip();
             }
         } catch (GateException ex) {
-            err.println("porelo: " + TalkReadCommand.shown(String.valueOf(ex.getMessage())));
+            err.println("porelo: " + TerminalText.line(String.valueOf(ex.getMessage())));
             err.flush();
             return 70;
         } catch (RuntimeException ex) {
-            err.println("porelo: " + TalkReadCommand.shown(String.valueOf(ex.getMessage())));
+            err.println("porelo: " + TerminalText.line(String.valueOf(ex.getMessage())));
             err.flush();
             return 2;
         }
@@ -221,7 +221,7 @@ public class GateApproveCommand implements Callable<Integer>, PoreloFactory.Cont
                                             signed,
                                             GateCaller.TERMINAL));
             out.println(
-                    TalkReadCommand.shown(
+                    TerminalText.line(
                             signed
                                     ? "merged    "
                                             + name
@@ -230,16 +230,16 @@ public class GateApproveCommand implements Callable<Integer>, PoreloFactory.Cont
                                             + ", signed, and forwarded"
                                     : "forwarded " + name + " to " + onto));
             if (approved.pullRequest() != null) {
-                out.println("pull request " + TalkReadCommand.shown(approved.pullRequest()));
+                out.println("pull request " + TerminalText.line(approved.pullRequest()));
             }
             out.flush();
             final java.io.IOException unkept = approved.endUnkept();
             if (unkept != null) {
                 err.println(
                         "porelo: forwarded "
-                                + TalkReadCommand.shown(name)
+                                + TerminalText.line(name)
                                 + ", and its end could not be kept for the task: "
-                                + TalkReadCommand.shown(String.valueOf(unkept.getMessage())));
+                                + TerminalText.line(String.valueOf(unkept.getMessage())));
                 err.flush();
                 exit = GateEnds.UNKEPT;
                 return null;
@@ -259,24 +259,24 @@ public class GateApproveCommand implements Callable<Integer>, PoreloFactory.Cont
             }
             err.println(
                     "porelo: "
-                            + TalkReadCommand.shown(ex.branch())
+                            + TerminalText.line(ex.branch())
                             + " already holds "
                             + ex.at()
                             + ", from earlier work; approve onto"
                             + " another branch with --branch"
                             + (offerable
-                                    ? " " + TalkReadCommand.shown(next)
+                                    ? " " + TerminalText.line(next)
                                     : " the project's branch.pattern accepts"));
             err.flush();
             exit = 70;
             return null;
         } catch (GateException ex) {
-            err.println("porelo: " + TalkReadCommand.shown(String.valueOf(ex.getMessage())));
+            err.println("porelo: " + TerminalText.line(String.valueOf(ex.getMessage())));
             err.flush();
             exit = 70;
             return null;
         } catch (RuntimeException ex) {
-            err.println("porelo: " + TalkReadCommand.shown(String.valueOf(ex.getMessage())));
+            err.println("porelo: " + TerminalText.line(String.valueOf(ex.getMessage())));
             err.flush();
             exit = 2;
             return null;
@@ -297,9 +297,9 @@ public class GateApproveCommand implements Callable<Integer>, PoreloFactory.Cont
             final String branch, final String at, final String next, final Offer offer) {
         return offer != Offer.NOBODY
                         && offer.confirm(
-                                TalkReadCommand.shown(
+                                TerminalText.line(
                                         branch + " already holds " + at + ", from earlier work"),
-                                TalkReadCommand.shown("Approve onto " + next + " instead?"),
+                                TerminalText.line("Approve onto " + next + " instead?"),
                                 "",
                                 false)
                 ? next

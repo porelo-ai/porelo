@@ -16,6 +16,7 @@ import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.Mailbox;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.app.base.TerminalText;
 import org.fuin.porelo.app.model.TaskTarget;
 import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
@@ -255,6 +256,6 @@ public class TalkLogCommand implements Callable<Integer>, PoreloFactory.ContextA
         final Object value = entry.get(key);
         return value == null || String.valueOf(value).isEmpty()
                 ? "-"
-                : TalkReadCommand.shown(String.valueOf(value));
+                : TerminalText.line(String.valueOf(value));
     }
 }

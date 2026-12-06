@@ -2403,8 +2403,10 @@ public final class TaskLaunch {
                         "RUNNING",
                         container
                                 + " is up and its agent's run has ended; start it again with"
-                                + " --prompt to run it,",
-                        "       or go into it with 'porelo task attach " + container + "'.");
+                                + " --prompt to run it,\n"
+                                + "       or go into it with 'porelo task attach "
+                                + container
+                                + "'.");
             }
             return existingRefused(
                     reporter,
@@ -2412,8 +2414,11 @@ public final class TaskLaunch {
                     project.name(),
                     StartRefusal.TASK_RUNNING,
                     "RUNNING",
-                    container + " is already running",
-                    "       go into it with 'porelo task attach " + container + "'.");
+                    container
+                            + " is already running\n"
+                            + "       go into it with 'porelo task attach "
+                            + container
+                            + "'.");
         }
 
         final org.fuin.porelo.wire.TaskProfile profile = keptProfile(container);

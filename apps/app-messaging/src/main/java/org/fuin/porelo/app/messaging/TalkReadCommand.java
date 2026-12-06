@@ -60,10 +60,10 @@ public class TalkReadCommand implements Callable<Integer>, PoreloFactory.Context
         final MessageRead.Held held = new MessageRead().read(mailbox, id);
         return switch (held.outcome()) {
             case FOUND -> {
-                // Every field through 'shown': none of it was cleared by anybody, and a terminal
-                // that interprets what a held message carries has let the message act before a
-                // person decided.
-                out.println("message   " + shown(held.message()));
+                // Every field through 'TerminalText.line': none of it was cleared by anybody, and a
+                // terminal that interprets what a held message carries has let the message act
+                // before a person decided.
+                out.println("message   " + TerminalText.line(held.message()));
                 out.println("standing  " + held.standing());
                 if (!held.direction().isEmpty()) {
                     out.println(
@@ -77,19 +77,29 @@ public class TalkReadCommand implements Callable<Integer>, PoreloFactory.Context
                 out.println(
                         "from      "
                                 + ("ROLE_USER".equals(held.role()) ? "a person" : "the task")
-                                + (held.mark().isEmpty() ? "" : ", " + shown(held.mark())));
-                out.println("mark      " + (held.mark().isEmpty() ? "-" : shown(held.mark())));
-                out.println("when      " + (held.at().isEmpty() ? "-" : shown(held.at())));
-                out.println("peer      " + (held.peer().isEmpty() ? "-" : shown(held.peer())));
-                out.println("kind      " + (held.kind().isEmpty() ? "-" : shown(held.kind())));
-                out.println("held      " + (held.reason().isEmpty() ? "-" : shown(held.reason())));
+                                + (held.mark().isEmpty()
+                                        ? ""
+                                        : ", " + TerminalText.line(held.mark())));
+                out.println(
+                        "mark      "
+                                + (held.mark().isEmpty() ? "-" : TerminalText.line(held.mark())));
+                out.println(
+                        "when      " + (held.at().isEmpty() ? "-" : TerminalText.line(held.at())));
+                out.println(
+                        "peer      "
+                                + (held.peer().isEmpty() ? "-" : TerminalText.line(held.peer())));
+                out.println(
+                        "kind      "
+                                + (held.kind().isEmpty() ? "-" : TerminalText.line(held.kind())));
+                out.println(
+                        "held      "
+                                + (held.reason().isEmpty()
+                                        ? "-"
+                                        : TerminalText.line(held.reason())));
                 out.println();
                 held.text()
                         .forEach(
-                                part ->
-                                        part.lines()
-                                                .map(TalkReadCommand::shown)
-                                                .forEach(out::println));
+                                part -> part.lines().map(TerminalText::line).forEach(out::println));
                 out.flush();
                 yield 0;
             }
@@ -107,19 +117,5 @@ public class TalkReadCommand implements Callable<Integer>, PoreloFactory.Context
                 yield 1;
             }
         };
-    }
-
-    /**
-     * Makes text safe to print: every control character shows as its escape instead of acting.
-     *
-     * <p>A held message is evidence, not content. An escape sequence in it would otherwise move the
-     * cursor, rewrite what is already on the screen or set the window title - the message acting on
-     * the person about to judge it.
-     *
-     * @param text Text from a message nobody has cleared.
-     * @return The same text, with C0 and C1 controls and DEL written as {@code \xNN}; tabs kept.
-     */
-    public static String shown(final String text) {
-        return TerminalText.line(text);
     }
 }

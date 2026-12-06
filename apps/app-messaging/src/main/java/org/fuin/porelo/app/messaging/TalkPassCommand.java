@@ -6,6 +6,7 @@ import org.fuin.porelo.app.base.Mailbox;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.base.TaskIdentities;
+import org.fuin.porelo.app.base.TerminalText;
 import org.fuin.porelo.app.model.GateSupport;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
@@ -112,7 +113,7 @@ public class TalkPassCommand implements Callable<Integer>, PoreloFactory.Context
         // unmarked where the daemon marked it.
         final MessagePass pass = watch.pass();
         watch.conversations(pass, java.util.List.of(mailbox.root()), resolved)
-                .forEach(failure -> err.println("porelo: " + TalkReadCommand.shown(failure)));
+                .forEach(failure -> err.println("porelo: " + TerminalText.line(failure)));
         final MessageSigners keys = MessageSigners.of(context, container, resolved);
         final MessagePass.Report report =
                 pass.run(
@@ -127,10 +128,7 @@ public class TalkPassCommand implements Callable<Integer>, PoreloFactory.Context
                 .forEach(
                         (transport, why) ->
                                 err.println(
-                                        "transport "
-                                                + transport
-                                                + " - "
-                                                + TalkReadCommand.shown(why)));
+                                        "transport " + transport + " - " + TerminalText.line(why)));
         if (!report.polled().arrivals().isEmpty()) {
             out.println(
                     "fetched   "
@@ -144,10 +142,10 @@ public class TalkPassCommand implements Callable<Integer>, PoreloFactory.Context
         if (!report.filtered().ran()) {
             // Not a warning among others: this is the reason nothing left, and it is the state an
             // operator has to act on.
-            err.println("porelo: " + TalkReadCommand.shown(report.filtered().detail()));
+            err.println("porelo: " + TerminalText.line(report.filtered().detail()));
             err.flush();
         } else if (!report.filtered().detail().isEmpty()) {
-            err.println("porelo: " + TalkReadCommand.shown(report.filtered().detail()));
+            err.println("porelo: " + TerminalText.line(report.filtered().detail()));
             err.flush();
         }
         out.println(
@@ -182,7 +180,7 @@ public class TalkPassCommand implements Callable<Integer>, PoreloFactory.Context
                                         "porelo: "
                                                 + transport
                                                 + " waits: "
-                                                + TalkReadCommand.shown(result.waiting()));
+                                                + TerminalText.line(result.waiting()));
                                 err.flush();
                             }
                         });
@@ -198,9 +196,9 @@ public class TalkPassCommand implements Callable<Integer>, PoreloFactory.Context
                         held ->
                                 err.println(
                                         "held      "
-                                                + TalkReadCommand.shown(held.message())
+                                                + TerminalText.line(held.message())
                                                 + " - "
-                                                + TalkReadCommand.shown(held.reason())));
+                                                + TerminalText.line(held.reason())));
         report.delivered()
                 .duplicates()
                 .forEach(

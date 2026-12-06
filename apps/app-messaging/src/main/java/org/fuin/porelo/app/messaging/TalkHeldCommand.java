@@ -7,6 +7,7 @@ import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.Mailbox;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.app.base.TerminalText;
 import org.fuin.porelo.app.model.TaskTarget;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
@@ -58,19 +59,15 @@ public class TalkHeldCommand implements Callable<Integer>, PoreloFactory.Context
             // Everything shown is escaped: peer and reason come from files a task or a filter
             // wrote.
             out.println(
-                    TalkReadCommand.shown(held.message())
+                    TerminalText.line(held.message())
                             + "   "
                             + held.standing()
-                            + (held.mark().isEmpty()
-                                    ? ""
-                                    : "   " + TalkReadCommand.shown(held.mark()))
+                            + (held.mark().isEmpty() ? "" : "   " + TerminalText.line(held.mark()))
                             + (held.direction().isEmpty() ? "" : "   " + held.direction())
-                            + (held.peer().isEmpty()
-                                    ? ""
-                                    : "   " + TalkReadCommand.shown(held.peer()))
+                            + (held.peer().isEmpty() ? "" : "   " + TerminalText.line(held.peer()))
                             + (held.reason().isEmpty()
                                     ? ""
-                                    : "   " + TalkReadCommand.shown(held.reason())));
+                                    : "   " + TerminalText.line(held.reason())));
         }
         out.flush();
         return 0;

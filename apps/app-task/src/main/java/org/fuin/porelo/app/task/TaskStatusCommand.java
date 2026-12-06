@@ -9,8 +9,8 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.base.Suggests;
 import org.fuin.porelo.app.base.TaskResult;
+import org.fuin.porelo.app.base.TerminalText;
 import org.fuin.porelo.app.messaging.InboxPlants;
-import org.fuin.porelo.app.messaging.TalkReadCommand;
 import org.fuin.porelo.app.model.AgentEnding;
 import org.fuin.porelo.app.model.AgentWaiting;
 import org.fuin.porelo.app.model.HandIns;
@@ -174,7 +174,7 @@ public class TaskStatusCommand implements Callable<Integer>, PoreloFactory.Conte
                 "last said",
                 task.derived().lastMessage().isEmpty()
                         ? null
-                        : TalkReadCommand.shown(task.derived().lastMessage()));
+                        : TerminalText.line(task.derived().lastMessage()));
         line(
                 out,
                 "session",
@@ -317,7 +317,7 @@ public class TaskStatusCommand implements Callable<Integer>, PoreloFactory.Conte
                 line.append("the agent");
             }
             if (!ended.error().isBlank()) {
-                line.append(" - ").append(TalkReadCommand.shown(ended.error()));
+                line.append(" - ").append(TerminalText.line(ended.error()));
             }
         }
         if (ended.unpushed() > 0) {
@@ -389,7 +389,7 @@ public class TaskStatusCommand implements Callable<Integer>, PoreloFactory.Conte
         return warn(planted.size() + " not delivered by Porelo, left unread:")
                 + " "
                 + planted.subList(0, shown).stream()
-                        .map(TalkReadCommand::shown)
+                        .map(TerminalText::line)
                         .collect(java.util.stream.Collectors.joining(", "))
                 + (planted.size() > shown ? ", ..." : "");
     }
@@ -427,7 +427,7 @@ public class TaskStatusCommand implements Callable<Integer>, PoreloFactory.Conte
                             "reads as waiting for you"
                                     + (derived.waitingFor().isEmpty()
                                             ? ""
-                                            : " - " + TalkReadCommand.shown(derived.waitingFor()));
+                                            : " - " + TerminalText.line(derived.waitingFor()));
                     case NOT_WAITING -> "reads as not waiting";
                     case UNDECLARED -> "cannot say - the agent declares nothing to read it by";
                     case UNSEEN -> "cannot say - nothing here sees its screen";

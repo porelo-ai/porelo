@@ -93,14 +93,34 @@ class StartLinesTest {
     }
 
     @Test
-    void aLineThatBeginsWithASpaceGoesOnWithTheLineBeforeItWithoutThePrefix() {
+    void aDetailThatBeginsWithASpaceKeepsThePrefix() {
         assertThat(
                         StartLines.lines(
                                 new StartResult.Refused(
                                         StartRefusal.TASK_RUNNING,
-                                        List.of("marker is running", "       go into it"),
+                                        List.of("marker is running", "  indented"),
+                                        false)))
+                .containsExactly("porelo: marker is running", "porelo:   indented");
+    }
+
+    @Test
+    void aDetailOfSeveralLinesHasThePrefixOnItsFirstLineOnly() {
+        assertThat(
+                        StartLines.lines(
+                                new StartResult.Refused(
+                                        StartRefusal.TASK_RUNNING,
+                                        List.of("marker is running\n       go into it"),
                                         false)))
                 .containsExactly("porelo: marker is running", "       go into it");
+    }
+
+    @Test
+    void aDetailKeepsItsTrailingEmptyLine() {
+        assertThat(
+                        StartLines.lines(
+                                new StartResult.Refused(
+                                        StartRefusal.TASK_RUNNING, List.of("first\n"), false)))
+                .containsExactly("porelo: first", "");
     }
 
     @Test

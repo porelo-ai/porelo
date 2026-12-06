@@ -3,7 +3,7 @@ package org.fuin.porelo.app.gate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
-import org.fuin.porelo.app.messaging.TalkReadCommand;
+import org.fuin.porelo.app.base.TerminalText;
 import org.fuin.porelo.gate.GitGate;
 import org.jspecify.annotations.Nullable;
 
@@ -29,16 +29,16 @@ record GateApprovalHint(
     static String line(final GitGate gate, final String now, final GateApprovalHint hint) {
         final String refused = gate.forwardRefusal();
         if (refused != null) {
-            return "none from here: " + TalkReadCommand.shown(refused);
+            return "none from here: " + TerminalText.line(refused);
         }
         if (!now.equals(hint.commit())) {
             return "none for this commit: "
-                    + TalkReadCommand.shown(hint.name())
+                    + TerminalText.line(hint.name())
                     + " holds "
                     + now
                     + " now; review that one before approving";
         }
-        return TalkReadCommand.shown(hint.command());
+        return TerminalText.line(hint.command());
     }
 
     String command() {

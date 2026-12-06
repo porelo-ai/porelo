@@ -4,7 +4,7 @@ import java.io.PrintWriter;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
-import org.fuin.porelo.app.messaging.TalkReadCommand;
+import org.fuin.porelo.app.base.TerminalText;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.core.project.Project;
 import org.fuin.porelo.gate.GateException;
@@ -156,9 +156,9 @@ public class GateRejectCommand implements Callable<Integer>, PoreloFactory.Conte
             final PrintWriter err, final String name, final java.io.IOException ex) {
         err.println(
                 "porelo: discarded "
-                        + TalkReadCommand.shown(name)
+                        + TerminalText.line(name)
                         + ", and its end could not be kept for the task: "
-                        + TalkReadCommand.shown(String.valueOf(ex.getMessage())));
+                        + TerminalText.line(String.valueOf(ex.getMessage())));
         err.flush();
         return GateEnds.UNKEPT;
     }

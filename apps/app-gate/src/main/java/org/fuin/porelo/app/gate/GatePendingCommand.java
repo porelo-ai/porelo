@@ -7,8 +7,8 @@ import java.util.List;
 import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.app.base.TerminalText;
 import org.fuin.porelo.app.base.WaitingFetch;
-import org.fuin.porelo.app.messaging.TalkReadCommand;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.ProjectSource;
@@ -150,7 +150,7 @@ public class GatePendingCommand implements Callable<Integer>, PoreloFactory.Cont
                         push.name(),
                         push.lagText(now),
                         push.commit(),
-                        TalkReadCommand.shown(push.subject()),
+                        TerminalText.line(push.subject()),
                         push.isStale(now, stale)
                                 ? "   <- waiting over " + staleAfterHours + "h"
                                 : "",
@@ -206,7 +206,7 @@ public class GatePendingCommand implements Callable<Integer>, PoreloFactory.Cont
                                         push.name(),
                                         push.lagText(now),
                                         push.commit(),
-                                        TalkReadCommand.shown(push.subject()),
+                                        TerminalText.line(push.subject()),
                                         push.isStale(now, stale)
                                                 ? "   <- waiting over " + staleAfterHours + "h"
                                                 : "")

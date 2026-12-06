@@ -6,6 +6,7 @@ import java.util.concurrent.Callable;
 import org.fuin.porelo.app.base.Mailbox;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
+import org.fuin.porelo.app.base.TerminalText;
 import org.fuin.porelo.app.model.TaskTarget;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
@@ -83,11 +84,11 @@ public class TalkReleaseCommand implements Callable<Integer>, PoreloFactory.Cont
             case RELEASED -> {
                 out.println(
                         "released  "
-                                + TalkReadCommand.shown(result.message())
+                                + TerminalText.line(result.message())
                                 + " - "
                                 + (result.detail().isEmpty()
                                         ? "the next pass sends it; only a peer set to deny still refuses it"
-                                        : TalkReadCommand.shown(result.detail())));
+                                        : TerminalText.line(result.detail())));
                 out.flush();
                 yield 0;
             }
@@ -96,7 +97,7 @@ public class TalkReleaseCommand implements Callable<Integer>, PoreloFactory.Cont
                 // it.
                 out.println(
                         "delivered "
-                                + TalkReadCommand.shown(result.message())
+                                + TerminalText.line(result.message())
                                 + " despite the filter's refusal, as you decided;"
                                 + " a peer that checks what it receives may refuse it again");
                 out.flush();
@@ -105,16 +106,16 @@ public class TalkReleaseCommand implements Callable<Integer>, PoreloFactory.Cont
             case NOT_DELIVERABLE -> {
                 err.println(
                         "porelo: "
-                                + TalkReadCommand.shown(result.message())
+                                + TerminalText.line(result.message())
                                 + " cannot be sent: "
-                                + TalkReadCommand.shown(result.detail()));
+                                + TerminalText.line(result.detail()));
                 err.flush();
                 yield 1;
             }
             case REFUSED -> {
                 out.println(
                         "refused   "
-                                + TalkReadCommand.shown(result.message())
+                                + TerminalText.line(result.message())
                                 + " - the sender has been told");
                 out.flush();
                 yield 0;

@@ -16,7 +16,6 @@ import org.fuin.porelo.app.base.TaskResult;
 import org.fuin.porelo.app.base.TaskRunner;
 import org.fuin.porelo.app.base.Teardown;
 import org.fuin.porelo.app.base.TerminalText;
-import org.fuin.porelo.app.messaging.TalkReadCommand;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.DefaultProposal;
 import org.fuin.porelo.app.model.EcosystemDetector;
@@ -1380,8 +1379,9 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                                     chosenFrom,
                                     new Offer(Offer.Asker.terminal(), noInput, yes, err));
                     if (repository == null) {
-                        // The person's answer to a question the start never asks: nothing chosen.
-                        return StartRefusal.PROJECT_REFUSED.exitCode();
+                        // The person's answer to a question the start never asks: nothing chosen,
+                        // ended as the checkout-task question ends when nothing is picked.
+                        return StartRefusal.WRONG_USE.exitCode();
                     }
                 }
             }
@@ -2065,7 +2065,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
         // and an escape sequence printed raw rewrites what the person reads, or their window's
         // title, or their clipboard.
         final java.util.function.Consumer<String> show =
-                line -> out.println(TalkReadCommand.shown(line));
+                line -> out.println(TerminalText.line(line));
         try {
             if (raw || agent == null) {
                 java.nio.file.Files.readAllLines(log).forEach(show);

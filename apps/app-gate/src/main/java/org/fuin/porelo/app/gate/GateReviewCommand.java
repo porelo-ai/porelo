@@ -8,7 +8,6 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.base.ReviewText;
 import org.fuin.porelo.app.base.TerminalText;
-import org.fuin.porelo.app.messaging.TalkReadCommand;
 import org.fuin.porelo.app.model.GateSupport;
 import org.fuin.porelo.app.model.TaskBase;
 import org.fuin.porelo.core.project.Project;
@@ -127,11 +126,11 @@ public class GateReviewCommand implements Callable<Integer>, PoreloFactory.Conte
             out.flush();
             return pending.commit().equals(waiting.commit()) ? 0 : 70;
         } catch (GateException ex) {
-            err.println("porelo: " + TalkReadCommand.shown(String.valueOf(ex.getMessage())));
+            err.println("porelo: " + TerminalText.line(String.valueOf(ex.getMessage())));
             err.flush();
             return 70;
         } catch (RuntimeException ex) {
-            err.println("porelo: " + TalkReadCommand.shown(String.valueOf(ex.getMessage())));
+            err.println("porelo: " + TerminalText.line(String.valueOf(ex.getMessage())));
             err.flush();
             return 2;
         }

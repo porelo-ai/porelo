@@ -17,7 +17,7 @@ import org.fuin.porelo.agent.api.InstalledAgent;
 import org.fuin.porelo.agent.api.InstalledAgents;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
-import org.fuin.porelo.app.messaging.TalkReadCommand;
+import org.fuin.porelo.app.base.TerminalText;
 import org.fuin.porelo.core.process.Command;
 import org.fuin.porelo.core.process.CommandRunner;
 import org.jspecify.annotations.Nullable;
@@ -259,7 +259,7 @@ public class GateCheckCommand implements Callable<Integer>, PoreloFactory.Contex
             return refused(
                     err,
                     "cannot ask which agents are installed, so this push cannot be checked: "
-                            + TalkReadCommand.shown(String.valueOf(ex.getMessage())));
+                            + TerminalText.line(String.valueOf(ex.getMessage())));
         }
         if (agentEmails.isEmpty()) {
             return 0;
@@ -276,7 +276,7 @@ public class GateCheckCommand implements Callable<Integer>, PoreloFactory.Contex
             return refused(
                     err,
                     "could not read what is being pushed, so it cannot be checked: "
-                            + TalkReadCommand.shown(String.valueOf(ex.getMessage())));
+                            + TerminalText.line(String.valueOf(ex.getMessage())));
         }
 
         final List<Offender> found;
@@ -293,7 +293,7 @@ public class GateCheckCommand implements Callable<Integer>, PoreloFactory.Contex
             return refused(
                     err,
                     "cannot tell which commits this push sends: "
-                            + TalkReadCommand.shown(String.valueOf(ex.getMessage())));
+                            + TerminalText.line(String.valueOf(ex.getMessage())));
         }
         if (found.isEmpty()) {
             if (!quiet) {
@@ -315,9 +315,9 @@ public class GateCheckCommand implements Callable<Integer>, PoreloFactory.Contex
                                 "  "
                                         + offender.commit()
                                         + "  "
-                                        + TalkReadCommand.shown(offender.subject())
+                                        + TerminalText.line(offender.subject())
                                         + "  ("
-                                        + TalkReadCommand.shown(offender.author())
+                                        + TerminalText.line(offender.author())
                                         + ")"));
         err.println();
         err.println("  The gate exists so somebody reads this before it leaves:");

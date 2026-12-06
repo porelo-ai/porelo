@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaCodeUnit;
+import com.tngtech.archunit.core.domain.JavaType;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import java.io.PrintWriter;
@@ -112,6 +113,12 @@ class StartWritersTest {
                         home + "#prints() access",
                         home + "#field held",
                         home + "#takesSubclass(Quiet) param",
+                        home + "#field many",
+                        home + "#field supplier",
+                        home + "#takesArray(PrintWriter[]) param",
+                        home + "#takesGeneric(Supplier) param",
+                        home + "#givesGeneric() return",
+                        home + "#literal() literal",
                         home + "$Printing#extends")
                 .doesNotContain(
                         home + "#takes(PrintWriter) return",
@@ -119,7 +126,10 @@ class StartWritersTest {
                         home + "#gives() param",
                         home + "#gives() access",
                         home + "#prints() param",
-                        home + "#prints() return")
+                        home + "#prints() return",
+                        home + "#literal() return",
+                        home + "#literal() access",
+                        home + "#givesGeneric() param")
                 .allMatch(hit -> !hit.startsWith(home + "#clean"), "a clean member is not caught");
     }
 
@@ -131,8 +141,16 @@ class StartWritersTest {
                                         || type.getName().startsWith(name + "$"));
     }
 
+    /** Whether a type is a writer, or an array of them, however deep. */
     private static boolean writer(final JavaClass type) {
-        return type.isAssignableTo(PrintWriter.class);
+        return type.getBaseComponentType().isAssignableTo(PrintWriter.class);
+    }
+
+    /**
+     * Whether a type is or holds a writer: as itself, as an array's element, as a type argument.
+     */
+    private static boolean names(final JavaType type) {
+        return type.getAllInvolvedRawTypes().stream().anyMatch(StartWritersTest::writer);
     }
 
     /** Every place of the selected classes that names a writer, as {@code class#member check}. */
@@ -148,15 +166,19 @@ class StartWritersTest {
                 found.add(name + "#extends");
             }
             type.getFields().stream()
-                    .filter(field -> writer(field.getRawType()))
+                    .filter(field -> names(field.getType()))
                     .forEach(field -> found.add(name + "#field " + field.getName()));
             for (final JavaCodeUnit unit : type.getCodeUnits()) {
                 final String member = name + "#" + unit.getName() + "(" + parameters(unit) + ")";
-                if (unit.getRawParameterTypes().stream().anyMatch(StartWritersTest::writer)) {
+                if (unit.getParameterTypes().stream().anyMatch(StartWritersTest::names)) {
                     found.add(member + " param");
                 }
-                if (writer(unit.getRawReturnType())) {
+                if (names(unit.getReturnType())) {
                     found.add(member + " return");
+                }
+                if (unit.getReferencedClassObjects().stream()
+                        .anyMatch(object -> writer(object.getValue()))) {
+                    found.add(member + " literal");
                 }
                 if (unit.getAccessesFromSelf().stream()
                         .anyMatch(access -> writer(access.getTargetOwner()))) {
