@@ -3882,6 +3882,12 @@ public class TaskRunCommandTest {
         final Thread waiting = Thread.currentThread();
         final java.util.concurrent.atomic.AtomicBoolean gaveUp =
                 new java.util.concurrent.atomic.AtomicBoolean();
+        // The helper interrupts only while the run is inside startAt, under this lock, so an
+        // interrupt can never reach the test's own join after it.
+        final Object inRun = new Object();
+        final boolean[] running = {true};
+        final java.util.concurrent.atomic.AtomicBoolean delivered =
+                new java.util.concurrent.atomic.AtomicBoolean();
         final Thread interrupting =
                 Thread.ofPlatform()
                         .daemon()
@@ -3900,7 +3906,12 @@ public class TaskRunCommandTest {
                                         }
                                         Thread.onSpinWait();
                                     }
-                                    waiting.interrupt();
+                                    synchronized (inRun) {
+                                        if (running[0]) {
+                                            delivered.set(true);
+                                            waiting.interrupt();
+                                        }
+                                    }
                                 });
 
         existing(RUNNING_SHELL);
@@ -3918,9 +3929,23 @@ public class TaskRunCommandTest {
                                         "--detach",
                                         "--prompt",
                                         "go on"));
-        interrupting.join();
+        synchronized (inRun) {
+            running[0] = false;
+        }
+        boolean joined = false;
+        while (!joined) {
+            try {
+                interrupting.join();
+                joined = true;
+            } catch (InterruptedException ex) {
+                // Not ours to end the test with: the assertions below say what went wrong.
+            }
+        }
         Thread.interrupted();
 
+        assertThat(delivered.get())
+                .as("the interrupt reached the run while it was open, not after it; said: %s", err)
+                .isTrue();
         assertThat(gaveUp.get())
                 .as("the run opened its client within 30 seconds; said: %s", err)
                 .isFalse();
