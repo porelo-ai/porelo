@@ -1680,4 +1680,44 @@ class PodmanTest {
                                         .contains(
                                                 "exec --user root box tmux -S /run/porelo-tmux/tmux "));
     }
+
+    @Test
+    void anAskAndAnAgentRunBothExecAsTheAgentAndNeverAsRoot() {
+
+        // Porelo runs git in a workspace the agent writes through these two; as the container's
+        // root, a hook, filter or credential helper the agent planted would run with more rights
+        // than the agent has.
+        podman.ask("box", Map.of(), List.of("git", "status"));
+
+        assertThat(runner.only("exec").arguments())
+                .containsSubsequence("exec", "--user", Podman.AGENT_USER)
+                .doesNotContain(Podman.ROOT_USER);
+        assertThat(podman.executeArguments("box", Map.of(), List.of("git", "status")))
+                .containsSubsequence("podman", "exec", "--user", Podman.AGENT_USER)
+                .doesNotContain(Podman.ROOT_USER);
+    }
+
+    @Test
+    void noExecAsRootRunsGit() throws java.io.IOException {
+
+        // The root execs are Porelo's own: tmux, the pinned-binary check, the trust store, hand-in
+        // moves and the screen writer. The one place a git runs is the agent's exec.
+        final Path source = Path.of("src/main/java/org/fuin/porelo/runtime/Podman.java");
+        final List<String> code =
+                Files.readAllLines(source, UTF_8).stream()
+                        .map(String::strip)
+                        .filter(line -> !line.startsWith("*") && !line.startsWith("//"))
+                        .filter(line -> !line.startsWith("/**"))
+                        .toList();
+
+        assertThat(code)
+                .as("the source this test reads is Podman's")
+                .anyMatch(line -> line.contains("ROOT_USER"));
+        assertThat(code)
+                .as("no line of Podman's code names git, so none can be a root exec of it")
+                .noneMatch(
+                        line ->
+                                line.matches(
+                                        ".*(\"git\"|\\bgit (push|clone|commit|add|config|-C)).*"));
+    }
 }

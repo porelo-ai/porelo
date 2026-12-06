@@ -1389,6 +1389,12 @@ public class Podman {
      * - where the answer is the point and it fits in memory. {@link #execute} is for an agent run,
      * whose output is measured in megabytes and belongs in a file.
      *
+     * <p><strong>Execs as the container's agent user, never as its root.</strong> Porelo runs git
+     * in the workspace the agent writes through this and {@link #execute}, so a hook, filter,
+     * fsmonitor, {@code sshCommand}, credential helper or {@code insteadOf} the agent planted runs
+     * with only the rights the agent already has: no capabilities, no new privileges. No exec as
+     * the root runs git.
+     *
      * @param container Container name or id.
      * @param environment Extra variables for this command only.
      * @param command Program and arguments.

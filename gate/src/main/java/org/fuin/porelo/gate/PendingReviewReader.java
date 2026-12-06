@@ -852,6 +852,20 @@ final class PendingReviewReader {
 
     /** Returns the commit a branch holds, or {@code null} when it holds none. */
     @Nullable String commitOf(final String branch) {
+        try {
+            return commitAt(branch);
+        } catch (GateException ex) {
+            return null;
+        }
+    }
+
+    /**
+     * Returns the commit a ref holds.
+     *
+     * @return The commit, or {@code null} when git says the ref holds none.
+     * @throws GateException When git could not be asked at all.
+     */
+    @Nullable String commitAt(final String ref) {
         final CommandResult commit =
                 runner.run(
                         Command.of(
@@ -862,8 +876,15 @@ final class PendingReviewReader {
                                 "--verify",
                                 "--quiet",
                                 "--end-of-options",
-                                branch + "^{commit}"));
-        final String hash = commit.successful() ? commit.standardOutput().strip() : "";
+                                ref + "^{commit}"));
+        if (!commit.successful()) {
+            if (commit.exitCode() == 1) {
+                return null;
+            }
+            throw new GateException(
+                    "git could not be asked for " + ref + ": " + commit.standardError().strip());
+        }
+        final String hash = commit.standardOutput().strip();
         return hash.matches("[0-9a-f]{40,64}") ? hash : null;
     }
 

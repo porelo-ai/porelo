@@ -701,6 +701,9 @@ final class TaskStopper {
      * than in it. Only a gated task can be rescued: one that pushes straight to a real upstream has
      * no place to put unreviewed work.
      *
+     * <p>The push runs in the workspace the agent writes, so as the agent and with the agent's own
+     * configuration in reach; the rescue counts only once the gate's mirror holds the ref.
+     *
      * @param container Container name.
      * @return The ref it landed on, or {@code null} when it did not.
      */
@@ -740,7 +743,65 @@ final class TaskStopper {
                                     ? pushed.standardError().strip()
                                     : pushed.trimmedOutput()));
         }
+        // The push's own answer is the agent's configuration speaking: a url rewrite, a push URL
+        // or a hook of the agent's can have it succeed somewhere else. Only the gate's mirror,
+        // which only Porelo writes, says the work arrived - as the very commit the script said it
+        // pushed, so a ref left or planted earlier at another commit does not count.
+        final String commit = pushed.trimmedOutput().lines().reduce((x, y) -> y).orElse("");
+        final String problem = arrival(container, rescueRef, commit);
+        if (problem != null) {
+            return new Rescue(null, problem);
+        }
         return new Rescue(rescueRef, null);
+    }
+
+    /**
+     * Asks the gate's own mirror of the task's repository whether a ref holds the commit pushed.
+     *
+     * <p>Fails closed: a task whose project or mirror cannot be found, or a git that cannot answer,
+     * has not been shown to hold it.
+     *
+     * @return {@code null} when it does, else why it was not shown to.
+     */
+    private @Nullable String arrival(String container, String ref, String commit) {
+        if (!commit.matches("[0-9a-f]{40}|[0-9a-f]{64}")) {
+            return "could not push the work: the push did not say which commit it sent";
+        }
+        final @Nullable String mirrorHas;
+        try {
+            final java.util.Optional<org.fuin.porelo.runtime.ContainerSummary> task =
+                    context.podman().poreloTasks().stream()
+                            .filter(each -> each.name().equals(container))
+                            .findFirst();
+            if (task.isEmpty() || task.get().project() == null) {
+                return "the gate's mirror could not be asked: the task names no project";
+            }
+            final String repository = task.get().repository();
+            final java.nio.file.Path mirror =
+                    GateSupport.mirror(
+                            context,
+                            task.get().project(),
+                            repository == null || repository.isBlank() ? null : repository);
+            mirrorHas =
+                    new org.fuin.porelo.gate.GitGate(
+                                    context.runner(),
+                                    mirror,
+                                    org.fuin.porelo.gate.GateMode.GATEKEEPING,
+                                    null)
+                            .commitAt(ref);
+        } catch (RuntimeException ex) {
+            return "the gate's mirror could not be asked: " + ex.getMessage();
+        }
+        if (mirrorHas == null) {
+            return "the push did not reach the gate: its mirror has no "
+                    + ref
+                    + ", so the work was not taken as rescued";
+        }
+        return mirrorHas.equals(commit)
+                ? null
+                : "the push did not reach the gate: its mirror's "
+                        + ref
+                        + " is at another commit than the one pushed";
     }
 
     /** An attempted rescue: the ref it landed on, or why it did not. */

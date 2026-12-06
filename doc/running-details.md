@@ -735,6 +735,9 @@ The guide text is in [A task given work](running.md#a-task-given-work).
   that fails or takes longer, a line that is no `Key: value`, or a key starting with `Porelo-` refuses the commit.
 - Every `Co-Authored-By` line is removed. A message git would abort as empty is left alone.
 - A commit made as root changes nothing and runs no command; the rescue's own commit runs no hook at all.
+- The rescue takes what git sees: files git is told to ignore (`.gitignore`, `info/exclude`,
+  `core.excludesFile`) and the content of a nested repository are not taken, and tracked files marked
+  assume-unchanged or skip-worktree stop it with a message that says so.
 
 ## A task's MCP endpoint in its guide
 

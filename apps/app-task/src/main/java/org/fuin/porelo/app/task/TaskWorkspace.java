@@ -473,6 +473,16 @@ public class TaskWorkspace {
     }
 
     /**
+     * Every git call of the rescue names the git directory and the work tree itself, so a {@code
+     * core.worktree} in the agent's repository cannot point it at another directory.
+     */
+    private static final String GIT = "git --git-dir=" + MOUNT + "/.git --work-tree=" + MOUNT + " ";
+
+    /** The status the rescue reads: untracked files shown whatever the agent's config says. */
+    private static final String STATUS =
+            GIT + "-c core.fsmonitor=false -c status.showUntrackedFiles=all status --porcelain";
+
+    /**
      * Returns the shell that pushes whatever the agent committed, committing what it left
      * uncommitted so that nothing is left behind.
      *
@@ -487,6 +497,25 @@ public class TaskWorkspace {
      * that initial commit, and the only way out without a {@code HEAD} now fails, because a caller
      * that removes a container on success must not be told success for nothing.
      *
+     * <p><strong>Runs as the container's agent user, never as its root or on the host.</strong> The
+     * workspace is the agent's to write, so a hook, filter, fsmonitor, {@code sshCommand},
+     * credential helper or {@code insteadOf} it planted runs with only the rights the agent already
+     * has: the caller hands this to {@code Podman.ask}, which execs as the agent with no
+     * capabilities. A test fails the build if a call site hands it to anything else. It pushes to
+     * the address the environment names, with no hook and no monitor, but the agent's own url
+     * rewrite still applies to that address, so a zero exit does not say the gate has the work: the
+     * caller asks the gate's mirror.
+     *
+     * <p>A failed status, add or commit ends the script non-zero, the workspace must be clean once
+     * committed, and the last line printed is the commit pushed, which the caller compares to the
+     * gate's ref.
+     *
+     * <p>Every git call names the git directory and work tree itself, and a tracked file marked
+     * assume-unchanged or skip-worktree ends the script non-zero with a message of its own, since
+     * its changes cannot be seen. <strong>What git is told to ignore is not taken</strong>: files
+     * matched by a {@code .gitignore}, {@code info/exclude} or {@code core.excludesFile}, and the
+     * content of a nested repository, stay in the container. That is the agent's own choice.
+     *
      * @return Command and arguments.
      */
     public static java.util.List<String> pushCommand() {
@@ -496,14 +525,45 @@ public class TaskWorkspace {
                 "set -e; cd "
                         + MOUNT
                         + "; "
-                        + "if [ -n \"$(git status --porcelain)\" ]; then "
+                        // Changes to a file git is told to assume unchanged would be missed.
+                        + "tags=$("
+                        + GIT
+                        + "-c core.fsmonitor=false ls-files -v); "
+                        + "if printf '%s\\n' \"$tags\" | grep -Eq '^([a-z]|S) '; then "
+                        + "echo 'tracked files are marked assume-unchanged or skip-worktree,"
+                        + " so their changes cannot be seen and the work cannot be taken' >&2;"
+                        + " exit 5; fi; "
+                        // Each step is a statement of its own: inside an && list or a $( ) a
+                        // failure does not end a script under set -e, and the push would send the
+                        // old HEAD with exit 0.
+                        + "changed=$("
+                        + STATUS
+                        + "); "
+                        + "if [ -n \"$changed\" ]; then "
                         // Porelo's own commit: it carries no agent trailer, and no hook runs
                         // for it - neither Porelo's, which runs the agent's command, nor one the
                         // agent's repository names.
-                        + "  git add -A && git -c core.hooksPath=/dev/null commit --no-verify -q"
-                        + " -m \"agent: uncommitted work\"; fi; "
-                        + "if git rev-parse HEAD >/dev/null 2>&1; then "
-                        + "  git push -q porelo HEAD:\"$PORELO_TASK_REF\"; "
+                        + GIT
+                        + "-c core.fsmonitor=false add -A; "
+                        + GIT
+                        + "-c core.hooksPath=/dev/null -c core.fsmonitor=false commit"
+                        + " --no-verify -q -m \"agent: uncommitted work\""
+                        + " || { echo 'nothing could be committed' >&2; exit 6; }; fi; "
+                        + "left=$("
+                        + STATUS
+                        + "); "
+                        + "[ -z \"$left\" ] || { echo 'the work was committed but the workspace is"
+                        + " still not clean' >&2; exit 4; }; "
+                        + "if "
+                        + GIT
+                        + "rev-parse HEAD >/dev/null 2>&1; then "
+                        + "head=$("
+                        + GIT
+                        + "rev-parse HEAD); "
+                        + GIT
+                        + "-c core.hooksPath=/dev/null -c core.fsmonitor=false push -q"
+                        + " \"$PORELO_REMOTE_URL\" HEAD:\"$PORELO_TASK_REF\"; "
+                        + "printf '%s\\n' \"$head\"; "
                         + "else echo 'nothing to push'; exit 3; fi");
     }
 

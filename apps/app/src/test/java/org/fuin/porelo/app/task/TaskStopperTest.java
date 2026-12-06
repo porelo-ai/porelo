@@ -36,6 +36,21 @@ class TaskStopperTest {
 
     private final StoppingCommandRunner runner = new StoppingCommandRunner();
 
+    /** Podman is a stand-in; the git that reads the gate's mirror is the real one. */
+    private final org.fuin.porelo.core.process.CommandRunner gitIsReal =
+            new org.fuin.porelo.core.process.CommandRunner() {
+                private final org.fuin.porelo.core.process.CommandRunner real =
+                        new org.fuin.porelo.core.process.ProcessCommandRunner();
+
+                @Override
+                public org.fuin.porelo.core.process.CommandResult run(
+                        final org.fuin.porelo.core.process.Command command) {
+                    return command.program().equals("git")
+                            ? real.run(command)
+                            : runner.run(command);
+                }
+            };
+
     @TempDir Path dir;
 
     /** A running task of project {@code uc}, recorded as a start records it. */
@@ -56,7 +71,8 @@ class TaskStopperTest {
                                 },
                         dir);
         final PoreloContext context =
-                new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
+                new PoreloContext(
+                                gitIsReal, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0)
                         .recognizingTasks();
         final TaskReservations.Lease claim =
                 reserved
@@ -162,6 +178,132 @@ class TaskStopperTest {
         assertThat(files())
                 .as("every file of the task, its reservation's among them, as it was")
                 .isEqualTo(before);
+    }
+
+    /** Answers what a rescue asks the container, the push itself as the agent's git reports it. */
+    private void rescuable(final String pushAnswer) {
+        runner.answering("agent: uncommitted work", pushAnswer);
+        runner.answering("PORELO_TASK_REF", "refs/porelo/incoming/shell");
+        runner.answering("git status --porcelain", "3 2");
+    }
+
+    private static final String PUSHED = "a".repeat(40);
+
+    private Path mirror(final PoreloContext context) throws Exception {
+        final Path mirror = context.paths().xdg().data().resolve("mirrors/uc.git");
+        Files.createDirectories(mirror.getParent());
+        gitIsReal.runOrFail(
+                org.fuin.porelo.core.process.Command.of(
+                        java.util.List.of("git", "init", "-q", "--bare", mirror.toString())));
+        return mirror;
+    }
+
+    @Test
+    void aRescuePushThatNeverReachedTheGatesMirrorIsNotARescue() throws Exception {
+
+        // The agent's own configuration (a pushInsteadOf, a pushurl, a pre-push hook that exits
+        // zero) can have its push succeed somewhere else, and the container holding the only copy
+        // is removed on success: the ref is asked of the mirror, which only Porelo writes.
+        final PoreloContext context = running();
+        mirror(context);
+        rescuable(PUSHED);
+
+        final TaskControl.Stopped stopped = stopper(context).remove(CONTAINER, true, false);
+
+        assertThat(stopped.outcome()).isEqualTo(TaskControl.Outcome.RESCUE_FAILED);
+        assertThat(stopped.removed()).isFalse();
+        assertThat(stopped.detail()).contains("did not reach the gate");
+        assertThat(runner.lines()).noneMatch(line -> line.startsWith("podman rm"));
+    }
+
+    /** Puts one commit in the mirror under the rescue ref and returns its id. */
+    private String refAt(final Path mirror, final String message) throws Exception {
+        final Path source = Files.createDirectories(dir.resolve("source-" + message));
+        final var git = new org.fuin.porelo.core.process.ProcessCommandRunner();
+        git.runOrFail(
+                org.fuin.porelo.core.process.Command.of(
+                        java.util.List.of("git", "init", "-q", "-b", "main", source.toString())));
+        git.runOrFail(
+                org.fuin.porelo.core.process.Command.of(
+                        java.util.List.of(
+                                "git",
+                                "-C",
+                                source.toString(),
+                                "-c",
+                                "user.name=t",
+                                "-c",
+                                "user.email=t@example.com",
+                                "commit",
+                                "-q",
+                                "--allow-empty",
+                                "-m",
+                                message)));
+        git.runOrFail(
+                org.fuin.porelo.core.process.Command.of(
+                        java.util.List.of(
+                                "git",
+                                "-C",
+                                source.toString(),
+                                "push",
+                                "-q",
+                                mirror.toString(),
+                                "HEAD:refs/porelo/incoming/shell-rescued")));
+        return git.runOrFail(
+                        org.fuin.porelo.core.process.Command.of(
+                                java.util.List.of(
+                                        "git", "-C", source.toString(), "rev-parse", "HEAD")))
+                .trimmedOutput();
+    }
+
+    @Test
+    void aRescuePushThatArrivedInTheGatesMirrorIsARescue() throws Exception {
+        final PoreloContext context = running();
+        final String commit = refAt(mirror(context), "work");
+        rescuable(commit);
+
+        final TaskControl.Stopped stopped = stopper(context).remove(CONTAINER, true, false);
+
+        assertThat(stopped.outcome()).isNotEqualTo(TaskControl.Outcome.RESCUE_FAILED);
+        assertThat(stopped.rescuedRef()).isEqualTo("refs/porelo/incoming/shell-rescued");
+    }
+
+    @Test
+    void aStaleRefAtAnotherCommitAndARedirectedPushIsNotARescue() throws Exception {
+
+        // A ref left or planted earlier is in the mirror, the push went elsewhere and said it
+        // sent another commit: the ref existing is not the work having arrived.
+        final PoreloContext context = running();
+        refAt(mirror(context), "stale");
+        rescuable(PUSHED);
+
+        final TaskControl.Stopped stopped = stopper(context).remove(CONTAINER, true, false);
+
+        assertThat(stopped.outcome()).isEqualTo(TaskControl.Outcome.RESCUE_FAILED);
+        assertThat(stopped.detail()).contains("another commit");
+        assertThat(runner.lines()).noneMatch(line -> line.startsWith("podman rm"));
+    }
+
+    @Test
+    void aMirrorThatCannotBeAskedIsSaidSo() throws Exception {
+        final PoreloContext context = running();
+        rescuable(PUSHED);
+
+        final TaskControl.Stopped stopped = stopper(context).remove(CONTAINER, true, false);
+
+        assertThat(stopped.outcome()).isEqualTo(TaskControl.Outcome.RESCUE_FAILED);
+        assertThat(stopped.detail())
+                .contains("could not be asked")
+                .doesNotContain("has no refs/porelo");
+    }
+
+    @Test
+    void aPushThatSaidNoCommitIsNotARescue() throws Exception {
+        final PoreloContext context = running();
+        mirror(context);
+        rescuable("pushed");
+
+        assertThat(stopper(context).remove(CONTAINER, true, false).outcome())
+                .isEqualTo(TaskControl.Outcome.RESCUE_FAILED);
     }
 
     /** Every file under the test's directory but locks and the link's target, with its text. */

@@ -1,0 +1,2 @@
+title: A rescued task's work counts as rescued only once the gate's own mirror holds its ref, and the rescue's git runs no hook or file system monitor of the agent's repository, so a push the agent's configuration redirects no longer lets the container be removed with the only copy
+type: fixed

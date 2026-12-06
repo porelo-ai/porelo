@@ -450,6 +450,17 @@ public class GitGate {
     }
 
     /**
+     * Returns the commit a ref holds in the mirror.
+     *
+     * @param ref Ref name.
+     * @return The commit in full, or {@code null} when the mirror has no such ref.
+     * @throws GateException When git could not be asked.
+     */
+    public @Nullable String commitAt(String ref) {
+        return reader.commitAt(ref);
+    }
+
+    /**
      * Tells whether a commit is in another's history in the mirror: the same commit, or one of its
      * ancestors.
      *

@@ -2372,7 +2372,13 @@ class TaskLifecycleCommandsTest {
         // Rescued work is not work an agent offered up, so it lands beside the reviewed ref rather
         // than in it.
         final PoreloContext context = context(dir);
-        tasks("porelo-uc-shell-1\tUp 4 minutes\n");
+        // The gate's mirror is asked whether the ref arrived, so the task names its project.
+        tasks("porelo-uc-shell-1\tUp 4 minutes\t\t\tuc\tguarded\t\t\tc0ffeec0ffee\n");
+        final String commit = "b".repeat(40);
+        // Registered first: the push command mentions PORELO_TASK_REF as well, and it says the
+        // commit it sent, which the mirror must hold under the ref.
+        runner.answering("agent: uncommitted work", commit);
+        runner.answering("rev-parse --verify --quiet", commit);
         runner.answering("PORELO_TASK_REF", "refs/porelo/incoming/shell");
         stateOf("porelo-uc-shell-1");
         workspaceReports(dir, "3 2");
@@ -2387,7 +2393,9 @@ class TaskLifecycleCommandsTest {
                         command ->
                                 "refs/porelo/incoming/shell-rescued"
                                         .equals(command.environment().get("PORELO_TASK_REF")));
-        assertThat(runner.lines()).noneMatch(line -> line.contains("shell-rescued"));
+        assertThat(runner.lines())
+                .filteredOn(line -> line.startsWith("podman"))
+                .noneMatch(line -> line.contains("shell-rescued"));
         assertThat(runner.lines()).anyMatch(line -> line.startsWith("podman rm"));
     }
 

@@ -80,9 +80,203 @@ class TaskWorkspaceTest {
         // command, nor a hook the agent's repository names may run for it.
         assertThat(TaskWorkspace.pushCommand().get(2))
                 .contains(
-                        "git add -A && git -c core.hooksPath=/dev/null commit --no-verify -q -m"
+                        "-c core.fsmonitor=false add -A; git --git-dir=/workspace/.git"
+                                + " --work-tree=/workspace -c core.hooksPath=/dev/null -c"
+                                + " core.fsmonitor=false commit --no-verify -q -m"
                                 + " \"agent: uncommitted work\"")
-                .doesNotContain("&& git commit ");
+                .doesNotContain("&& git commit ")
+                .as("a failed add ends the script, which an && list under set -e does not")
+                .doesNotContain("add -A &&");
+    }
+
+    /** Runs the rescue push the way the container does, in the given workspace. */
+    private org.fuin.porelo.core.process.CommandResult rescue(Path workspace, Path mirror) {
+        final String script =
+                TaskWorkspace.pushCommand()
+                        .get(2)
+                        .replace(TaskWorkspace.MOUNT, workspace.toString());
+        return runner.run(
+                new Command(
+                        List.of("sh", "-c", script),
+                        workspace,
+                        Map.of(
+                                "PORELO_REMOTE_URL",
+                                mirror.toString(),
+                                "PORELO_TASK_REF",
+                                "refs/porelo/incoming/t-rescued",
+                                "GIT_TERMINAL_PROMPT",
+                                "0",
+                                "GIT_AUTHOR_NAME",
+                                "T",
+                                "GIT_AUTHOR_EMAIL",
+                                "t@example.com",
+                                "GIT_COMMITTER_NAME",
+                                "T",
+                                "GIT_COMMITTER_EMAIL",
+                                "t@example.com"),
+                        null));
+    }
+
+    private Path workspaceOf(Path root, Path mirror) throws IOException {
+        final Path workspace = Files.createDirectories(root.resolve("workspace"));
+        final String script =
+                TaskWorkspace.cloneScript()
+                        .replace("cd " + TaskWorkspace.MOUNT + ";", "cd " + workspace + ";");
+        runner.runOrFail(
+                new Command(
+                        List.of("sh", "-c", script),
+                        workspace,
+                        Map.of(
+                                "PORELO_REMOTE_URL",
+                                mirror.toString(),
+                                "PORELO_TASK_REF",
+                                "refs/porelo/incoming/t",
+                                "GIT_TERMINAL_PROMPT",
+                                "0"),
+                        null));
+        Files.writeString(workspace.resolve("new.txt"), "left behind\n");
+        return workspace;
+    }
+
+    @Test
+    void theRescuePushRunsNoHookTheAgentPlanted(@TempDir Path root) throws IOException {
+        // A pre-push hook, an fsmonitor or any other helper the agent's repository names runs as
+        // the agent, but Porelo's own push must not be left to what it names.
+        final Path mirror = seededMirror(root, "main");
+        final Path workspace = workspaceOf(root, mirror);
+        final Path marker = root.resolve("hook-ran");
+        final Path hook = workspace.resolve(".git/hooks/pre-push");
+        Files.writeString(hook, "#!/bin/sh\necho ran > " + marker + "\nexit 0\n");
+        hook.toFile().setExecutable(true);
+        git(workspace, "config", "core.fsmonitor", "echo ran >> " + marker);
+
+        assertThat(rescue(workspace, mirror).exitCode()).isZero();
+
+        assertThat(marker).as("the agent's hook and fsmonitor").doesNotExist();
+        assertThat(git(mirror, "rev-parse", "--verify", "refs/porelo/incoming/t-rescued"))
+                .as("the work is in the mirror")
+                .isNotEmpty();
+    }
+
+    @Test
+    void aPushTheAgentsConfigurationRedirectsSucceedsWithoutReachingTheMirror(@TempDir Path root)
+            throws IOException {
+        // Why the rescue asks the mirror and does not trust this exit status: the agent's own
+        // url rewrite applies to any address, the one Porelo names included.
+        final Path mirror = seededMirror(root, "main");
+        final Path elsewhere = root.resolve("elsewhere.git");
+        git(root, "init", "-q", "--bare", elsewhere.toString());
+        final Path workspace = workspaceOf(root, mirror);
+        git(workspace, "config", "url." + elsewhere + ".pushInsteadOf", mirror.toString());
+
+        assertThat(rescue(workspace, mirror).exitCode()).as("the push's own answer").isZero();
+
+        assertThat(git(elsewhere, "for-each-ref", "refs/porelo/incoming/t-rescued"))
+                .as("it went to the agent's repository")
+                .isNotEmpty();
+        assertThat(git(mirror, "for-each-ref", "refs/porelo/incoming/t-rescued"))
+                .as("and never reached the mirror")
+                .isEmpty();
+    }
+
+    @Test
+    void aFailedAddEndsTheRescueNonZeroAndPushesNothing(@TempDir Path root) throws IOException {
+        // A stale index.lock, or a clean filter the agent made fail: the old HEAD must not be
+        // pushed and reported as the work.
+        final Path mirror = seededMirror(root, "main");
+        final Path workspace = workspaceOf(root, mirror);
+        Files.writeString(workspace.resolve(".git/index.lock"), "");
+
+        final var result = rescue(workspace, mirror);
+
+        assertThat(result.exitCode()).as("the rescue's own answer").isNotZero();
+        assertThat(git(mirror, "for-each-ref", "refs/porelo/incoming/t-rescued")).isEmpty();
+    }
+
+    @Test
+    void aFailedStatusEndsTheRescueNonZero(@TempDir Path root) throws IOException {
+        final Path mirror = seededMirror(root, "main");
+        final Path workspace = workspaceOf(root, mirror);
+        Files.writeString(workspace.resolve(".git/index"), "not an index");
+
+        assertThat(rescue(workspace, mirror).exitCode()).isNotZero();
+        assertThat(git(mirror, "for-each-ref", "refs/porelo/incoming/t-rescued")).isEmpty();
+    }
+
+    @Test
+    void theRescueSaysWhichCommitItPushed(@TempDir Path root) throws IOException {
+        final Path mirror = seededMirror(root, "main");
+        final Path workspace = workspaceOf(root, mirror);
+
+        final var result = rescue(workspace, mirror);
+
+        assertThat(result.exitCode()).isZero();
+        assertThat(result.trimmedOutput().lines().reduce((x, y) -> y).orElse(""))
+                .isEqualTo(git(workspace, "rev-parse", "HEAD"))
+                .isEqualTo(git(mirror, "rev-parse", "refs/porelo/incoming/t-rescued^{commit}"));
+    }
+
+    @Test
+    void filesTheAgentsConfigurationHidesAreCommittedToo(@TempDir Path root) throws IOException {
+        final Path mirror = seededMirror(root, "main");
+        final Path workspace = workspaceOf(root, mirror);
+        git(workspace, "config", "status.showUntrackedFiles", "no");
+
+        assertThat(rescue(workspace, mirror).exitCode()).isZero();
+
+        assertThat(git(mirror, "ls-tree", "-r", "--name-only", "refs/porelo/incoming/t-rescued"))
+                .contains("new.txt");
+    }
+
+    @Test
+    void aWorkTreeTheAgentsConfigurationMovesDoesNotHideTheWork(@TempDir Path root)
+            throws IOException {
+        final Path mirror = seededMirror(root, "main");
+        final Path workspace = workspaceOf(root, mirror);
+        git(
+                workspace,
+                "config",
+                "core.worktree",
+                Files.createDirectories(root.resolve("empty")).toString());
+
+        final var result = rescue(workspace, mirror);
+
+        assertThat(result.exitCode()).as(result.standardError()).isZero();
+        assertThat(git(mirror, "ls-tree", "-r", "--name-only", "refs/porelo/incoming/t-rescued"))
+                .as("the work of the workspace itself, not of the directory the config names")
+                .contains("new.txt")
+                .contains("README.md");
+    }
+
+    @Test
+    void aTrackedFileMarkedAssumeUnchangedStopsTheRescueWithAMessageOfItsOwn(@TempDir Path root)
+            throws IOException {
+        final Path mirror = seededMirror(root, "main");
+        final Path workspace = workspaceOf(root, mirror);
+        git(workspace, "update-index", "--assume-unchanged", "README.md");
+        Files.writeString(workspace.resolve("README.md"), "edited and hidden\n");
+
+        final var result = rescue(workspace, mirror);
+
+        assertThat(result.exitCode()).isNotZero();
+        assertThat(result.standardError()).contains("assume-unchanged or skip-worktree");
+        assertThat(git(mirror, "for-each-ref", "refs/porelo/incoming/t-rescued")).isEmpty();
+    }
+
+    @Test
+    void theRescueNamesWhyItCouldNotCommitOrLeftTheWorkspaceDirty() {
+        assertThat(TaskWorkspace.pushCommand().get(2))
+                .contains("nothing could be committed")
+                .contains("the work was committed but the workspace is still not clean");
+    }
+
+    @Test
+    void theRescuePushNamesTheGatesAddressAndRunsNoHookOrMonitor() {
+        assertThat(TaskWorkspace.pushCommand().get(2))
+                .contains(
+                        "git --git-dir=/workspace/.git --work-tree=/workspace -c core.hooksPath=/dev/null"
+                                + " -c core.fsmonitor=false push -q \"$PORELO_REMOTE_URL\" HEAD:\"$PORELO_TASK_REF\"")
+                .doesNotContain("push -q porelo");
     }
 
     @Test
