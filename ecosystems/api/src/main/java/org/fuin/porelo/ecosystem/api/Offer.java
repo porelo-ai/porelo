@@ -25,8 +25,9 @@ import java.util.regex.Pattern;
  * @param kind {@link Kind#BASIC} or {@link Kind#HEADER}.
  * @param login The login of a basic credential, else "".
  * @param header The name of the header a header credential is sent in, else "".
- * @param file The settings file that holds it: relative to the home for {@link Origin#YOURS}, ""
- *     for {@link Origin#MACHINE} when it comes from no file.
+ * @param file The settings file that holds it, never with {@code ..}: relative to the home for
+ *     {@link Origin#YOURS}; for {@link Origin#MACHINE} an absolute path or one relative to the
+ *     home, and "" (with line 0) only when it comes from no file.
  * @param line Its line in that file, 0 when the file has no line for it, and always 0 without one.
  * @param origin Whose settings: {@link Origin#YOURS} the person's own, or {@link Origin#MACHINE}
  *     the machine's, such as a file of the whole machine.
