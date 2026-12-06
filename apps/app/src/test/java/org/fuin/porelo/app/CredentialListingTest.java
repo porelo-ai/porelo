@@ -392,4 +392,91 @@ class CredentialListingTest {
                 .contains("  Parameters: note = a?b")
                 .doesNotContain("\u001b");
     }
+
+    /** Forgets a record whose secret lies in the vault, and adds a task's entry beside it. */
+    private PoreloContext machineWithAForgottenRecord(final Path dir) throws Exception {
+        final PoreloContext context = machine(dir, "en_US.UTF-8", true);
+        assertThat(execute(context, "credentials", "forget", "github-porelo-ai-token"))
+                .as(err.toString())
+                .isZero();
+        final var opener = context.requireOpener();
+        final Map<String, VaultEntry> held = new LinkedHashMap<>(context.vault().read(opener));
+        held.put("task/t-1/token", new VaultEntry(SECRET, "token", Map.of()));
+        context.vault().write(held, PASSPHRASE);
+        out.getBuffer().setLength(0);
+        err.getBuffer().setLength(0);
+        return context;
+    }
+
+    @Test
+    void aSecretWhoseRecordWasForgottenIsListedByVaultListWithTheLineToRemoveIt(
+            @TempDir final Path dir) throws Exception {
+        final PoreloContext context = machineWithAForgottenRecord(dir);
+
+        assertThat(execute(context, "vault", "list")).as(err.toString()).isZero();
+
+        assertThat(out.toString())
+                .contains(
+                        """
+                        credential/github-porelo-ai-token
+                          Type:       token
+                          Source:     \uD83D\uDD12 Vault
+                          Record:     gone; 'porelo vault remove credential/github-porelo-ai-token'\
+                         removes this secret
+                        """)
+                .doesNotContain(SECRET)
+                .doesNotContain("task/t-1")
+                .doesNotContain("characters");
+        assertThat(out.toString().lines().filter(line -> line.startsWith("credential/")))
+                .hasSize(1);
+    }
+
+    @Test
+    void credentialsListDoesNotListASecretWhoseRecordIsGone(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = machineWithAForgottenRecord(dir);
+
+        assertThat(execute(context, "credentials", "list")).as(err.toString()).isZero();
+
+        assertThat(out.toString()).doesNotContain("credential/").doesNotContain("Record:");
+    }
+
+    @Test
+    void aSecretWhoseRecordWasForgottenIsInTheJsonWithRecordGoneAndNoSecret(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = machineWithAForgottenRecord(dir);
+
+        assertThat(execute(context, "vault", "list", "--json")).as(err.toString()).isZero();
+
+        final List<?> listed = (List<?>) Json.parse(out.toString());
+        final List<?> gone =
+                listed.stream()
+                        .filter(
+                                each ->
+                                        ((Map<?, ?>) each)
+                                                .get("name")
+                                                .equals("credential/github-porelo-ai-token"))
+                        .toList();
+        assertThat(gone).hasSize(1);
+        final Map<?, ?> entry = (Map<?, ?>) gone.get(0);
+        assertThat(entry.get("type")).isEqualTo("token");
+        assertThat(entry.get("source")).isEqualTo(Map.of("place", "vault"));
+        assertThat(entry.get("recordGone")).isEqualTo(true);
+        assertThat(entry.containsKey("length") || entry.containsKey("value")).isFalse();
+        assertThat(out.toString()).doesNotContain(SECRET).doesNotContain("task/t-1");
+        assertThat(listed)
+                .noneMatch(each -> ((Map<?, ?>) each).get("name").equals("task/t-1/token"));
+    }
+
+    @Test
+    void aSecretWhoseRecordExistsIsNotListedAsGone(@TempDir final Path dir) throws Exception {
+        final PoreloContext context = machine(dir, "en_US.UTF-8", true);
+
+        assertThat(execute(context, "vault", "list")).as(err.toString()).isZero();
+        assertThat(out.toString()).doesNotContain("credential/").doesNotContain("Record:");
+        out.getBuffer().setLength(0);
+
+        assertThat(execute(context, "vault", "list", "--json")).as(err.toString()).isZero();
+        assertThat(out.toString()).doesNotContain("credential/").doesNotContain("recordGone");
+    }
 }

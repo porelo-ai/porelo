@@ -596,10 +596,17 @@ say whether it holds a secret. With no vault, or an empty one, `vault list --jso
 | `account` | string | when known | the login on the instance |
 | `confirmed` | boolean | a record | |
 | `source` | object | always | `{"place": "vault"}`, with `"missing": true` for a record whose secret the vault does not hold; `{"place": "ssh-agent"}` with `"fingerprint"` when one is named; `{"place": "file", "path": "<path>"}`; `{"place": "environment", "variable": "<name>"}` |
+| `recordGone` | boolean | a secret whose record is gone | `true` for a `credential/<id>` secret that the vault still holds after `porelo credentials forget` removed its record; `vault list --json` only |
 | `expires` | string | when it ends | the date, `YYYY-MM-DD` |
 | `expired` | boolean | with `expires` | `true` once the date has passed |
 | `parameters` | object | when the kind has any | the non-secret values by name, such as `{"header": "X-Api-Key"}` |
 | `carried` | array of strings | when a call sends any | the names of the values a call sends beside the secret |
+
+A secret that `porelo credentials forget` left in the vault, its record gone, is listed by `vault list` and `vault list
+--json` under its vault name, `credential/<id>`, and not by `credentials list`, which lists records. The text section has
+`Type`, `Source` and `Expires` and a `Record` line saying that the record is gone and that `porelo vault remove
+credential/<id>` removes the secret; the JSON object has `name`, `type`, `source`, `expires` and `expired` when set, and
+`"recordGone": true`. A `credential/<id>` secret whose record exists is shown through its record only.
 
 The object of a vault entry or a provider record has `name`, `type`, `source` and, when they exist, `expires`, `expired` and `parameters` (the entry's settings other than its end; a provider record's are `tokenUrl` and `clientId`, as `credentials list` gives them).
 

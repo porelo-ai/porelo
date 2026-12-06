@@ -87,13 +87,36 @@ record CredentialListing(
     }
 
     /**
+     * Returns the secrets the vault still holds under {@code credential/} whose record is gone, by
+     * name: the secrets {@code porelo credentials forget} leaves, which no record lists any more.
+     *
+     * @param now The instant an end is judged against.
+     * @return One entry per such secret, sorted by name.
+     */
+    List<ListingEntry> goneRecordEntries(final Instant now) {
+        final List<ListingEntry> entries = new ArrayList<>();
+        new TreeMap<>(everything)
+                .forEach(
+                        (name, entry) -> {
+                            if (name.startsWith(VaultNames.CREDENTIAL_PREFIX)
+                                    && records.stream()
+                                            .noneMatch(record -> record.vaultName().equals(name))) {
+                                entries.add(ListingEntry.ofGoneRecord(name, entry, now));
+                            }
+                        });
+        return entries;
+    }
+
+    /**
      * Returns the plain entries that no record shares a name with, then every record: one entry per
      * name.
      *
+     * @param withGoneRecords Whether the secrets whose record is gone are listed, after the plain
+     *     entries.
      * @param now The instant an end is judged against.
      * @return The entries of the text listing.
      */
-    List<ListingEntry> entries(final Instant now) {
+    List<ListingEntry> entries(final boolean withGoneRecords, final Instant now) {
         final List<ListingEntry> entries = new ArrayList<>();
         plain.forEach(
                 (name, entry) -> {
@@ -101,6 +124,9 @@ record CredentialListing(
                         entries.add(ListingEntry.of(name, entry, now));
                     }
                 });
+        if (withGoneRecords) {
+            entries.addAll(goneRecordEntries(now));
+        }
         entries.addAll(recordEntries(now));
         return entries;
     }
@@ -111,14 +137,16 @@ record CredentialListing(
      *
      * @param providers The providers' records as the entries their readers know, by id.
      * @param now The instant an end is judged against.
-     * @return The entries of the vault's JSON listing.
+     * @return The entries of the vault's JSON listing, then the secrets whose record is gone.
      */
     List<ListingEntry> vaultEntries(final Map<String, VaultEntry> providers, final Instant now) {
         final Map<String, ListingEntry> entries = new LinkedHashMap<>();
         plain.forEach((name, entry) -> entries.put(name, ListingEntry.of(name, entry, now)));
         providers.forEach(
                 (name, entry) -> entries.put(name, ListingEntry.ofProvider(name, entry, now)));
-        return new ArrayList<>(entries.values());
+        final List<ListingEntry> listed = new ArrayList<>(entries.values());
+        listed.addAll(goneRecordEntries(now));
+        return listed;
     }
 
     /** The two commands that print the text listing, which differ in what they ask and say. */
@@ -163,7 +191,8 @@ record CredentialListing(
         }
         final CredentialListing join = read(context, opener);
         final boolean utf8 = utf8Terminal(context);
-        final List<ListingEntry> entries = join.entries(Instant.now());
+        final List<ListingEntry> entries =
+                join.entries(command == Command.VAULT_LIST, Instant.now());
         for (int i = 0; i < entries.size(); i++) {
             if (i > 0) {
                 out.println();

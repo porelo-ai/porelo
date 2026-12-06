@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
+import org.fuin.porelo.app.base.CredentialSecrets;
 import org.fuin.porelo.app.base.ProviderViews;
 import org.fuin.porelo.core.credential.Credential;
 import org.fuin.porelo.vault.VaultEntry;
@@ -33,6 +34,8 @@ import org.jspecify.annotations.Nullable;
  * @param expired Whether the end has passed, or {@code null} when there is no date to judge.
  * @param parameters The non-secret values by name.
  * @param carried The names of the values a call sends beside the secret.
+ * @param recordGone Whether the entry is a record's secret that the vault still holds after the
+ *     record went; it says nothing else of the secret.
  */
 record ListingEntry(
         String name,
@@ -47,7 +50,8 @@ record ListingEntry(
         @Nullable String expires,
         @Nullable Boolean expired,
         Map<String, String> parameters,
-        List<String> carried) {
+        List<String> carried,
+        boolean recordGone) {
 
     /**
      * Reads an entry the vault keeps under a name: a plain entry, or a provider's record as the
@@ -74,7 +78,51 @@ record ListingEntry(
                 date(end),
                 expired(end, now),
                 parameters,
-                List.of());
+                List.of(),
+                false);
+    }
+
+    /**
+     * Reads the secret of a credential record that is gone: only its name, its kind and its end,
+     * never its value, its length or the record's own fields.
+     *
+     * @param name The secret's name in the vault, {@code credential/} and the record's id.
+     * @param entry The entry; its value is never read.
+     * @param now The instant an end is judged against.
+     * @return The entry.
+     */
+    static ListingEntry ofGoneRecord(final String name, final VaultEntry entry, final Instant now) {
+        final String end = recordEnd(entry);
+        return new ListingEntry(
+                clean(name),
+                entry.type() == null ? "unknown" : clean(entry.type()),
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                Map.of("place", "vault"),
+                date(end),
+                expired(end, now),
+                Map.of(),
+                List.of(),
+                true);
+    }
+
+    private static @Nullable String recordEnd(final VaultEntry entry) {
+        final String record = entry.settings().get(CredentialSecrets.RECORD);
+        if (record == null) {
+            return null;
+        }
+        try {
+            return Json.parseExact(record) instanceof Map<?, ?> fields
+                            && fields.get("expires") instanceof String end
+                    ? end
+                    : null;
+        } catch (RuntimeException ex) {
+            return null;
+        }
     }
 
     /**
@@ -104,7 +152,8 @@ record ListingEntry(
                 plain.expires(),
                 plain.expired(),
                 parameters,
-                List.of());
+                List.of(),
+                false);
     }
 
     private static void rename(
@@ -171,7 +220,8 @@ record ListingEntry(
                 date(record.expires()),
                 expired(record.expires(), now),
                 cleaned(record.parameters()),
-                record.carried().keySet().stream().sorted().map(ListingEntry::clean).toList());
+                record.carried().keySet().stream().sorted().map(ListingEntry::clean).toList(),
+                false);
     }
 
     /** Replaces what a terminal would act on, so that no name or value can steer it. */
@@ -238,6 +288,9 @@ record ListingEntry(
                         .map(each -> each.getKey() + " = " + each.getValue())
                         .collect(java.util.stream.Collectors.joining(", ")));
         line(lines, "Carried", String.join(", ", carried));
+        if (recordGone) {
+            line(lines, "Record", "gone; 'porelo vault remove " + name + "' removes this secret");
+        }
         return lines;
     }
 
@@ -285,6 +338,9 @@ record ListingEntry(
         fields.put("source", source);
         put(fields, "expires", expires);
         put(fields, "expired", expired);
+        if (recordGone) {
+            fields.put("recordGone", true);
+        }
         if (!parameters.isEmpty()) {
             fields.put("parameters", parameters);
         }
