@@ -178,6 +178,51 @@ class StartExistingReasonTest {
     }
 
     @Test
+    void aStartTriedAgainAnswersItsOwnReasonNotTheCredentialRefusalOfTheAttemptBefore(
+            @TempDir final Path dir) throws Exception {
+        final PoreloContext context = context(dir);
+        task(context, STOPPED);
+        profile(
+                context,
+                "{\"version\":5,\"agent\":\"example\",\"mode\":\"agent\","
+                        + "\"provider\":\"anthropic\"}");
+        final TaskLaunch launch =
+                new TaskLaunch(context, request(dir).mode(TaskMode.AGENT).build());
+        assertThat(launch.startExisting(recording, false).reason())
+                .isEqualTo(StartRefusal.SIGN_IN_NEEDED);
+        assertThat(launch.credentialRefusal()).isNotNull();
+
+        Files.writeString(dir.resolve("project.yml"), PROJECT + "credentials: {forge: nowhere}\n");
+        final TaskLaunch.Existing again = launch.startExisting(recording, false);
+
+        assertThat(again).isNotNull();
+        assertThat(again.reason()).isEqualTo(StartRefusal.CREDENTIAL_REFUSED);
+        assertThat(launch.credentialRefusal()).isNull();
+    }
+
+    @Test
+    void theCredentialCheckTriedAgainAnswersItsOwnReasonNotTheOneOfTheAttemptBefore(
+            @TempDir final Path dir) throws Exception {
+        final PoreloContext context = context(dir);
+        task(context, STOPPED);
+        profile(
+                context,
+                "{\"version\":5,\"agent\":\"example\",\"mode\":\"agent\","
+                        + "\"provider\":\"anthropic\"}");
+        final TaskLaunch launch =
+                new TaskLaunch(context, request(dir).mode(TaskMode.AGENT).build());
+        assertThat(launch.startExisting(recording, false).reason())
+                .isEqualTo(StartRefusal.SIGN_IN_NEEDED);
+
+        Files.writeString(dir.resolve("project.yml"), PROJECT + "credentials: {forge: nowhere}\n");
+        final var refused = launch.credentialsReady(recording);
+
+        assertThat(refused).isPresent();
+        assertThat(refused.orElseThrow().reason()).isEqualTo(StartRefusal.CREDENTIAL_REFUSED);
+        assertThat(launch.credentialRefusal()).isNull();
+    }
+
+    @Test
     void aStartWithNothingToCheckIsNotRefusedByItsCredentials(@TempDir final Path dir)
             throws Exception {
         final PoreloContext context = context(dir);

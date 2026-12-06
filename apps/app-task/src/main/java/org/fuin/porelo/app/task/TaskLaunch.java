@@ -1573,6 +1573,7 @@ public final class TaskLaunch {
             org.fuin.porelo.core.project.Repository repository,
             LaunchReporter reporter) {
         launchState.credentialCheckCode = 69;
+        launchState.credentialRefusal = null;
         final StartRefusal refusal = credentialRefusalSteps(project, file, repository, reporter);
         if (refusal != null) {
             launchState.credentialCheckCode = refusal.exitCode();
@@ -1895,6 +1896,7 @@ public final class TaskLaunch {
      *     to be created.
      */
     public @Nullable Existing startExisting(final StartNotices notices, boolean goingIn) {
+        launchState.credentialRefusal = null;
         final NoticeWriter out = NoticeWriter.of(notices, Notice.Stream.OUT);
         final NoticeWriter err = NoticeWriter.of(notices, Notice.Stream.ERR);
         final LaunchReporter reporter = new LaunchReporter(notices, out, err);
@@ -3453,6 +3455,7 @@ public final class TaskLaunch {
      * @return How it ended.
      */
     public StartResult launch(StartNotices notices, AfterStart after) {
+        launchState.credentialRefusal = null;
         steps.started(StartStep.Step.SOURCE);
         final StartNotices fed = new StepsFed(notices, steps);
         final NoticeWriter out = NoticeWriter.of(fed, Notice.Stream.OUT);
@@ -7737,6 +7740,7 @@ public final class TaskLaunch {
      */
     public java.util.Optional<StartResult.Refused> credentialsReady(final StartNotices notices) {
         launchState.credentialCheckCode = 69;
+        launchState.credentialRefusal = null;
         if (launchState.request.dryRun()) {
             return java.util.Optional.empty();
         }
