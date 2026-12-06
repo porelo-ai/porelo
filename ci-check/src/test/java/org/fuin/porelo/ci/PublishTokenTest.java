@@ -46,11 +46,28 @@ class PublishTokenTest {
             else
                 echo none >> "$HOME/auth"
             fi
+            out="" headers="" want=""
+            prev=""
+            for a in "$@"; do
+                [ "$prev" = "-o" ] && out="$a"
+                [ "$prev" = "-D" ] && headers="$a"
+                [ "$prev" = "-w" ] && want="$a"
+                prev="$a"
+            done
+            status="${STATUS:-200}"
+            [ -z "${STATUS_FIRST:-}" ] || [ "$(wc -l < "$HOME/calls")" -ne 1 ] || status="$STATUS_FIRST"
+            if [ -n "$headers" ]; then
+                printf 'HTTP/1.1 %s X\\r\\n' "$status" > "$headers"
+                [ -z "${RETRY_AFTER:-}" ] || printf 'retry-after: %s\\r\\n' "$RETRY_AFTER" >> "$headers"
+            fi
+            [ -z "$out" ] || printf 'answer-%s%s' "$status" "${ANSWER_TAIL:-}" > "$out"
             if [ -n "${HANGS_FIRST:-}" ] && [ ! -e "$HOME/hung" ]; then
                 touch "$HOME/hung"
                 sleep 20
             fi
             [ -z "${REFUSES:-}" ] || exit 22
+            [ "$want" = "%{http_code}" ] && printf '%s' "$status"
+            exit 0
             """;
 
     @Test
@@ -150,6 +167,136 @@ class PublishTokenTest {
                 .as("the step's output: ended there, without the token")
                 .doesNotContain("+ echo went-on", TOKEN);
         assertThat(Files.readAllLines(dir.resolve("calls"))).as("attempts").hasSize(3);
+    }
+
+    @Test
+    void aRefusalIsFinalAndTheAnswerIsPrinted(@TempDir final Path dir) throws Exception {
+        Files.writeString(dir.resolve("package.deb"), "bytes");
+
+        final Result run =
+                run(
+                        dir,
+                        """
+                        . .github/scripts/artifactory.sh
+                        pinned_pause() { echo 0; }
+                        art_login
+                        art_put package.deb porelo-dist-deb/pool/
+                        echo went-on
+                        """,
+                        Map.of("JF_ACCESS_TOKEN", TOKEN, "STATUS", "403"));
+
+        assertThat(run.exit()).as("exit of the upload:%n%s", run.output()).isNotZero();
+        assertThat(run.output())
+                .as("Artifactory's status and answer, and nothing after the failure")
+                .contains("HTTP 403", "answer-403")
+                .doesNotContain("went-on", TOKEN);
+        assertThat(Files.readAllLines(dir.resolve("calls"))).as("attempts").hasSize(1);
+    }
+
+    @Test
+    void anAnswerIsPrintedOnOneLineSoNoneOfItIsAWorkflowCommand(@TempDir final Path dir)
+            throws Exception {
+        Files.writeString(dir.resolve("package.deb"), "bytes");
+
+        final Result run =
+                run(
+                        dir,
+                        """
+                        . .github/scripts/artifactory.sh
+                        art_login
+                        art_put package.deb porelo-dist-deb/pool/ || echo failed
+                        """,
+                        Map.of(
+                                "JF_ACCESS_TOKEN",
+                                TOKEN,
+                                "STATUS",
+                                "403",
+                                "ANSWER_TAIL",
+                                "\r\n::notice::marker\n"));
+
+        assertThat(run.output()).as("the step's output").contains("HTTP 403", "failed");
+        assertThat(run.output().lines())
+                .as("no line of Artifactory's answer opens a workflow command")
+                .noneMatch(line -> line.startsWith("::notice::"));
+    }
+
+    @Test
+    void aRedirectIsNoSuccessOfAnUpload(@TempDir final Path dir) throws Exception {
+        Files.writeString(dir.resolve("package.deb"), "bytes");
+
+        final Result run =
+                run(
+                        dir,
+                        """
+                        . .github/scripts/artifactory.sh
+                        art_login
+                        art_put package.deb porelo-dist-deb/pool/ || echo failed
+                        """,
+                        Map.of("JF_ACCESS_TOKEN", TOKEN, "STATUS", "302"));
+
+        assertThat(run.output()).as("the step's output").contains("HTTP 302", "failed");
+        assertThat(run.output()).doesNotContain("  put   ");
+        assertThat(Files.readAllLines(dir.resolve("calls"))).as("attempts").hasSize(1);
+    }
+
+    @Test
+    void anUnavailableAnswerIsTriedAgainAfterItsRetryAfter(@TempDir final Path dir)
+            throws Exception {
+        Files.writeString(dir.resolve("package.deb"), "bytes");
+
+        final Result run =
+                run(
+                        dir,
+                        """
+                        . .github/scripts/artifactory.sh
+                        pinned_pause() { echo 0; }
+                        sleep() { echo "$1" >> "$HOME/slept"; }
+                        art_login
+                        art_put package.deb porelo-dist-deb/pool/
+                        """,
+                        Map.of(
+                                "JF_ACCESS_TOKEN", TOKEN,
+                                "STATUS_FIRST", "503",
+                                "RETRY_AFTER", "7"));
+
+        assertThat(run.exit()).as("exit of the upload:%n%s", run.output()).isZero();
+        assertThat(Files.readAllLines(dir.resolve("calls"))).as("attempts").hasSize(2);
+        assertThat(Files.readAllLines(dir.resolve("slept"))).as("pauses").contains("7");
+    }
+
+    @Test
+    void aReadTriesAgainOnA429AfterItsRetryAfter(@TempDir final Path dir) throws Exception {
+
+        final Result run =
+                run(
+                        dir,
+                        """
+                        . .github/scripts/artifactory.sh
+                        pinned_pause() { echo 0; }
+                        sleep() { echo "$1" >> "$HOME/slept"; }
+                        art_read https://artifactory.invalid/a "$HOME/out"
+                        """,
+                        Map.of("STATUS_FIRST", "429", "RETRY_AFTER", "9"));
+
+        assertThat(run.exit()).as("exit of the read:%n%s", run.output()).isZero();
+        assertThat(Files.readAllLines(dir.resolve("calls"))).as("attempts").hasSize(2);
+        assertThat(Files.readAllLines(dir.resolve("slept"))).as("pauses").contains("9");
+    }
+
+    @Test
+    void aReadStopsOnA4xx(@TempDir final Path dir) throws Exception {
+        final Result missing =
+                run(
+                        dir,
+                        """
+                        . .github/scripts/artifactory.sh
+                        pinned_pause() { echo 0; }
+                        art_read https://artifactory.invalid/a "$HOME/out"
+                        """,
+                        Map.of("STATUS", "404"));
+
+        assertThat(missing.output()).as("the status of a 4xx").endsWith("404\n");
+        assertThat(Files.readAllLines(dir.resolve("calls"))).as("attempts").hasSize(1);
     }
 
     private record Result(int exit, String output) {}
