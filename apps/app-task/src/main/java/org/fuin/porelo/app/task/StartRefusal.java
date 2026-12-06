@@ -173,7 +173,16 @@ public enum StartRefusal {
     ORGANIZATION_REFUSED(69),
 
     /** The record or listing of the task could not be read, so its place cannot be checked. */
-    RECORD_UNREADABLE(69);
+    RECORD_UNREADABLE(69),
+
+    /**
+     * The issue {@code --issue} names could not be read: the project names no tracker, its adapter
+     * is missing or does not read issues, or the tracker does not know the reference or refused.
+     */
+    ISSUE_UNREADABLE(69),
+
+    /** The message filter withheld the issue's text, or could not judge it, so it is not given. */
+    ISSUE_WITHHELD(65);
 
     private final int exitCode;
 

@@ -11,6 +11,7 @@ import org.fuin.porelo.build.api.ForgeContracts;
 import org.fuin.porelo.build.api.InstalledBuildReader;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.AdapterDirectory;
+import org.fuin.porelo.wire.adapter.ServiceContract;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -78,7 +79,7 @@ public final class ForgeAdapters {
 
     private static final Duration DESCRIBE_WAIT = Duration.ofSeconds(10);
 
-    /** The adapters that serve a review or a build service, refused ones among them. */
+    /** The adapters that serve a review, a build or an issues service, refused ones among them. */
     private List<AdapterDirectory.Found> found(final Duration wait) {
         final List<AdapterDirectory.Found> every;
         try {
@@ -92,13 +93,15 @@ public final class ForgeAdapters {
                         every, ForgeContracts.REVIEW.name(), List.of(ForgeContracts.REVIEW))) {
             byName.put(each.name(), each);
         }
-        for (final AdapterDirectory.Found each :
-                AdapterDirectory.serving(
-                        every, ForgeContracts.BUILD.name(), List.of(ForgeContracts.BUILD))) {
-            // A refusal of either service is the adapter's refusal.
-            final AdapterDirectory.Found had = byName.get(each.name());
-            if (had == null || (had.usable() && !each.usable())) {
-                byName.put(each.name(), each);
+        for (final ServiceContract contract :
+                List.of(ForgeContracts.BUILD, ForgeContracts.ISSUES)) {
+            for (final AdapterDirectory.Found each :
+                    AdapterDirectory.serving(every, contract.name(), List.of(contract))) {
+                // A refusal of any of its services is the adapter's refusal.
+                final AdapterDirectory.Found had = byName.get(each.name());
+                if (had == null || (had.usable() && !each.usable())) {
+                    byName.put(each.name(), each);
+                }
             }
         }
         return List.copyOf(byName.values());

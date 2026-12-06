@@ -219,6 +219,21 @@ public final class ProjectFileCheck {
         if (file.reviews() != null) {
             serviceAt(file.reviews(), "reviews");
         }
+        if (file.issues() != null) {
+            serviceAt(file.issues(), "issues");
+            final String scope = file.issues().scope();
+            if (scope == null
+                    || scope.isBlank()
+                    || scope.length() > 256
+                    || scope.chars().anyMatch(Character::isISOControl)) {
+                fault(
+                        "issues.scope",
+                        "'issues.scope' names the tracker's container of issues (a repository's or"
+                                + " a project's address, a project key), not '"
+                                + shown(Objects.requireNonNullElse(scope, ""))
+                                + "'");
+            }
+        }
         parameters(file.parameters());
         if (file.branch() != null) {
             branch(file.branch(), "branch");
@@ -1066,7 +1081,9 @@ public final class ProjectFileCheck {
                             + " until a person approves the work at the gate, and offline has no"
                             + " build");
         }
-        serviceAt(new ServiceAt(builds.adapter(), builds.address(), builds.credential()), "builds");
+        serviceAt(
+                new ServiceAt(builds.adapter(), builds.address(), builds.credential(), null, null),
+                "builds");
         word(builds.logs(), List.of("failure", "all"), "builds.logs");
         final String api = builds.api();
         if (api != null && !api.isEmpty() && !permittedApi(api)) {

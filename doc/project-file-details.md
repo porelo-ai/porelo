@@ -42,7 +42,7 @@ working tree. See [how it reaches a machine](#how-the-file-reaches-a-machine).
 
 A repository that wants a login is read with a credential recorded for it: a record at the address of the
 repository's manager and the path below it, for the built-in adapter `packages` and its service `packages` with
-the function `read` (GET and HEAD), held by the person. `porelo adapters` lists the adapter beside `git`.
+the function `read` (GET and HEAD), held by the person. `porelo forge list` lists the adapter beside `git`.
 
 | Credential kind | Declared with | Secret |
 |---|---|---|
@@ -175,6 +175,30 @@ Project settings are read again for each operation, including sending an item re
 A project with no explicit instance uses the installed adapter whose git addresses cover its upstream; two
 adapters covering it equally are refused. Each credential use keeps the instance's scheme, host, port and path,
 its service and function, the holder, and any required account. No separate forge registry is read.
+
+An adapter named under `reviews` or `issues` that does not serve that service is refused by name when the service
+is used, not when the file is read or listed: its describe is read when Porelo starts it for that service. A
+review refuses it then, and a start with `--issue` refuses it before anything is made.
+
+## The issue tracker
+
+`issues` names the instance a start's `--issue <reference>` reads its issue from.
+
+| Key | Meaning |
+|---|---|
+| `adapter` | An installed adapter that serves the service `issues` with its function `read`, as `porelo forge list` describes it; required. |
+| `address` | `https://host[:port]/`, or `http://` on loopback; no user, repository path, query or fragment; required. |
+| `scope` | The tracker's container of issues: a repository's or a project's address, or a project key; required, one line of at most 256 characters. |
+| `credential` | A credential id chosen ahead by the person; unset, the person's credential at the instance that answers the need `issues: read`. |
+
+`porelo forge list` shows each adapter's issues service as the adapter describes it, not a project's `issues`
+declaration. The scope is checked and kept for the calls that name one (a board, a listing, a new issue); reading
+one issue names its reference alone.
+
+The issue's text is outside text and is screened as a review comment is, by `reviews.comments`: under `trusted`
+by its size alone (at most the 1 MiB of a given file), otherwise by the message filter, which is given it as its contract takes a review
+comment in prose: an inbound `comment` message from the tracker's host with one text part. One the filter refuses,
+or any when the filter cannot run, is withheld and the start refused.
 
 ## Limits
 

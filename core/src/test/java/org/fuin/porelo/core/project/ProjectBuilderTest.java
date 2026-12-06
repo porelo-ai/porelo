@@ -46,6 +46,7 @@ class ProjectBuilderTest {
                 .secrets(FULL.secrets())
                 .git(FULL.git())
                 .reviews(FULL.reviews())
+                .issues(FULL.issues())
                 .build();
     }
 
@@ -120,6 +121,7 @@ class ProjectBuilderTest {
                                 java.util.List.of(),
                                 java.util.Map.of(),
                                 Project.SECRETS_WARN,
+                                null,
                                 null,
                                 null));
     }
@@ -234,6 +236,7 @@ class ProjectBuilderTest {
         assertThat(full.secrets()).as("secrets").isEqualTo(FULL.secrets());
         assertThat(full.git()).as("git").isEqualTo(FULL.git());
         assertThat(full.reviews()).as("reviews").isEqualTo(FULL.reviews());
+        assertThat(full.issues()).as("issues").isEqualTo(FULL.issues());
     }
 
     @Test
@@ -252,6 +255,7 @@ class ProjectBuilderTest {
     @Test
     void theSetterOrderDoesNotMatter() {
         final Project.Builder reversed = Project.builder();
+        reversed.issues(FULL.issues());
         reversed.reviews(FULL.reviews());
         reversed.git(FULL.git());
         reversed.secrets(FULL.secrets());
@@ -345,6 +349,11 @@ class ProjectBuilderTest {
               adapter: "forgejo"
               address: "https://forge.example/"
               credential: "robin-forge"
+            issues:
+              adapter: "jira"
+              address: "https://tracker.example/"
+              credential: "robin-tracker"
+              scope: "PROJ"
             """;
 
     private static final Project FULL =

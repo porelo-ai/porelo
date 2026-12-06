@@ -291,7 +291,21 @@ public final class ProjectReader {
                                 : Objects.requireNonNull(info.secrets()))
                 .git(instance(file.git()))
                 .reviews(instance(file.reviews()))
+                .issues(issues(file.issues()))
                 .build();
+    }
+
+    private static @Nullable IssuesInstance issues(
+            org.fuin.porelo.core.project.file.@Nullable ServiceAt at) {
+        // The file's check refused one without its adapter, address or scope.
+        if (at == null || at.adapter() == null || at.address() == null || at.scope() == null) {
+            return null;
+        }
+        return new IssuesInstance(
+                Objects.requireNonNull(at.adapter()),
+                Objects.requireNonNull(at.address()),
+                at.credential(),
+                Objects.requireNonNull(at.scope()));
     }
 
     private static @Nullable ServiceInstance instance(

@@ -76,6 +76,7 @@ final class Sections {
                         "builds",
                         "git",
                         "reviews",
+                        "issues",
                         "parameters",
                         "branch",
                         "base_branch",
@@ -128,6 +129,7 @@ final class Sections {
         keys.put("builds", List.of("adapter", "address", "api", "logs", "credential"));
         keys.put("git", List.of("adapter", "address"));
         keys.put("reviews", List.of("adapter", "address", "credential", "comments"));
+        keys.put("issues", List.of("adapter", "address", "credential", "scope"));
         keys.put(
                 "parameters.<name>",
                 List.of("description", "values", "pattern", "default", "required", "env"));

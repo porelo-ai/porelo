@@ -34,6 +34,7 @@ import org.jspecify.annotations.Nullable;
  *     values: text, truth values, numbers, lists and maps ({@code extensions}).
  * @param git The instance its repositories are fetched and pushed at ({@code git}).
  * @param reviews The instance its pull requests are reviewed at ({@code reviews}).
+ * @param issues The issue tracker a task's order is read from ({@code issues}).
  */
 public record ProjectFile(
         @Nullable ProjectInfo project,
@@ -53,10 +54,11 @@ public record ProjectFile(
         java.util.List<ToolRepositoryEntry> toolRepositories,
         Map<String, Object> extensions,
         @Nullable ServiceAt git,
-        @Nullable ServiceAt reviews) {
+        @Nullable ServiceAt reviews,
+        @Nullable ServiceAt issues) {
 
     /**
-     * Constructor for a file that names no instance for git or reviews.
+     * Constructor for a file that names no instance for git, reviews or issues.
      *
      * @param project Who the project is.
      * @param image What a task's container is built from.
@@ -110,6 +112,7 @@ public record ProjectFile(
                 toolRepositories,
                 extensions,
                 null,
+                null,
                 null);
     }
 
@@ -134,6 +137,7 @@ public record ProjectFile(
      * @param extensions The block kept for each ecosystem adapter, by its name.
      * @param git The instance its repositories are fetched and pushed at.
      * @param reviews The instance its pull requests are reviewed at.
+     * @param issues The issue tracker a task's order is read from.
      */
     public ProjectFile {
         parameters = ordered(parameters);

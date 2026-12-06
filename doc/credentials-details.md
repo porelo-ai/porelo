@@ -989,7 +989,7 @@ porelo credentials check git@github.com:acme/x.git    # what would be used, and 
 
 - **A package repository states a need like any other use:** the address of its manager with the path below
   it, the service `packages`, the function `read` (GET and HEAD) and the person as holder. The service belongs
-  to the built-in adapter `packages`, which `porelo adapters` lists beside `git` and which takes the kinds
+  to the built-in adapter `packages`, which `porelo forge list` lists beside `git` and which takes the kinds
   `basic`, `bearer` and `header`.
 - **One credential without a path answers every repository below its address, a longer path wins.** A
   credential for `https://nexus.corp.example/` reads `https://nexus.corp.example/repository/maven-public/` and

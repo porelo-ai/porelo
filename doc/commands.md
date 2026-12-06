@@ -85,6 +85,7 @@ Choose start options for the job:
 | Read all project repositories | `--all-repositories` |
 | Read one repository | `--read-only` |
 | Give text files at the start | `--given <name>=<file>` |
+| Give the task an issue from the project's tracker | `--issue <reference>` |
 | Ask for a text file back | `--result NAME` |
 | Choose run permissions and review work | `--right NAME`, `--read-landed TASK`, `--place URL\|own\|push:NAME[@COMMIT]` |
 | Try waiting work without an agent | `--no-agent`, `--place push:NAME@COMMIT`, `--detach --json` |

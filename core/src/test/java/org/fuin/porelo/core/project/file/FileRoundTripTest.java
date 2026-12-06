@@ -130,7 +130,33 @@ class FileRoundTripTest {
                         Map.of(),
                         new BranchScheme(null, "^porelo/.+$"),
                         Map.of(),
-                        Map.of()));
+                        Map.of()),
+                // The issue tracker a task's order is read from.
+                new ProjectFile(
+                        new ProjectInfo("tracked", null, "guarded", null, null, null),
+                        new Image("ubuntu:24.04", Map.of(), null, null),
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        Map.of(),
+                        null,
+                        Map.of(),
+                        Map.of(),
+                        null,
+                        null,
+                        Map.of(),
+                        List.of(),
+                        Map.of(),
+                        null,
+                        null,
+                        new ServiceAt(
+                                "jira",
+                                "https://tracker.example/",
+                                "robin-tracker",
+                                null,
+                                "PROJ")));
     }
 
     private static RepositoryEntry emptyEntry() {

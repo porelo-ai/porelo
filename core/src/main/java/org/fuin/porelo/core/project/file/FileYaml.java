@@ -110,6 +110,7 @@ final class FileYaml {
         }
         serviceAt(top, "git", file.git());
         serviceAt(top, "reviews", file.reviews());
+        serviceAt(top, "issues", file.issues());
         final Map<String, Object> parameters = new LinkedHashMap<>();
         file.parameters().forEach((name, parameter) -> parameters.put(name, parameter(parameter)));
         put(top, "parameters", parameters);
@@ -273,6 +274,7 @@ final class FileYaml {
         put(section, "address", at.address());
         put(section, "credential", at.credential());
         put(section, "comments", at.comments());
+        put(section, "scope", at.scope());
         top.put(key, section);
     }
 

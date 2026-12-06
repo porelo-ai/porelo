@@ -67,6 +67,36 @@ class ForgeAdaptersTest {
                 .isFalse();
     }
 
+    // Harm: an adapter that serves issues alone is missing from the listing, and no credential
+    // is found for it, since its kinds are read from its describe.
+    @Test
+    void anAdapterThatServesIssuesAloneIsListedWithItsService() throws IOException {
+        final String describe =
+                org.fuin.porelo.wire.Json.write(
+                        org.fuin.porelo.wire.adapter.AdapterDescription.of(
+                                        "tracker",
+                                        List.of(),
+                                        org.fuin.porelo.wire.adapter.AdapterDescription.Service.of(
+                                                org.fuin.porelo.build.api.ForgeContracts.ISSUES,
+                                                List.of("token"),
+                                                "read"))
+                                .asMap());
+        script("tracker", "cat <<'EOF'\n" + describe + "\nEOF");
+
+        assertThat(adapters().described(WAIT))
+                .filteredOn(row -> row.name().equals("tracker"))
+                .singleElement()
+                .satisfies(
+                        row -> {
+                            assertThat(row.refused()).as("refused: %s", row.refused()).isNull();
+                            assertThat(row.description()).isNotNull();
+                            assertThat(
+                                            java.util.Objects.requireNonNull(row.description())
+                                                    .service("issues"))
+                                    .isPresent();
+                        });
+    }
+
     @Test
     void aDescribeOverTheBoundIsTooLargeNotLate() throws IOException {
         script("large", "head -c 70000 /dev/zero | tr '\\0' 'x'");

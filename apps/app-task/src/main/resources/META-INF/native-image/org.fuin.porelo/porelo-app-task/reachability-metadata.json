@@ -557,6 +557,9 @@
           "name": "host"
         },
         {
+          "name": "issue"
+        },
+        {
           "name": "json"
         },
         {

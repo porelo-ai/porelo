@@ -42,7 +42,9 @@ class SealedSeamsTest {
                     "org.fuin.porelo.app.vault.SecretsStopping#cache(3)",
                     "org.fuin.porelo.app.task.RunLimitWatch#<init>(8)",
                     "org.fuin.porelo.app.messaging.TransportLifecycle#<init>(4)",
-                    "org.fuin.porelo.app.task.BuildTarget#of(5)");
+                    "org.fuin.porelo.app.task.BuildTarget#of(5)",
+                    "org.fuin.porelo.app.task.TaskRunCommand#readingIssuesBy(3)",
+                    "org.fuin.porelo.app.task.IssueOrder#<init>(4)");
 
     private static final Pattern ENTRY = Pattern.compile("([\\w.$]+)#([\\w<>]+)\\((\\d+)\\)");
 

@@ -48,6 +48,8 @@ package org.fuin.porelo.core.project;
  *     whose adapter hosts git at their upstream.
  * @param reviews The instance its pull requests are reviewed at, or {@code null} for the one whose
  *     adapter hosts git at their upstream.
+ * @param issues The issue tracker a task's order is read from at its start, or {@code null} for
+ *     none.
  */
 public record Project(
         String name,
@@ -76,7 +78,8 @@ public record Project(
         java.util.Map<String, java.util.Map<String, Object>> extensions,
         String secrets,
         @org.jspecify.annotations.Nullable ServiceInstance git,
-        @org.jspecify.annotations.Nullable ServiceInstance reviews) {
+        @org.jspecify.annotations.Nullable ServiceInstance reviews,
+        @org.jspecify.annotations.Nullable IssuesInstance issues) {
 
     /** A credential found in the workspace is said, and the start goes on. */
     public static final String SECRETS_WARN = "warn";
@@ -624,6 +627,7 @@ public record Project(
         builder.secrets = secrets;
         builder.git = git;
         builder.reviews = reviews;
+        builder.issues = issues;
         builder.supplied.addAll(Builder.REQUIRED);
         return builder;
     }
@@ -672,6 +676,8 @@ public record Project(
         private String secrets = SECRETS_WARN;
         private @org.jspecify.annotations.Nullable ServiceInstance git;
         private @org.jspecify.annotations.Nullable ServiceInstance reviews;
+
+        private @org.jspecify.annotations.Nullable IssuesInstance issues;
 
         private Builder() {}
 
@@ -1030,6 +1036,18 @@ public record Project(
         }
 
         /**
+         * Sets {@code issues}. Defaults to {@code null}.
+         *
+         * @param value The issue tracker a task's order is read from, or {@code null} for none.
+         * @return This builder.
+         */
+        public Builder issues(final @org.jspecify.annotations.Nullable IssuesInstance value) {
+            this.issues = value;
+            supplied.add("issues");
+            return this;
+        }
+
+        /**
          * Builds the Project.
          *
          * @return The Project.
@@ -1069,7 +1087,8 @@ public record Project(
                     extensions,
                     secrets,
                     git,
-                    reviews);
+                    reviews,
+                    issues);
         }
     }
 }

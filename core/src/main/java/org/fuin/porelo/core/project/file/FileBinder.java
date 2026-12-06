@@ -105,7 +105,8 @@ final class FileBinder {
                 toolRepositories,
                 extensions,
                 serviceAt(b, top.get("git"), "git"),
-                serviceAt(b, top.get("reviews"), "reviews"));
+                serviceAt(b, top.get("reviews"), "reviews"),
+                serviceAt(b, top.get("issues"), "issues"));
     }
 
     private static @Nullable ServiceAt serviceAt(
@@ -118,7 +119,8 @@ final class FileBinder {
                 b.word(s.get("adapter"), Binding.join(section, "adapter")),
                 b.text(s.get("address"), Binding.join(section, "address")),
                 b.word(s.get("credential"), Binding.join(section, "credential")),
-                b.word(s.get("comments"), Binding.join(section, "comments")));
+                b.word(s.get("comments"), Binding.join(section, "comments")),
+                b.text(s.get("scope"), Binding.join(section, "scope")));
     }
 
     private static @Nullable ProviderEntry provider(

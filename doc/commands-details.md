@@ -459,6 +459,31 @@ made. See [a task that only reads](running.md#a-task-that-only-reads-and-files-i
 read only: at most 16 files, each at most 1 MiB, named as a result file is, and refused otherwise before anything
 is made (exit 64). A task brought back keeps its files and refuses `--given`; `--host` takes none.
 
+#### An issue supplied at start
+
+`--issue <reference>` reads one issue on this machine from the issue tracker the project file names under `issues`,
+and gives the task its text as the given file `/run/porelo/given/issue.md`, on the path `--given` takes: its title,
+reference, address, state, type and labels, then its body. The reference is 1 to 64 letters, digits and `-_./#:`,
+as the issues contract takes it; another is a usage error (exit 64). It takes `--project`: the issue is read after
+the start's own option checks and before any question is asked or anything written, so the project cannot come
+from a question about the checkout; an organization's project is taken anew first, as the start takes it, and the
+`default` project, which names no tracker, is refused. The tracker's adapter is started and checked first (installed,
+serving `issues`, reading), then the credential is looked for. With the issue among them, the given files are
+checked whole (count, size, UTF-8) before the start goes on; the issue is read once per command, and a task
+brought back is refused naming `--issue`, since its given files stay as they were made. The adapter of that instance is lent the person's credential that answers the need (the instance, the
+service `issues`, the function `read`, the person as holder), or the one `issues.credential` names, for the one
+call; the issues contract lends a token alone, so only a credential of kind `token` is a candidate, and one of
+another kind, such as `basic`, is named in the refusal when no token is there. The token stays on this machine, and a token the tracker echoes is written as `[token]`. A text over the
+1 MiB a given file may have is refused before it is screened. The text is outside text and passes the screening
+a review comment passes: under `reviews.comments: trusted` that size check alone, otherwise the message filter,
+given it as a review comment in prose (an inbound `comment` message from the tracker's host with one text part),
+which withholds it when it refuses it or cannot run (exit 65). A project that names no tracker, an address
+without a host, an adapter that is not installed or does not read an issue, a missing credential, and a tracker
+that refuses (naming its reason: no such issue, unreachable, rate limited, the token refused) each refuse the
+start by name (exit 69), and nothing is made. With `--dry-run` the tracker is not asked and no token is lent: the
+start says which issue it would read, from which instance, with which credential. `--issue` beside a `--given`
+named `issue.md`, with `--restarted`, or without `--project` is a usage error (exit 64); `--host` takes none.
+
 #### Result file selection
 
 `--result NAME` names the one file the task hands back at its end: its agent writes it into

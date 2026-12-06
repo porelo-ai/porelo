@@ -91,7 +91,30 @@ public final class InboundCommentFilter implements InboundFilter {
         if (program == null) {
             throw new IOException("no message filter is installed to check it");
         }
-        final Map<?, ?> page = page(data);
+        return checked(program, peer, Map.of("data", page(data)));
+    }
+
+    /**
+     * Checks outside prose as the filter's contract takes a review comment in prose: a host-built
+     * inbound {@code comment} message from the peer with one text part, the way an issue's text is
+     * screened before a task is given it.
+     *
+     * @param peer The peer it is from, such as a tracker's host.
+     * @param text The prose, as the task would read it.
+     * @return The filter's rule id that refused it, {@link #UNNAMED_RULE} when it named none, or
+     *     empty when it may be delivered.
+     * @throws IOException When the filter cannot run, is not installed or cannot read it.
+     */
+    public Optional<String> refuseProse(final String peer, final String text) throws IOException {
+        final Path program = filter;
+        if (program == null) {
+            throw new IOException("no message filter is installed to check it");
+        }
+        return checked(program, peer, Map.of("text", text));
+    }
+
+    private Optional<String> checked(final Path program, final String peer, final Map<?, ?> part)
+            throws IOException {
         try {
             directory(area);
             final Mailbox mailbox = new Mailbox(area);
@@ -108,7 +131,7 @@ public final class InboundCommentFilter implements InboundFilter {
                     for (final Path directory : mailbox.checkLayout()) {
                         directory(directory);
                     }
-                    return check(program, mailbox, peer, page);
+                    return check(program, mailbox, peer, part);
                 }
             }
         } catch (final RuntimeException e) {
@@ -119,13 +142,13 @@ public final class InboundCommentFilter implements InboundFilter {
     }
 
     private Optional<String> check(
-            final Path program, final Mailbox mailbox, final String peer, final Map<?, ?> page)
+            final Path program, final Mailbox mailbox, final String peer, final Map<?, ?> part)
             throws IOException {
         InboundFilterRun.clear(mailbox);
         try {
             final String id = "porelo-" + UUID.randomUUID();
             final String name = id + ".json";
-            put(mailbox, name, message(id, peer, page));
+            put(mailbox, name, message(id, peer, part));
             final CommandResult result;
             try {
                 result =
@@ -165,14 +188,14 @@ public final class InboundCommentFilter implements InboundFilter {
     }
 
     private static Map<String, Object> message(
-            final String id, final String peer, final Map<?, ?> page) {
+            final String id, final String peer, final Map<?, ?> part) {
         final Map<String, Object> metadata = new LinkedHashMap<>();
         metadata.put("from", peer);
         metadata.put("kind", KIND);
         final Map<String, Object> message = new LinkedHashMap<>();
         message.put("messageId", id);
         message.put("role", MessageIntake.AGENT);
-        message.put("parts", List.of(Map.of("data", page)));
+        message.put("parts", List.of(part));
         message.put("metadata", metadata);
         return message;
     }
