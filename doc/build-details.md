@@ -199,7 +199,7 @@ own, and that is how the workflows here run a leg, a sweep and the pinned GraalV
 #### Acceptance legs
 
 **A leg** rents a machine booted from a snapshot, builds the product there and runs the acceptance
-suite. Its features run under four accounts beside each other (`--accounts 4`), and what touches the
+suite. Its features run under six accounts beside each other (`--accounts 6`), and what touches the
 whole machine (`@restart`) runs alone afterwards. Every image comes through a pull-through cache on
 the machine, so no account waits on Docker Hub. Before ordinary features, the leg runs
 [the host-services listener script](https://github.com/porelo-ai/porelo/blob/main/acceptance/suite/src/test/host-services/listener.sh)

@@ -12,7 +12,9 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.fuin.porelo.machines.Ssh;
@@ -195,43 +197,108 @@ public class TerminalSteps {
      * repository it wrote into the operator's home and its local project file. Once, at the end of
      * the run: a project two scenarios share must outlive the first. Forced removal also clears
      * fixture tasks and unreviewed work, and is best effort.
-     *
-     * @throws IOException If the machine cannot be reached.
      */
-    static void removeTheProjectsTheKitMade() throws IOException {
-        for (final var made : World.takeProjects().entrySet()) {
-            // As the account that made them, named rather than taken from the thread: this runs on
-            // whichever thread ends the run, which need not be one that held an account. One
-            // account that cannot be reached does not leave every later one's projects behind: they
-            // were taken from the list already, and nothing would remove them.
-            try {
-                final Machine machine = Machine.forAccount(made.getKey());
-                for (final String name : made.getValue()) {
-                    final Ssh.Output removed =
-                            machine.run("porelo project remove " + Shell.quote(name) + " --force");
-                    if (removed.status() != 0) {
-                        System.err.println(
-                                "could not remove the project "
-                                        + name
-                                        + " as "
-                                        + made.getKey()
-                                        + ": exit "
-                                        + removed.status()
-                                        + ": "
-                                        + removed.all().strip());
-                    }
-                    machine.run("rm -rf -- ~/" + Shell.quote(name));
-                }
-            } catch (final IOException | RuntimeException ex) {
-                System.err.println(
-                        "could not remove "
-                                + made.getValue()
-                                + " as "
-                                + made.getKey()
-                                + ": "
-                                + ex.getMessage());
+    static void removeTheProjectsTheKitMade() {
+        removeEachAccountsProjects(
+                World.takeProjects(),
+                account -> {
+                    // As the account that made them, named rather than taken from the thread: this
+                    // runs on whichever thread ends the run, which need not have held an account.
+                    final Machine machine = Machine.forAccount(account);
+                    return machine::run;
+                });
+    }
+
+    /** Opens a way to run commands as one account. */
+    @FunctionalInterface
+    interface AccountShells {
+
+        /**
+         * Opens it.
+         *
+         * @param account The account.
+         * @return What runs a command as that account.
+         * @throws IOException If the account cannot be reached.
+         */
+        AccountShell open(String account) throws IOException;
+    }
+
+    /** Runs a command as one account. */
+    @FunctionalInterface
+    interface AccountShell {
+
+        /**
+         * Runs it.
+         *
+         * @param command The command.
+         * @return What it wrote and what it exited with.
+         * @throws IOException If it cannot be run.
+         */
+        Ssh.Output run(String command) throws IOException;
+    }
+
+    /**
+     * Removes each account's projects, best effort, and returns once every account is done.
+     *
+     * @param made The projects, by the account that made them.
+     * @param shells How each account is reached.
+     */
+    static void removeEachAccountsProjects(Map<String, List<String>> made, AccountShells shells) {
+        // A thread per account, since each account has a connection of its own; closing the
+        // executor waits for all, and each command is bounded on the machine.
+        try (var removals =
+                Executors.newThreadPerTaskExecutor(
+                        Thread.ofPlatform().name("remove-projects-", 0).factory())) {
+            for (final var account : made.entrySet()) {
+                removals.execute(
+                        () ->
+                                removeOneAccountsProjects(
+                                        account.getKey(), account.getValue(), shells));
             }
         }
+    }
+
+    /**
+     * Removes one account's projects; one that cannot be removed leaves the others to go on.
+     *
+     * <p>Nothing that fails here leaves another project behind: they were taken from the list
+     * already, and nothing else would remove them.
+     */
+    private static void removeOneAccountsProjects(
+            String account, List<String> names, AccountShells shells) {
+        final AccountShell shell;
+        try {
+            shell = shells.open(account);
+        } catch (final IOException | RuntimeException ex) {
+            System.err.println("could not remove " + names + " as " + account + ": " + ex);
+            return;
+        }
+        for (final String name : names) {
+            try {
+                removeOneProject(shell, account, name);
+            } catch (final IOException | RuntimeException ex) {
+                System.err.println(
+                        "could not remove the project " + name + " as " + account + ": " + ex);
+            }
+        }
+    }
+
+    private static void removeOneProject(AccountShell shell, String account, String name)
+            throws IOException {
+        final Ssh.Output removed =
+                shell.run("porelo project remove " + Shell.quote(name) + " --force");
+        if (removed.status() != 0) {
+            System.err.println(
+                    "could not remove the project "
+                            + name
+                            + " as "
+                            + account
+                            + ": exit "
+                            + removed.status()
+                            + ": "
+                            + removed.all().strip());
+        }
+        shell.run("rm -rf -- ~/" + Shell.quote(name));
     }
 
     /**

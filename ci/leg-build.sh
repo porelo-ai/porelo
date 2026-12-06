@@ -9,5 +9,6 @@
 set -eu
 MODULES=apps/app,daemon,host,hooks,agents/stub,builds/stub,ecosystems/stub
 # porelo's settings.xml, where the build tooling's snapshots come from; the machine has none of its own. The code
-# style is the Build job's to check, and a rented machine has no shfmt to check it with.
-exec ./mvnw -B -s settings.xml -Pnative -DskipTests -Dspotless.check.skip=true package ${1:+-Dporelo.snapshot.run=$1} -pl "$MODULES" -am
+# style is the Build job's to check, and a rented machine has no shfmt to check it with. Two modules at once, so hooks and
+# the stubs build beside app and the daemon and host that need it; each image peaks under 4 GiB on a leg's machine.
+exec ./mvnw -B -s settings.xml -T 2 -Pnative -DskipTests -Dspotless.check.skip=true package ${1:+-Dporelo.snapshot.run=$1} -pl "$MODULES" -am

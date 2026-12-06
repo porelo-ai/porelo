@@ -17,7 +17,7 @@
 
     <properties>
         <!-- Where the suite reports; a leg's second pass names its own, or it writes over the first's. -->
-        <porelo.acceptance.report>pretty, html:target/acceptance.html, json:target/acceptance.json, org.fuin.porelo.acceptance.GitHubReport</porelo.acceptance.report>
+        <porelo.acceptance.report>pretty, html:target/acceptance.html, json:target/acceptance.json, timeline:target/acceptance-timeline, org.fuin.porelo.acceptance.GitHubReport</porelo.acceptance.report>
         <!-- Nothing here runs without a machine to run it against, so the suite is off unless a
              host is given. Naming one is what turns it on: see the module's README. -->
         <porelo.acceptance.host/>

@@ -11,7 +11,8 @@ machine through the [kit](../kit/README.md).
 
 Without `porelo.acceptance.host` the module is skipped, so an ordinary build is unaffected. The
 report lands in `acceptance/suite/target/acceptance.html`, and on GitHub as inline annotations and
-a job summary - see the kit's README for both.
+a job summary - see the kit's README for both. `acceptance/suite/target/acceptance-timeline/index.html`
+shows which thread ran which feature and when; a leg keeps its parallel pass's as a job artifact.
 
 ## What it covers
 
@@ -35,7 +36,7 @@ repository is served by `StubGitForge`: a loopback https server on the machine, 
 to the account's `ca-certificates.pem` while it runs, serving repositories by git's smart http to the
 scenario's token alone, so a reviewer's start fetches the head the facts name.
 
-**A run on a kept machine has one account, a leg has four.** `Leg.prepare` gives the accounts beside the build user a copy of
+**A run on a kept machine has one account, a leg has six.** `Leg.prepare` gives the accounts beside the build user a copy of
 what the build user has installed, and only what it names. A scenario relying on something new in an account's install passes on one
 account and can fail on the others, so add it there; a run on one account cannot show this, only a Build's legs can.
 

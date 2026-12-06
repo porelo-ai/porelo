@@ -224,8 +224,8 @@ jobs:
             # porelo.buildtools.version, which is resolved before anything is created, so the cleanup below finds it.
             # What it builds on the machine is ci/leg-build.sh.
             # HETZNER_API and HETZNER_SSH come from the environment; the key goes to an agent, never a file.
-            # Four accounts run the features beside each other, and a restart runs alone afterwards: the
-            # scenarios mostly wait, so a faster machine did not shorten them and doing four at once does.
+            # Six accounts run the features beside each other, and a restart runs alone afterwards: the
+            # scenarios mostly wait, so a faster machine did not shorten them and doing more at once does.
             - name: Build, install and run the acceptance suite on ${{ matrix.os }}
               timeout-minutes: 80
               env:
@@ -235,7 +235,16 @@ jobs:
                   PORELO_CI_LEG: ${{ matrix.os }}
               run: |
                   ./mvnw -B -q -U -s settings.xml -Ptools -pl acceptance/legs compile exec:exec@legs \
-                      -Dlegs.args="leg --os ${{ matrix.os }} --repo . --acceptance --accounts 4 ${{ matrix.os == 'ubuntu' && '--fetch binaries' || '' }} ${{ vars.LEG_TYPES && format('--type {0}', vars.LEG_TYPES) || '' }}"
+                      -Dlegs.args="leg --os ${{ matrix.os }} --repo . --acceptance --accounts 6 ${{ matrix.os == 'ubuntu' && '--fetch binaries' || '' }} ${{ vars.LEG_TYPES && format('--type {0}', vars.LEG_TYPES) || '' }}"
+
+            # Which thread ran which feature and when, so the features that end a pass last can be split.
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              if: always()
+              with:
+                  name: acceptance-timeline-${{ matrix.os }}
+                  path: acceptance/suite/target/acceptance-timeline/
+                  retention-days: 14
+                  if-no-files-found: warn
 
             # Only the ubuntu leg: a native image links glibc, so one built on Fedora will not start here.
             - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
