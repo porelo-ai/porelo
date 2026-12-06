@@ -49,15 +49,66 @@ class OrganizationBoundaryTest {
 
     /** The code of an API type with its comments, and the words its file may name, taken out. */
     static String code(final Path file, final String source) {
-        String code =
-                source.replaceAll("(?s)/\\*.*?\\*/", "")
-                        .replaceAll("//[^\\n]*", "")
-                        .replace(FORGE_PORT, "");
+        String code = withoutComments(source).replace(FORGE_PORT, "");
         for (final String form : FORGE_ADDRESS_FORMS.getOrDefault(file, List.of())) {
             code = code.replace(form, "");
         }
         return code;
     }
+
+    /**
+     * The source with its comments taken out and its literals left as they are: a {@code //} or a
+     * {@code /*} inside a string, a character or a text block opens no comment, and a backslash
+     * keeps the next character from closing the literal. A line comment leaves its newline; a block
+     * comment goes with the newlines it holds.
+     */
+    private static String withoutComments(final String source) {
+        final StringBuilder kept = new StringBuilder();
+        int i = 0;
+        while (i < source.length()) {
+            final char c = source.charAt(i);
+            if (source.startsWith("//", i)) {
+                i = source.indexOf('\n', i);
+                if (i < 0) {
+                    break;
+                }
+            } else if (source.startsWith("/*", i)) {
+                final int end = source.indexOf("*/", i + 2);
+                i = end < 0 ? source.length() : end + 2;
+            } else if (source.startsWith("\"\"\"", i)) {
+                i = copyLiteral(source, i, 3, "\"\"\"", kept);
+            } else if (c == '"' || c == '\'') {
+                i = copyLiteral(source, i, 1, String.valueOf(c), kept);
+            } else {
+                kept.append(c);
+                i++;
+            }
+        }
+        return kept.toString();
+    }
+
+    /** Copies a literal from its opening quote to its closing one, returning where it ends. */
+    private static int copyLiteral(
+            final String source,
+            final int start,
+            final int opening,
+            final String closing,
+            final StringBuilder kept) {
+        int i = start + opening;
+        kept.append(source, start, i);
+        while (i < source.length() && !source.startsWith(closing, i)) {
+            final int length = source.charAt(i) == '\\' && i + 1 < source.length() ? 2 : 1;
+            kept.append(source, i, i + length);
+            i += length;
+        }
+        if (i < source.length()) {
+            kept.append(closing);
+            i += closing.length();
+        }
+        return i;
+    }
+
+    private static final Path OTHER = Path.of("organization/Other.java");
 
     /** Words that say how an organization is kept: a path, a commit, Git or a process. */
     private static final Pattern HOW_IT_IS_KEPT =
@@ -235,6 +286,52 @@ class OrganizationBoundaryTest {
         assertThat(HOW_IT_IS_KEPT.matcher("import java.io.File;").find()).isTrue();
         assertThat(HOW_IT_IS_KEPT.matcher("import java.util.function.Supplier;").find()).isTrue();
         assertThat(HOW_IT_IS_KEPT.matcher("record Person(String login) {}").find()).isFalse();
+    }
+
+    @Test
+    void a_literal_holding_a_url_is_kept_in_the_text_the_scan_reads() {
+        final String source = "String url = \"https://git.example.test/x\";";
+
+        // The stripping before this one cut a line at the first //, so "git.example.test" was lost.
+        assertThat(code(OTHER, source)).isEqualTo(source);
+        assertThat(HOW_IT_IS_KEPT.matcher(code(OTHER, source)).find()).isTrue();
+    }
+
+    @Test
+    void a_comment_is_taken_out_and_a_literal_is_not() {
+        assertThat(code(OTHER, "int a; // git here\nint b;")).isEqualTo("int a; \nint b;");
+        assertThat(code(OTHER, "int a; /* git\ncommit */ int b;")).isEqualTo("int a;  int b;");
+        assertThat(HOW_IT_IS_KEPT.matcher(code(OTHER, "// git\n/* commit */")).find()).isFalse();
+        assertThat(code(OTHER, "String s = \"ssh://git@host\";"))
+                .isEqualTo("String s = \"ssh://git@host\";");
+        assertThat(HOW_IT_IS_KEPT.matcher(code(OTHER, "String s = \"ssh://git@host\";")).find())
+                .isTrue();
+        assertThat(code(OTHER, "")).isEmpty();
+    }
+
+    @Test
+    void a_literal_holding_a_comment_opener_swallows_nothing() {
+        final String source = "String a = \"/* x\"; String git = \"y\"; // tail\n";
+
+        assertThat(code(OTHER, source)).isEqualTo("String a = \"/* x\"; String git = \"y\"; \n");
+        assertThat(HOW_IT_IS_KEPT.matcher(code(OTHER, source)).find()).isTrue();
+    }
+
+    @Test
+    void an_escaped_quote_does_not_end_a_literal() {
+        final String source = "String a = \"say \\\" // git\"; // gone\n";
+
+        assertThat(code(OTHER, source)).isEqualTo("String a = \"say \\\" // git\"; \n");
+        assertThat(code(OTHER, "char c = '\\''; // gone")).isEqualTo("char c = '\\''; ");
+    }
+
+    @Test
+    void a_text_block_is_a_literal_up_to_its_three_quotes() {
+        final String source =
+                "String a = \"\"\"\n  http://x // git\n  \\\"\"\"\n  \"\"\"; // gone\n";
+
+        assertThat(code(OTHER, source))
+                .isEqualTo("String a = \"\"\"\n  http://x // git\n  \\\"\"\"\n  \"\"\"; \n");
     }
 
     @Test
