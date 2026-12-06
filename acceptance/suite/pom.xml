@@ -90,6 +90,10 @@
                     <!-- Skipped unless a host is named. A suite that fails because nobody gave it
                          a machine is noise in every other build. -->
                     <skipITs>${porelo.acceptance.skip}</skipITs>
+                    <!-- Cucumber runs inside AcceptanceIT alone: found on its own too, it ran named features twice. -->
+                    <excludeJUnit5Engines>
+                        <engine>cucumber</engine>
+                    </excludeJUnit5Engines>
                     <!-- The heap limit every test fork on a shared host takes; surefire's argLine
                          carries it in the parent, and this fork had none. -->
                     <argLine>${porelo.test.jvm.args}</argLine>

@@ -299,6 +299,9 @@ provider, a queue transport that always defers delivery, and the installed MCP h
      -Dcucumber.features=classpath:org/fuin/porelo/acceptance/task/task-package-upgrade.feature
    ```
 
+   Named features run once, inside `AcceptanceIT`: the suite's pom keeps failsafe from also finding the cucumber
+   engine on its own, so its summary counts the scenarios run.
+
    Expected: one passing scenario, no undefined steps. The old task's id, name, initial start time, helpers, gate,
    attach, mailbox and route survive the package replacement and the separate daemon restart. A fresh clearance
    event reaches the daemon's restored subscription; MCP resumes only the old parent's child. Stop and resume by
