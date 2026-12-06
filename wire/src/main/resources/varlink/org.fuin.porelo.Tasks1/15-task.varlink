@@ -1095,6 +1095,7 @@ method Start(
   # "run_not_begun" (70): the run could not begin.
   # "effort_gone" (64): the task was started with an effort its agent no longer takes.
   # "container_gone" (69): the task's container is gone, so there is nothing to bring back.
+  # "record_unreadable" (69): the task's record or the runtime's listing of it could not be read.
   # "organization_refused" (64, 65, 66, 69, 70 or 78): the organization's project refused the start;
   # the output names the organization's word.
   # A client shows a word it does not know by itself; this list may grow.

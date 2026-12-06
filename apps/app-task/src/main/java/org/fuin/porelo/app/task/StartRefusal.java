@@ -170,7 +170,10 @@ public enum StartRefusal {
      * code beside it (65 a refused state, 66 not opened, 69 it cannot say, 78 no homeserver), and
      * its line names the organization's word.
      */
-    ORGANIZATION_REFUSED(69);
+    ORGANIZATION_REFUSED(69),
+
+    /** The record or listing of the task could not be read, so its place cannot be checked. */
+    RECORD_UNREADABLE(69);
 
     private final int exitCode;
 

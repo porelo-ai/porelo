@@ -2067,6 +2067,116 @@ public class TaskRunCommandTest {
         assertThat(firstStartLookedUp).isEmpty();
     }
 
+    @Test
+    void aRefusedCallerKeyIsSaidBeforeAnyQuestionAndWritesNothing(@TempDir Path dir)
+            throws IOException {
+        // On a first start a question about the checkout is asked first; an argument that cannot
+        // be kept is refused before it, with nothing written.
+        final Path checkout = Files.createDirectories(dir.resolve("shop")).toRealPath();
+
+        final int code =
+                firstStartAt(
+                        context(dir, true),
+                        checkout,
+                        true,
+                        "y",
+                        "--caller-key",
+                        "a\nb",
+                        "--attach",
+                        "shell",
+                        "--detach");
+
+        assertThat(code).isEqualTo(64);
+        assertThat(err.toString())
+                .isEqualTo(
+                        "porelo: --caller-key holds a control character, so it cannot be kept"
+                                + System.lineSeparator());
+        assertThat(firstStartAsked).as("nothing is asked").isEmpty();
+        assertThat(checkout.resolve("porelo.yml")).as("no file written").doesNotExist();
+    }
+
+    @Test
+    void aRefusedReadNameIsSaidBeforeAnyQuestionAndWritesNothing(@TempDir Path dir)
+            throws IOException {
+
+        final Path checkout = Files.createDirectories(dir.resolve("shop")).toRealPath();
+
+        final int code =
+                firstStartAt(
+                        context(dir, true),
+                        checkout,
+                        true,
+                        "y",
+                        "--read-landed",
+                        "a b",
+                        "--attach",
+                        "shell",
+                        "--detach");
+
+        assertThat(code).isEqualTo(64);
+        assertThat(err.toString())
+                .isEqualTo(
+                        "porelo: 'a b' is no task's name, so it cannot be read"
+                                + System.lineSeparator());
+        assertThat(firstStartAsked).as("nothing is asked").isEmpty();
+        assertThat(checkout.resolve("porelo.yml")).as("no file written").doesNotExist();
+    }
+
+    @Test
+    void aRefusedRightIsSaidBeforeAnyQuestionAndWritesNothing(@TempDir Path dir)
+            throws IOException {
+
+        final Path checkout = Files.createDirectories(dir.resolve("shop")).toRealPath();
+
+        final int code =
+                firstStartAt(
+                        context(dir, true),
+                        checkout,
+                        true,
+                        "y",
+                        "--right",
+                        "bogus",
+                        "--attach",
+                        "shell",
+                        "--detach");
+
+        assertThat(code).isEqualTo(64);
+        assertThat(err.toString())
+                .isEqualTo(
+                        "porelo: --right takes "
+                                + String.join(", ", org.fuin.porelo.gate.review.Right.words())
+                                + ", not bogus"
+                                + System.lineSeparator());
+        assertThat(firstStartAsked).as("nothing is asked").isEmpty();
+        assertThat(checkout.resolve("porelo.yml")).as("no file written").doesNotExist();
+    }
+
+    @Test
+    void aBroughtBackRunWhoseAgentExitsWithTheCodeOfAUsageRefusalEndsAsAFailedCommand(
+            @TempDir Path dir) throws IOException {
+        // The agent's own 64 is no refusal of the start: it ends as a failed command, 70.
+        final PoreloContext context = endedRunContext(dir, true);
+        existing(RUNNING_SHELL);
+        final String project = projectFile(dir, MINIMAL);
+
+        final int code =
+                withPodman(
+                        dir,
+                        "echo \"$@\"\ncase \"$*\" in *'read the refusal'*) exit 64 ;; esac",
+                        () ->
+                                startAt(
+                                        context,
+                                        false,
+                                        "-p",
+                                        project,
+                                        "--detach",
+                                        "--prompt",
+                                        "read the refusal"));
+
+        assertThat(code).as("said: %s", err).isEqualTo(70);
+        assertThat(taskLog(context)).contains("preview read the refusal");
+    }
+
     /** Runs {@code task start} with no project named, standing in a checkout with a plugin. */
     private int firstStartAt(
             PoreloContext context, Path checkout, boolean terminal, String answer, String... args)
