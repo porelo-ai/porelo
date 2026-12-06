@@ -189,7 +189,7 @@ public final class InstalledAdminWriter extends InstalledForgeService {
 
     @Override
     @Nullable RuntimeException contractRefusal(
-            final String errorName, final Map<String, Object> said) {
+            final String errorName, final Map<String, Object> said, final @Nullable String token) {
         for (final ForgeAdminRefused.Reason reason : ForgeAdminRefused.Reason.values()) {
             if (AdminProtocol.error(reason).equals(errorName)) {
                 return reason == ForgeAdminRefused.Reason.RATE_LIMITED

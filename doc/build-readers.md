@@ -162,6 +162,47 @@ adapter's fault:
   call restarts it. During a post or resolve, either becomes `WriteOutcomeUnknown`; a post refused before sending
   (a submission over 1 MiB, or an adapter that will not start again) is safe to send again.
 
+## Serving an issue tracker
+
+The issues service, `org.fuin.porelo.Issues1` at version 1 (`ForgeContracts.ISSUES`), answers about one issue
+tracker's issues: one read, created, edited or commented on, a scope's board read one page at a time and written, its
+labels, the account a token stands for and how the tracker grants a token. An adapter serves it by implementing
+`IssuesReader` beside `BuildReader` and naming the service `issues` in its describe.
+
+- **Alone:** An adapter may describe the issues service and no build service, as a tracker without builds does
+  (Jira). `BuildServer` then serves `Adapter1` and `Issues1` without `Build3`, and never calls the reader's `head`
+  or `build`. An adapter must describe at least one service, and each service it describes must be one it
+  implements: one that names `issues` without implementing `IssuesReader` is refused when it starts.
+- **Functions:** `read` (mandatory: `Issue`), `create` (`Create`), `edit` (`Edit`), `comment` (`Comment`,
+  `Comments`), `board` (`Board`, `BoardWrite`), `labels` (`Labels`, `AddLabel`), `account` (`Account`) and `sign-in`
+  (`SignIn`, of the review contract's shape, since a tracker that serves no review has none to carry it). As for the
+  other services, a call to a function the describe leaves out is answered `NotSupported` without calling the
+  adapter, and the service must take credentials of kind `token`.
+- **Shapes:** A reference is the tracker's own text for one issue, 1 to 64 letters, digits and `-_./#:`, never parsed
+  by Porelo; a scope is the tracker's container (a repository's or a project's address, a Jira project key). An
+  issue carries its title, Markdown body, the tracker's own state name and the transitions open from it, type,
+  labels, assignees, its other fields by name as text, parent, children, blockedBy, an opaque `version` that changes
+  with every change, and when it last changed.
+- **Writes:** Every write is sent once. `Edit` replaces each member given at the version read: an issue changed
+  since then is `Conflict` with its version now, and a member the tracker cannot hold is `Refused` naming it; neither
+  writes anything. `Create` places the issue in its scope and on its board with its fields in one call; a step that
+  fails after the issue exists is `Refused` naming the step and the reference made, so the caller finishes it with
+  `Edit` or `BoardWrite`. A write sent with no answer saying whether it was made is `WriteOutcomeUnknown`, and the
+  caller reads before it sends it again; a read never answers it, and one that does is the adapter's failure.
+- **Bounds:** A page holds at most 100 issues or comments and 1 MiB of text, an issue's title and body at most 1 MiB,
+  a cursor or change token plain text of 1 to 256 characters, and a board write at most 100 changes; every reference
+  a call or an answer names is one. The server answers a call beyond them `InvalidParameter` without calling the
+  adapter, and an adapter's answer beyond them `Failed`; Porelo never sends one and refuses an answer beyond them as
+  the adapter's fault.
+- **Refused text:** A `Conflict`'s version is plain text of at most 256 characters, a `Refused` field of at most 128,
+  and the reference a `Refused` names one; each crosses without the lent token, and one that is not is the adapter's
+  failure.
+- **Refusals:** `RateLimited(retryAfter)`, `CredentialRefused`, `NoAccount`, `NoSuchIssue`, `NoSuchScope`,
+  `Unreachable`, `Conflict(version)`, `Refused(field, reference)`, `WriteOutcomeUnknown` and `NotSupported(function)`;
+  anything else an adapter throws is `Failed`, its message without the lent token.
+- **Calling it:** `InstalledIssuesReader` starts the adapter, checks its describe for the issues service, lends the
+  token for one call at a time and ends the process when closed.
+
 ## The verdict, the jobs and their logs
 
 - **Verdict:** One of `queued`, `running`, `success`, `failure`, `cancelled`, or `unknown` across every run of the

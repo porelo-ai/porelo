@@ -41,7 +41,8 @@ class InterfaceDescriptionMetadataTest {
                         "org/fuin/porelo/build/api/" + BuildProtocol.INTERFACE + ".varlink",
                         "org/fuin/porelo/build/api/" + ReviewProtocol.INTERFACE + ".varlink",
                         "org/fuin/porelo/build/api/" + DirectoryProtocol.INTERFACE + ".varlink",
-                        "org/fuin/porelo/build/api/" + AdminProtocol.INTERFACE + ".varlink");
+                        "org/fuin/porelo/build/api/" + AdminProtocol.INTERFACE + ".varlink",
+                        "org/fuin/porelo/build/api/" + IssuesProtocol.INTERFACE + ".varlink");
     }
 
     private static List<Object> globs(final String metadata) throws IOException {

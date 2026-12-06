@@ -1,0 +1,2 @@
+title: An adapter may now serve the issues service (issues read, created, edited and commented on, a scope's board read and written, labels), alone or beside other services, by implementing IssuesReader in porelo-build-api, and the stub build reader answers it from its answers file
+type: added

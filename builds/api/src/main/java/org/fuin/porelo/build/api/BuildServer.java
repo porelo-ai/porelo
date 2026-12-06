@@ -19,9 +19,12 @@ import org.jspecify.annotations.Nullable;
  * The adapter's side: binds the socket, answers {@link AdapterProtocol#INTERFACE} with the
  * adapter's describe, and serves each service the describe names - {@link BuildProtocol#INTERFACE}
  * with a {@link BuildReader}, {@link ReviewProtocol#INTERFACE} when the reader is also a {@link
- * ReviewReader}, {@link DirectoryProtocol#INTERFACE} when it is also a {@link DirectoryReader} and
- * {@link AdminProtocol#INTERFACE} when it is also an {@link AdminWriter}. A call needing a function
- * the describe does not name is answered {@code NotSupported} without calling the reader.
+ * ReviewReader}, {@link DirectoryProtocol#INTERFACE} when it is also a {@link DirectoryReader},
+ * {@link AdminProtocol#INTERFACE} when it is also an {@link AdminWriter} and {@link
+ * IssuesProtocol#INTERFACE} when it is also an {@link IssuesReader}. An adapter that describes no
+ * build service, such as an issue tracker's, is served without {@link BuildProtocol#INTERFACE}, and
+ * its {@link BuildReader#head} and {@link BuildReader#build} are never called. A call needing a
+ * function the describe does not name is answered {@code NotSupported} without calling the reader.
  */
 public class BuildServer implements AutoCloseable {
 
@@ -34,44 +37,47 @@ public class BuildServer implements AutoCloseable {
      * @param socket Where to create the socket.
      * @throws AdapterRefused When the adapter's own describe is not one Porelo would accept.
      * @throws IllegalStateException When the describe names a service the reader does not
-     *     implement, or leaves out the build service.
+     *     implement, or names none.
      */
     public BuildServer(final BuildReader reader, final Path socket) {
 
         final AdapterDescription description = reader.describe().checked(ForgeContracts.KNOWN);
-        if (description.service(ForgeContracts.BUILD.name()).isEmpty()) {
+        if (description.services().isEmpty()) {
             throw new IllegalStateException(
-                    "The adapter " + description.adapter() + " describes no build service");
+                    "The adapter " + description.adapter() + " describes no service");
         }
         this.server =
                 new VarlinkServer(socket, AdapterProtocol.INTERFACE)
                         .describedBy(idl(AdapterProtocol.INTERFACE));
         server.method("Describe", (parameters, replies) -> replies.last(description.asMap()));
 
-        server.serving(BuildProtocol.INTERFACE, idl(BuildProtocol.INTERFACE));
+        if (description.service(ForgeContracts.BUILD.name()).isPresent()) {
+            server.serving(BuildProtocol.INTERFACE, idl(BuildProtocol.INTERFACE));
 
-        server.method(
-                BuildProtocol.INTERFACE,
-                "Head",
-                (parameters, replies) -> {
-                    final String branch = required(parameters, "branch");
-                    final String commit = answering(() -> reader.head(target(parameters), branch));
-                    replies.last(Map.of("commit", commit));
-                });
+            server.method(
+                    BuildProtocol.INTERFACE,
+                    "Head",
+                    (parameters, replies) -> {
+                        final String branch = required(parameters, "branch");
+                        final String commit =
+                                answering(() -> reader.head(target(parameters), branch));
+                        replies.last(Map.of("commit", commit));
+                    });
 
-        server.method(
-                BuildProtocol.INTERFACE,
-                "Build",
-                (parameters, replies) -> {
-                    final String commit = required(parameters, "commit");
-                    final Build.Logs logs = logs(parameters);
-                    if (logs != Build.Logs.NONE) {
-                        serving(description, ForgeContracts.BUILD.name(), "read-log");
-                    }
-                    replies.last(
-                            answering(() -> reader.build(target(parameters), commit, logs))
-                                    .asMap());
-                });
+            server.method(
+                    BuildProtocol.INTERFACE,
+                    "Build",
+                    (parameters, replies) -> {
+                        final String commit = required(parameters, "commit");
+                        final Build.Logs logs = logs(parameters);
+                        if (logs != Build.Logs.NONE) {
+                            serving(description, ForgeContracts.BUILD.name(), "read-log");
+                        }
+                        replies.last(
+                                answering(() -> reader.build(target(parameters), commit, logs))
+                                        .asMap());
+                    });
+        }
 
         if (description.service(ForgeContracts.REVIEW.name()).isPresent()) {
             if (!(reader instanceof ReviewReader review)) {
@@ -99,6 +105,15 @@ public class BuildServer implements AutoCloseable {
                                 + " describes an admin service it does not implement");
             }
             AdminMethods.register(server, admin, description);
+        }
+        if (description.service(ForgeContracts.ISSUES.name()).isPresent()) {
+            if (!(reader instanceof IssuesReader issues)) {
+                throw new IllegalStateException(
+                        "The adapter "
+                                + description.adapter()
+                                + " describes an issues service it does not implement");
+            }
+            IssuesMethods.register(server, issues, description);
         }
     }
 

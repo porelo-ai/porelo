@@ -67,8 +67,28 @@ public final class ForgeContracts {
                                     "deploy-keys", "DeployKeys", "AddDeployKey", "RemoveDeployKey"),
                             Function.optional("repository-create", "CreateRepository")));
 
+    /**
+     * The issues service, version 1: an issue tracker's issues read, created, edited and commented
+     * on, and a scope's board read and written.
+     */
+    public static final ServiceContract ISSUES =
+            new ServiceContract(
+                    "issues",
+                    "Issues",
+                    1,
+                    List.of(
+                            Function.mandatory("read", "Issue"),
+                            Function.optional("create", "Create"),
+                            Function.optional("edit", "Edit"),
+                            Function.optional("comment", "Comment", "Comments"),
+                            Function.optional("board", "Board", "BoardWrite"),
+                            Function.optional("labels", "Labels", "AddLabel"),
+                            Function.optional("account", "Account"),
+                            Function.optional("sign-in", "SignIn")));
+
     /** The services a forge adapter's executable may describe, in a fixed order. */
-    public static final List<ServiceContract> KNOWN = List.of(REVIEW, BUILD, DIRECTORY, ADMIN);
+    public static final List<ServiceContract> KNOWN =
+            List.of(REVIEW, BUILD, DIRECTORY, ADMIN, ISSUES);
 
     /** The name of Porelo's built-in adapter for git, which has no executable. */
     public static final String BUILT_IN_GIT = "git";

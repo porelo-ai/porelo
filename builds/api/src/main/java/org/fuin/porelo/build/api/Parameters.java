@@ -8,7 +8,7 @@ import org.jspecify.annotations.Nullable;
 /** Reads a forge service call's parameters, refusing a missing or misshapen one by its name. */
 final class Parameters {
 
-    private static final String INVALID = "org.varlink.service.InvalidParameter";
+    static final String INVALID = "org.varlink.service.InvalidParameter";
 
     private Parameters() {
         throw new UnsupportedOperationException("Utility class");

@@ -150,9 +150,11 @@ abstract class InstalledForgeService implements AutoCloseable {
 
     /**
      * Returns the contract's refusal for an error the adapter answered, or {@code null} when the
-     * error is none of the contract's.
+     * error is none of the contract's; text it carries on is without the token lent for the call.
+     * It throws {@link BuildReaderException} for an error out of its shape.
      */
-    abstract @Nullable RuntimeException contractRefusal(String errorName, Map<String, Object> said);
+    abstract @Nullable RuntimeException contractRefusal(
+            String errorName, Map<String, Object> said, @Nullable String token);
 
     private RuntimeException refusal(final VarlinkException ex, final @Nullable String token) {
         final Map<String, Object> said = ex.getParameters() == null ? Map.of() : ex.getParameters();
@@ -163,7 +165,7 @@ abstract class InstalledForgeService implements AutoCloseable {
                         forge, service, AdapterText.shown(said.get("function"), token));
             }
             try {
-                final RuntimeException refused = contractRefusal(name, said);
+                final RuntimeException refused = contractRefusal(name, said, token);
                 if (refused != null) {
                     return refused;
                 }

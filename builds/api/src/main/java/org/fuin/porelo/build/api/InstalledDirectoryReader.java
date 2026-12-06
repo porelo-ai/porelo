@@ -272,7 +272,7 @@ public final class InstalledDirectoryReader extends InstalledForgeService {
 
     @Override
     @Nullable RuntimeException contractRefusal(
-            final String errorName, final Map<String, Object> said) {
+            final String errorName, final Map<String, Object> said, final @Nullable String token) {
         for (final ForgeDirectoryRefused.Reason reason : ForgeDirectoryRefused.Reason.values()) {
             if (DirectoryProtocol.error(reason).equals(errorName)) {
                 return reason == ForgeDirectoryRefused.Reason.RATE_LIMITED

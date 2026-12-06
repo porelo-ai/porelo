@@ -17,10 +17,14 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.fuin.porelo.build.api.AdminWriter;
+import org.fuin.porelo.build.api.BoardChange;
+import org.fuin.porelo.build.api.BoardOutcome;
+import org.fuin.porelo.build.api.BoardSide;
 import org.fuin.porelo.build.api.Build;
 import org.fuin.porelo.build.api.BuildMain;
 import org.fuin.porelo.build.api.BuildReader;
 import org.fuin.porelo.build.api.BuildRefused;
+import org.fuin.porelo.build.api.CommentPage;
 import org.fuin.porelo.build.api.ConversationPage;
 import org.fuin.porelo.build.api.DeployKey;
 import org.fuin.porelo.build.api.DeployKeyAdded;
@@ -30,6 +34,12 @@ import org.fuin.porelo.build.api.ForgeAdminRefused;
 import org.fuin.porelo.build.api.ForgeContracts;
 import org.fuin.porelo.build.api.ForgeReviewRefused;
 import org.fuin.porelo.build.api.ForkedRepository;
+import org.fuin.porelo.build.api.IssueChanges;
+import org.fuin.porelo.build.api.IssueComment;
+import org.fuin.porelo.build.api.IssueLabel;
+import org.fuin.porelo.build.api.IssuePage;
+import org.fuin.porelo.build.api.IssuesReader;
+import org.fuin.porelo.build.api.NewIssue;
 import org.fuin.porelo.build.api.OptionalAccess;
 import org.fuin.porelo.build.api.PersonProfile;
 import org.fuin.porelo.build.api.PullRequest;
@@ -43,6 +53,7 @@ import org.fuin.porelo.build.api.ReviewProtocol;
 import org.fuin.porelo.build.api.ReviewReader;
 import org.fuin.porelo.build.api.Target;
 import org.fuin.porelo.build.api.TokenReach;
+import org.fuin.porelo.build.api.TrackerIssue;
 import org.fuin.porelo.wire.Json;
 import org.fuin.porelo.wire.JsonException;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
@@ -138,16 +149,22 @@ import org.jspecify.annotations.Nullable;
  * instance it does not name. An {@code accounts} entry {@code {"noAccount": true}} makes {@code
  * Account} answer {@code NoAccount} for that token; a token it does not name is unreachable. The
  * stub also answers the directory and the administration contracts, from {@code directory}, {@code
- * deployKeys} and their refusals, as {@link StubForge} describes. The stub describes the services
- * with every function it serves - review {@code read}, {@code open}, {@code comment}, {@code
+ * deployKeys} and their refusals, as {@link StubForge} describes, and the issues contract, from
+ * {@code issues}, {@code issueComments}, {@code boards}, {@code unlisted}, {@code boardFields},
+ * {@code labels} and their refusals, as {@link StubIssues} describes; the issues {@code Account}
+ * and {@code SignIn} are the review's, answered the same. The stub describes the services with
+ * every function it serves - review {@code read}, {@code open}, {@code comment}, {@code
  * thread-open}, {@code thread-resolve}, {@code account} and {@code sign-in}, build {@code
- * read-status} and {@code read-log}, each taking a {@code token} - but those {@code leaveOut}
- * names, as the answers say at its start; a call to one left out is answered {@code NotSupported}
- * without reaching it. A {@code reviewRefuse} refuses every review call, a reason of {@link
- * ForgeReviewRefused.Reason} with its {@code retryAfter} or {@code field}; the {@code token} holds
- * for the review calls too.
+ * read-status} and {@code read-log}, issues {@code read}, {@code create}, {@code edit}, {@code
+ * comment}, {@code board}, {@code labels}, {@code account} and {@code sign-in}, each taking a
+ * {@code token} - but those {@code leaveOut} names, as the answers say at its start; a name leaves
+ * the function out of every service that has one by it, and leaving {@code read} out leaves the
+ * issues service out. A call to one left out is answered {@code NotSupported} without reaching it.
+ * A {@code reviewRefuse} refuses every review call, a reason of {@link ForgeReviewRefused.Reason}
+ * with its {@code retryAfter} or {@code field}; the {@code token} holds for the review calls too.
  */
-public final class StubReader implements BuildReader, ReviewReader, DirectoryReader, AdminWriter {
+public final class StubReader
+        implements BuildReader, ReviewReader, DirectoryReader, AdminWriter, IssuesReader {
 
     /**
      * The forge a project file names to read builds from this reader, chosen apart from the stub
@@ -313,17 +330,20 @@ public final class StubReader implements BuildReader, ReviewReader, DirectoryRea
                         ForgeContracts.DIRECTORY,
                         List.of("token"),
                         kept(StubForge.DIRECTORY_FUNCTIONS, leftOut));
+        final List<AdapterDescription.Service> services =
+                new ArrayList<>(List.of(review, build, directory));
         final String[] admin = kept(ADMIN_FUNCTIONS, leftOut);
-        return admin.length == 0
-                ? AdapterDescription.of(FORGE, List.of(), review, build, directory)
-                : AdapterDescription.of(
-                        FORGE,
-                        List.of(),
-                        review,
-                        build,
-                        directory,
-                        AdapterDescription.Service.of(
-                                ForgeContracts.ADMIN, List.of("token"), admin));
+        if (admin.length > 0) {
+            services.add(
+                    AdapterDescription.Service.of(ForgeContracts.ADMIN, List.of("token"), admin));
+        }
+        // Leaving read out leaves the issues service out: read is mandatory there.
+        final String[] issues = kept(StubIssues.FUNCTIONS, leftOut);
+        if (List.of(issues).contains("read")) {
+            services.add(
+                    AdapterDescription.Service.of(ForgeContracts.ISSUES, List.of("token"), issues));
+        }
+        return new AdapterDescription(FORGE, services, List.of());
     }
 
     private static String[] kept(final List<String> functions, final List<String> leftOut) {
@@ -417,6 +437,64 @@ public final class StubReader implements BuildReader, ReviewReader, DirectoryRea
     @Override
     public List<DeployKey> deployKeys(final ForgeAccess access, final String repository) {
         return new StubForge(answers).deployKeys(access, repository);
+    }
+
+    @Override
+    public TrackerIssue issue(final ForgeAccess access, final String reference) {
+        return new StubIssues(answers).issue(access, reference);
+    }
+
+    @Override
+    public TrackerIssue create(final ForgeAccess access, final String scope, final NewIssue issue) {
+        return new StubIssues(answers).create(access, scope, issue);
+    }
+
+    @Override
+    public TrackerIssue edit(
+            final ForgeAccess access,
+            final String reference,
+            final IssueChanges changes,
+            final String version) {
+        return new StubIssues(answers).edit(access, reference, changes, version);
+    }
+
+    @Override
+    public IssueComment comment(
+            final ForgeAccess access, final String reference, final String text) {
+        return new StubIssues(answers).comment(access, reference, text);
+    }
+
+    @Override
+    public CommentPage issueComments(
+            final ForgeAccess access, final String reference, final @Nullable String cursor) {
+        return new StubIssues(answers).comments(access, reference, cursor);
+    }
+
+    @Override
+    public IssuePage board(
+            final ForgeAccess access,
+            final String scope,
+            final BoardSide which,
+            final @Nullable String board,
+            final @Nullable String cursor,
+            final @Nullable String since) {
+        return new StubIssues(answers).board(access, scope, which, cursor, since);
+    }
+
+    @Override
+    public List<BoardOutcome> boardWrite(
+            final ForgeAccess access, final String scope, final List<BoardChange> changes) {
+        return new StubIssues(answers).boardWrite(access, scope, changes);
+    }
+
+    @Override
+    public List<IssueLabel> labels(final ForgeAccess access, final String scope) {
+        return new StubIssues(answers).labels(access, scope);
+    }
+
+    @Override
+    public boolean addLabel(final ForgeAccess access, final String scope, final IssueLabel label) {
+        return new StubIssues(answers).addLabel(access, scope, label);
     }
 
     @Override
