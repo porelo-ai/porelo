@@ -2,11 +2,14 @@ package org.fuin.porelo.host;
 
 import static org.assertj.core.api.Assertions.*;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.fuin.porelo.build.api.BuildMain;
 import org.fuin.porelo.build.api.DeployKey;
 import org.fuin.porelo.build.api.ForgeAdminRefused;
@@ -22,9 +25,37 @@ class HostForgeConnectTest {
     private static final String ORIGIN = "https://forge.example.org";
     private static final ProjectAddress ADDRESS = ProjectAddress.parse(ProjectFixture.ADDRESS);
 
+    /** A second valid key, the fixture's with its last character changed. */
+    private static final String OTHER_KEY =
+            ProjectFixture.KEY.substring(0, ProjectFixture.KEY.length() - 1)
+                    + (ProjectFixture.KEY.endsWith("A") ? "B" : "A");
+
     @Test
     void connect_lends_the_token_only_in_parameters_to_the_build_stub() throws Exception {
+        // Not a @TempDir: the adapter's socket path must stay short, under the sockaddr limit.
         final Path root = Files.createTempDirectory(Path.of("target").toAbsolutePath(), "connect-");
+        final Path sockets =
+                Path.of("target", "s-" + java.util.UUID.randomUUID().toString().substring(0, 6));
+        try {
+            connectAndCheck(root, sockets);
+        } finally {
+            delete(root);
+            delete(sockets.toAbsolutePath());
+        }
+    }
+
+    private static void delete(Path directory) throws IOException {
+        if (!Files.exists(directory)) {
+            return;
+        }
+        try (Stream<Path> tree = Files.walk(directory)) {
+            for (final Path each : tree.sorted(Comparator.reverseOrder()).toList()) {
+                Files.delete(each);
+            }
+        }
+    }
+
+    private static void connectAndCheck(Path root, Path sockets) throws Exception {
         final Path directory = Files.createDirectories(root.resolve("adapters/stub-forge"));
         final Path answers =
                 Files.writeString(
@@ -64,17 +95,24 @@ class HostForgeConnectTest {
         final HostForgeAdapters adapters =
                 new HostForgeAdapters(
                         directory.getParent(),
-                        Path.of(
-                                "target",
-                                "s-" + java.util.UUID.randomUUID().toString().substring(0, 6)),
+                        sockets,
                         path -> new HostForgeAdapters.FileOwner(0, 0700),
                         LimitFactors.DEFAULT);
         try (CentralForge forge = adapters.open(ORIGIN, TOKEN.toCharArray())) {
             assertThat(forge.list(ADDRESS))
                     .as("the selected adapter receives the token in its call parameters")
                     .containsExactly(new DeployKey("7", "host", ProjectFixture.KEY, true));
-            final var added = forge.add(ADDRESS, "another read key", ProjectFixture.KEY);
+            final var added = forge.add(ADDRESS, "another read key", OTHER_KEY);
+            assertThat(added.added()).as("a key the forge does not hold is created").isTrue();
+            assertThat(forge.list(ADDRESS))
+                    .as("the added key is listed beside the one the forge held")
+                    .extracting(DeployKey::key)
+                    .containsExactlyInAnyOrder(ProjectFixture.KEY, OTHER_KEY);
             forge.remove(ADDRESS, added.id());
+            assertThat(forge.list(ADDRESS))
+                    .as("the removed key is gone and the one the forge held stays")
+                    .extracting(DeployKey::key)
+                    .containsExactly(ProjectFixture.KEY);
         }
         try (CentralForge forge = adapters.open(ORIGIN, "wrong-marker".toCharArray())) {
             assertThatThrownBy(() -> forge.list(ADDRESS))
