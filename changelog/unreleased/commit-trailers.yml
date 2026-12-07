@@ -1,0 +1,2 @@
+title: A project names the trailers every commit of a task carries under commits.trailers; the gate refuses a push without them and the task guide lists them
+type: added

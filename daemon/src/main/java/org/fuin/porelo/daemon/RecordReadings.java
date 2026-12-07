@@ -31,7 +31,7 @@ final class RecordReadings {
     /** How many bytes of records, as sent, all kept readings hold together at most. */
     static final long MOST_BYTES = 64L * 1024 * 1024;
 
-    /** Reads a project's records, as {@code TaskWorkRecords.since} does. */
+    /** Reads a project's records, as {@code TaskRunRecords.since} does. */
     @FunctionalInterface
     interface Reader {
 

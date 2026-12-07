@@ -256,8 +256,8 @@ final class TaskLifecycleMethods {
                                                 .report(
                                                         task,
                                                         now.identity().recordedId(),
-                                                        new org.fuin.porelo.app.task
-                                                                        .TaskWorkRecords(context)
+                                                        new org.fuin.porelo.app.task.TaskRunRecords(
+                                                                        context)
                                                                 .startedAt(task),
                                                         kind,
                                                         said,
@@ -630,7 +630,7 @@ final class TaskLifecycleMethods {
 
         final String project = text(parameters, "project");
         final java.time.Instant since =
-                org.fuin.porelo.app.task.TaskWorkRecords.parseSince(text(parameters, "since"));
+                org.fuin.porelo.app.task.TaskRunRecords.parseSince(text(parameters, "since"));
         if (project.isEmpty() || since == null) {
             throw new VarlinkException(
                     "org.varlink.service.InvalidParameter",
@@ -672,7 +672,7 @@ final class TaskLifecycleMethods {
         final Map<String, Object> record;
         try {
             record =
-                    new org.fuin.porelo.app.task.TaskWorkRecords(context)
+                    new org.fuin.porelo.app.task.TaskRunRecords(context)
                             .record(project, task, text(parameters, "startedAt"))
                             .orElseThrow(() -> RecordPages.changed(task));
         } catch (java.io.IOException ex) {
@@ -1038,7 +1038,7 @@ final class TaskLifecycleMethods {
                 new RecordReadings(
                         java.time.Instant::now,
                         (project, since) ->
-                                new org.fuin.porelo.app.task.TaskWorkRecords(context)
+                                new org.fuin.porelo.app.task.TaskRunRecords(context)
                                         .since(project, since),
                         task ->
                                 java.nio.file.Files.exists(

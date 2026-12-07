@@ -76,11 +76,6 @@ class StartCheckTest {
                 .credentialType(null);
     }
 
-    /** Work Start refuses: an empty list of issues and phases. */
-    private static TaskWorkList refusedWork() {
-        return new TaskWorkList(java.util.List.of());
-    }
-
     @Test
     void aStartThatReadsOneRepositoryAndEveryOneIsRefusedAsReadOnly(@TempDir Path dir) {
         final StartCheck.Result result =
@@ -91,20 +86,6 @@ class StartCheckTest {
     }
 
     @Test
-    void aStartThatReadsOneRepositoryRefusesItsWorkFirst(@TempDir Path dir) {
-        final StartCheck.Result result =
-                StartCheck.check(
-                        context(dir),
-                        absent(dir)
-                                .readOnly(true)
-                                .allRepositories(true)
-                                .work(refusedWork())
-                                .build());
-
-        assertThat(result.outcome()).isEqualTo(StartCheck.Outcome.WORK_REFUSED);
-    }
-
-    @Test
     void refusedFilesAreSaidBeforeAStartThatReadsOneRepository(@TempDir Path dir) {
         final StartCheck.Result result =
                 StartCheck.check(
@@ -112,7 +93,6 @@ class StartCheckTest {
                         absent(dir)
                                 .readOnly(true)
                                 .allRepositories(true)
-                                .work(refusedWork())
                                 .given(Map.of("a/b", "text"))
                                 .build());
 
@@ -126,31 +106,6 @@ class StartCheckTest {
                         context(dir), absent(dir).allRepositories(true).repository("uc").build());
 
         assertThat(result.outcome()).isEqualTo(StartCheck.Outcome.ALL_REPOSITORIES_REFUSED);
-    }
-
-    @Test
-    void refusedWorkIsSaidBeforeABadShortSpellingOfAStartThatReadsEveryRepository(
-            @TempDir Path dir) {
-        final StartCheck.Result result =
-                StartCheck.check(
-                        context(dir),
-                        absent(dir)
-                                .allRepositories(true)
-                                .work(refusedWork())
-                                .shortName("Not_A_Short")
-                                .build());
-
-        assertThat(result.outcome()).isEqualTo(StartCheck.Outcome.WORK_REFUSED);
-        assertThat(
-                        StartCheck.check(
-                                        context(dir),
-                                        absent(dir)
-                                                .allRepositories(true)
-                                                .shortName("Not_A_Short")
-                                                .build())
-                                .outcome())
-                .as("the short spelling alone, re-entered from the rule for every repository")
-                .isEqualTo(StartCheck.Outcome.BAD_TASK_NAME);
     }
 
     @Test

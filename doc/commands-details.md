@@ -240,22 +240,6 @@ A host it does not list is trusted through `trust-host` or your own ssh.
 
 ### Starting a task
 
-#### Work records
-
-`--work ISSUE:PHASE`: names an issue and the phase of the project's own workflow (such as `Implementing`) the
-task works on, kept in its record as given; given once per issue, up to 16 times, the pairs kept in their order.
-Each issue is the tracker's reference, such as `owner/repo#123`: 1 to 200 characters of printable ASCII without a
-space, `:` or a backtick, not starting with `-`, and named once; each phase is one line of 1 to 64 characters;
-else exit code 64.
-
-The first pair's issue is the one a task with a gate then pushes only commits naming, and the
-one its guide names ([Running](running.md#a-task-given-work)); a sub-agent named by any issue of the list counts
-toward it in the task's record. A stopped task brought back keeps its work, and `--work` naming other work is
-refused with exit code 64.
-
-Over the daemon, Start's `work: [](issue, phase)`, which `CanStart` takes too and
-answers `WORK_REFUSED` for; a single `(issue, phase)`, as an older client sends it, is taken as a list of one.
-
 #### Short container name
 
 `--short NAME`: records an optional container spelling for the task: `[a-z][a-z0-9-]*`, at most 16 characters,
@@ -363,7 +347,7 @@ shell back, and `porelo task stop TASK` or `porelo task remove TASK` ends it.
 
 `--no-agent` is refused, exit 64 and nothing made, beside `--agent`, `--provider`, `--credential-type`, `--prompt`,
 `--model`, `--effort`, `--subagents`, `--max-turns`, `--result`, `--token-hours`, `--end-with-agent`, `--credential`,
-`--right` and an `--attach` other than `shell`; `--work` and `--given` stay, for the person who tries it. No agent can
+`--right` and an `--attach` other than `shell`; `--given` stays, for the person who tries it. No agent can
 ever be started in such a task: an attach, a prompt or an inbox run that would start one is refused as
 `porelo: NoAgent: task NAME was started without an agent; attach a shell`, exit 64.
 
@@ -458,6 +442,12 @@ made. See [a task that only reads](running.md#a-task-that-only-reads-and-files-i
 `--given <name>=<file>`, repeatable, gives the task the UTF-8 text of `<file>` to read at `/run/porelo/given/<name>`,
 read only: at most 16 files, each at most 1 MiB, named as a result file is, and refused otherwise before anything
 is made (exit 64). A task brought back keeps its files and refuses `--given`; `--host` takes none.
+
+Each file passes the message filter before anything is made, as outside text. `--no-screen-given` skips it, and
+`--screen-given` is the default. A file the filter withholds stops the start with exit code 65, reason
+`given_withheld`, and a file it cannot judge, because it cannot run or be reached, with exit code 69, reason
+`given_unscreened`; the line names the file alone, never what it holds. Over the daemon, Start's `screenGiven`
+says the same, and a stopped start carries `givenRefused`.
 
 #### Result file selection
 

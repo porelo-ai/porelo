@@ -167,7 +167,7 @@ class GateServingTest {
     }
 
     @Test
-    void aTaskGivenTrailersHasItsGateJudgeThemOnItsRecordedCommandLine() {
+    void aTaskWhoseProjectAsksForTrailersHasItsGateJudgeThemOnItsRecordedCommandLine() {
 
         // Recorded, so a resumed task's gate refuses as the first one did; joined to its option, so
         // no value is read as an option of its own.
@@ -184,13 +184,11 @@ class GateServingTest {
                         java.util.List.of(),
                         true,
                         true,
-                        java.util.List.of("Customer: acme-1", "Customer: acme-2", "Ledger: books"));
+                        java.util.Map.of("Customer", java.util.List.of("a", "b")));
 
         assertThat(command)
-                .as("the gate is given each trailer")
-                .contains("--trailer=Customer: acme-1", "--trailer=Customer: acme-2")
-                .contains("--trailer=Ledger: books")
-                .noneMatch(each -> each.startsWith("--issue"));
+                .as("the gate is given each accepted line")
+                .contains("--trailer=Customer: a", "--trailer=Customer: b");
         // A task brought back is told the trailers its gate judges by, read from the same lines.
         assertThat(
                         TaskLaunch.recordedGate(
@@ -203,12 +201,10 @@ class GateServingTest {
                                                         TaskHelpers.BEFORE)))))
                 .isEqualTo(
                         new TaskLaunch.RecordedGate(
-                                true,
-                                java.util.List.of(
-                                        "Customer: acme-1", "Customer: acme-2", "Ledger: books")));
+                                true, java.util.Map.of("Customer", java.util.List.of("a", "b"))));
         assertThat(TaskLaunch.recordedGate(new TaskHelpers(java.util.List.of())))
                 .as("a task without a gate is told nothing of it")
-                .isEqualTo(new TaskLaunch.RecordedGate(false, java.util.List.of()));
+                .isEqualTo(new TaskLaunch.RecordedGate(false, java.util.Map.of()));
     }
 
     @Test

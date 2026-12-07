@@ -58,6 +58,30 @@ class StartReasonPinTest {
     }
 
     @Test
+    void aGivenFileTheFilterCannotJudgeNamesGivenUnscreenedAndTheFileAlone(@TempDir Path dir)
+            throws Exception {
+        final Map<String, Object> reply = dryRun(dir, Map.of("given", Map.of("f.txt", "marker")));
+
+        assertThat(reply)
+                .as("no message filter runs here, so the file cannot be judged and is not given")
+                .containsEntry("exitCode", 69L)
+                .containsEntry("reason", "given_unscreened")
+                .containsEntry("givenRefused", "f.txt");
+    }
+
+    @Test
+    void aGivenFileOfAStartThatSwitchedScreeningOffIsPassedUnchanged(@TempDir Path dir)
+            throws Exception {
+        final Map<String, Object> reply =
+                dryRun(dir, Map.of("given", Map.of("f.txt", "marker"), "screenGiven", false));
+
+        assertThat(reply)
+                .containsEntry("exitCode", 0L)
+                .doesNotContainKey("reason")
+                .doesNotContainKey("givenRefused");
+    }
+
+    @Test
     void aDryRunThatPreviewsNamesNoReason(@TempDir Path dir) throws Exception {
         final Map<String, Object> reply = dryRun(dir, Map.of());
 

@@ -284,6 +284,18 @@ parameters:
     pattern: "[A-Z]+-[0-9]+"                     # a regular expression the whole value matches
     required: false
     env: "TASK_TICKET"                           # default PORELO_PARAM_TICKET; none keeps it out
+  CUSTOMER:                                      # a name is a letter or digit, then up to 62 more with '-'
+    list: true                                   # 1 to 16 values, each once; --set CUSTOMER=a --set CUSTOMER=b
+    default: [acme]                              # a list for a list parameter
+
+# Optional. Trailers every commit of a task carries, each a trailer name to a template. The template
+# names declared parameters, {task}, {project} and {repository}, and at most one list parameter, whose
+# every value gives one accepted line. The task's gate refuses a push with a commit that lacks the
+# filled line (any one accepted line of a key is enough), and the task's guide lists the same lines.
+# A trailer whose parameters have no value is left out. At most 16.
+commits:
+  trailers:
+    Customer: "{CUSTOMER}"
 
 # Optional. How a task's branch at the forge is named, and which names the forge accepts. Without
 # it, porelo/<task>. A repository may name its own under 'repositories.<name>.branch'.

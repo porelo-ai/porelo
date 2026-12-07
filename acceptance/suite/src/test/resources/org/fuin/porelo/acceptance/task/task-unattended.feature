@@ -84,7 +84,8 @@ Feature: An unattended run, started at the terminal and through the daemon
             python3 - "$work" <<'PY'
             import json, sys
             work = sys.argv[1]
-            item = "# ITEM-1 - the item as the service holds it\n" + "x" * (1000 * 1024) + "\n"
+            line = "The item is plain prose, kept as lines, so the filter reads it as text.\n"
+            item = "# ITEM-1 - the item as the service holds it\n" + (line * 20000)[:1000 * 1024]
             open(work + "/item.md", "w").write(item)
             start = {"task": "givenwork", "project": "unattended", "agent": "stub", "repository": "unattended",
                      "prompt": "say hello and stop", "clearance": "deny", "keep": True,
@@ -179,19 +180,28 @@ Feature: An unattended run, started at the terminal and through the daemon
         And its output contains "ended by its limit"
         And its output contains "its time limit of 1 minutes passed"
 
-    Scenario: a task given work pushes only commits that name its issue
-        When a task called "issued" is started in "unattended" for the "stub" agent with the work "owner/repo#7:Implementing" and left running
+    Scenario: a task whose project asks for trailers pushes only commits that carry them
+        Given a project called "trailed" of class "guarded" whose project file also says:
+            """
+            parameters:
+              CUSTOMER:
+                list: true
+            commits:
+              trailers:
+                Customer: "{CUSTOMER}"
+            """
+        When a task called "issued" is started in "trailed" for the "stub" agent with the values "CUSTOMER=acme CUSTOMER=globex" and left running
         And a script runs about the task:
             """
-            podman exec --user agent {task} grep -q 'Porelo-Issue: owner/repo#7' /run/porelo/guide/README.md && echo "the guide names the line"
-            podman exec --user agent {task} sh -c 'cd /workspace && git -c user.email=agent@localhost -c user.name=agent commit -q --allow-empty -m "acceptance: no issue named" && timeout 30 git push -q porelo HEAD:"$PORELO_TASK_REF"' 2>&1 \
+            podman exec --user agent {task} grep -q 'Customer: globex' /run/porelo/guide/README.md && echo "the guide names the line"
+            podman exec --user agent {task} sh -c 'cd /workspace && git -c user.email=agent@localhost -c user.name=agent commit -q --allow-empty -m "acceptance: no trailer" && timeout 30 git push -q porelo HEAD:"$PORELO_TASK_REF"' 2>&1 \
                 && echo "the push without it went through" || echo "the push without it was refused"
-            podman exec --user agent {task} sh -c 'cd /workspace && git -c user.email=agent@localhost -c user.name=agent commit -q --amend --allow-empty -m "acceptance: the issue named" --trailer "Porelo-Issue: owner/repo#7" && timeout 30 git push -q porelo HEAD:"$PORELO_TASK_REF"' 2>&1 \
+            podman exec --user agent {task} sh -c 'cd /workspace && git -c user.email=agent@localhost -c user.name=agent commit -q --amend --allow-empty -m "acceptance: the trailer" --trailer "Customer: globex" && timeout 30 git push -q porelo HEAD:"$PORELO_TASK_REF"' 2>&1 \
                 && echo "the push with it went through"
             porelo task remove {task} --force >/dev/null 2>&1
             true
             """
         Then its output contains "the guide names the line"
-        And its output contains "does not carry the trailer 'Porelo-Issue: owner/repo#7'"
+        And its output contains "does not carry the trailer"
         And its output contains "the push without it was refused"
         And its output contains "the push with it went through"

@@ -1353,160 +1353,6 @@ class PoreloDaemonTest {
     }
 
     @Test
-    void aWorkStartRefusesIsRefusedByCanStartBeforeAnythingStarts(@TempDir Path dir)
-            throws Exception {
-
-        // A client hears a bad issue and phase from the question, not from a start that fails.
-        final PoreloContext context = hooked(dir);
-        projectFile(dir);
-        runner.answering("podman version", "5.8.1");
-
-        servingContext(
-                context,
-                dir,
-                socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
-                        final Map<String, Object> start =
-                                client.call(
-                                        PoreloDaemon.INTERFACE + ".Start",
-                                        Map.of(
-                                                "project",
-                                                PROJECT,
-                                                "task",
-                                                "shell",
-                                                "repository",
-                                                "uc",
-                                                "work",
-                                                Map.of("issue", "ISSUE-1", "phase", "")));
-                        assertThat(((Number) start.get("exitCode")).intValue()).isEqualTo(64);
-
-                        final Map<String, Object> bad =
-                                client.call(
-                                        PoreloDaemon.INTERFACE + ".CanStart",
-                                        Map.of(
-                                                "project",
-                                                PROJECT,
-                                                "task",
-                                                "shell",
-                                                "repository",
-                                                "uc",
-                                                "work",
-                                                Map.of("issue", "ISSUE-1", "phase", "")));
-                        assertThat(bad)
-                                .containsEntry("outcome", "WORK_REFUSED")
-                                .containsEntry("ready", false);
-                        assertThat(String.valueOf(bad.get("detail"))).contains("phase");
-
-                        assertThat(
-                                        client.call(
-                                                PoreloDaemon.INTERFACE + ".CanStart",
-                                                Map.of(
-                                                        "project",
-                                                        PROJECT,
-                                                        "task",
-                                                        "shell",
-                                                        "repository",
-                                                        "uc",
-                                                        "work",
-                                                        Map.of(
-                                                                "issue",
-                                                                "ISSUE-1",
-                                                                "phase",
-                                                                "x".repeat(65)))))
-                                .as("a phase longer than a start keeps")
-                                .containsEntry("outcome", "WORK_REFUSED");
-                        assertThat(
-                                        client.call(
-                                                PoreloDaemon.INTERFACE + ".CanStart",
-                                                Map.of(
-                                                        "project",
-                                                        PROJECT,
-                                                        "task",
-                                                        "shell",
-                                                        "repository",
-                                                        "uc",
-                                                        "work",
-                                                        Map.of(
-                                                                "issue",
-                                                                "ISSUE-1",
-                                                                "phase",
-                                                                "Implementing"))))
-                                .doesNotContainEntry("outcome", "WORK_REFUSED");
-                    }
-                });
-    }
-
-    @Test
-    void canStartTakesAListOfWorkAnOlderClientsOnePairAndRefusesWhatStartWould(@TempDir Path dir)
-            throws Exception {
-        final PoreloContext context = hooked(dir);
-        projectFile(dir);
-        runner.answering("podman version", "5.8.1");
-
-        servingContext(
-                context,
-                dir,
-                socket -> {
-                    try (VarlinkClient client = new VarlinkClient(socket)) {
-                        final java.util.function.Function<Object, Map<String, Object>> asked =
-                                work ->
-                                        client.call(
-                                                PoreloDaemon.INTERFACE + ".CanStart",
-                                                Map.of(
-                                                        "project",
-                                                        PROJECT,
-                                                        "task",
-                                                        "shell",
-                                                        "repository",
-                                                        "uc",
-                                                        "work",
-                                                        work));
-                        final Map<String, String> first =
-                                Map.of("issue", "ISSUE-1", "phase", "Implementing");
-
-                        assertThat(
-                                        asked.apply(
-                                                List.of(
-                                                        first,
-                                                        Map.of(
-                                                                "issue",
-                                                                "ISSUE-2",
-                                                                "phase",
-                                                                "Reviewing"))))
-                                .as("two pairs of two issues")
-                                .doesNotContainEntry("outcome", "WORK_REFUSED");
-                        assertThat(asked.apply(first))
-                                .as("an older client's one pair")
-                                .doesNotContainEntry("outcome", "WORK_REFUSED");
-                        final Map<String, Object> twice =
-                                asked.apply(
-                                        List.of(
-                                                first,
-                                                Map.of("issue", "ISSUE-1", "phase", "Reviewing")));
-                        assertThat(twice)
-                                .as("one issue twice")
-                                .containsEntry("outcome", "WORK_REFUSED");
-                        assertThat(String.valueOf(twice.get("detail")))
-                                .as("the refusal names the issue")
-                                .contains("ISSUE-1");
-                        assertThat(asked.apply(List.of()))
-                                .as("an empty list")
-                                .containsEntry("outcome", "WORK_REFUSED");
-                        org.assertj.core.api.Assertions.assertThatThrownBy(
-                                        () -> asked.apply(List.of(first, "ISSUE-2:Reviewing")))
-                                .as("a pair that is no (issue, phase) is no parameter")
-                                .isInstanceOfSatisfying(
-                                        VarlinkException.class,
-                                        refused ->
-                                                assertThat(refused.getErrorName())
-                                                        .as("the error")
-                                                        .isEqualTo(
-                                                                "org.varlink.service.InvalidParameter"));
-                    }
-                });
-    }
-
-    @Test
     void aValueTheProjectDoesNotAllowIsRefusedByCanStartAndStartAlike(@TempDir Path dir)
             throws Exception {
 
@@ -1538,7 +1384,9 @@ class PoreloDaemonTest {
                                                 Map.of(
                                                         "type",
                                                         Map.of(
-                                                                "value", "hotfix", "origin",
+                                                                "values",
+                                                                List.of("hotfix"),
+                                                                "origin",
                                                                 "form"))));
                         assertThat(((Number) reply.get("exitCode")).intValue()).isEqualTo(64);
                         @SuppressWarnings("unchecked")
@@ -1559,7 +1407,9 @@ class PoreloDaemonTest {
                                                         Map.of(
                                                                 "type",
                                                                 Map.of(
-                                                                        "value", "hotfix", "origin",
+                                                                        "values",
+                                                                        List.of("hotfix"),
+                                                                        "origin",
                                                                         "form")))))
                                 .containsEntry("outcome", "PARAMETER_REFUSED")
                                 .containsEntry("ready", false);
@@ -1577,7 +1427,9 @@ class PoreloDaemonTest {
                                                         Map.of(
                                                                 "type",
                                                                 Map.of(
-                                                                        "value", "bugfix", "origin",
+                                                                        "values",
+                                                                        List.of("bugfix"),
+                                                                        "origin",
                                                                         "form")))))
                                 .doesNotContainEntry("outcome", "PARAMETER_REFUSED");
 
@@ -1598,7 +1450,9 @@ class PoreloDaemonTest {
                                                 Map.of(
                                                         "type",
                                                         Map.of(
-                                                                "value", "bugfix", "origin",
+                                                                "values",
+                                                                List.of("bugfix"),
+                                                                "origin",
                                                                 "form"))));
                         @SuppressWarnings("unchecked")
                         final List<String> said = (List<String>) dry.get("output");

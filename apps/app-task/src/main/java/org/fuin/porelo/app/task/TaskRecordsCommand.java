@@ -65,7 +65,7 @@ public class TaskRecordsCommand implements Callable<Integer>, PoreloFactory.Cont
     public Integer call() {
         final PrintWriter out = spec.commandLine().getOut();
         final PrintWriter err = spec.commandLine().getErr();
-        final Instant from = TaskWorkRecords.parseSince(since);
+        final Instant from = TaskRunRecords.parseSince(since);
         if (from == null) {
             err.println(
                     "porelo: --since takes an ISO-8601 time or date, such as 2026-11-11T08:00:00Z,"
@@ -77,7 +77,7 @@ public class TaskRecordsCommand implements Callable<Integer>, PoreloFactory.Cont
         }
         final List<Map<String, Object>> records;
         try {
-            records = new TaskWorkRecords(context).since(project, from);
+            records = new TaskRunRecords(context).since(project, from);
             final TaskReports reports = new TaskReports(context.paths());
             for (final Map<String, Object> record : records) {
                 // Each task's own, told from an earlier task of its name by its record's start.
@@ -112,24 +112,6 @@ public class TaskRecordsCommand implements Callable<Integer>, PoreloFactory.Cont
     }
 
     private static String line(final Map<String, Object> record) {
-        // Each phase quoted as JSON quotes it: a phase may hold a comma, a colon or two spaces.
-        final String work =
-                record.get("work") instanceof List<?> given && !given.isEmpty()
-                        ? String.join(
-                                ",",
-                                given.stream()
-                                        .map(
-                                                pair ->
-                                                        pair instanceof Map<?, ?> fields
-                                                                ? fields.get("issue")
-                                                                        + ":"
-                                                                        + Json.write(
-                                                                                String.valueOf(
-                                                                                        fields.get(
-                                                                                                "phase")))
-                                                                : "?")
-                                        .toList())
-                        : "-";
         final int calls = record.get("toolCalls") instanceof List<?> list ? list.size() : 0;
         final int reported = record.get("reports") instanceof List<?> list ? list.size() : 0;
         return record.get("startedAt")
@@ -139,8 +121,6 @@ public class TaskRecordsCommand implements Callable<Integer>, PoreloFactory.Cont
                 + (record.get("end") == null ? "-" : record.get("end"))
                 + "  "
                 + record.get("task")
-                + "  "
-                + work
                 + "  "
                 + calls
                 + " tool calls  "

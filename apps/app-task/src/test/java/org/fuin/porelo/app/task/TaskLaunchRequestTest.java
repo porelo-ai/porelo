@@ -51,7 +51,7 @@ class TaskLaunchRequestTest {
                 .named("n")
                 .shortName("s")
                 .allRepositories(true)
-                .work(new TaskWorkList(List.of()))
+                .screenGiven(false)
                 .result("res.txt")
                 .readOnly(true)
                 .given(Map.of("f", "text"))
@@ -139,7 +139,7 @@ class TaskLaunchRequestTest {
                                 null,
                                 null,
                                 false,
-                                null,
+                                true,
                                 null,
                                 false,
                                 java.util.Map.of(),
@@ -226,7 +226,7 @@ class TaskLaunchRequestTest {
         assertThat(full.named()).as("named").isEqualTo("n");
         assertThat(full.shortName()).as("shortName").isEqualTo("s");
         assertThat(full.allRepositories()).as("allRepositories").isEqualTo(true);
-        assertThat(full.work()).as("work").isEqualTo(new TaskWorkList(List.of()));
+        assertThat(full.screenGiven()).as("screenGiven").isFalse();
         assertThat(full.result()).as("result").isEqualTo("res.txt");
         assertThat(full.readOnly()).as("readOnly").isEqualTo(true);
         assertThat(full.given()).as("given").isEqualTo(Map.of("f", "text"));
@@ -263,7 +263,7 @@ class TaskLaunchRequestTest {
         reversed.given(Map.of("f", "text"));
         reversed.readOnly(true);
         reversed.result("res.txt");
-        reversed.work(new TaskWorkList(List.of()));
+        reversed.screenGiven(false);
         reversed.allRepositories(true);
         reversed.shortName("s");
         reversed.named("n");

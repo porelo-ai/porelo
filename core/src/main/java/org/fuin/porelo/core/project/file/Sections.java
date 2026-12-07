@@ -87,6 +87,7 @@ final class Sections {
                         "reviews",
                         "parameters",
                         "branch",
+                        "commits",
                         "base_branch",
                         MCP,
                         SIGNED,
@@ -139,7 +140,7 @@ final class Sections {
         keys.put("reviews", List.of("adapter", "address", "credential", "comments", "ci_paths"));
         keys.put(
                 "parameters.<name>",
-                List.of("description", "values", "pattern", "default", "required", "env"));
+                List.of("description", "list", "values", "pattern", "default", "required", "env"));
         keys.put("branch", List.of("template", "pattern"));
         keys.put("commits", List.of("trailers"));
         keys.put(MCP, List.of("methods", "agents", "tasks", "minutes"));

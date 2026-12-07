@@ -22,7 +22,6 @@ import org.jspecify.annotations.Nullable;
  * @param branch The branch named outright, or {@code null} for the one the scheme makes.
  * @param shortName The optional container spelling, or {@code null}.
  * @param allRepositories Whether the task would read every repository of the project.
- * @param work The issues and phases the task would work on, or {@code null} when none is given.
  * @param readOnly Whether the task would read its one repository.
  * @param given The files the task would be given, by name.
  * @param effort The effort Start would be given, or {@code null} for none; one the agent does not
@@ -43,7 +42,6 @@ public record StartCheckRequest(
         @Nullable String branch,
         @Nullable String shortName,
         boolean allRepositories,
-        @Nullable TaskWorkList work,
         boolean readOnly,
         Map<String, String> given,
         @Nullable String effort,
@@ -79,7 +77,6 @@ public record StartCheckRequest(
         builder.branch = branch;
         builder.shortName = shortName;
         builder.allRepositories = allRepositories;
-        builder.work = work;
         builder.readOnly = readOnly;
         builder.given = given;
         builder.effort = effort;
@@ -116,7 +113,6 @@ public record StartCheckRequest(
         private @Nullable String branch;
         private @Nullable String shortName;
         private boolean allRepositories;
-        private @Nullable TaskWorkList work;
         private boolean readOnly;
         private Map<String, String> given = Map.of();
         private @Nullable String effort;
@@ -270,19 +266,6 @@ public record StartCheckRequest(
         }
 
         /**
-         * Sets {@code work}. Defaults to {@code null}.
-         *
-         * @param value The issues and phases the task would work on, or {@code null} when none is
-         *     given.
-         * @return This builder.
-         */
-        public Builder work(final @Nullable TaskWorkList value) {
-            this.work = value;
-            supplied.add("work");
-            return this;
-        }
-
-        /**
          * Sets {@code readOnly}. Defaults to {@code false}.
          *
          * @param value Whether the task would read its one repository.
@@ -369,7 +352,6 @@ public record StartCheckRequest(
                     branch,
                     shortName,
                     allRepositories,
-                    work,
                     readOnly,
                     given,
                     effort,

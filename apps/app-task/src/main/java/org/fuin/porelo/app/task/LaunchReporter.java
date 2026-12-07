@@ -100,6 +100,17 @@ final class LaunchReporter {
     }
 
     /**
+     * Refuses the start for a given file the message filter stopped.
+     *
+     * @param stopped What stopped it.
+     * @return The refusal, naming the file alone.
+     */
+    StartResult.Refused refuse(final GivenScreen.Stopped stopped) {
+        return new StartResult.Refused(
+                stopped.reason(), java.util.List.of(stopped.line()), true, stopped.file());
+    }
+
+    /**
      * Prints a refusal, line by line, and answers its exit code: for the parts of the start that
      * still end with a code of their own.
      *

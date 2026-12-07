@@ -194,8 +194,8 @@ class WatchChangeTest {
         final var inventory = new TaskInventory(context);
         final var task = inventory.tasks().getFirst();
         assertThat(inventory.row(task)).as("no record").doesNotContainKey("recordUpdatedAt");
-        final var records = new org.fuin.porelo.app.task.TaskWorkRecords(context);
-        records.started("porelo-uc-shell-2", "uc", null, null, null, null, "agent");
+        final var records = new org.fuin.porelo.app.task.TaskRunRecords(context);
+        records.started("porelo-uc-shell-2", "uc", null, java.util.Map.of(), null, null, "agent");
         final var before = inventory.row(task);
         assertThat(before.get("recordUpdatedAt"))
                 .as("the record's own write time")
@@ -216,8 +216,8 @@ class WatchChangeTest {
                 .doesNotContainKey("recordUpdatedAt");
     }
 
-    private static Map<String, Object> stored(
-            final org.fuin.porelo.app.task.TaskWorkRecords records) throws IOException {
+    private static Map<String, Object> stored(final org.fuin.porelo.app.task.TaskRunRecords records)
+            throws IOException {
         return records.since("uc", Instant.EPOCH).getFirst();
     }
 }

@@ -149,15 +149,56 @@ class TasksContractTest {
                 .hasMessageContaining("more than once");
     }
 
-    @Test
-    void aTasksRecordAsAPlannerReadsItHoldsItsWorkAsAList() {
-        final java.util.regex.Matcher record =
-                java.util.regex.Pattern.compile("(?ms)^type TaskRecord \\(\\n(.*?)^\\)")
+    private static String block(final String opener) {
+        final java.util.regex.Matcher found =
+                java.util.regex.Pattern.compile(
+                                "(?ms)^" + java.util.regex.Pattern.quote(opener) + "\\n?(.*?)^\\)")
                         .matcher(TasksContract.description());
 
-        assertThat(record.find()).as("the record's type is carried").isTrue();
-        assertThat(record.group(1))
-                .as("every issue and phase the task works on, in order")
-                .contains("work: ?[](issue: string, phase: string)");
+        assertThat(found.find()).as("'%s' is carried", opener).isTrue();
+        return found.group(1);
+    }
+
+    @Test
+    void aTasksRecordHoldsTheValuesItWasStartedWith() {
+        assertThat(block("type TaskRecord ("))
+                .as("the values it was started with, as Task.parameters")
+                .contains("parameters: ?[string]ParameterValue")
+                .as("no pair of issue and phase")
+                .doesNotContain("work: ?[](issue: string, phase: string)");
+    }
+
+    @Test
+    void aParameterValueHoldsOneFormForOneValueAndForAList() {
+        assertThat(block("type ParameterValue ("))
+                .contains("values: []string")
+                .contains("origin: string")
+                .doesNotContain("value: string");
+    }
+
+    @Test
+    void aStartTakesNoWorkAndTakesTheScreeningSwitchAndNamesTheFileRefused() {
+        final String description = TasksContract.description();
+
+        assertThat(description)
+                .contains("screenGiven: ?bool")
+                .contains("givenRefused: ?string")
+                .contains("\"given_withheld\" (65)")
+                .contains("\"given_unscreened\" (69)")
+                .contains("\"central_behind\" (69): a new task on a host")
+                .doesNotContain("work: ?[](issue: string, phase: string)")
+                .doesNotContain("WORK_REFUSED")
+                .doesNotContain("issue_unreadable")
+                .doesNotContain("issue_withheld");
+        assertThat(block("method CanStart("))
+                .as("CanStart screens nothing")
+                .doesNotContain("screenGiven");
+    }
+
+    @Test
+    void aToolCallNamesItsSubAgentNotAnIssue() {
+        assertThat(block("type ToolCall ("))
+                .contains("subAgent: ?string")
+                .doesNotContain("issue: ?string");
     }
 }

@@ -181,7 +181,7 @@ public final class TaskLaunch {
             @Nullable String named,
             @Nullable String shortName,
             boolean allRepositories,
-            @Nullable TaskWorkList work,
+            boolean screenGiven,
             @Nullable String result,
             boolean readOnly,
             java.util.Map<String, String> given,
@@ -351,7 +351,7 @@ public final class TaskLaunch {
             builder.named = named;
             builder.shortName = shortName;
             builder.allRepositories = allRepositories;
-            builder.work = work;
+            builder.screenGiven = screenGiven;
             builder.result = result;
             builder.readOnly = readOnly;
             builder.given = given;
@@ -416,7 +416,7 @@ public final class TaskLaunch {
             private @Nullable String named;
             private @Nullable String shortName;
             private boolean allRepositories;
-            private @Nullable TaskWorkList work;
+            private boolean screenGiven = true;
             private @Nullable String result;
             private boolean readOnly;
             private java.util.Map<String, String> given = java.util.Map.of();
@@ -753,14 +753,15 @@ public final class TaskLaunch {
             }
 
             /**
-             * Sets {@code work}. Defaults to {@code null}.
+             * Sets {@code screenGiven}. Defaults to {@code true}.
              *
-             * @param value The value of {@code work}.
+             * @param value Whether the message filter screens each given file before anything is
+             *     made.
              * @return This builder.
              */
-            public Builder work(final @Nullable TaskWorkList value) {
-                this.work = value;
-                supplied.add("work");
+            public Builder screenGiven(final boolean value) {
+                this.screenGiven = value;
+                supplied.add("screenGiven");
                 return this;
             }
 
@@ -881,7 +882,7 @@ public final class TaskLaunch {
                         named,
                         shortName,
                         allRepositories,
-                        work,
+                        screenGiven,
                         result,
                         readOnly,
                         given,
@@ -1674,6 +1675,7 @@ public final class TaskLaunch {
             LaunchReporter reporter) {
         try {
             launchState.values = project.parameters().resolve(launchState.request.parameters());
+            launchState.trailers = filledTrailers(project, repository);
         } catch (ProjectException ex) {
             refuse(reporter, StartRefusal.WRONG_USE, true, String.valueOf(ex.getMessage()));
             return false;
@@ -2169,47 +2171,6 @@ public final class TaskLaunch {
                     container
                             + " was started with the files it was given, which stay as they were;"
                             + " start it again without --given, or remove it and start a new task");
-        }
-        // Its gate judges the trailers it was made with, and its record keeps the work.
-        if (launchState.request.work() != null) {
-            final String workRefused = launchState.request.work().refusal();
-            if (workRefused != null) {
-                return existingRefused(
-                        reporter,
-                        container,
-                        project.name(),
-                        StartRefusal.WRONG_USE,
-                        null,
-                        workRefused);
-            }
-            final TaskWorkList keptWork = keptWork(container);
-            final java.util.List<String> keptTrailers = recordedGate(container).trailers();
-            // A task made before its record kept the work has only its gate's trailers to compare.
-            final boolean same =
-                    keptWork != null
-                            ? keptWork.equals(launchState.request.work())
-                            : launchState.request.work().pairs().size() == 1
-                                    && java.util.List.of(
-                                                    launchState.request.work().first().trailer())
-                                            .equals(keptTrailers);
-            if (!same) {
-                return existingRefused(
-                        reporter,
-                        container,
-                        project.name(),
-                        StartRefusal.TASK_KEPT_AS_MADE,
-                        null,
-                        container
-                                + (keptWork == null && keptTrailers.isEmpty()
-                                        ? " was started without --work"
-                                        : " was started with "
-                                                + (keptWork != null
-                                                        ? keptWork.options()
-                                                        : "the trailers "
-                                                                + String.join(", ", keptTrailers)))
-                                + ", which stays as it was; start it again without --work, or"
-                                + " remove it and start a new task");
-            }
         }
         // Its box was mounted when it was made, under the name it was made with.
         if (launchState.request.result() != null) {
@@ -3395,6 +3356,9 @@ public final class TaskLaunch {
 
     private @Nullable String centralRefusal(
             Project project, org.fuin.porelo.core.project.Repository repository) {
+        if (launchState.centralUpToDate) {
+            return null;
+        }
         final OrganizationProjects.Placed placed;
         try {
             placed = projects.host(project.name());
@@ -3656,6 +3620,36 @@ public final class TaskLaunch {
         java.util.Optional<StartResult> take(LaunchReporter reporter) throws java.io.IOException;
     }
 
+    /** The message filter's check of a given file; {@code null} for the installed one. */
+    private GivenScreen.@Nullable Filter givenFilter;
+
+    /**
+     * Takes the host's central state as holding the newest main, so a launch checks nothing of the
+     * host's copy; a test puts this in where it measures something else.
+     *
+     * @return This launch.
+     */
+    TaskLaunch centralUpToDate() {
+        launchState.centralUpToDate = true;
+        return this;
+    }
+
+    /**
+     * Screens given files by this instead of the installed message filter.
+     *
+     * @param filter The check.
+     * @return This launch.
+     */
+    TaskLaunch screeningGivenBy(final GivenScreen.Filter filter) {
+        this.givenFilter = java.util.Objects.requireNonNull(filter, "filter");
+        return this;
+    }
+
+    private GivenScreen.Filter givenFilter() {
+        final GivenScreen.Filter set = givenFilter;
+        return set != null ? set : GivenScreen.installed(context);
+    }
+
     /** Refuses a request whose options cannot go together, or a machine not set up for tasks. */
     private java.util.Optional<StartResult> refusedRequest(final LaunchReporter reporter) {
         final java.util.Optional<String> badShort =
@@ -3664,12 +3658,6 @@ public final class TaskLaunch {
             return java.util.Optional.of(
                     reporter.refuse(
                             StartRefusal.WRONG_USE, false, "--short: " + badShort.orElseThrow()));
-        }
-        final TaskWorkList work = launchState.request.work();
-        final String workRefused = work == null ? null : work.refusal();
-        if (workRefused != null) {
-            return java.util.Optional.of(
-                    reporter.refuse(StartRefusal.WRONG_USE, false, "--work: " + workRefused));
         }
         final String readingRefused = launchState.request.allRepositoriesRefusal();
         if (readingRefused != null) {
@@ -3690,6 +3678,13 @@ public final class TaskLaunch {
         if (givenRefused != null) {
             return java.util.Optional.of(
                     reporter.refuse(StartRefusal.WRONG_USE, false, givenRefused));
+        }
+        if (launchState.request.screenGiven() && !launchState.request.given().isEmpty()) {
+            final java.util.Optional<GivenScreen.Stopped> stopped =
+                    GivenScreen.screen(givenFilter(), launchState.request.given());
+            if (stopped.isPresent()) {
+                return java.util.Optional.of(reporter.refuse(stopped.orElseThrow()));
+            }
         }
         final String sessionEndRefused = launchState.request.sessionEndRefusal();
         if (sessionEndRefused != null) {
@@ -3792,9 +3787,9 @@ public final class TaskLaunch {
         at.repository(repository);
 
         launchState.workedOn = repository;
-        if (launchState.request.work() != null && host.present()) {
-            // A task given work starts on central's newest main: the host follows first, and a
-            // copy still behind refuses the start.
+        if (host.present()) {
+            // A new task starts on central's newest main: the host follows first, and a copy
+            // still behind refuses the start.
             final String behind = centralRefusal(project, repository);
             if (behind != null) {
                 return java.util.Optional.of(
@@ -3943,6 +3938,7 @@ public final class TaskLaunch {
         // allows must never reach a task, and a start that names the wrong one hears it now.
         try {
             launchState.values = project.parameters().resolve(launchState.request.parameters());
+            launchState.trailers = filledTrailers(project, repository);
         } catch (ProjectException ex) {
             return java.util.Optional.of(
                     reporter.refuse(StartRefusal.WRONG_USE, true, String.valueOf(ex.getMessage())));
@@ -3954,7 +3950,7 @@ public final class TaskLaunch {
                                 "value          "
                                         + name
                                         + "="
-                                        + given.value()
+                                        + String.join(",", given.values())
                                         + " ("
                                         + given.origin()
                                         + ")"));
@@ -5150,7 +5146,7 @@ public final class TaskLaunch {
                             recorded.put(
                                     name,
                                     java.util.Map.of(
-                                            "value", given.value(), "origin", given.origin())));
+                                            "values", given.values(), "origin", given.origin())));
             try {
                 java.nio.file.Files.writeString(
                         context.paths()
@@ -5245,7 +5241,7 @@ public final class TaskLaunch {
         for (final var parameter : at.project().parameters().declared().values()) {
             final var given = launchState.values.get(parameter.name());
             if (given != null && parameter.env() != null) {
-                environmentCache.put(parameter.env(), given.value());
+                environmentCache.put(parameter.env(), given.joined());
             }
         }
         return LaunchState.CARRY_ON;
@@ -5474,11 +5470,7 @@ public final class TaskLaunch {
             if (!gate().reviewer(ReviewerStart.reviewing(launchState.startParts.parts()))
                     .pushing(ReviewerStart.pushing(launchState.startParts.parts()))
                     .reading(launchState.reads)
-                    .requiring(
-                            launchState.request.work() == null
-                                    ? java.util.List.of()
-                                    : java.util.List.of(
-                                            launchState.request.work().first().trailer()))
+                    .requiring(launchState.trailers)
                     .followingBuilds(BuildsWiring.follows(project, hostBuilds))
                     .watchingBuilds(buildsWatched)
                     .startGate(
@@ -6151,7 +6143,7 @@ public final class TaskLaunch {
         new TaskDone(context.paths()).clear(container);
         new TaskResult(context.paths()).clear(container);
         releaseReservation();
-        final TaskWorkRecords records = new TaskWorkRecords(context);
+        final TaskRunRecords records = new TaskRunRecords(context);
         try {
             records.runStarted(container);
         } catch (java.io.IOException ex) {
@@ -6161,14 +6153,7 @@ public final class TaskLaunch {
                             + "could not mark this task's work record: "
                             + ex.getMessage());
         }
-        // A sub-agent names only an issue of the work the task's record keeps.
-        final TaskWorkList kept = keptWork(container);
-        final TaskWorkList work = kept != null ? kept : launchState.request.work();
-        final ToolCalls calls =
-                new ToolCalls(
-                        container,
-                        commandMask(container, environment),
-                        work == null ? java.util.Set.of() : work.issues());
+        final ToolCalls calls = new ToolCalls(container, commandMask(container, environment));
         // Always followed, to read the run's tool calls as its lines arrive; shown only to a
         // caller that follows.
         final RunFollower follower =
@@ -6623,12 +6608,12 @@ public final class TaskLaunch {
             @Nullable InstalledAgent selected,
             StartNotices notices) {
         try {
-            new TaskWorkRecords(context)
+            new TaskRunRecords(context)
                     .started(
                             container,
                             projectName,
                             launchState.workedOn == null ? null : launchState.workedOn.name(),
-                            launchState.request.work(),
+                            launchState.values,
                             selected == null ? null : selected.definition().name(),
                             launchState.model.model(),
                             launchState.model.from(),
@@ -7110,8 +7095,7 @@ public final class TaskLaunch {
         return TaskInventory.parametersGiven(paths.tasks().containerState(container))
                 .values()
                 .stream()
-                .map(given -> given.get("value"))
-                .filter(java.util.Objects::nonNull)
+                .flatMap(given -> given.values().stream())
                 .toList();
     }
 
@@ -8213,6 +8197,28 @@ public final class TaskLaunch {
     }
 
     /**
+     * Fills the trailers the project asks of every commit from the task's values.
+     *
+     * @param project The project.
+     * @param repository The repository the task works on.
+     * @return The accepted values by trailer name; none for a task without a gate.
+     * @throws ProjectException Naming a trailer whose filled value is no trailer value.
+     */
+    private java.util.Map<String, java.util.List<String>> filledTrailers(
+            final Project project, final org.fuin.porelo.core.project.Repository repository) {
+        if (launchState.request.noGate() || launchState.request.reads()) {
+            return java.util.Map.of();
+        }
+        return project.commits()
+                .filled(
+                        project.parameters(),
+                        launchState.values,
+                        launchState.request.task(),
+                        project.name(),
+                        repository.name());
+    }
+
+    /**
      * Makes the task's branch at the forge from {@code --branch} or the repository's scheme, and
      * checks it is one the forge accepts and git can name.
      *
@@ -9035,16 +9041,6 @@ public final class TaskLaunch {
      * @param created Whether the task is being made now, rather than started again.
      * @throws java.io.IOException Writing failed.
      */
-    /** The work a task was made with, as its record keeps it; {@code null} when it cannot tell. */
-    private @Nullable TaskWorkList keptWork(final String container) {
-        try {
-            return new TaskWorkRecords(context).work(container);
-        } catch (java.io.IOException ex) {
-            // Its recorded gate still names the trailers it judges by.
-            return null;
-        }
-    }
-
     /** Whether a new task pushes through a gate. */
     private boolean gatedAtStart() {
         return !launchState.request.noGate()
@@ -9057,9 +9053,10 @@ public final class TaskLaunch {
      * line.
      *
      * @param gated Whether the task was started with a gate.
-     * @param trailers The trailers its gate refuses pushes without, empty for none.
+     * @param trailers The accepted values by trailer name its gate refuses pushes without; empty
+     *     for none.
      */
-    record RecordedGate(boolean gated, java.util.List<String> trailers) {}
+    record RecordedGate(boolean gated, java.util.Map<String, java.util.List<String>> trailers) {}
 
     /**
      * Reads the task's gate from the helpers its start recorded, as a resume starts it again: the
@@ -9083,15 +9080,8 @@ public final class TaskLaunch {
         return saved.helpers().stream()
                 .filter(helper -> "gate".equals(helper.name()))
                 .findFirst()
-                .map(
-                        gate ->
-                                new RecordedGate(
-                                        true,
-                                        gate.command().stream()
-                                                .filter(each -> each.startsWith("--trailer="))
-                                                .map(each -> each.substring("--trailer=".length()))
-                                                .toList()))
-                .orElse(new RecordedGate(false, java.util.List.of()));
+                .map(gate -> new RecordedGate(true, GateWiring.recordedTrailers(gate.command())))
+                .orElse(new RecordedGate(false, java.util.Map.of()));
     }
 
     private void informed(final Project project, final String container, final boolean created)
@@ -9114,10 +9104,12 @@ public final class TaskLaunch {
             // so the guide says the same after a resume.
             final java.util.Map<String, String> started = new java.util.LinkedHashMap<>();
             if (!launchState.values.isEmpty()) {
-                launchState.values.forEach((name, given) -> started.put(name, given.value()));
+                launchState.values.forEach((name, given) -> started.put(name, given.joined()));
             } else {
                 TaskInventory.parametersGiven(context.paths().tasks().containerState(container))
-                        .forEach((name, given) -> started.put(name, given.get("value")));
+                        .forEach(
+                                (name, given) ->
+                                        started.put(name, String.join("\n", given.values())));
             }
             final java.util.Map<String, java.util.Map.Entry<String, String>> told =
                     new java.util.LinkedHashMap<>();
@@ -9135,12 +9127,9 @@ public final class TaskLaunch {
             // what it has now.
             // A new task's from its start; one brought back is told what its recorded gate judges
             // by.
-            final java.util.List<String> trailers =
+            final java.util.Map<String, java.util.List<String>> trailers =
                     created
-                            ? (launchState.request.work() != null && gatedAtStart()
-                                    ? java.util.List.of(
-                                            launchState.request.work().first().trailer())
-                                    : java.util.List.<String>of())
+                            ? (gatedAtStart() ? launchState.trailers : java.util.Map.of())
                             : recordedGate(container).trailers();
             TaskGuideText.write(
                     guide,

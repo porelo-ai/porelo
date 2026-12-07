@@ -148,8 +148,8 @@ Pushes of one task are taken one after another; one that waits more than five mi
 another to be judged and passed on is refused, so it can be pushed again.
 
 The gate
-refuses a push to any other branch, a tag, a deletion and any other repository, and the push of a task given work
-whose commits do not all name its issue ([Running](running.md#a-task-given-work)); a push with force
+refuses a push to any other branch, a tag, a deletion and any other repository, and a push
+with a commit that lacks a trailer the project asks for ([Running](running.md#a-task-with-commit-trailers)); a push with force
 to the task's own branch goes through, since an agent that rebases needs it.
 
 That branch is settled at the start: a

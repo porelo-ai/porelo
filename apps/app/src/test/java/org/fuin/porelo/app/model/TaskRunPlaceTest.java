@@ -11,7 +11,7 @@ import java.util.Map;
 import org.fuin.porelo.app.PoreloCli;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloPaths;
-import org.fuin.porelo.app.task.TaskWorkRecords;
+import org.fuin.porelo.app.task.TaskRunRecords;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.gate.review.Body;
 import org.fuin.porelo.gate.review.Decision;
@@ -206,12 +206,12 @@ class TaskRunPlaceTest {
 
     @Test
     void aTasksRecordCarriesItsPartsItsPlaceAndNothingHeld() throws IOException {
-        new TaskWorkRecords(context)
+        new TaskRunRecords(context)
                 .started(
                         TASK,
                         "demo",
                         "demo",
-                        null,
+                        java.util.Map.of(),
                         "an-agent",
                         null,
                         "agent",
@@ -233,12 +233,12 @@ class TaskRunPlaceTest {
 
     @Test
     void aRecordOfATaskWithoutAGateHasItsPartsNoPlaceAndNothingHeld() throws IOException {
-        new TaskWorkRecords(context)
+        new TaskRunRecords(context)
                 .started(
                         TASK,
                         "demo",
                         "demo",
-                        null,
+                        java.util.Map.of(),
                         "an-agent",
                         null,
                         "agent",
@@ -273,12 +273,12 @@ class TaskRunPlaceTest {
 
     @Test
     void aTasksRecordCountsWhatIsHeldWhileTheTaskIsThere() throws Exception {
-        new TaskWorkRecords(context)
+        new TaskRunRecords(context)
                 .started(
                         TASK,
                         "demo",
                         "demo",
-                        null,
+                        java.util.Map.of(),
                         "an-agent",
                         null,
                         "agent",
@@ -327,12 +327,12 @@ class TaskRunPlaceTest {
 
     @Test
     void aTasksRecordWhoseHoldJournalCannotBeReadIsAnsweredWithoutItsCount() throws Exception {
-        new TaskWorkRecords(context)
+        new TaskRunRecords(context)
                 .started(
                         TASK,
                         "demo",
                         "demo",
-                        null,
+                        java.util.Map.of(),
                         "an-agent",
                         null,
                         "agent",
@@ -404,12 +404,12 @@ class TaskRunPlaceTest {
     @Test
     void oneRecordOfALiveTaskCarriesItsHeldCountNowAndNoneOverAnUnreadableJournal()
             throws Exception {
-        final TaskWorkRecords records = new TaskWorkRecords(context);
+        final TaskRunRecords records = new TaskRunRecords(context);
         records.started(
                 TASK,
                 "demo",
                 "demo",
-                null,
+                java.util.Map.of(),
                 "an-agent",
                 null,
                 "agent",

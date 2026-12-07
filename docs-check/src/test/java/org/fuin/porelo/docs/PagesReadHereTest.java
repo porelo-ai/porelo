@@ -70,7 +70,7 @@ class PagesReadHereTest {
                             17,
                             "apps/app/src/test/java/org/fuin/porelo/app/task/TaskWorkspaceTest.java"),
                     fixture(
-                            10,
+                            11,
                             "apps/app/src/test/java/org/fuin/porelo/app/task/TaskRunCommandTest.java"),
                     fixture(2, "apps/app/src/test/java/org/fuin/porelo/app/LooseFilesTest.java"),
                     fixture(
@@ -126,7 +126,7 @@ class PagesReadHereTest {
                             "architecture-tests/src/test/java/org/fuin/porelo/app/KeywordExceptions.java"),
                     fixture(
                             3,
-                            "architecture-tests/src/test/java/org/fuin/porelo/app/NoMachineListTest.java"),
+                            "architecture-tests/src/test/java/org/fuin/porelo/app/WireHoldsNoHostListTest.java"),
                     Map.entry(
                             "ci-check/src/test/java/org/fuin/porelo/ci/WholeSuiteProfileTest.java",
                             new Allowed(

@@ -136,7 +136,9 @@ class FileExamplesTest {
         assertThat(file.credentials())
                 .as("the credentials")
                 .containsEntry("search", "brave-search");
-        assertThat(file.parameters()).as("the parameters").containsOnlyKeys("type", "ticket");
+        assertThat(file.parameters())
+                .as("the parameters")
+                .containsOnlyKeys("type", "ticket", "CUSTOMER");
         assertThat(file.parameters().get("ticket").env())
                 .as("the ticket's variable")
                 .isEqualTo("TASK_TICKET");

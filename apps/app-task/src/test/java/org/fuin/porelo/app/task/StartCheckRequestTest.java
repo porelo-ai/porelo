@@ -35,7 +35,6 @@ class StartCheckRequestTest {
                 .branch("b")
                 .shortName("s")
                 .allRepositories(true)
-                .work(new TaskWorkList(List.of()))
                 .readOnly(true)
                 .given(Map.of("f", "text"))
                 .effort("high")
@@ -101,7 +100,6 @@ class StartCheckRequestTest {
                                 null,
                                 null,
                                 false,
-                                null,
                                 false,
                                 Map.of(),
                                 null,
@@ -161,7 +159,6 @@ class StartCheckRequestTest {
         assertThat(full.branch()).as("branch").isEqualTo("b");
         assertThat(full.shortName()).as("shortName").isEqualTo("s");
         assertThat(full.allRepositories()).as("allRepositories").isEqualTo(true);
-        assertThat(full.work()).as("work").isEqualTo(new TaskWorkList(List.of()));
         assertThat(full.readOnly()).as("readOnly").isEqualTo(true);
         assertThat(full.given()).as("given").isEqualTo(Map.of("f", "text"));
         assertThat(full.effort()).as("effort").isEqualTo("high");
@@ -196,7 +193,6 @@ class StartCheckRequestTest {
         reversed.effort("high");
         reversed.given(Map.of("f", "text"));
         reversed.readOnly(true);
-        reversed.work(new TaskWorkList(List.of()));
         reversed.allRepositories(true);
         reversed.shortName("s");
         reversed.branch("b");

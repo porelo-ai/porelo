@@ -146,11 +146,11 @@ class ProjectParametersTest {
     void parameterVariablesCannotReplaceTaskVariablesButKeepTheirOwnNamespace() {
 
         for (final String name : List.of("PATH", "HOME", "LANG", "PORELO_X")) {
-            assertThatThrownBy(() -> new Parameter("x", "", null, null, null, false, name))
+            assertThatThrownBy(() -> new Parameter("x", "", false, null, null, null, false, name))
                     .as("%s must not replace the task's tools, home, locale, or credentials", name)
                     .isInstanceOf(ProjectException.class);
         }
-        assertThat(new Parameter("x", "", null, null, null, false, "PORELO_PARAM_X").env())
+        assertThat(new Parameter("x", "", false, null, null, null, false, "PORELO_PARAM_X").env())
                 .as("the parameter namespace must remain available to project values")
                 .isEqualTo("PORELO_PARAM_X");
     }
@@ -162,7 +162,7 @@ class ProjectParametersTest {
                 new String[] {
                     "parameters:\n  type:\n    values: [a]\n    pattern: \"a\"\n",
                     "parameters:\n  type:\n    values: [a]\n    default: b\n",
-                    "parameters:\n  Type:\n    values: [a]\n",
+                    "parameters:\n  \"bad name\":\n    values: [a]\n",
                     "parameters:\n  type:\n    env: \"A B\"\n",
                     "parameters:\n  type:\n    env: PATH\n",
                     "parameters:\n  type:\n    env: PORELO_TASK_REF\n",

@@ -87,6 +87,24 @@ class VerifySignatureMethodTest {
                 .isEqualTo(expected);
     }
 
+    // Harm: a signature made in the namespace the one fixed service once had is still taken, so a
+    // request signed for no listed service is read as a task's own, or a service's own signature
+    // is refused for the namespace that names it.
+    @Test
+    void aSignatureInTheOldFixedNamespaceIsRefusedAndTheServicesOwnIsAccepted() throws Exception {
+        listed("demo", "2999-01-01", "null");
+        final byte[] form = form();
+        final String old = signedIn("porelo-planner", "person", "task:demo:fix", "-5m:+1d", form);
+        final String own = signed("person", "task:demo:fix", "-5m:+1d", form);
+
+        assertThat(refused("demo", form, old))
+                .as("a refusal of the signature, never an answer that nothing could be judged")
+                .isEqualTo("notVerified");
+        assertThat(verify("demo", form, own))
+                .as("the same bytes in the namespace of the named service")
+                .isEqualTo(Map.of("principal", "task:demo:fix", "project", "demo", "task", "fix"));
+    }
+
     @Test
     void eachRefusalNamesItsReason() throws Exception {
         listed("demo", "2999-01-01", "null");

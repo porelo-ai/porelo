@@ -42,6 +42,10 @@ final class TaskStart {
     private final StartReplies progress;
     private final StartAnswer answer;
     private @Nullable StartRefusal why;
+
+    /** The given file a screened start was refused for, or {@code null}. */
+    private @Nullable String givenRefused;
+
     private final AtomicReference<String> started = new AtomicReference<>("");
 
     private TaskStart(
@@ -166,6 +170,7 @@ final class TaskStart {
     private void nothingMade(final StartResult.Refused refused, final int code) throws IOException {
         answer.ended(refused);
         why = refused.reason();
+        givenRefused = refused.given();
         System.out.println(startLine(text(parameters, "task"), "", code));
         answerNothingMade(code, answer.output());
     }
@@ -306,6 +311,7 @@ final class TaskStart {
             return false;
         }
         why = refused.orElseThrow().reason();
+        givenRefused = refused.orElseThrow().given();
         containerNameRefused(launch.containerNameTaken());
         credentialRefused(launch.credentialRefusal());
         final Map<String, Object> reply = new LinkedHashMap<>();
@@ -391,6 +397,9 @@ final class TaskStart {
         if (reason != null) {
             why = reason;
         }
+        if (result instanceof StartResult.Refused refused && refused.given() != null) {
+            givenRefused = refused.given();
+        }
         return result.exitCode();
     }
 
@@ -412,6 +421,9 @@ final class TaskStart {
     private void putReason(final Map<String, Object> reply) {
         if (why != null) {
             reply.put("reason", word(why));
+        }
+        if (givenRefused != null) {
+            reply.put("givenRefused", givenRefused);
         }
     }
 

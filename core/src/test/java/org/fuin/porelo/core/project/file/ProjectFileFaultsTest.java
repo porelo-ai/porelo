@@ -440,9 +440,9 @@ class ProjectFileFaultsTest {
                         "must be a single value"),
                 // Parameters.
                 refused(
-                        BASE + "parameters:\n  Type: {}\n",
+                        BASE + "parameters:\n  \"bad name\": {}\n",
                         7,
-                        "parameters.Type",
+                        "parameters.bad name",
                         "is no parameter name"),
                 refused(
                         BASE + "parameters:\n  type:\n    values: [a]\n    pattern: a\n",

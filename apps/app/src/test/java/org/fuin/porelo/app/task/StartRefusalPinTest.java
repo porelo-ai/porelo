@@ -67,19 +67,6 @@ class StartRefusalPinTest {
     }
 
     @Test
-    void emptyWork(@TempDir Path dir) throws Exception {
-        assertEarlyRefusal(
-                context(dir),
-                request(projectFile(dir, MINIMAL)).work(new TaskWorkList(List.of())),
-                64,
-                "porelo: --work: the work names no issue; it takes <issue>:<phase>, once or"
-                        + " more\n");
-        assertThat(described())
-                .as("how the start ended, as a value")
-                .isEqualTo("refused WRONG_USE");
-    }
-
-    @Test
     void allRepositoriesWithOneRepository(@TempDir Path dir) throws Exception {
         assertEarlyRefusal(
                 context(dir),
@@ -475,9 +462,7 @@ class StartRefusalPinTest {
         final TaskLaunch launch =
                 new TaskLaunch(
                         context,
-                        request(projectFile(dir, MINIMAL))
-                                .work(TaskWorkList.parse(List.of("acme:Building")))
-                                .build(),
+                        request(projectFile(dir, MINIMAL)).build(),
                         new StartSteps(step -> {}, new PrintWriter(err)),
                         new HostPerson(context, host),
                         null,

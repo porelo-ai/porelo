@@ -19,11 +19,45 @@ public record Parameters(Map<String, Parameter> declared) {
     /**
      * A value as a start hands it in, with where it came from.
      *
-     * @param value The value.
+     * @param values The values, in the order given: one unless the parameter is a list.
      * @param origin {@code command line}, {@code file <path>}, {@code environment} or {@code
      *     default}.
      */
-    public record Given(String value, String origin) {}
+    public record Given(List<String> values, String origin) {
+
+        /**
+         * Constructor.
+         *
+         * @param values The values.
+         * @param origin Where they came from.
+         */
+        public Given {
+            values = List.copyOf(values);
+        }
+
+        /**
+         * One value.
+         *
+         * @param value The value.
+         * @param origin Where it came from.
+         */
+        public Given(String value, String origin) {
+            this(List.of(value), origin);
+        }
+
+        /**
+         * The values as the task sees them: joined by a newline, in their order.
+         *
+         * @return One text.
+         */
+        public String joined() {
+            return String.join("\n", values);
+        }
+    }
+
+    /** What a {@code {name}} place in a template looks like. */
+    private static final java.util.regex.Pattern PLACE =
+            java.util.regex.Pattern.compile("\\{([A-Za-z0-9][A-Za-z0-9-]*)}");
 
     /**
      * Constructor.
@@ -80,8 +114,17 @@ public record Parameters(Map<String, Parameter> declared) {
             String task,
             String project,
             String repository) {
-        final java.util.regex.Matcher place =
-                java.util.regex.Pattern.compile("\\{([a-z0-9][a-z0-9-]*)}").matcher(template);
+        return fillWith(template, values, task, project, repository, false);
+    }
+
+    private String fillWith(
+            String template,
+            Map<String, Given> values,
+            String task,
+            String project,
+            String repository,
+            boolean listsAllowed) {
+        final java.util.regex.Matcher place = PLACE.matcher(template);
         final StringBuilder filled = new StringBuilder();
         while (place.find()) {
             final String name = place.group(1);
@@ -110,13 +153,85 @@ public record Parameters(Map<String, Parameter> declared) {
                                                 + "' has no value: the start gave none and it has"
                                                 + " no default");
                             }
-                            yield given.value();
+                            if (!listsAllowed && declared.get(name).list()) {
+                                throw new ProjectException(
+                                        "'{"
+                                                + name
+                                                + "}' in '"
+                                                + template
+                                                + "' is a list, and this takes one value");
+                            }
+                            yield given.values().get(0);
                         }
                     };
             place.appendReplacement(filled, java.util.regex.Matcher.quoteReplacement(value));
         }
         place.appendTail(filled);
         return filled.toString();
+    }
+
+    /**
+     * Fills a template once per value of the list parameter it names, or once when it names none.
+     *
+     * <p>A template naming a parameter that has no value is not filled at all.
+     *
+     * @param template The setting, such as {@code {CUSTOMER}}.
+     * @param values The task's values, as {@link #resolve} settled them.
+     * @param task The task's name.
+     * @param project The project's name.
+     * @param repository The repository's name.
+     * @return The filled texts in the order of the values, or none.
+     * @throws ProjectException Naming a place no declaration fills, or a second list parameter.
+     */
+    public List<String> fillEach(
+            String template,
+            Map<String, Given> values,
+            String task,
+            String project,
+            String repository) {
+        final java.util.regex.Matcher place = PLACE.matcher(template);
+        String listed = null;
+        while (place.find()) {
+            final String name = place.group(1);
+            if (List.of("task", "project", "repository").contains(name)) {
+                continue;
+            }
+            final Parameter parameter = declared.get(name);
+            if (parameter == null) {
+                throw new ProjectException(
+                        "'{" + name + "}' in '" + template + "' names no parameter");
+            }
+            if (!values.containsKey(name)) {
+                return List.of();
+            }
+            if (parameter.list()) {
+                if (listed != null && !listed.equals(name)) {
+                    throw new ProjectException(
+                            "'"
+                                    + template
+                                    + "' names the lists '"
+                                    + listed
+                                    + "' and '"
+                                    + name
+                                    + "'");
+                }
+                listed = name;
+            }
+        }
+        if (listed == null) {
+            return List.of(fill(template, values, task, project, repository));
+        }
+        final List<String> filled = new ArrayList<>();
+        final Given all = values.get(listed);
+        if (all == null) {
+            return List.of();
+        }
+        for (final String value : all.values()) {
+            final Map<String, Given> one = new LinkedHashMap<>(values);
+            one.put(listed, new Given(value, all.origin()));
+            filled.add(fillWith(template, one, task, project, repository, true));
+        }
+        return filled;
     }
 
     /**
@@ -144,13 +259,13 @@ public record Parameters(Map<String, Parameter> declared) {
         for (final Parameter parameter : declared.values()) {
             final Given value = given.get(parameter.name());
             if (value != null) {
-                final String refusal = parameter.refusal(value.value());
+                final String refusal = parameter.refusal(value.values());
                 if (refusal != null) {
                     throw new ProjectException(refusal);
                 }
                 resolved.put(parameter.name(), value);
-            } else if (parameter.defaultValue() != null) {
-                resolved.put(parameter.name(), new Given(parameter.defaultValue(), DEFAULT));
+            } else if (parameter.defaultValues() != null) {
+                resolved.put(parameter.name(), new Given(parameter.defaultValues(), DEFAULT));
             } else if (parameter.required()) {
                 missing.add(parameter.name());
             }

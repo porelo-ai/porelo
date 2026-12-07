@@ -71,7 +71,7 @@ public final class ProjectFileCheck {
 
     private static final Pattern SIZE = Pattern.compile("(\\d+)([kKmMgG]?)");
 
-    private static final Pattern PLACEHOLDER = Pattern.compile("\\{([a-z0-9][a-z0-9-]*)}");
+    private static final Pattern PLACEHOLDER = Pattern.compile("\\{([A-Za-z0-9][A-Za-z0-9-]*)}");
 
     private static final String PEOPLE = "people";
 
@@ -217,8 +217,12 @@ public final class ProjectFileCheck {
             serviceAt(file.reviews(), "reviews");
         }
         parameters(file.parameters());
+        if (file.commits() != null) {
+            commits(file.commits(), file.parameters());
+        }
         if (file.branch() != null) {
             branch(file.branch(), "branch");
+            branchTakesNoList(file.branch().template(), file.parameters());
         }
         if (file.baseBranch() != null
                 && !org.fuin.porelo.core.project.BranchScheme.refFormat(file.baseBranch())) {
@@ -1152,12 +1156,12 @@ public final class ProjectFileCheck {
         parameters.forEach(
                 (name, parameter) -> {
                     final String path = Binding.join("parameters", name);
-                    if (!name.matches("[a-z0-9][a-z0-9-]{0,62}")) {
+                    if (!name.matches(org.fuin.porelo.core.project.Parameter.NAME)) {
                         fault(
                                 path,
                                 "'"
                                         + path
-                                        + "' is no parameter name: lower-case letters, digits and"
+                                        + "' is no parameter name: letters, digits and"
                                         + " hyphens");
                         return;
                     }
@@ -1221,16 +1225,112 @@ public final class ProjectFileCheck {
                                 + variable);
             }
         }
-        final String defaultValue = parameter.defaultValue();
-        if (defaultValue != null
-                && patternWorks
-                && (defaultValue.chars().anyMatch(c -> c < 0x20 || c == 0x7f)
-                        || values != null && !values.contains(defaultValue)
-                        || pattern != null && !Pattern.matches(pattern, defaultValue))) {
-            fault(
-                    path + ".default",
-                    "'" + path + ".default' is not allowed by its own declaration");
+        final boolean list = Boolean.TRUE.equals(parameter.list());
+        final List<String> defaults = parameter.defaultValue();
+        if (defaults != null) {
+            if (defaults.isEmpty()
+                    || !list && defaults.size() > 1
+                    || defaults.size() > org.fuin.porelo.core.project.Parameter.MOST
+                    || defaults.stream().distinct().count() != defaults.size()
+                    || patternWorks
+                            && defaults.stream()
+                                    .anyMatch(
+                                            one ->
+                                                    one.chars().anyMatch(c -> c < 0x20 || c == 0x7f)
+                                                            || values != null
+                                                                    && !values.contains(one)
+                                                            || pattern != null
+                                                                    && !Pattern.matches(
+                                                                            pattern, one))) {
+                fault(
+                        path + ".default",
+                        "'" + path + ".default' is not allowed by its own declaration");
+            }
         }
+    }
+
+    private void branchTakesNoList(
+            final @Nullable String template, final Map<String, Parameter> parameters) {
+        if (template == null) {
+            return;
+        }
+        final java.util.regex.Matcher place = PLACEHOLDER.matcher(template);
+        while (place.find()) {
+            final Parameter declared = parameters.get(place.group(1));
+            if (declared != null && Boolean.TRUE.equals(declared.list())) {
+                fault(
+                        "branch.template",
+                        "'branch.template' names '{"
+                                + place.group(1)
+                                + "}', a list parameter; a branch takes one value");
+            }
+        }
+    }
+
+    private void commits(final Commits commits, final Map<String, Parameter> parameters) {
+        if (commits.trailers().size() > org.fuin.porelo.core.project.CommitTrailers.MOST) {
+            fault(
+                    "commits.trailers",
+                    "'commits.trailers' names more than "
+                            + org.fuin.porelo.core.project.CommitTrailers.MOST
+                            + " trailers");
+        }
+        commits.trailers()
+                .forEach(
+                        (key, template) -> {
+                            final String path = Binding.join("commits.trailers", key);
+                            if (!key.matches(org.fuin.porelo.core.project.CommitTrailers.KEY)) {
+                                fault(
+                                        path,
+                                        "'"
+                                                + path
+                                                + "' is no trailer name: letters, digits and"
+                                                + " hyphens, at most 64");
+                                return;
+                            }
+                            final java.util.Set<String> lists = new java.util.TreeSet<>();
+                            final java.util.regex.Matcher place = PLACEHOLDER.matcher(template);
+                            boolean sound = !template.isBlank();
+                            while (place.find()) {
+                                final String name = place.group(1);
+                                if (List.of("task", "project", "repository").contains(name)) {
+                                    continue;
+                                }
+                                final Parameter declared = parameters.get(name);
+                                if (declared == null) {
+                                    fault(
+                                            path,
+                                            "'"
+                                                    + path
+                                                    + "' names '{"
+                                                    + name
+                                                    + "}', which no parameter declares");
+                                    sound = false;
+                                } else if (Boolean.TRUE.equals(declared.list())) {
+                                    lists.add(name);
+                                }
+                            }
+                            if (lists.size() > 1) {
+                                fault(
+                                        path,
+                                        "'"
+                                                + path
+                                                + "' names more than one list parameter: "
+                                                + lists);
+                            }
+                            if (sound
+                                    && PLACEHOLDER
+                                            .matcher(template)
+                                            .replaceAll("")
+                                            .matches(".*[{}].*")) {
+                                fault(
+                                        path,
+                                        "'" + path + "' holds a brace that is not a {placeholder}");
+                            }
+                            if (template.isBlank()) {
+                                fault(path, "'" + path + "' is empty");
+                            }
+                        });
     }
 
     private void branch(final BranchScheme branch, final String path) {

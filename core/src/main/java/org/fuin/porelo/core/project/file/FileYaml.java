@@ -116,6 +116,11 @@ final class FileYaml {
         if (file.branch() != null) {
             top.put("branch", branch(file.branch()));
         }
+        if (file.commits() != null) {
+            final Map<String, Object> commits = new LinkedHashMap<>();
+            put(commits, "trailers", new LinkedHashMap<String, Object>(file.commits().trailers()));
+            top.put("commits", commits);
+        }
         if (file.baseBranch() != null) {
             top.put("base_branch", file.baseBranch());
         }
@@ -235,7 +240,17 @@ final class FileYaml {
             written.put("values", parameter.values());
         }
         put(written, "pattern", parameter.pattern());
-        put(written, "default", parameter.defaultValue());
+        if (Boolean.TRUE.equals(parameter.list())) {
+            put(written, "list", true);
+        }
+        final java.util.List<String> defaults = parameter.defaultValue();
+        if (defaults != null) {
+            written.put(
+                    "default",
+                    Boolean.TRUE.equals(parameter.list()) || defaults.size() != 1
+                            ? defaults
+                            : defaults.get(0));
+        }
         put(written, "required", parameter.required());
         put(written, "env", parameter.env());
         return written;

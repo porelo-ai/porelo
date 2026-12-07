@@ -38,7 +38,7 @@ import org.jspecify.annotations.Nullable;
  *
  * @param context Where the records are.
  */
-public record TaskWorkRecords(PoreloContext context) {
+public record TaskRunRecords(PoreloContext context) {
 
     /** The run ended with exit code 0. */
     public static final String DONE = "done";
@@ -61,7 +61,7 @@ public record TaskWorkRecords(PoreloContext context) {
     private static final String LOCK = ".lock";
 
     /** What older records keep that the contract's task record no longer declares. */
-    private static final List<String> GONE = List.of("writeAs", "role", "reads");
+    private static final List<String> GONE = List.of("writeAs", "role", "reads", "work");
 
     /**
      * Writes a new task's record.
@@ -69,7 +69,7 @@ public record TaskWorkRecords(PoreloContext context) {
      * @param container Its container name.
      * @param project Its project.
      * @param repository The repository it works on, or {@code null}.
-     * @param work The issues and phases it was started for, or {@code null}.
+     * @param parameters The values it was started with, by name; empty for none.
      * @param agent Its agent, or {@code null}.
      * @param model The model it was started with, or {@code null} for the agent's default.
      * @param modelFrom Where the model was settled from.
@@ -79,12 +79,12 @@ public record TaskWorkRecords(PoreloContext context) {
             final String container,
             final String project,
             final @Nullable String repository,
-            final @Nullable TaskWorkList work,
+            final Map<String, org.fuin.porelo.core.project.Parameters.Given> parameters,
             final @Nullable String agent,
             final @Nullable String model,
             final String modelFrom)
             throws IOException {
-        started(container, project, repository, work, agent, model, modelFrom, null);
+        started(container, project, repository, parameters, agent, model, modelFrom, null);
     }
 
     /**
@@ -93,7 +93,7 @@ public record TaskWorkRecords(PoreloContext context) {
      * @param container Its container name.
      * @param project Its project.
      * @param repository The repository it works on, or {@code null}.
-     * @param work The issues and phases it was started for, or {@code null}.
+     * @param parameters The values it was started with, by name; empty for none.
      * @param agent Its agent, or {@code null}.
      * @param model The model it was started with, or {@code null} for the agent's default.
      * @param modelFrom Where the model was settled from.
@@ -104,7 +104,7 @@ public record TaskWorkRecords(PoreloContext context) {
             final String container,
             final String project,
             final @Nullable String repository,
-            final @Nullable TaskWorkList work,
+            final Map<String, org.fuin.porelo.core.project.Parameters.Given> parameters,
             final @Nullable String agent,
             final @Nullable String model,
             final String modelFrom,
@@ -114,7 +114,7 @@ public record TaskWorkRecords(PoreloContext context) {
                 container,
                 project,
                 repository,
-                work,
+                parameters,
                 agent,
                 model,
                 modelFrom,
@@ -131,7 +131,7 @@ public record TaskWorkRecords(PoreloContext context) {
      * @param container Its container name.
      * @param project Its project.
      * @param repository The repository it works on, or {@code null}.
-     * @param work The issues and phases it was started for, or {@code null}.
+     * @param parameters The values it was started with, by name; empty for none.
      * @param agent Its agent, or {@code null}.
      * @param model The model it was started with, or {@code null} for the agent's default.
      * @param modelFrom Where the model was settled from.
@@ -146,7 +146,7 @@ public record TaskWorkRecords(PoreloContext context) {
             final String container,
             final String project,
             final @Nullable String repository,
-            final @Nullable TaskWorkList work,
+            final Map<String, org.fuin.porelo.core.project.Parameters.Given> parameters,
             final @Nullable String agent,
             final @Nullable String model,
             final String modelFrom,
@@ -162,7 +162,16 @@ public record TaskWorkRecords(PoreloContext context) {
         record.put("task", container);
         record.put("project", project);
         record.put("repository", repository);
-        record.put("work", work == null ? null : work.asList());
+        if (parameters.isEmpty()) {
+            record.put("parameters", null);
+        } else {
+            final Map<String, Object> given = new LinkedHashMap<>();
+            parameters.forEach(
+                    (name, one) ->
+                            given.put(
+                                    name, Map.of("values", one.values(), "origin", one.origin())));
+            record.put("parameters", given);
+        }
         record.put("agent", agent);
         record.put("model", model);
         record.put("modelFrom", modelFrom);
@@ -379,10 +388,6 @@ public record TaskWorkRecords(PoreloContext context) {
             if (ended != null && ended.isBefore(since)) {
                 continue;
             }
-            // An older record's one pair is answered as the list every record holds now.
-            if (record.get("work") instanceof Map<?, ?> pair) {
-                record.put("work", List.of(pair));
-            }
             answered(record);
             if (!file.getFileName().toString().contains(RETAINED)
                     && record.get("task") instanceof String task) {
@@ -401,7 +406,7 @@ public record TaskWorkRecords(PoreloContext context) {
 
     /**
      * Leaves out what an older record keeps and the contract's record no longer declares: the
-     * account a start named, the role and the reads. The stored file is not changed.
+     * account a start named, the role, the reads and the work. The stored file is not changed.
      */
     private static void answered(final Map<String, Object> record) {
         for (final String gone : GONE) {
@@ -508,38 +513,6 @@ public record TaskWorkRecords(PoreloContext context) {
 
     private Map<String, Object> totals(final String task) {
         return new TaskUsage(context).read(task).totals().asMap();
-    }
-
-    /**
-     * Returns the work a task was started with, as its record keeps it.
-     *
-     * @param container Its container name.
-     * @return The work, an older record's one pair as a list of one, or {@code null} for a task
-     *     given none or without a record.
-     * @throws IOException If its record cannot be read, or holds work malformed or refused as Start
-     *     refuses it.
-     */
-    public @Nullable TaskWorkList work(final String container) throws IOException {
-        if (!TaskUsage.validTask(container)) {
-            return null;
-        }
-        final Path file = file(container);
-        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
-            return null;
-        }
-        final TaskWorkList work;
-        try {
-            work = TaskWorkList.of(read(file).get("work"));
-        } catch (IllegalArgumentException ex) {
-            throw new IOException(file + " holds no work: " + ex.getMessage(), ex);
-        }
-        // A record edited by hand may hold work no start would take: none, too much or an issue
-        // twice.
-        final String refused = work == null ? null : work.refusal();
-        if (refused != null) {
-            throw new IOException(file + " holds no work a start would take: " + refused);
-        }
-        return work;
     }
 
     /**

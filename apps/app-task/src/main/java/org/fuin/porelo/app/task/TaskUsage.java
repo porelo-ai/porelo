@@ -52,7 +52,7 @@ public record TaskUsage(PoreloContext context) {
         if (!validTask(task)) return;
         try {
             // First, while the usage it totals is still the task's own.
-            new TaskWorkRecords(context).removed(task);
+            new TaskRunRecords(context).removed(task);
         } catch (IOException | RuntimeException ex) {
             // Kept where it is, completed or not: nothing is lost, and the removal goes on.
         }

@@ -74,10 +74,6 @@ final class KeywordExceptions {
                             "page text describing an outside message filter and its package",
                             "sluice"),
                     outside(
-                            "wire/src/main/resources/varlink/org.fuin.porelo.Tasks1/45-messaging.varlink",
-                            "a contract comment naming the settings of the transport it was written against",
-                            "matrix"),
-                    outside(
                             "acceptance/kit/src/test/java/org/fuin/porelo/acceptance/MessageFilterTest.java",
                             "the package and tool names of an outside message filter",
                             "sluice"),
@@ -421,10 +417,6 @@ final class KeywordExceptions {
                     sense(
                             "docs-check/src/test/java/org/fuin/porelo/app/RightsPageTest.java",
                             "the role words a rights page must not hold, listed as a pattern",
-                            "planner"),
-                    sense(
-                            "core/src/test/java/org/fuin/porelo/core/project/McpEndpointTest.java",
-                            "the removed project-file key, named to prove it is refused",
                             "planner"),
                     sense(
                             "apps/app/src/test/java/org/fuin/porelo/app/base/ShownSvgTest.java",

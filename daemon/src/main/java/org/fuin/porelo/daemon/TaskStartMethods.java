@@ -83,8 +83,6 @@ final class TaskStartMethods {
                         .branch(empty(parameters, "branch"))
                         .shortName(VarlinkParameters.shortName(parameters))
                         .allRepositories(flag(parameters, "allRepositories"))
-                        // Start's own, and refused by the same rule before anything else.
-                        .work(VarlinkParameters.work(parameters))
                         .readOnly(flag(parameters, "readOnly"))
                         .given(VarlinkParameters.givenFiles(parameters))
                         .effort(VarlinkParameters.effort(parameters))

@@ -557,9 +557,6 @@
           "name": "host"
         },
         {
-          "name": "issue"
-        },
-        {
           "name": "json"
         },
         {
@@ -620,6 +617,9 @@
           "name": "rm"
         },
         {
+          "name": "screenGiven"
+        },
+        {
           "name": "setEnv"
         },
         {
@@ -651,9 +651,6 @@
         },
         {
           "name": "upstream"
-        },
-        {
-          "name": "work"
         },
         {
           "name": "yes"

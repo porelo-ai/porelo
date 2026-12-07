@@ -78,7 +78,7 @@ class ToolCallsTest {
                             assertThat(entry.get("command"))
                                     .as("the vault's value never stored")
                                     .isEqualTo("deploy --token ***");
-                            assertThat(entry.get("issue")).as("outside any sub-agent").isNull();
+                            assertThat(entry.get("subAgent")).as("outside any sub-agent").isNull();
                         });
     }
 
@@ -137,8 +137,8 @@ class ToolCallsTest {
     }
 
     @Test
-    void aCallUnderASubAgentNamedByAnIssueCarriesThatIssueThroughNestedOnes() {
-        final ToolCalls calls = calls(ISSUE);
+    void aCallUnderANamedSubAgentCarriesItsNameThroughNestedOnes() {
+        final ToolCalls calls = calls();
         calls.read(
                 Optional.of(
                         List.of(
@@ -187,7 +187,7 @@ class ToolCallsTest {
         final List<Map<String, Object>> entries = calls.entries();
         assertThat(entries).hasSize(4);
         assertThat(entries.get(2))
-                .as("the shell call ran under the issue's sub-agent")
+                .as("the shell call ran under the nearest named sub-agent")
                 .containsEntry("kind", "shell")
                 .containsEntry("subAgent", "helper");
         assertThat(entries.get(0))
@@ -550,12 +550,9 @@ class ToolCallsTest {
                 .containsEntry("end", "2026-11-11T10:00:30Z");
     }
 
-    /** The calls of a run of a task started for these issues. */
-    private static ToolCalls calls(final String... work) {
-        return new ToolCalls(
-                "porelo-uc_work",
-                new CommandMask(List.of("fake-vault-value")),
-                java.util.Set.of(work));
+    /** The calls of a run of a task. */
+    private static ToolCalls calls() {
+        return new ToolCalls("porelo-uc_work", new CommandMask(List.of("fake-vault-value")));
     }
 
     private static ToolEvent start(
@@ -577,8 +574,8 @@ class ToolCallsTest {
     }
 
     @Test
-    void aCallUnderASubAgentNamedByAnIssueWithAHyphenCarriesThatIssue() {
-        final ToolCalls calls = calls("ISSUE-1");
+    void aSubAgentNameWithAHyphenIsCarried() {
+        final ToolCalls calls = calls();
         calls.read(
                 Optional.of(
                         List.of(
@@ -592,9 +589,9 @@ class ToolCallsTest {
     }
 
     @Test
-    void aSubAgentNamedByATrackersReferenceOfTheWorkCarriesIt() {
+    void aSubAgentNamedByATrackersReferenceCarriesIt() {
         final String reference = "porelo-ai/porelo#270"; // not-a-citation
-        final ToolCalls calls = calls(reference, "ISSUE-1");
+        final ToolCalls calls = calls();
         calls.read(
                 Optional.of(
                         List.of(
@@ -630,34 +627,32 @@ class ToolCallsTest {
                 .as("the sub-agent's own span names the item it is named by")
                 .containsEntry("id", "s1")
                 .containsEntry("parent", null)
-                .containsEntry("issue", "B1"); // not-a-citation
+                .containsEntry("subAgent", "B1"); // not-a-citation
         assertThat(entries.get(1))
                 .as("a call names the sub-agent call it ran under")
                 .containsEntry("id", "c2")
                 .containsEntry("parent", "s1")
-                .containsEntry("issue", "B1"); // not-a-citation
+                .containsEntry("subAgent", "B1"); // not-a-citation
     }
 
     @Test
-    void aSubAgentNamedByAnIssueOutsideTheTasksWorkCarriesNoIssue() {
-        final ToolCalls calls = calls("B1"); // not-a-citation
+    void aSubAgentCarriesItsNameAndTheCallsUnderItCarryItToo() {
+        final ToolCalls calls = calls();
         calls.read(
                 Optional.of(
                         List.of(
-                                start("s1", Kind.SUB_AGENT, "B9", null), // not-a-citation
+                                start("s1", Kind.SUB_AGENT, "B9", null),
                                 start("c2", Kind.SHELL, null, "s1"))),
                 ARRIVED);
 
         final List<Map<String, Object>> entries = calls.entries();
-        assertThat(entries.get(0).get("issue"))
-                .as("a sub-agent names no issue the task was not started for")
-                .isNull();
-        assertThat(entries.get(1).get("issue")).as("nor do the calls under it").isNull();
+        assertThat(entries.get(0).get("subAgent")).isEqualTo("B9");
+        assertThat(entries.get(1).get("subAgent")).as("and the calls under it").isEqualTo("B9");
     }
 
     @Test
     void aParentIsKeptOnlyWhenItNamesAnOpenSubAgentCallStartedBefore() {
-        final ToolCalls calls = calls("B1"); // not-a-citation
+        final ToolCalls calls = calls(); // not-a-citation
         calls.read(
                 Optional.of(
                         List.of(
@@ -673,11 +668,11 @@ class ToolCallsTest {
                 ARRIVED);
 
         final List<Map<String, Object>> entries = calls.entries();
-        for (final String id : List.of("c2", "c3", "c5", "c4", "c6")) {
+        for (final String id : List.of("c2", "c3", "c4", "c6")) {
             assertThat(byId(entries, id))
                     .as("%s names no started, open sub-agent call but itself as its parent", id)
                     .containsEntry("parent", null)
-                    .containsEntry("issue", null);
+                    .containsEntry("subAgent", null);
         }
     }
 

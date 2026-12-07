@@ -2,6 +2,7 @@ package org.fuin.porelo.app.task;
 
 import java.util.List;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 
 /**
  * How a start ended, as a value: a caller knows why from the type and its reason, never from the
@@ -53,9 +54,29 @@ public sealed interface StartResult
      * @param detail What a person is told about it, each a line of its own, without Porelo's
      *     prefix.
      * @param nothingCreated Whether a person is told that nothing of the task was made.
+     * @param given The name of the given file a screened start was refused for, or {@code null};
+     *     never anything the file holds.
      */
-    record Refused(StartRefusal reason, List<String> detail, boolean nothingCreated)
+    record Refused(
+            StartRefusal reason,
+            List<String> detail,
+            boolean nothingCreated,
+            @Nullable String given)
             implements StartResult {
+
+        /**
+         * A refusal that names no given file.
+         *
+         * @param reason Why.
+         * @param detail The lines about it.
+         * @param nothingCreated Whether nothing was made.
+         */
+        public Refused(
+                final StartRefusal reason,
+                final List<String> detail,
+                final boolean nothingCreated) {
+            this(reason, detail, nothingCreated, null);
+        }
 
         /**
          * Keeps the detail as given.

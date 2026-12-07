@@ -328,16 +328,13 @@ class TaskUsageTest {
     void everyWorkRecordWriteCarriesItsOwnUpdateTime(@TempDir final Path dir) throws Exception {
         // Resumed work clears its end, so only a separate update time can order its kept copies.
         final PoreloContext context = context(dir);
-        final TaskWorkRecords records = new TaskWorkRecords(context);
+        final TaskRunRecords records = new TaskRunRecords(context);
         final Path file = context.paths().tasks().workRecord(TASK);
-        records.started(TASK, "uc", "work", null, "worker-one", null, "start");
+        records.started(TASK, "uc", "work", java.util.Map.of(), "worker-one", null, "start");
         assertUpdated(file);
 
         markEarlier(file);
-        records.runEnded(
-                TASK,
-                new ToolCalls(TASK, new CommandMask(java.util.List.of()), java.util.Set.of()),
-                0);
+        records.runEnded(TASK, new ToolCalls(TASK, new CommandMask(java.util.List.of())), 0);
         assertUpdated(file);
 
         markEarlier(file);
@@ -382,15 +379,14 @@ class TaskUsageTest {
     void aTasksRecordHoldsItsWorkTimesTotalsAndToolCallsAndOutlivesItsRemoval(@TempDir Path dir)
             throws Exception {
         final PoreloContext context = context(dir);
-        final TaskWorkRecords records = new TaskWorkRecords(context);
-        final TaskWork work = TaskWork.parse(WORK);
-        assertThat(work.refusal()).as("one line of at most 64 characters each").isNull();
+        final TaskRunRecords records = new TaskRunRecords(context);
 
         records.started(
                 TASK,
                 "uc",
                 "work",
-                new TaskWorkList(java.util.List.of(work)),
+                java.util.Map.of(
+                        "ticket", new org.fuin.porelo.core.project.Parameters.Given("x7", "start")),
                 "worker-one",
                 "model-a",
                 "start");
@@ -426,8 +422,7 @@ class TaskUsageTest {
                                         line.substring(line.indexOf(' ') + 1)));
                     }
                 };
-        final ToolCalls calls =
-                new ToolCalls(TASK, new CommandMask(java.util.List.of()), java.util.Set.of());
+        final ToolCalls calls = new ToolCalls(TASK, new CommandMask(java.util.List.of()));
         for (final String line :
                 java.util.List.of("started 2026-01-01T22:00:00Z", "ended 2026-01-01T22:10:00Z")) {
             calls.read(java.util.Optional.of(adapter.toolEvents(line)), java.time.Instant.now());
@@ -457,8 +452,10 @@ class TaskUsageTest {
                 .containsEntry("project", "uc")
                 .containsEntry("repository", "work")
                 .containsEntry(
-                        "work",
-                        java.util.List.of(Map.of("issue", work.issue(), "phase", "Implementing")))
+                        "parameters",
+                        Map.of(
+                                "ticket",
+                                Map.of("values", java.util.List.of("x7"), "origin", "start")))
                 .containsEntry("agent", "worker-one")
                 .containsEntry("model", "model-a")
                 .containsEntry("end", "done")
@@ -500,8 +497,7 @@ class TaskUsageTest {
     }
 
     private static ToolCalls oneRun(final String... ids) {
-        final ToolCalls calls =
-                new ToolCalls(TASK, new CommandMask(java.util.List.of()), java.util.Set.of());
+        final ToolCalls calls = new ToolCalls(TASK, new CommandMask(java.util.List.of()));
         final java.util.List<org.fuin.porelo.agent.api.ToolEvent> events =
                 new java.util.ArrayList<>();
         for (final String id : ids) {
@@ -529,8 +525,8 @@ class TaskUsageTest {
     void eachCallOfARecordNamesItsRunSoACallIdUsedAgainInALaterRunIsAnotherCall(
             @TempDir final Path dir) throws Exception {
         final PoreloContext context = context(dir);
-        final TaskWorkRecords records = new TaskWorkRecords(context);
-        records.started(TASK, "uc", "work", null, "worker-one", null, "start");
+        final TaskRunRecords records = new TaskRunRecords(context);
+        records.started(TASK, "uc", "work", java.util.Map.of(), "worker-one", null, "start");
 
         records.runEnded(TASK, oneRun("c1"), 0);
         records.runEnded(TASK, oneRun("c1"), 0);
@@ -550,8 +546,8 @@ class TaskUsageTest {
     @Test
     void aRecordKeepsEveryCallOverItsRuns(@TempDir final Path dir) throws Exception {
         final PoreloContext context = context(dir);
-        final TaskWorkRecords records = new TaskWorkRecords(context);
-        records.started(TASK, "uc", "work", null, "worker-one", null, "start");
+        final TaskRunRecords records = new TaskRunRecords(context);
+        records.started(TASK, "uc", "work", java.util.Map.of(), "worker-one", null, "start");
         final String[] ids = new String[6_000];
         for (int i = 0; i < ids.length; i++) {
             ids[i] = "c" + i;
@@ -573,8 +569,8 @@ class TaskUsageTest {
     void aStoredRecordOfMoreThan10000CallsReadsBackWholeAndGrows(@TempDir final Path dir)
             throws Exception {
         final PoreloContext context = context(dir);
-        final TaskWorkRecords records = new TaskWorkRecords(context);
-        records.started(TASK, "uc", "work", null, "worker-one", null, "start");
+        final TaskRunRecords records = new TaskRunRecords(context);
+        records.started(TASK, "uc", "work", java.util.Map.of(), "worker-one", null, "start");
         final Path file = context.paths().tasks().workRecord(TASK);
         final Map<String, Object> stored = written(context);
         final java.util.List<Object> calls = new java.util.ArrayList<>();
@@ -594,81 +590,5 @@ class TaskUsageTest {
                                 assertThat((java.util.List<?>) record.get("toolCalls"))
                                         .as("the stored calls and the new run's, read back whole")
                                         .hasSize(10_002));
-    }
-
-    /** A record as a release that kept one issue and phase wrote it. */
-    private static final String SINGLE_PAIR_RECORD =
-            """
-            {"task":"porelo-uc-work","project":"uc","repository":"work",\
-            "work":{"issue":"ISSUE-1","phase":"Implementing"},"agent":"worker-one","model":null,\
-            "modelFrom":"start","effort":null,"startedAt":"2026-01-01T22:00:00Z","endedAt":null,\
-            "end":null,"totals":{},"toolCallsAsked":"DID_NOT_ASK","toolCalls":[],\
-            "updatedAt":"2026-01-01T22:00:00Z"}
-            """;
-
-    @Test
-    void aRecordKeptWithASinglePairReadsAsAListOfOne(@TempDir final Path dir) throws Exception {
-        final PoreloContext context = context(dir);
-        final Path file = context.paths().tasks().workRecord(TASK);
-        Files.createDirectories(file.getParent());
-        Files.writeString(file, SINGLE_PAIR_RECORD);
-
-        assertThat(new TaskWorkRecords(context).since("uc", java.time.Instant.EPOCH))
-                .singleElement()
-                .satisfies(
-                        record ->
-                                assertThat(record.get("work"))
-                                        .as("an older record's one pair, answered as a list")
-                                        .isEqualTo(
-                                                java.util.List.of(
-                                                        Map.of(
-                                                                "issue",
-                                                                "ISSUE-1",
-                                                                "phase",
-                                                                "Implementing"))));
-    }
-
-    @Test
-    void theRecordsTextNamesEveryPairSoAPhaseCannotPassForAnotherPair(@TempDir final Path dir)
-            throws Exception {
-        final PoreloContext context = context(dir);
-        final Path file = context.paths().tasks().workRecord(TASK);
-        Files.createDirectories(file.getParent());
-        Files.writeString(
-                file,
-                SINGLE_PAIR_RECORD.replace(
-                        "\"work\":{\"issue\":\"ISSUE-1\",\"phase\":\"Implementing\"}",
-                        "\"work\":[{\"issue\":\"ISSUE-1\",\"phase\":\"Implementing, ISSUE-9:x\"},"
-                                + "{\"issue\":\"ISSUE-2\",\"phase\":\"Reviewing\"}]"));
-        final StringWriter text = new StringWriter();
-        final var cli = PoreloCli.commandLine(context);
-        cli.setOut(new PrintWriter(text));
-
-        assertThat(cli.execute("task", "records", "--project", "uc", "--since", "2026-01-01"))
-                .as("the records are answered")
-                .isZero();
-        assertThat(text.toString())
-                .as("each pair's phase quoted, the pairs in their order")
-                .contains("ISSUE-1:\"Implementing, ISSUE-9:x\",ISSUE-2:\"Reviewing\"");
-    }
-
-    @Test
-    void aRecordWhoseWorkStartWouldRefuseIsNoRecordOfWork(@TempDir final Path dir)
-            throws Exception {
-        final PoreloContext context = context(dir);
-        final Path file = context.paths().tasks().workRecord(TASK);
-        Files.createDirectories(file.getParent());
-        final String pair = "{\"issue\":\"ISSUE-1\",\"phase\":\"Implementing\"}";
-        for (final String work : java.util.List.of("[]", "[" + pair + "," + pair + "]")) {
-            Files.writeString(
-                    file,
-                    SINGLE_PAIR_RECORD.replace(
-                            "{\"issue\":\"ISSUE-1\",\"phase\":\"Implementing\"}", work));
-
-            org.assertj.core.api.Assertions.assertThatThrownBy(
-                            () -> new TaskWorkRecords(context).work(TASK))
-                    .as("a record whose work is %s", work)
-                    .isInstanceOf(java.io.IOException.class);
-        }
     }
 }

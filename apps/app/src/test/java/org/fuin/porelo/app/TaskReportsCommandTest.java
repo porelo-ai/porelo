@@ -13,7 +13,7 @@ import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.app.base.TaskReports;
-import org.fuin.porelo.app.task.TaskWorkRecords;
+import org.fuin.porelo.app.task.TaskRunRecords;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.Json;
@@ -164,8 +164,8 @@ class TaskReportsCommandTest {
     @Test
     void eachRecordCarriesTheReportsOfItsOwnTask() throws Exception {
         final PoreloContext context = context();
-        final TaskWorkRecords records = new TaskWorkRecords(context);
-        records.started(TASK, "uc", "work", null, "worker-one", null, "agent");
+        final TaskRunRecords records = new TaskRunRecords(context);
+        records.started(TASK, "uc", "work", java.util.Map.of(), "worker-one", null, "agent");
         new TaskReports(context.paths())
                 .report(TASK, ID, records.startedAt(TASK), "status", "Half done.", 2);
         final Ran ran =
@@ -196,12 +196,12 @@ class TaskReportsCommandTest {
     @Test
     void aRecordCarriesTheKeyItsStartWasGivenAndNoneWhenItWasGivenNone() throws Exception {
         final PoreloContext context = context();
-        final TaskWorkRecords records = new TaskWorkRecords(context);
+        final TaskRunRecords records = new TaskRunRecords(context);
         records.started(
                 TASK,
                 "uc",
                 "work",
-                null,
+                java.util.Map.of(),
                 "worker-one",
                 null,
                 "agent",
@@ -213,7 +213,7 @@ class TaskReportsCommandTest {
                 "porelo-uc-other",
                 "uc",
                 "work",
-                null,
+                java.util.Map.of(),
                 "worker-one",
                 null,
                 "agent",

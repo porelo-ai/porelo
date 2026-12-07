@@ -46,6 +46,7 @@ class ProjectBuilderTest {
                 .secrets(FULL.secrets())
                 .git(FULL.git())
                 .reviews(FULL.reviews())
+                .commits(FULL.commits())
                 .build();
     }
 
@@ -121,7 +122,8 @@ class ProjectBuilderTest {
                                 java.util.Map.of(),
                                 Project.SECRETS_WARN,
                                 null,
-                                null));
+                                null,
+                                CommitTrailers.NONE));
     }
 
     @ParameterizedTest
@@ -252,6 +254,7 @@ class ProjectBuilderTest {
     @Test
     void theSetterOrderDoesNotMatter() {
         final Project.Builder reversed = Project.builder();
+        reversed.commits(FULL.commits());
         reversed.reviews(FULL.reviews());
         reversed.git(FULL.git());
         reversed.secrets(FULL.secrets());
@@ -325,6 +328,9 @@ class ProjectBuilderTest {
             branch:
               template: "{type}/porelo/{task}"
               pattern: "^(feature|bugfix)/porelo/[a-z0-9-]+$"
+            commits:
+              trailers:
+                Customer: "{type}"
             base_branch: "develop"
             providers:
               provider-a:

@@ -715,8 +715,8 @@ class TaskLifecycleCommandsTest {
         tasks("porelo-uc-shell-1\tUp 4 minutes\t1700000000\t0\tuc\tguarded\n");
         Files.writeString(
                 stateOf("porelo-uc-shell-1").resolve(TaskInventory.PARAMETERS_FILE),
-                "{\"ticket\":{\"value\":\"AB-12\",\"origin\":\"command line\"},"
-                        + "\"type\":{\"value\":\"feature\",\"origin\":\"default\"}}");
+                "{\"ticket\":{\"values\":[\"AB-12\"],\"origin\":\"command line\"},"
+                        + "\"type\":{\"values\":[\"feature\"],\"origin\":\"default\"}}");
         workspaceReports(dir, "0 0");
 
         assertThat(execute(context, "task", "status", "porelo-uc-shell-1")).isZero();
@@ -727,7 +727,7 @@ class TaskLifecycleCommandsTest {
         assertThat(execute(context, "task", "status", "porelo-uc-shell-1", "--json")).isZero();
         assertThat(out.toString())
                 .contains(
-                        "\"parameters\":{\"ticket\":{\"value\":\"AB-12\",\"origin\":\"command"
+                        "\"parameters\":{\"ticket\":{\"values\":[\"AB-12\"],\"origin\":\"command"
                                 + " line\"}");
     }
 

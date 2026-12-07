@@ -228,9 +228,10 @@ public class TaskStatusCommand implements Callable<Integer>, PoreloFactory.Conte
                                         given ->
                                                 given.getKey()
                                                         + "="
-                                                        + given.getValue().get("value")
+                                                        + String.join(
+                                                                ",", given.getValue().values())
                                                         + " ("
-                                                        + given.getValue().get("origin")
+                                                        + given.getValue().origin()
                                                         + ")")
                                 .collect(java.util.stream.Collectors.joining(", ")));
         // What was handed to it, from the record: name, size, by whom - so a person returning to a
@@ -503,7 +504,11 @@ public class TaskStatusCommand implements Callable<Integer>, PoreloFactory.Conte
         report.put("running", task != null && task.running());
         report.put("project", task == null ? null : task.project());
         report.put("repository", task == null ? null : task.repository());
-        report.put("parameters", task == null ? java.util.Map.of() : task.parameters());
+        final java.util.Map<String, Object> parameters = new java.util.LinkedHashMap<>();
+        if (task != null) {
+            task.parameters().forEach((each, given) -> parameters.put(each, given.asMap()));
+        }
+        report.put("parameters", parameters);
         // After the names a playbook reads, in their order; an absent task's answer stays as it
         // was.
         if (task != null) {

@@ -71,7 +71,6 @@ Choose start options for the job:
 | Choose a project and repository | `-p PROJECT`, `-r REPOSITORY` |
 | Choose an agent, provider or model | `--agent`, `--provider`, `--model` |
 | Choose reasoning effort or the sub-agent limit | `--effort VALUE`, `--subagents` |
-| Record the work | `--work ISSUE:PHASE` |
 | Use a short container name | `--short NAME` |
 | Open a shell | `--attach shell` |
 | Stop and keep the task when its shell exits | `--stop-on-exit` |
@@ -85,6 +84,7 @@ Choose start options for the job:
 | Read all project repositories | `--all-repositories` |
 | Read one repository | `--read-only` |
 | Give text files at the start | `--given <name>=<file>` |
+| Skip the message filter for given files | `--no-screen-given` |
 | Ask for a text file back | `--result NAME` |
 | Choose run permissions and review work | `--right NAME`, `--read-landed TASK`, `--place URL\|own\|push:NAME[@COMMIT]` |
 | Try waiting work without an agent | `--no-agent`, `--place push:NAME@COMMIT`, `--detach --json` |

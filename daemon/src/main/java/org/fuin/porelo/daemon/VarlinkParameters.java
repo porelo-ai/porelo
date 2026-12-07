@@ -55,10 +55,16 @@ final class VarlinkParameters {
                     (name, value) -> {
                         if (value instanceof Map<?, ?> fields) {
                             final Object origin = fields.get("origin");
+                            if (!(fields.get("values") instanceof java.util.List<?> listed)
+                                    || !listed.stream().allMatch(String.class::isInstance)) {
+                                throw new VarlinkException(
+                                        "org.varlink.service.InvalidParameter",
+                                        Map.of("parameter", "parameters"));
+                            }
                             values.put(
                                     String.valueOf(name),
                                     new org.fuin.porelo.core.project.Parameters.Given(
-                                            String.valueOf(fields.get("value")),
+                                            listed.stream().map(String::valueOf).toList(),
                                             origin == null || String.valueOf(origin).isBlank()
                                                     ? "client"
                                                     : String.valueOf(origin)));
@@ -66,24 +72,6 @@ final class VarlinkParameters {
                     });
         }
         return values;
-    }
-
-    /**
-     * The issues and phases a start or its question names: a list of them, or one pair as an older
-     * client sends it.
-     *
-     * @param parameters The call's parameters.
-     * @return The work, or {@code null} when none was given; refused or not by its own rule.
-     * @throws VarlinkException {@code InvalidParameter} for a value that is neither, or a pair
-     *     whose issue or phase is no string.
-     */
-    static org.fuin.porelo.app.task.@Nullable TaskWorkList work(Map<String, Object> parameters) {
-        try {
-            return org.fuin.porelo.app.task.TaskWorkList.of(parameters.get("work"));
-        } catch (IllegalArgumentException ex) {
-            throw new VarlinkException(
-                    "org.varlink.service.InvalidParameter", Map.of("parameter", "work"));
-        }
     }
 
     /**

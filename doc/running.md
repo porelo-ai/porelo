@@ -342,22 +342,23 @@ two differ, this one holds.
 
 See [read-only starts and given files](running-details.md#a-task-that-only-reads-and-files-it-is-given).
 
-## A task given work
+## A task with commit trailers
 
-You want a task's commits to name the issue it works on. Start it with `--work` as
-[Commands](commands.md) describes. Its guide adds:
+You want a task's commits to carry lines your project names, such as the customer or ticket. Declare them under
+`commits.trailers` in the [project file](project-file.md). Its guide adds:
 
 ```markdown
-# The issue this task works on
+# The trailers each commit carries
 
-This task works on `ISSUE`. **Each commit you make for it carries the line
-`Porelo-Issue: ISSUE` in the trailer block at the end of its message**, below the subject
-and a blank line, as `git commit --trailer "Porelo-Issue: ISSUE"` writes it. The gate
-refuses a push that brings a commit without it; amend the commit and push again. A commit
-may name further issues by further such lines.
+**Each commit you make for this task carries these lines in the trailer block at the end of
+its message**, below the subject and a blank line, as `git commit --trailer "Key: value"`
+writes one. The gate refuses a push that brings a commit without one; amend the commit and
+push again. Where several lines of one key are named, one of them is enough.
+
+- `Customer: acme`
 ```
 
-The gate checks the commit trailers. See [work attribution](running-details.md#a-task-given-work).
+The gate checks the commit trailers. See [commit trailers](running-details.md#a-task-with-commit-trailers).
 
 ## A task's MCP endpoint in its guide
 

@@ -48,6 +48,7 @@ package org.fuin.porelo.core.project;
  *     whose adapter hosts git at their upstream.
  * @param reviews The instance its pull requests are reviewed at, or {@code null} for the one whose
  *     adapter hosts git at their upstream.
+ * @param commits The trailers every commit of a task carries; {@link CommitTrailers#NONE} for none.
  */
 public record Project(
         String name,
@@ -76,7 +77,8 @@ public record Project(
         java.util.Map<String, java.util.Map<String, Object>> extensions,
         String secrets,
         @org.jspecify.annotations.Nullable ServiceInstance git,
-        @org.jspecify.annotations.Nullable ServiceInstance reviews) {
+        @org.jspecify.annotations.Nullable ServiceInstance reviews,
+        CommitTrailers commits) {
 
     /** A credential found in the workspace is said, and the start goes on. */
     public static final String SECRETS_WARN = "warn";
@@ -224,6 +226,7 @@ public record Project(
                             + "'");
         }
         parameters = parameters == null ? Parameters.none() : parameters;
+        commits = commits == null ? CommitTrailers.NONE : commits;
         providers =
                 providers == null
                         ? java.util.Map.of()
@@ -623,6 +626,7 @@ public record Project(
         builder.secrets = secrets;
         builder.git = git;
         builder.reviews = reviews;
+        builder.commits = commits;
         builder.supplied.addAll(Builder.REQUIRED);
         return builder;
     }
@@ -671,6 +675,8 @@ public record Project(
         private String secrets = SECRETS_WARN;
         private @org.jspecify.annotations.Nullable ServiceInstance git;
         private @org.jspecify.annotations.Nullable ServiceInstance reviews;
+
+        private CommitTrailers commits = CommitTrailers.NONE;
 
         private Builder() {}
 
@@ -1029,6 +1035,18 @@ public record Project(
         }
 
         /**
+         * Sets {@code commits}. Defaults to {@link CommitTrailers#NONE}.
+         *
+         * @param value The trailers every commit of a task carries.
+         * @return This builder.
+         */
+        public Builder commits(final CommitTrailers value) {
+            this.commits = java.util.Objects.requireNonNull(value, "commits");
+            supplied.add("commits");
+            return this;
+        }
+
+        /**
          * Builds the Project.
          *
          * @return The Project.
@@ -1068,7 +1086,8 @@ public record Project(
                     extensions,
                     secrets,
                     git,
-                    reviews);
+                    reviews,
+                    commits);
         }
     }
 }

@@ -98,7 +98,7 @@ final class FakeMirror implements GitHttpServer.GitProcess {
                                                             + "\n"
                                                             + (untrailed.contains(each)
                                                                     ? ""
-                                                                    : "Customer: o-1\n"))
+                                                                    : "Customer: a\n"))
                                     .collect(Collectors.joining("\0"))
                             : walked.stream()
                                     .map(each -> each + "\n")

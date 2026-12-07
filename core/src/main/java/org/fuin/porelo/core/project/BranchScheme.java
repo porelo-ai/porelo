@@ -20,7 +20,7 @@ public record BranchScheme(String template, String pattern) {
      * A placeholder, as {@link Parameters#fill} fills it. First, since the default below is checked
      * with it.
      */
-    private static final Pattern PLACEHOLDER = Pattern.compile("\\{([a-z0-9][a-z0-9-]*)}");
+    private static final Pattern PLACEHOLDER = Pattern.compile("\\{([A-Za-z0-9][A-Za-z0-9-]*)}");
 
     /** Today's name, for a project that says nothing. */
     public static final BranchScheme DEFAULT = new BranchScheme("porelo/{task}", "^porelo/.+$");

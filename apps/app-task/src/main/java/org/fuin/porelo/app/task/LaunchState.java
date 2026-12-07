@@ -173,7 +173,10 @@ final class LaunchState {
     /** Why a start whose reservation found the vault shut is refused. */
     StartRefusal reservationVaultRefusal = StartRefusal.VAULT_LOCKED;
 
-    /** Asks the host to follow before a start given work; a test puts a stand-in here. */
+    /** Whether a test takes the host's copy as current, so nothing of it is checked. */
+    boolean centralUpToDate;
+
+    /** Asks the host to follow before a new task on a host; a test puts a stand-in here. */
     CentralFreshness.@Nullable Follow follow;
 
     /** Whether this start has begun to make things under its name: from its enrolment on. */
@@ -220,6 +223,12 @@ final class LaunchState {
     /** The values the task was started with, settled when it is launched; empty until then. */
     java.util.Map<String, org.fuin.porelo.core.project.Parameters.Given> values =
             java.util.Map.of();
+
+    /**
+     * The values each of the task's commits is asked to carry, by trailer name, settled when it is
+     * launched; empty until then and for a task without a gate.
+     */
+    java.util.Map<String, java.util.List<String>> trailers = java.util.Map.of();
 
     /** The project's other credentials, resolved when the task is launched; empty until then. */
     java.util.Map<String, Destination> extras = java.util.Map.of();

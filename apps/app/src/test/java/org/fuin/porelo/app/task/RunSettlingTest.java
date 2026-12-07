@@ -120,7 +120,8 @@ class RunSettlingTest {
                         "2026-11-14T09:00:00Z",
                         "deny")
                 .writeTo(state());
-        new TaskWorkRecords(context()).started(TASK, "uc", null, null, "an-agent", null, "default");
+        new TaskRunRecords(context())
+                .started(TASK, "uc", null, java.util.Map.of(), "an-agent", null, "default");
         RunLimit.started(state(), 30, now.minusSeconds(60), GONE, run);
         log("working\n", 60);
         return watch();
@@ -156,7 +157,7 @@ class RunSettlingTest {
     }
 
     private Map<String, Object> record() throws IOException {
-        return new TaskWorkRecords(context()).since("uc", Instant.EPOCH).getFirst();
+        return new TaskRunRecords(context()).since("uc", Instant.EPOCH).getFirst();
     }
 
     private boolean open() {
@@ -292,7 +293,7 @@ class RunSettlingTest {
     @Test
     void aRecordSomethingEndedAlreadyKeepsThatEnd() throws IOException {
         final RunLimitWatch watch = task(RUN, true);
-        new TaskWorkRecords(context()).stopped(TASK);
+        new TaskRunRecords(context()).stopped(TASK);
         exit(0);
 
         watch.passOnce();
@@ -368,7 +369,7 @@ class RunSettlingTest {
         log("finished\n", 90);
         watch.passOnce();
         assertThat(record()).containsEntry("end", "done");
-        new TaskWorkRecords(context()).runStarted(TASK);
+        new TaskRunRecords(context()).runStarted(TASK);
         RunLimit.started(state(), 30, now, GONE, new RunLimit.Run("bbbb", BOOT, true));
         RunLimit.client(state(), "bbbb", CLIENT);
         log("working!\n", 60);

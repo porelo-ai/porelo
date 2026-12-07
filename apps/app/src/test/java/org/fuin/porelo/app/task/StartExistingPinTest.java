@@ -162,43 +162,6 @@ class StartExistingPinTest {
     }
 
     @Test
-    void anEmptyWorkListIsRefusedInTheWordsOfTheList(@TempDir final Path dir) throws Exception {
-        final PoreloContext context = context(dir);
-        task(context, STOPPED);
-
-        final TaskLaunch.Existing existing =
-                start(context, request(dir).work(new TaskWorkList(List.of())), false);
-
-        assertRefused(
-                existing,
-                64,
-                "porelo: the work names no issue; it takes <issue>:<phase>," + " once or more\n");
-    }
-
-    @Test
-    void workGivenToATaskStartedWithoutItIsRefused(@TempDir final Path dir) throws Exception {
-        final PoreloContext context = context(dir);
-        task(context, STOPPED);
-
-        final TaskLaunch.Existing existing =
-                start(
-                        context,
-                        request(dir)
-                                .work(
-                                        new TaskWorkList(
-                                                List.of(new TaskWork("acme/p#1", "Implementing")))),
-                        false);
-
-        assertRefused(
-                existing,
-                64,
-                "porelo: "
-                        + CONTAINER
-                        + " was started without --work, which stays as it was; start it again"
-                        + " without --work, or remove it and start a new task\n");
-    }
-
-    @Test
     void aResultBoxGivenToATaskStartedWithoutOneIsRefused(@TempDir final Path dir)
             throws Exception {
         final PoreloContext context = context(dir);
@@ -339,6 +302,62 @@ class StartExistingPinTest {
         assertThat(existing.action()).isEqualTo("RUNNING");
         assertThat(err.toString()).isEqualTo("");
         assertThat(out.toString()).isEqualTo("");
+    }
+
+    // Harm: a task that comes back on a host is made to follow central first and is refused while
+    // the host's copy is behind, so work already underway cannot be picked up again; only a new
+    // task starts on central's newest main.
+    @Test
+    void aTaskThatComesBackOnAHostIsNotMadeToFollowCentral(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        installHooks(context);
+        task(context, RUNNING);
+        // A host that carries the project: a new task of it would first ask the host to follow,
+        // which this machine cannot do, so it would be refused.
+        final Path carried =
+                Files.createDirectories(
+                        context.paths().hostDirectory().resolve("organization/projects"));
+        Files.writeString(
+                carried.resolve("p.json"),
+                "{\"project\":\"p\",\"revision\":\"c0\","
+                        + "\"address\":\"https://forge.example/p.git\",\"signing_keys\":[]}");
+
+        final TaskLaunch.Existing existing = start(context, request(dir), true);
+
+        assertThat(existing.code()).as("said: %s", err).isZero();
+        assertThat(existing.action()).isEqualTo("RUNNING");
+        assertThat(err.toString()).isEqualTo("");
+    }
+
+    // Harm: what the caller types for a task that comes back decides whether it follows central,
+    // so the same task is refused for its host's copy with values and let through without.
+    @Test
+    void aTaskThatComesBackOnAHostIsJudgedTheSameWithAndWithoutValues(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        installHooks(context);
+        task(context, STOPPED);
+        final Path carried =
+                Files.createDirectories(
+                        context.paths().hostDirectory().resolve("organization/projects"));
+        Files.writeString(
+                carried.resolve("p.json"),
+                "{\"project\":\"p\",\"revision\":\"c0\","
+                        + "\"address\":\"https://forge.example/p.git\",\"signing_keys\":[]}");
+
+        final TaskLaunch.Existing with =
+                start(
+                        context,
+                        request(dir)
+                                .parameters(
+                                        Map.of("kind", new Parameters.Given("feature", "--set"))),
+                        false);
+
+        assertThat(with.reason())
+                .as("refused for its values, not for central: %s", err)
+                .isNotEqualTo(StartRefusal.CENTRAL_BEHIND);
+        assertThat(err.toString()).doesNotContain("central");
     }
 
     @Test
@@ -595,8 +614,8 @@ class StartExistingPinTest {
         final Path state =
                 Files.createDirectories(context.paths().tasks().containerState(CONTAINER));
         Files.writeString(state.resolve("task.log"), "ended\n");
-        new TaskWorkRecords(context)
-                .started(CONTAINER, "p", null, null, "preview", null, "default");
+        new TaskRunRecords(context)
+                .started(CONTAINER, "p", null, java.util.Map.of(), "preview", null, "default");
         org.fuin.porelo.app.model.RunLimit.started(
                 state,
                 30,

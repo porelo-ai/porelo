@@ -578,7 +578,7 @@ final class TaskStopper {
                 }
                 new TaskState(context).save(container);
                 try {
-                    new TaskWorkRecords(context).stopped(container);
+                    new TaskRunRecords(context).stopped(container);
                 } catch (java.io.IOException ex) {
                     // Not what the stop left running: said, and the stop stands.
                     System.err.println(

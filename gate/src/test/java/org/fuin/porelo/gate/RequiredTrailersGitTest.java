@@ -11,10 +11,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Tests for {@link CommitTrailers}, against git's own reading of real commits: a task given work
+ * Tests for {@link RequiredTrailers}, against git's own reading of real commits: a task given work
  * must not get a commit past its gate that lacks a trailer the task was started with.
  */
-class CommitTrailersTest {
+class RequiredTrailersGitTest {
 
     private static final String VALUE = "acme-123";
 
@@ -143,7 +143,7 @@ class CommitTrailersTest {
                     }
                 };
 
-        assertThat(new CommitTrailers(mirror, List.of(LINE), silentLog).judge(base, own))
+        assertThat(new RequiredTrailers(mirror, WANTED, silentLog).judge(base, own))
                 .as("a failed walk does not pass")
                 .contains(own);
     }
@@ -171,10 +171,7 @@ class CommitTrailersTest {
                     }
                 };
 
-        assertThatThrownBy(
-                        () ->
-                                new CommitTrailers(mirror, List.of(LINE), failingLog)
-                                        .judge(base, own))
+        assertThatThrownBy(() -> new RequiredTrailers(mirror, WANTED, failingLog).judge(base, own))
                 .as("a walk that ended early answers nothing")
                 .isInstanceOf(java.io.IOException.class);
         assertThatThrownBy(
@@ -193,37 +190,40 @@ class CommitTrailersTest {
     }
 
     @Test
-    void aTrailerThatWouldChangeWhatItSaysIsNotTaken() {
-        for (final String trailer :
-                List.of(
-                        "",
-                        "Customer",
-                        "Customer:",
-                        "Customer: ",
-                        ": x",
-                        "-Customer: x",
-                        "Cust omer: x",
-                        "Customer: a\nb",
-                        "Customer: a\u0000b",
-                        "Customer: a`b",
-                        "Customer: " + "a".repeat(201),
-                        "a".repeat(65) + ": x")) {
+    void aTrailerThatWouldChangeWhatItSaysIsNotTakenWhenTheJudgeIsMade() {
+        for (final String value :
+                List.of("", " a", "a ", "a\nb", "a\u0000b", "a\u0085b", "a`b", "a".repeat(201))) {
             assertThatThrownBy(
-                            () -> new CommitTrailers(mirror, List.of(trailer), new GitSubprocess()))
-                    .as("trailer %s", trailer)
+                            () ->
+                                    new RequiredTrailers(
+                                            mirror,
+                                            java.util.Map.of("Customer", List.of(value)),
+                                            new GitSubprocess()))
+                    .as("value %s", value)
                     .isInstanceOf(IllegalArgumentException.class);
-            assertThat(CommitTrailers.refusal(trailer)).as("refusal of %s", trailer).isNotNull();
         }
-        assertThat(CommitTrailers.refusal("Customer: " + "a".repeat(200))).isNull();
-        assertThat(CommitTrailers.refusal("Customer: a b")).as("a value may hold a space").isNull();
+        for (final String key : List.of("", "-Customer", "Cust omer", "a".repeat(65))) {
+            assertThatThrownBy(
+                            () ->
+                                    new RequiredTrailers(
+                                            mirror,
+                                            java.util.Map.of(key, List.of("x")),
+                                            new GitSubprocess()))
+                    .as("key %s", key)
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
     }
 
     @Test
     void severalTrailersAreEachRequiredAndSeveralValuesOfOneKeyAcceptAnyOne() throws Exception {
-        final CommitTrailers both =
-                new CommitTrailers(
+        final RequiredTrailers both =
+                new RequiredTrailers(
                         mirror,
-                        List.of("Customer: acme-1", "Customer: acme-2", "Ledger: books"),
+                        java.util.Map.of(
+                                "Customer",
+                                List.of("acme-1", "acme-2"),
+                                "Ledger",
+                                List.of("books")),
                         GitSubprocess.withoutConfig());
         final String ok = commit("ok\n\nCustomer: acme-2\nLedger: books\n");
         run(work, "git", "push", "-q", "-f", mirror.toString(), "HEAD:refs/porelo/incoming/fix");
@@ -247,7 +247,7 @@ class CommitTrailersTest {
 
     private String judge(final String old, final String commit) throws Exception {
         run(work, "git", "push", "-q", "-f", mirror.toString(), "HEAD:refs/porelo/incoming/fix");
-        return new CommitTrailers(mirror, List.of(LINE), GitSubprocess.withoutConfig())
+        return new RequiredTrailers(mirror, WANTED, GitSubprocess.withoutConfig())
                 .judge(old, commit);
     }
 

@@ -14,11 +14,11 @@ import org.fuin.porelo.app.model.HandIns;
 import org.fuin.porelo.app.model.TaskBuilds;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.core.project.Project;
-import org.fuin.porelo.gate.CommitTrailers;
 import org.fuin.porelo.gate.GateException;
 import org.fuin.porelo.gate.GitGate;
 import org.fuin.porelo.gate.GitHttpServer;
 import org.fuin.porelo.gate.GitSubprocess;
+import org.fuin.porelo.gate.RequiredTrailers;
 import org.fuin.porelo.gate.SignedArrivals;
 import org.fuin.porelo.gate.TaskToken;
 import org.jspecify.annotations.Nullable;
@@ -141,11 +141,10 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
 
     @Option(
             names = "--trailer",
-            paramLabel = "<key>: <value>",
+            paramLabel = "'<key>: <value>'",
             description =
                     "A trailer every commit a push brings to --ref carries, or the push is refused."
-                            + " Repeatable; several of one key accept any one of their values."
-                            + " Only with --ref.")
+                            + " Repeatable; several of one key accept any one of their values. Only with --ref.")
     private java.util.List<String> trailers = new java.util.ArrayList<>();
 
     @Option(
@@ -242,6 +241,29 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
                 return passing.passOn(commit);
             }
         };
+    }
+
+    /** Reads each {@code --trailer}, filling {@code into}; says why one is not a trailer. */
+    private @Nullable String readTrailers(
+            final java.util.Map<String, java.util.List<String>> into) {
+        for (final String each : trailers) {
+            final int colon = each.indexOf(':');
+            if (colon < 0 || !each.startsWith(" ", colon + 1)) {
+                return "takes '<key>: <value>', not a text without ': '";
+            }
+            final String key = each.substring(0, colon);
+            final String value = each.substring(colon + 2);
+            final String refused = RequiredTrailers.refusal(key, value);
+            if (refused != null) {
+                return refused;
+            }
+            final java.util.List<String> values =
+                    into.computeIfAbsent(key, ignored -> new java.util.ArrayList<>());
+            if (!values.contains(value)) {
+                values.add(value);
+            }
+        }
+        return null;
     }
 
     /** How long a push passed on waits for the forge: as the start settled it, else the file's. */
@@ -401,13 +423,10 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
                 err.flush();
                 return 2;
             }
+            final java.util.Map<String, java.util.List<String>> required =
+                    new java.util.LinkedHashMap<>();
             if (!trailers.isEmpty()) {
-                final String trailerRefused =
-                        trailers.stream()
-                                .map(CommitTrailers::refusal)
-                                .filter(java.util.Objects::nonNull)
-                                .findFirst()
-                                .orElse(null);
+                final String trailerRefused = readTrailers(required);
                 if (trailerRefused != null || ref == null || !ref.startsWith(GitGate.INCOMING)) {
                     // A gate that judged nothing would let work leave without its trailers,
                     // silently.
@@ -554,9 +573,9 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
                 final GitHttpServer.@Nullable Arrivals byTrailers =
                         trailers.isEmpty() || ref == null
                                 ? null
-                                : new CommitTrailers(
+                                : new RequiredTrailers(
                                                 gate.mirror(),
-                                                trailers,
+                                                required,
                                                 GitSubprocess.withoutConfig(context.limits()))
                                         ::judge;
                 if (principal != null && signers != null && ref != null) {

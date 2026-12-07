@@ -886,13 +886,13 @@ class McpTaskSocketsTest {
         asked.put("minutes", 12);
         asked.put("repository", "uc");
         asked.put("credentials", Map.of("key", "forge.example"));
-        asked.put("parameters", Map.of("x", Map.of("value", "1", "origin", "form")));
+        asked.put("parameters", Map.of("x", Map.of("values", List.of("1"), "origin", "form")));
         asked.put("branch", "feature/x");
         asked.put("subagents", 2);
         asked.put("from", "main");
         asked.put("short", "sh");
         asked.put("allRepositories", true);
-        asked.put("work", List.of(Map.of("issue", "1", "phase", "build")));
+        asked.put("screenGiven", false);
         asked.put("result", "out.txt");
         asked.put("readOnly", true);
         asked.put("given", Map.of("f.txt", "text"));
@@ -933,10 +933,7 @@ class McpTaskSocketsTest {
         assertThat(request.named()).isEqualTo("named-task");
         assertThat(request.shortName()).isEqualTo("sh");
         assertThat(request.allRepositories()).isTrue();
-        assertThat(request.work())
-                .isEqualTo(
-                        new org.fuin.porelo.app.task.TaskWorkList(
-                                List.of(new org.fuin.porelo.app.task.TaskWork("1", "build"))));
+        assertThat(request.screenGiven()).isFalse();
         assertThat(request.result()).isEqualTo("out.txt");
         assertThat(request.readOnly()).isTrue();
         assertThat(request.given()).containsExactly(Map.entry("f.txt", "text"));

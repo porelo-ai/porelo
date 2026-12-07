@@ -14,7 +14,13 @@ Feature: Work waiting at the gate, reviewed, backed up and restored
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
         And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
-        And a project called "gated" of class "guarded" with a file in it
+        And a project called "gated" of class "guarded" whose project file also says:
+            """
+            reviews:
+              adapter: "stub"
+              address: "https://forge.example/"
+              ci_paths: [".github/workflows/"]
+            """
         When a task called "reviewed" is started in "gated" for the "stub" agent and left running
         And a script runs about the task:
             """

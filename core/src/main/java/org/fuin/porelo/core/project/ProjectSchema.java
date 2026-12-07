@@ -111,6 +111,14 @@ final class ProjectSchema {
                             false),
                     key(
                             "parameters.<parameter>",
+                            "list",
+                            "Whether it takes 1 to 16 values, each once, rather than exactly one; the"
+                                    + " task sees them in one variable, joined by a newline.",
+                            "boolean",
+                            "false",
+                            false),
+                    key(
+                            "parameters.<parameter>",
                             "values",
                             "The values allowed; not with pattern.",
                             "list",
@@ -126,7 +134,8 @@ final class ProjectSchema {
                     key(
                             "parameters.<parameter>",
                             "default",
-                            "The value when a start gives none.",
+                            "The value when a start gives none; for a list parameter, a list of 1 to"
+                                    + " 16 values.",
                             "string",
                             "",
                             false),
@@ -143,6 +152,17 @@ final class ProjectSchema {
                             "The variable the task sees it in, and a shell is read from;"
                                     + " PORELO_PARAM_<NAME> by default, none keeps it out of the task.",
                             "string",
+                            "",
+                            false),
+                    key("", "commits", "What every commit of a task carries.", "map", "", false),
+                    key(
+                            "commits",
+                            "trailers",
+                            "A trailer's name to a template naming declared parameters, {task},"
+                                    + " {project} and {repository}, at most one list parameter; a"
+                                    + " push is refused for a commit without the filled line, any"
+                                    + " one value of a list being accepted. At most 16.",
+                            "map",
                             "",
                             false),
                     key(

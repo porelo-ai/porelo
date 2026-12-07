@@ -302,6 +302,10 @@ public final class ProjectReader {
                                 : Objects.requireNonNull(info.secrets()))
                 .git(instance(file.git()))
                 .reviews(instance(file.reviews()))
+                .commits(
+                        file.commits() == null
+                                ? CommitTrailers.NONE
+                                : new CommitTrailers(file.commits().trailers()))
                 .build();
     }
 
@@ -521,6 +525,7 @@ public final class ProjectReader {
                             new Parameter(
                                     name,
                                     text(one.description()),
+                                    Boolean.TRUE.equals(one.list()),
                                     one.values(),
                                     one.pattern(),
                                     one.defaultValue(),

@@ -89,7 +89,7 @@ final class TaskRows {
                 .credentials(texts(row.get("credentials")))
                 .grants(nested(row.get("grants")))
                 .provider(absent(row, "provider"))
-                .parameters(nested(row.get("parameters")))
+                .parameters(parameters(row.get("parameters")))
                 .phase(text(row, "phase"))
                 .lastWrote(text(row, "lastWrote"))
                 .inboxWaiting((int) number(row, "inboxWaiting"))
@@ -146,6 +146,25 @@ final class TaskRows {
         final Map<String, String> read = new LinkedHashMap<>();
         if (value instanceof Map<?, ?> map) {
             map.forEach((key, entry) -> read.put(String.valueOf(key), String.valueOf(entry)));
+        }
+        return read;
+    }
+
+    private static Map<String, TaskInventory.ParameterGiven> parameters(
+            final @Nullable Object value) {
+        final Map<String, TaskInventory.ParameterGiven> read = new LinkedHashMap<>();
+        if (value instanceof Map<?, ?> map) {
+            map.forEach(
+                    (key, entry) -> {
+                        if (entry instanceof Map<?, ?> fields
+                                && fields.get("values") instanceof java.util.List<?> listed) {
+                            read.put(
+                                    String.valueOf(key),
+                                    new TaskInventory.ParameterGiven(
+                                            listed.stream().map(String::valueOf).toList(),
+                                            String.valueOf(fields.get("origin"))));
+                        }
+                    });
         }
         return read;
     }

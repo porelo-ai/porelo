@@ -707,22 +707,20 @@ The guide text is in [A task that only reads, and files it is given](running.md#
 
 A task that reads every repository and hands back a file is told the same of its result file.
 
-## A task given work
+## A task with commit trailers
 
-- A task started with [`--work`](commands.md) for an issue, and pushing through a gate, pushes only commits
-  that name the issue, the first one `--work` names where it names several: each carries the line
-  `Porelo-Issue: <issue>` in the trailer block at the end of its message, below the subject and a blank line,
-  one such line per issue it is for.
-- Its gate refuses a push that brings a commit without it, naming the first such commit, and puts its ref
-  back, so the agent amends and pushes again; the trailers are read as git parses them, with the host's git
-  configuration shut out. Only the task's own commits are judged: what a branch, a tag or another task's
-  landed work already holds is not.
-- The task's rescue, which Porelo pushes before removing it, is never refused for it. The issue is kept with
-  the task, so a task brought back is judged and told the same.
+- A task of a project whose file names `commits.trailers` and that pushes through a gate pushes only commits
+  that carry the filled lines, in the trailer block at the end of the message, below the subject and a blank
+  line. Each template is filled from the task's values, once for every value of a list parameter, and one
+  accepted line of a key is enough.
+- Its gate, given each line as a repeatable `--trailer "Key: value"`, refuses a push that brings a commit
+  without one, naming the first such commit, and puts its ref back, so the agent amends and pushes again; the
+  trailers are read as git parses them, with the host's git configuration shut out. Only the task's own
+  commits are judged: what a branch, a tag or another task's landed work already holds is not.
+- The task's rescue, which Porelo pushes before removing it, is never refused for it. The lines are kept on
+  the gate's recorded command line, so a task brought back is judged and told the same.
 
-Such a task's guide ends with a part of its own, after everything above:
-
-The guide text is in [A task given work](running.md#a-task-given-work).
+The guide text is in [A task with commit trailers](running.md#a-task-with-commit-trailers).
 
 ## A task's commit hook
 

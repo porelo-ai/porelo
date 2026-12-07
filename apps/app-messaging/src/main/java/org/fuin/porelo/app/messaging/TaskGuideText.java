@@ -103,32 +103,39 @@ public final class TaskGuideText {
     }
 
     /**
-     * Returns the part that tells a task which trailers its commits carry, after every other part,
-     * so the guide's opening stays the same for every task; empty for none.
+     * Returns the part that tells a task how its commits carry the trailers its project asks for,
+     * after every other part, so the guide's opening stays the same for every task; empty for none.
+     * It is generated from the same filled trailers the gate judges by.
      *
-     * @param trailers The trailers, each {@code <key>: <value>}; several of one key accept any one
-     *     of their values.
+     * @param trailers The accepted lines' values by trailer name, or empty.
      * @return Markdown, or the empty string.
      */
-    static String trailersPart(final java.util.List<String> trailers) {
+    static String trailersPart(final java.util.Map<String, java.util.List<String>> trailers) {
         if (trailers.isEmpty()) {
             return "";
         }
-        final StringBuilder text =
+        final StringBuilder part =
                 new StringBuilder(
                         """
 
-                        # The trailers of this task's commits
+                        # The trailers each commit carries
 
-                        **Each commit you make for this task carries these lines in the trailer block at
-                        the end of its message**, below the subject and a blank line, as `git commit
-                        --trailer "<line>"` writes each. Of several lines with one key, one is enough.
-                        The gate refuses a push that brings a commit without them; amend the commit and
-                        push again.
+                        **Each commit you make for this task carries these lines in the trailer block at the end of
+                        its message**, below the subject and a blank line, as `git commit --trailer "Key: value"`
+                        writes one. The gate refuses a push that brings a commit without one; amend the commit and
+                        push again. Where several lines of one key are named, one of them is enough.
 
                         """);
-        trailers.forEach(each -> text.append("- `").append(each).append("`\n"));
-        return text.toString();
+        trailers.forEach(
+                (key, values) ->
+                        values.forEach(
+                                value ->
+                                        part.append("- `")
+                                                .append(key)
+                                                .append(": ")
+                                                .append(value)
+                                                .append("`\n")));
+        return part.toString();
     }
 
     private static String resultPart(final String result) {
@@ -472,6 +479,18 @@ public final class TaskGuideText {
                         """);
         values.forEach(
                 (name, given) -> {
+                    if (given.getKey().contains("\n")) {
+                        // A list parameter: its values joined by a newline, one line each here.
+                        part.append("- `").append(name).append('`');
+                        if (given.getValue() != null) {
+                            part.append(", in `$").append(given.getValue()).append('`');
+                        }
+                        part.append(", one value per line:\n");
+                        given.getKey()
+                                .lines()
+                                .forEach(value -> part.append("  - `").append(value).append("`\n"));
+                        return;
+                    }
                     part.append("- `")
                             .append(name)
                             .append("`: `")
@@ -605,7 +624,7 @@ public final class TaskGuideText {
             final java.util.List<String> given,
             final @org.jspecify.annotations.Nullable Endpoint endpoint)
             throws IOException {
-        write(guide, mailbox, values, reading, result, given, endpoint, java.util.List.of());
+        write(guide, mailbox, values, reading, result, given, endpoint, java.util.Map.of());
     }
 
     /**
@@ -619,8 +638,8 @@ public final class TaskGuideText {
      * @param result The name of the file it hands back, or {@code null} for none.
      * @param given The names of the files it was given, empty for none.
      * @param endpoint Its MCP endpoint, or {@code null} for a task that has none.
-     * @param trailers The trailers each of its commits carries, empty for a task given none or one
-     *     without a gate.
+     * @param trailers The accepted values by trailer name that each of its commits carries, empty
+     *     for a task whose project declares none or one without a gate.
      * @throws IOException Writing failed.
      */
     public static void write(
@@ -631,7 +650,7 @@ public final class TaskGuideText {
             final @org.jspecify.annotations.Nullable String result,
             final java.util.List<String> given,
             final @org.jspecify.annotations.Nullable Endpoint endpoint,
-            final java.util.List<String> trailers)
+            final java.util.Map<String, java.util.List<String>> trailers)
             throws IOException {
         final Path directory = guide.directory();
         if (Files.isSymbolicLink(directory)) {

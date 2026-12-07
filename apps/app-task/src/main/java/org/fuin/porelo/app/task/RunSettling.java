@@ -217,7 +217,7 @@ final class RunSettling {
             final org.fuin.porelo.agent.api.@Nullable AgentDefinition definition,
             final StringWriter said)
             throws IOException {
-        new TaskWorkRecords(context).runSettled(container, code);
+        new TaskRunRecords(context).runSettled(container, code);
         launch.settledOutcome(container, definition, new PrintWriter(said, true));
     }
 
@@ -375,7 +375,7 @@ final class RunSettling {
         log.accept(
                 container
                         + ": its run, which nothing waited on any more, ended "
-                        + (code == 0 ? TaskWorkRecords.DONE : TaskWorkRecords.FAILED));
+                        + (code == 0 ? TaskRunRecords.DONE : TaskRunRecords.FAILED));
         said.toString().lines().forEach(line -> log.accept(container + ": " + line));
     }
 

@@ -72,9 +72,9 @@ public final class StartCheck {
      * written to remove.
      *
      * <p>Each option has its rule, asked in the order Start refuses them: the reasoning effort is
-     * bound for the whole check, then the files given, a start that reads one repository, the work,
-     * a start that reads every repository, the short spelling, and then the rest as Start settles
-     * it. The first refusal is the answer.
+     * bound for the whole check, then the files given, a start that reads one repository, a start
+     * that reads every repository, the short spelling, and then the rest as Start settles it. The
+     * first refusal is the answer.
      *
      * @param context Where the agents, providers and vault come from.
      * @param request The choices; see {@link StartCheckRequest} for each.
@@ -96,16 +96,6 @@ public final class StartCheck {
         }
         if (request.readOnly()) {
             return readOnlyRule(context, request);
-        }
-        return workRule(context, request);
-    }
-
-    /** Work Start refuses is refused first, as Start refuses it before anything else of the run. */
-    private static Result workRule(final PoreloContext context, final StartCheckRequest request) {
-        final TaskWorkList work = request.work();
-        final String workRefused = work == null ? null : work.refusal();
-        if (workRefused != null) {
-            return refused(Outcome.WORK_REFUSED, workRefused);
         }
         return allRepositoriesRule(context, request);
     }
@@ -154,11 +144,6 @@ public final class StartCheck {
     /** Settles a start on its one repository read only, as Start settles it. */
     private static Result readOnlyRule(
             final PoreloContext context, final StartCheckRequest request) {
-        final TaskWorkList work = request.work();
-        final String workRefused = work == null ? null : work.refusal();
-        if (workRefused != null) {
-            return refused(Outcome.WORK_REFUSED, workRefused);
-        }
         final String refused =
                 TaskLaunch.readOnlyRefusal(
                         request.allRepositories(),
@@ -456,13 +441,7 @@ public final class StartCheck {
          * rewritten under the change this machine took last. {@code file} and {@code commit} name
          * it; nothing here can allow it.
          */
-        SETTINGS_UNSIGNED,
-
-        /**
-         * The issue or the phase the task would work on is one {@link TaskWorkList#refusal()}
-         * refuses. {@code detail} says which, in the words Start refuses with.
-         */
-        WORK_REFUSED
+        SETTINGS_UNSIGNED
     }
 
     /**
@@ -1048,6 +1027,19 @@ public final class StartCheck {
         final TaskBranch.Settled settled =
                 TaskBranch.settle(project, chosen.name(), task, values, branch);
         if (settled.refused() == null) {
+            // A trailer the project asks of each commit is filled as the start fills it, so a value
+            // it cannot be filled with is refused here, naming the trailer.
+            try {
+                project.commits()
+                        .filled(project.parameters(), values, task, project.name(), chosen.name());
+            } catch (org.fuin.porelo.core.project.ProjectException ex) {
+                return new Result(
+                        Outcome.PARAMETER_REFUSED,
+                        rest.agent(),
+                        rest.provider(),
+                        rest.credential(),
+                        String.valueOf(ex.getMessage()));
+            }
             return rest;
         }
         return new Result(

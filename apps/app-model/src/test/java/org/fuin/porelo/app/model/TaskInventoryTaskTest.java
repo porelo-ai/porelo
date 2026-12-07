@@ -68,7 +68,7 @@ class TaskInventoryTaskTest {
                                 false))
                 .handIns(new HandIns.Summary("r1", 5L, List.of()))
                 .builds(new TaskBuilds.View("reader", "", List.of()))
-                .parameters(Map.of("x", Map.of("value", "1")))
+                .parameters(Map.of("x", new TaskInventory.ParameterGiven(List.of("1"), "cli")))
                 .phase("build")
                 .lastWrote("2026-01-01T00:00:01Z")
                 .inboxWaiting(3)
@@ -330,7 +330,9 @@ class TaskInventoryTaskTest {
         assertThat(full.builds())
                 .as("builds")
                 .isEqualTo(new TaskBuilds.View("reader", "", List.of()));
-        assertThat(full.parameters()).as("parameters").isEqualTo(Map.of("x", Map.of("value", "1")));
+        assertThat(full.parameters())
+                .as("parameters")
+                .isEqualTo(Map.of("x", new TaskInventory.ParameterGiven(List.of("1"), "cli")));
         assertThat(full.phase()).as("phase").isEqualTo("build");
         assertThat(full.lastWrote()).as("lastWrote").isEqualTo("2026-01-01T00:00:01Z");
         assertThat(full.inboxWaiting()).as("inboxWaiting").isEqualTo(3);
@@ -398,7 +400,7 @@ class TaskInventoryTaskTest {
         reversed.inboxWaiting(3);
         reversed.lastWrote("2026-01-01T00:00:01Z");
         reversed.phase("build");
-        reversed.parameters(Map.of("x", Map.of("value", "1")));
+        reversed.parameters(Map.of("x", new TaskInventory.ParameterGiven(List.of("1"), "cli")));
         reversed.builds(new TaskBuilds.View("reader", "", List.of()));
         reversed.handIns(new HandIns.Summary("r1", 5L, List.of()));
         reversed.agentEnded(

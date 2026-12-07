@@ -9,13 +9,12 @@ import org.fuin.porelo.core.project.Repository;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Whether a start given work on a host may work on the host's copy of its repository: the copy must
- * hold central's newest main, which a person may have moved a moment ago.
+ * Whether a new task on a host may work on the host's copy of its repository: the copy must hold
+ * central's newest main, which a person may have moved a moment ago.
  *
  * <p>The host is asked to follow now first, which brings a copy behind central up to it where it
  * can; then the central state that pass published is read, as the window reads it. Anything but a
- * copy that holds central's main refuses: a task given work never starts on older code than the one
- * its work was planned against.
+ * copy that holds central's main refuses: a new task never starts on older code than central holds.
  */
 public final class CentralFreshness {
     private CentralFreshness() {}
@@ -104,7 +103,7 @@ public final class CentralFreshness {
                                             : answer == null || answer.why() == null
                                                     ? "the host's central state says nothing of it"
                                                     : answer.why())
-                            + "), and a task given work starts only on central's newest main;"
+                            + "), and a new task starts only on central's newest main;"
                             + " start again once 'porelo host follow' answers";
         };
     }

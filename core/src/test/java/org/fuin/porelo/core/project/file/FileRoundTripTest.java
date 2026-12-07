@@ -25,15 +25,17 @@ class FileRoundTripTest {
                 "type",
                 new Parameter(
                         "The kind of work",
+                        null,
                         List.of("feature", "bugfix"),
                         null,
-                        "feature",
+                        List.of("feature"),
                         true,
                         null));
         parameters.put(
                 "ticket",
-                new Parameter("The ticket", null, "[A-Z]+-[0-9]+", null, false, "TASK_TICKET"));
-        parameters.put("quiet", new Parameter(null, null, null, null, null, "none"));
+                new Parameter(
+                        "The ticket", null, null, "[A-Z]+-[0-9]+", null, false, "TASK_TICKET"));
+        parameters.put("quiet", new Parameter(null, null, null, null, null, null, "none"));
         final Map<String, RepositoryEntry> repositories = new LinkedHashMap<>();
         repositories.put(
                 "backend",
@@ -231,5 +233,38 @@ class FileRoundTripTest {
                 .as("a repository's file without an image")
                 .isInstanceOf(ProjectFileException.class)
                 .hasMessageContaining("'image' is required");
+    }
+
+    @Test
+    void aListParameterAndCommitTrailersSurviveBeingWrittenAndRead() {
+        final String text =
+                """
+                project:
+                  name: shop
+                  security_class: guarded
+                image:
+                  from: ubuntu:24.04
+                parameters:
+                  CUSTOMER:
+                    list: true
+                    default: [a, b]
+                  one:
+                    default: x
+                commits:
+                  trailers:
+                    Customer: '{CUSTOMER}'
+                """;
+        final ProjectFile file =
+                ProjectFileReader.read(new StringReader(text), "project.yml", null);
+
+        final String written = ProjectFileWriter.write(file);
+
+        assertThat(ProjectFileReader.read(new StringReader(written), "project.yml", null))
+                .isEqualTo(file);
+        assertThat(file.parameters().get("CUSTOMER").list()).isTrue();
+        assertThat(file.parameters().get("CUSTOMER").defaultValue()).containsExactly("a", "b");
+        assertThat(file.parameters().get("one").defaultValue()).containsExactly("x");
+        assertThat(file.commits()).isEqualTo(new Commits(Map.of("Customer", "{CUSTOMER}")));
+        assertThat(written).contains("default: x");
     }
 }

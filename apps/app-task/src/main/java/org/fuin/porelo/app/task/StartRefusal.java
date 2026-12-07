@@ -15,7 +15,7 @@ public enum StartRefusal {
     /** The project file cannot be read, or the project refuses the start. */
     PROJECT_REFUSED(2),
 
-    /** A task given work needs central's newest main, and this machine's copy is behind it. */
+    /** A new task on a host needs central's newest main, and this machine's copy is behind it. */
     CENTRAL_BEHIND(69),
 
     /** The repository's own settings or its image cannot be used for this start. */
@@ -173,7 +173,18 @@ public enum StartRefusal {
     ORGANIZATION_REFUSED(69),
 
     /** The record or listing of the task could not be read, so its place cannot be checked. */
-    RECORD_UNREADABLE(69);
+    RECORD_UNREADABLE(69),
+
+    /**
+     * The message filter withheld a given file, so the start is refused before anything is made.
+     */
+    GIVEN_WITHHELD(65),
+
+    /**
+     * A given file could not be screened: the message filter could not judge it or could not be
+     * reached, so the start is refused before anything is made.
+     */
+    GIVEN_UNSCREENED(69);
 
     private final int exitCode;
 

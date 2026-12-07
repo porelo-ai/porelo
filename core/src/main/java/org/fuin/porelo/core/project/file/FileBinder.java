@@ -369,11 +369,20 @@ final class FileBinder {
         if (s == null) {
             return null;
         }
+        final Node declared = s.get("default");
+        final List<String> defaults;
+        if (declared instanceof org.yaml.snakeyaml.nodes.SequenceNode) {
+            defaults = b.list(declared, path + ".default");
+        } else {
+            final String one = b.text(declared, path + ".default");
+            defaults = one == null ? null : List.of(one);
+        }
         return new Parameter(
                 b.text(s.get("description"), path + ".description"),
+                b.bool(s.get("list"), path + ".list"),
                 b.list(s.get("values"), path + ".values"),
                 b.text(s.get("pattern"), path + ".pattern"),
-                b.text(s.get("default"), path + ".default"),
+                defaults,
                 b.bool(s.get("required"), path + ".required"),
                 b.text(s.get("env"), path + ".env"));
     }

@@ -123,7 +123,8 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             paramLabel = "<name>[=<value>]",
             description =
                     "A value the project declares under 'parameters': NAME=VALUE, or NAME alone for the"
-                            + " value of its variable in this shell. Repeatable; wins over --set-file and"
+                            + " value of its variable in this shell. Repeatable: for a list parameter each adds a"
+                            + " value, in the order given; for any other the last wins. Wins over --set-file and"
                             + " --set-env.")
     private java.util.List<String> sets = new java.util.ArrayList<>();
 
@@ -131,15 +132,15 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             names = "--set-file",
             paramLabel = "<file>",
             description =
-                    "Values from a YAML file of NAME: VALUE. Repeatable, the last file winning; wins over"
-                            + " --set-env.")
+                    "Values from a YAML file of NAME: VALUE, or NAME: [VALUE, ...] for a list parameter."
+                            + " Repeatable, the last file naming a parameter winning; wins over --set-env.")
     private java.util.List<Path> setFiles = new java.util.ArrayList<>();
 
     @Option(
             names = "--set-env",
             description =
-                    "Every declared value whose variable is set in this shell. Nothing is taken from the"
-                            + " shell without this or --set NAME.")
+                    "Every declared value whose variable is set in this shell; a list parameter's variable is"
+                            + " split at newlines. Nothing is taken from the shell without this or --set NAME.")
     private boolean setEnv;
 
     @Option(
@@ -236,17 +237,6 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             paramLabel = "<n>",
             description = "Turn limit. Only if the agent declares one.")
     private @Nullable Integer maxTurns;
-
-    @Option(
-            names = "--work",
-            paramLabel = "<issue>:<phase>",
-            description =
-                    "An issue and the phase of the project's workflow this task works on, such as"
-                            + " ISSUE-1:Implementing; each one line of at most 64 characters, kept"
-                            + " in the task's record as given. Give it once per issue, at most "
-                            + TaskWorkList.MOST
-                            + " times; the first is the issue its gate and its guide name.")
-    private java.util.@Nullable List<String> work;
 
     @Option(
             names = "--subagents",
@@ -351,8 +341,27 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             description =
                     "Gives the task a file to read under /run/porelo/given/<name>, read only: the"
                             + " UTF-8 text of <file> on this machine. At most 16, each at most"
-                            + " 1 MiB.")
+                            + " 1 MiB. Screened by the message filter unless --no-screen-given.")
     private java.util.List<String> givenFiles = new java.util.ArrayList<>();
+
+    @Option(
+            names = "--screen-given",
+            negatable = true,
+            description =
+                    "Whether the message filter screens each --given file before anything is made;"
+                            + " on by default. A file it withholds or cannot judge stops the start,"
+                            + " naming the file alone.")
+    private boolean screenGiven;
+
+    /**
+     * Whether the message filter screens the given files: on unless {@code --no-screen-given} is
+     * among the arguments. Picocli sets a negatable option's field to its regular form's value, so
+     * the field alone cannot tell an absent option from the negated one.
+     */
+    private boolean screeningGiven() {
+        return !spec.commandLine().getParseResult().hasMatchedOption("--screen-given")
+                || screenGiven;
+    }
 
     @Option(
             names = "--result",
@@ -528,6 +537,19 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
      */
     TaskRunCommand refusingTo(final java.util.function.Consumer<StartRefusal> listener) {
         this.refusals = java.util.Objects.requireNonNull(listener, "listener");
+        return this;
+    }
+
+    private GivenScreen.@Nullable Filter givenFilter;
+
+    /**
+     * Screens the files a start gives by this instead of the installed message filter.
+     *
+     * @param filter The check.
+     * @return This command.
+     */
+    TaskRunCommand screeningGivenBy(final GivenScreen.Filter filter) {
+        this.givenFilter = java.util.Objects.requireNonNull(filter, "filter");
         return this;
     }
 
@@ -1628,7 +1650,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                                                         : null)
                                         .shortName(shortName)
                                         .allRepositories(allRepositories)
-                                        .work(work == null ? null : TaskWorkList.parse(work))
+                                        .screenGiven(screeningGiven())
                                         .result(result)
                                         .readOnly(readOnly)
                                         .given(givenRead)
@@ -1658,6 +1680,10 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                                 noInput || dryRun || !terminal.getAsBoolean()
                                         ? Offer.NOBODY
                                         : new Offer(leaveDefaultAnswered(), false, yes, err));
+        final GivenScreen.Filter screening = givenFilter;
+        if (screening != null) {
+            launch.screeningGivenBy(screening);
+        }
         if (certifyStdin) {
             launch.certifyingOver(
                     new java.io.BufferedReader(
@@ -2271,11 +2297,27 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                 : new Offer(Offer.Asker.terminal(), false, yes, err);
     }
 
+    /** The entries of a list a {@code --set-file} gives, each a string; another kind is refused. */
+    private static java.util.List<String> textEntries(
+            final Path file, final String name, final java.util.List<?> entries) {
+        final java.util.List<String> texts = new java.util.ArrayList<>();
+        for (final Object entry : entries) {
+            if (!(entry instanceof String text)) {
+                throw new ProjectException(
+                        file + ": an entry of '" + name + "' is not a string; quote it as text");
+            }
+            texts.add(text);
+        }
+        return texts;
+    }
+
     /**
-     * Reads the values handed in, the environment's first so a file and then the command line win
-     * over it.
+     * Reads the values handed in: the environment's first, a file next and the command line last,
+     * each taking a parameter whole from the one before. A list parameter's values are all of its
+     * {@code --set}s, else those of the last file naming it, else its variable split at newlines.
      *
-     * @param declared The project's declarations, which name each value's variable.
+     * @param declared The project's declarations, which name each value's variable and say which
+     *     take a list.
      * @return Each value with where it came from.
      * @throws ProjectException When a file cannot be read or a value names no variable that is set.
      */
@@ -2293,7 +2335,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                     given.put(
                             parameter.name(),
                             new org.fuin.porelo.core.project.Parameters.Given(
-                                    value, "environment"));
+                                    fromVariable(parameter.list(), value), "environment"));
                 }
             }
         }
@@ -2309,48 +2351,76 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                 throw new ProjectException("Cannot read " + file + ": " + ex.getMessage(), ex);
             }
             if (!(loaded instanceof java.util.Map<?, ?> values)) {
-                throw new ProjectException(file + " is not a YAML mapping of NAME: VALUE");
+                throw new ProjectException(
+                        file + " is not a YAML mapping of NAME: VALUE or NAME: [VALUE, ...]");
             }
             values.forEach(
                     (name, value) ->
                             given.put(
                                     String.valueOf(name),
                                     new org.fuin.porelo.core.project.Parameters.Given(
-                                            String.valueOf(value), "file " + file)));
+                                            value instanceof java.util.List<?> listed
+                                                    ? textEntries(
+                                                            file, String.valueOf(name), listed)
+                                                    : java.util.List.of(String.valueOf(value)),
+                                            "file " + file)));
         }
-        for (final String set : sets) {
-            final int equals = set.indexOf('=');
+        // Each --set on its own, so a list parameter's values are all of them, in the order given.
+        final java.util.Map<String, java.util.List<String>> set = new java.util.LinkedHashMap<>();
+        // A name is the shell's unless some --set typed a value for it.
+        final java.util.Set<String> typed = new java.util.HashSet<>();
+        for (final String each : sets) {
+            final int equals = each.indexOf('=');
+            final String name = equals >= 0 ? each.substring(0, equals) : each;
+            final var parameter = declared.declared().get(name);
+            final java.util.List<String> added;
             if (equals >= 0) {
-                given.put(
-                        set.substring(0, equals),
-                        new org.fuin.porelo.core.project.Parameters.Given(
-                                set.substring(equals + 1), "command line"));
-                continue;
+                added = java.util.List.of(each.substring(equals + 1));
+            } else {
+                if (parameter == null || parameter.env() == null) {
+                    throw new ProjectException(
+                            "--set "
+                                    + each
+                                    + " reads a variable from this shell, and the project declares"
+                                    + " no parameter '"
+                                    + each
+                                    + "' with one; say --set "
+                                    + each
+                                    + "=VALUE");
+                }
+                final String value = context.environment().apply(parameter.env());
+                if (value == null) {
+                    throw new ProjectException(
+                            "--set "
+                                    + each
+                                    + " reads "
+                                    + parameter.env()
+                                    + ", which this shell does not set");
+                }
+                added = fromVariable(parameter.list(), value);
             }
-            final var parameter = declared.declared().get(set);
-            if (parameter == null || parameter.env() == null) {
-                throw new ProjectException(
-                        "--set "
-                                + set
-                                + " reads a variable from this shell, and the project declares no"
-                                + " parameter '"
-                                + set
-                                + "' with one; say --set "
-                                + set
-                                + "=VALUE");
+            if (equals >= 0) {
+                typed.add(name);
             }
-            final String value = context.environment().apply(parameter.env());
-            if (value == null) {
-                throw new ProjectException(
-                        "--set "
-                                + set
-                                + " reads "
-                                + parameter.env()
-                                + ", which this shell does not set");
+            if (parameter != null && parameter.list()) {
+                set.computeIfAbsent(name, ignored -> new java.util.ArrayList<>()).addAll(added);
+            } else {
+                set.put(name, new java.util.ArrayList<>(added));
             }
-            given.put(set, new org.fuin.porelo.core.project.Parameters.Given(value, "environment"));
         }
+        set.forEach(
+                (name, values) ->
+                        given.put(
+                                name,
+                                new org.fuin.porelo.core.project.Parameters.Given(
+                                        values,
+                                        typed.contains(name) ? "command line" : "environment")));
         return given;
+    }
+
+    /** A shell variable's text as values: split at newlines for a list parameter. */
+    private static java.util.List<String> fromVariable(final boolean list, final String value) {
+        return list ? value.lines().toList() : java.util.List.of(value);
     }
 
     /**
@@ -2425,7 +2495,8 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                     "--all-repositories",
                     "--read-only",
                     "--given",
-                    "--work",
+                    "--screen-given",
+                    "--no-screen-given",
                     "--clearance",
                     "--raw",
                     "--detach",

@@ -42,7 +42,7 @@ class TaskStartValuesTest {
         Files.createDirectories(state);
         Files.writeString(
                 state.resolve(TaskInventory.PARAMETERS_FILE),
-                "{\"DEPLOY_ID\":{\"value\":\"FAKEdeploy1234\",\"origin\":\"command line\"}}");
+                "{\"DEPLOY_ID\":{\"values\":[\"FAKEdeploy1234\"],\"origin\":\"command line\"}}");
 
         final CommandMask mask = new CommandMask(TaskLaunch.startValues(paths, TASK));
 

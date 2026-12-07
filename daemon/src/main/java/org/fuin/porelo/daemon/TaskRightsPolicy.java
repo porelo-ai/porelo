@@ -48,8 +48,7 @@ final class TaskRightsPolicy {
                     "maxTurns",
                     "parameters",
                     "dryRun",
-                    "steps",
-                    "work");
+                    "steps");
 
     /**
      * The methods a task's endpoint may carry beside the reading ones, each only where the task's

@@ -3,14 +3,16 @@ package org.fuin.porelo.gate;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Judges a task's push by the trailers the task was started with: every commit it brings carries,
- * for each trailer key, a line {@code <key>: <value>} with one of the values given for that key. A
- * trailer is what the project file declares for a task's commits, so no work reaches review that
- * lacks what the project asks of it.
+ * Judges a task's push by the trailers its project declares: every commit it brings carries, for
+ * each trailer, a line {@code <key>: <value>} with any one of the values accepted for the key, so
+ * no work reaches review without the lines its project asks for. A commit may carry further lines.
  *
  * <p>The commits judged are those the pushed commit reaches that no branch, tag or landed read of
  * another task holds, as {@link SignedArrivals} walks them: what central's main or another task's
@@ -18,21 +20,14 @@ import org.jspecify.annotations.Nullable;
  * message, with the separator set on the command line, which no configuration of the account
  * overrides.
  */
-public final class CommitTrailers {
+public final class RequiredTrailers {
 
     /** The most characters of a trailer's value. */
-    public static final int MOST = 200;
-
-    /** The most characters of a trailer's key. */
-    public static final int MOST_KEY = 64;
-
-    private static final java.util.regex.Pattern KEY =
-            java.util.regex.Pattern.compile("[A-Za-z0-9][A-Za-z0-9-]{0,63}");
+    public static final int LONGEST = org.fuin.porelo.core.project.CommitTrailers.LONGEST;
 
     private final Path mirror;
 
-    /** The accepted lines by key, in the order the keys were first given. */
-    private final java.util.Map<String, List<String>> accepted = new java.util.LinkedHashMap<>();
+    private final Map<String, List<String>> accepted;
 
     private final GitHttpServer.GitProcess git;
 
@@ -42,25 +37,32 @@ public final class CommitTrailers {
      * Constructor.
      *
      * @param mirror The bare mirror the push went to.
-     * @param trailers The trailers, each {@code <key>: <value>}; one {@link #refusal(String)}
-     *     takes. Several of one key accept any one of their values.
+     * @param accepted The values accepted for each trailer's key, one of which a commit's line
+     *     carries; each as {@link org.fuin.porelo.core.project.CommitTrailers#refusal} takes it.
      * @param git Runs git.
      */
-    public CommitTrailers(Path mirror, List<String> trailers, GitHttpServer.GitProcess git) {
-        for (final String trailer : trailers) {
-            final String refused = refusal(trailer);
-            if (refused != null) {
-                throw new IllegalArgumentException(refused);
-            }
-            accepted.computeIfAbsent(keyOf(trailer), key -> new java.util.ArrayList<>())
-                    .add(trailer);
+    public RequiredTrailers(
+            Path mirror, Map<String, List<String>> accepted, GitHttpServer.GitProcess git) {
+        final Map<String, List<String>> kept = new LinkedHashMap<>();
+        accepted.forEach(
+                (key, values) -> {
+                    if (values.isEmpty()) {
+                        throw new IllegalArgumentException("trailer '" + key + "' has no value");
+                    }
+                    for (final String value : values) {
+                        final String refused = refusal(key, value);
+                        if (refused != null) {
+                            throw new IllegalArgumentException(refused);
+                        }
+                    }
+                    kept.put(key, List.copyOf(values));
+                });
+        if (kept.isEmpty()) {
+            throw new IllegalArgumentException("no trailer is required");
         }
         this.mirror = mirror;
+        this.accepted = Collections.unmodifiableMap(kept);
         this.git = git;
-    }
-
-    private static String keyOf(final String trailer) {
-        return trailer.substring(0, trailer.indexOf(':'));
     }
 
     /**
@@ -69,7 +71,7 @@ public final class CommitTrailers {
      * @param size How many commits one window holds.
      * @return This judge.
      */
-    CommitTrailers walkingBy(final int size) {
+    RequiredTrailers walkingBy(final int size) {
         this.window = size;
         return this;
     }
@@ -95,36 +97,28 @@ public final class CommitTrailers {
     }
 
     /**
-     * Says why text cannot be a trailer, or {@code null}: {@code <key>: <value>}, the key 1 to
-     * {@value #MOST_KEY} letters, digits and hyphens not led by a hyphen, the value 1 to {@value
-     * #MOST} characters of printable ASCII, a space inside it allowed, not led or ended by one.
-     * Such a line stands as it is in a commit's trailer and a process's option.
+     * Says why a key and a value cannot be a required trailer, or {@code null}; the rule is core's
+     * {@link org.fuin.porelo.core.project.CommitTrailers#refusal}, the start's too.
      *
-     * @param trailer The trailer.
+     * @param key The trailer's name.
+     * @param value The value.
      * @return The refusal, or {@code null}.
      */
-    public static @Nullable String refusal(final String trailer) {
-        final int colon = trailer.indexOf(':');
-        if (colon < 0 || !KEY.matcher(trailer.substring(0, colon)).matches()) {
-            return "a trailer is '<key>: <value>', the key of 1 to "
-                    + MOST_KEY
-                    + " letters, digits and hyphens, not starting with a hyphen, such as"
-                    + " 'Customer: acme-1'";
-        }
-        if (!trailer.startsWith(": ", colon)) {
-            return "a trailer has a space after its colon, such as 'Customer: acme-1'";
-        }
-        final String value = trailer.substring(colon + 2);
-        if (value.isEmpty() || value.length() > MOST) {
-            return "a trailer's value has 1 to " + MOST + " characters, not " + value.length();
-        }
-        if (value.chars().anyMatch(c -> c < ' ' || c > '~' || c == '`')
-                || value.startsWith(" ")
-                || value.endsWith(" ")) {
-            return "a trailer's value is printable ASCII without a backtick, and neither starts nor"
-                    + " ends with a space";
-        }
-        return null;
+    public static @Nullable String refusal(final String key, final String value) {
+        return org.fuin.porelo.core.project.CommitTrailers.refusal(key, value);
+    }
+
+    /**
+     * Returns the lines accepted for each trailer, as written in a commit.
+     *
+     * @return Each key to its lines {@code <key>: <value>}.
+     */
+    public Map<String, List<String>> lines() {
+        final Map<String, List<String>> lines = new LinkedHashMap<>();
+        accepted.forEach(
+                (key, values) ->
+                        lines.put(key, values.stream().map(value -> key + ": " + value).toList()));
+        return lines;
     }
 
     /**
@@ -195,26 +189,37 @@ public final class CommitTrailers {
     }
 
     private @Nullable String refused(final List<String> records) {
+        final Map<String, List<String>> lines = lines();
         for (final String record : records) {
             // On '\n' alone, as git splits a message: a '\r' is the agent's, inside a line.
-            final List<String> lines =
+            final List<String> carried =
                     java.util.Arrays.stream(record.split("\n"))
                             .filter(each -> !each.isEmpty())
                             .toList();
-            if (lines.isEmpty()) {
+            if (carried.isEmpty()) {
                 continue;
             }
-            for (final List<String> wanted : accepted.values()) {
-                if (lines.stream().skip(1).noneMatch(wanted::contains)) {
+            for (final Map.Entry<String, List<String>> each : lines.entrySet()) {
+                if (carried.stream().skip(1).noneMatch(each.getValue()::contains)) {
                     return "commit "
-                            + lines.getFirst()
+                            + carried.getFirst()
                             + " does not carry the trailer "
-                            + String.join(" or ", wanted.stream().map(w -> "'" + w + "'").toList())
-                            + ", which each of this task's commits names in a line below the"
-                            + " subject";
+                            + (each.getValue().size() == 1
+                                    ? "'" + each.getValue().getFirst() + "'"
+                                    : "'"
+                                            + each.getKey()
+                                            + "' with one of "
+                                            + values(each.getKey()))
+                            + ", which its project asks of each commit below the subject";
                 }
             }
         }
         return null;
+    }
+
+    private String values(final String key) {
+        return accepted.getOrDefault(key, List.of()).stream()
+                .map(value -> "'" + value + "'")
+                .collect(java.util.stream.Collectors.joining(", "));
     }
 }

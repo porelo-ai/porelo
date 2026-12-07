@@ -8,10 +8,8 @@ import java.time.Instant;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.task.TaskRunRecords;
 import org.fuin.porelo.app.task.TaskUsage;
-import org.fuin.porelo.app.task.TaskWork;
-import org.fuin.porelo.app.task.TaskWorkList;
-import org.fuin.porelo.app.task.TaskWorkRecords;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.fuin.porelo.wire.Json;
@@ -44,16 +42,8 @@ class TaskRecordsMethodTest {
                         new PoreloPaths(xdg, dir.resolve("bin")),
                         args -> 0);
         final String task = "porelo-uc-work";
-        new TaskWorkRecords(context)
-                .started(
-                        task,
-                        "uc",
-                        "work",
-                        new TaskWorkList(
-                                java.util.List.of(new TaskWork("ISSUE-1", "Implementing"))),
-                        "worker-one",
-                        null,
-                        "agent");
+        new TaskRunRecords(context)
+                .started(task, "uc", "work", Map.of(), "worker-one", null, "agent");
         new TaskUsage(context).archive(task);
 
         try (VarlinkServer server = PoreloDaemon.serving(context, dir.resolve("porelod.sock"))) {
@@ -69,7 +59,7 @@ class TaskRecordsMethodTest {
                         .isEqualTo(
                                 Json.parseExact(
                                         Json.write(
-                                                new TaskWorkRecords(context)
+                                                new TaskRunRecords(context)
                                                         .since(
                                                                 "uc",
                                                                 Instant.parse(
@@ -88,7 +78,7 @@ class TaskRecordsMethodTest {
                 .contains(
                         "method Records(project: string, since: string, from: ?RecordsFrom)"
                                 + " -> (records: []TaskRecord, next: ?RecordsFrom)")
-                .contains("work: ?[](issue: string, phase: string)");
+                .contains("parameters: ?[string]ParameterValue");
     }
 
     @Test
@@ -112,15 +102,8 @@ class TaskRecordsMethodTest {
                         new PoreloPaths(xdg, dir.resolve("bin")),
                         args -> 0);
         final String task = "porelo-uc-older";
-        final TaskWorkRecords records = new TaskWorkRecords(context);
-        records.started(
-                task,
-                "uc",
-                "older",
-                new TaskWorkList(java.util.List.of(new TaskWork("ISSUE-2", "Implementing"))),
-                "worker-one",
-                null,
-                "agent");
+        final TaskRunRecords records = new TaskRunRecords(context);
+        records.started(task, "uc", "older", Map.of(), "worker-one", null, "agent");
         final Path file = context.paths().tasks().workRecord(task);
         final Map<String, Object> stored =
                 new java.util.LinkedHashMap<>(

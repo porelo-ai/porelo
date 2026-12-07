@@ -144,7 +144,7 @@ public final class TaskInventory {
             AgentEnding.@Nullable Ended agentEnded,
             HandIns.Summary handIns,
             TaskBuilds.View builds,
-            Map<String, Map<String, String>> parameters,
+            Map<String, ParameterGiven> parameters,
             String phase,
             String lastWrote,
             int inboxWaiting,
@@ -326,7 +326,9 @@ public final class TaskInventory {
             // itself.
             map.put("grants", grants);
             // The values it was started with, each with where it came from; fixed for its life.
-            map.put("parameters", parameters);
+            final Map<String, Object> given = new java.util.LinkedHashMap<>();
+            parameters.forEach((name, one) -> given.put(name, one.asMap()));
+            map.put("parameters", given);
 
             // The container this task is, so a record entry of a name another task carried before
             // can be told apart; "" for a task with none recorded.
@@ -478,7 +480,7 @@ public final class TaskInventory {
             private AgentEnding.@Nullable Ended agentEnded;
             private HandIns.Summary handIns = HandIns.Summary.none();
             private TaskBuilds.View builds = TaskBuilds.View.none();
-            private Map<String, Map<String, String>> parameters = Map.of();
+            private Map<String, ParameterGiven> parameters = Map.of();
             private String phase = "";
             private String lastWrote = "";
             private int inboxWaiting;
@@ -838,7 +840,7 @@ public final class TaskInventory {
              * @param value The value of {@code parameters}.
              * @return This builder.
              */
-            public Builder parameters(final Map<String, Map<String, String>> value) {
+            public Builder parameters(final Map<String, ParameterGiven> value) {
                 this.parameters = java.util.Objects.requireNonNull(value, "parameters");
                 supplied.add("parameters");
                 return this;
@@ -2075,6 +2077,37 @@ public final class TaskInventory {
         return Map.of();
     }
 
+    /**
+     * What a task was started with for one parameter, and where it came from.
+     *
+     * @param values The values in the order given: one unless the parameter is a list.
+     * @param origin Where they came from.
+     */
+    public record ParameterGiven(List<String> values, String origin) {
+
+        /**
+         * Constructor.
+         *
+         * @param values The values.
+         * @param origin Where they came from.
+         */
+        public ParameterGiven {
+            values = List.copyOf(values);
+        }
+
+        /**
+         * The row as the daemon's contract names it.
+         *
+         * @return {@code values} and {@code origin}.
+         */
+        public Map<String, Object> asMap() {
+            final Map<String, Object> map = new java.util.LinkedHashMap<>();
+            map.put("values", values);
+            map.put("origin", origin);
+            return map;
+        }
+    }
+
     /** The values a task was started with, each with its origin, written when it is launched. */
     public static final String PARAMETERS_FILE = "parameters.json";
 
@@ -2082,10 +2115,10 @@ public final class TaskInventory {
      * Reads the values a task was started with from its record.
      *
      * @param directory The task's state directory.
-     * @return Each value by its name, with {@code value} and {@code origin}; empty when there is no
-     *     record or it cannot be read.
+     * @return Each parameter by its name, with its values and origin; empty when there is no record
+     *     or it cannot be read.
      */
-    public static Map<String, Map<String, String>> parametersGiven(Path directory) {
+    public static Map<String, ParameterGiven> parametersGiven(Path directory) {
         final Path file = directory.resolve(PARAMETERS_FILE);
         if (!Files.isRegularFile(file)) {
             return Map.of();
@@ -2094,15 +2127,16 @@ public final class TaskInventory {
             if (org.fuin.porelo.wire.Json.parse(
                             Files.readString(file, java.nio.charset.StandardCharsets.UTF_8))
                     instanceof Map<?, ?> named) {
-                final Map<String, Map<String, String>> given = new java.util.LinkedHashMap<>();
+                final Map<String, ParameterGiven> given = new java.util.LinkedHashMap<>();
                 named.forEach(
                         (name, value) -> {
-                            if (value instanceof Map<?, ?> fields) {
-                                // In this order on every read, so a program sees one shape.
-                                final Map<String, String> one = new java.util.LinkedHashMap<>();
-                                one.put("value", String.valueOf(fields.get("value")));
-                                one.put("origin", String.valueOf(fields.get("origin")));
-                                given.put(String.valueOf(name), one);
+                            if (value instanceof Map<?, ?> fields
+                                    && fields.get("values") instanceof List<?> listed) {
+                                given.put(
+                                        String.valueOf(name),
+                                        new ParameterGiven(
+                                                listed.stream().map(String::valueOf).toList(),
+                                                String.valueOf(fields.get("origin"))));
                             }
                         });
                 return given;

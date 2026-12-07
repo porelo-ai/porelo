@@ -45,6 +45,8 @@ class StartLinesTest {
         assertThat(StartRefusal.LEFTOVER_NOT_DELETED.exitCode()).isEqualTo(70);
         assertThat(StartRefusal.VAULT_LOCKED.exitCode()).isEqualTo(69);
         assertThat(StartRefusal.VAULT_NEEDED.exitCode()).isEqualTo(77);
+        assertThat(StartRefusal.GIVEN_UNSCREENED.exitCode()).isEqualTo(69);
+        assertThat(StartRefusal.GIVEN_WITHHELD.exitCode()).isEqualTo(65);
     }
 
     @Test

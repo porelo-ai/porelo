@@ -81,3 +81,21 @@ Feature: A task is started with the values its project declares
         And its output has a line matching "values +.*label=from-a-file \(file .*valued-values.yml\).*"
         And its output contains "stay as they were"
         And its output contains "again exit 64"
+
+    Scenario: a file given to a task is screened unless the start says otherwise, and one that cannot be screened stops the start
+        When a script runs:
+            """
+            printf 'marker\0text' > "$HOME/given-nul.txt"
+            printf 'plain marker\n' > "$HOME/given-plain.txt"
+            porelo task start screened --project valued --repository valued --agent stub --dry-run --given note.txt="$HOME/given-nul.txt" 2>&1
+            echo "unsaid: exit $?"
+            porelo task start screened --project valued --repository valued --agent stub --dry-run --screen-given --given note.txt="$HOME/given-nul.txt" 2>&1
+            echo "on: exit $?"
+            porelo task start unscreened --project valued --repository valued --agent stub --dry-run --no-screen-given --given note.txt="$HOME/given-nul.txt" 2>&1
+            echo "off: exit $?"
+            true
+            """
+        Then its output contains "--given: note.txt could not be screened"
+        And its output contains "unsaid: exit 69"
+        And its output contains "on: exit 69"
+        And its output contains "off: exit 0"

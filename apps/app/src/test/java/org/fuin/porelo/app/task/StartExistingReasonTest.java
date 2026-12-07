@@ -358,8 +358,8 @@ class StartExistingReasonTest {
         final Path state =
                 Files.createDirectories(context.paths().tasks().containerState(CONTAINER));
         Files.writeString(state.resolve("task.log"), "ended\n");
-        new TaskWorkRecords(context)
-                .started(CONTAINER, "p", null, null, "preview", null, "default");
+        new TaskRunRecords(context)
+                .started(CONTAINER, "p", null, java.util.Map.of(), "preview", null, "default");
         RunLimit.started(
                 state,
                 30,
@@ -595,8 +595,8 @@ class StartExistingReasonTest {
         profile(context, "{\"version\":5,\"agent\":\"example\",\"mode\":\"shell\"}");
         final Path state =
                 Files.createDirectories(context.paths().tasks().containerState(CONTAINER));
-        new TaskWorkRecords(context)
-                .started(CONTAINER, "p", null, null, "preview", null, "default");
+        new TaskRunRecords(context)
+                .started(CONTAINER, "p", null, java.util.Map.of(), "preview", null, "default");
         RunLimit.started(
                 state,
                 30,

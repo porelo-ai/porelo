@@ -344,27 +344,6 @@ at once; a start past it is refused with `ChildLimitReached`.
 `minutes` above it, or a default of 30 above it, is refused with `RunTooLong`, below 1 with `RunTooShort`, and an
 agent or model not allowed with `AgentNotAllowed`.
 
-### Signed services
-
-`signed`, a list of service names and empty unless the file says otherwise, names each service a task's porelo-mcp
-may have its requests signed for. A name is `[a-z][a-z0-9-]*`, at most 32 characters, and appears once; another
-shape or a repeat is refused when the file is read, naming the entry. With a service listed, the task's own socket
-carries `SignFor(service, bytes)`, which `porelod` answers with an SSH signature over the request porelo-mcp builds,
-made with the task's key in the namespace `porelo-service-<service>` and naming the task's certificate. The request
-must begin with the label `porelo-service-<service>-task-request-1` and a zero byte. Porelo checks only that the
-service is in the list: `ServiceNotSigned` answers one that is not, `InvalidParameter` names a service of another
-shape, and the service itself decides what it does with the signature. The service checks it with `porelod`'s
-`VerifySignature`, on the person's own socket alone. Where the project's file is on that machine it judges a service
-only when the project lists it (`ServiceNotSigned` otherwise), and a file that is found but cannot be read answers
-`CheckImpossible`. Where there is no file the list is not consulted, since the namespace already binds the service and
-`SignFor` signs only for a listed one, and the signature is judged as always: a name that is no project of the
-organization is refused as `SignatureRefused` with `projectNotListed`, and `InvalidParameter` is for a malformed name
-alone. It so knows which task of which project wrote; where the check cannot run it answers `CheckImpossible`, never a
-task.
-`SignFor` is marked `x-mcp: false`: it is porelo-mcp's own call, never a tool the agent sees, and `methods` cannot
-name it. Without a listed service the socket answers `MethodNotFound`, and a task without a certificate is refused
-with `TaskUncertified`. A former key is refused as an unknown key.
-
 ### Start parameters
 
 A start through the endpoint runs a prompt unattended, in the task's own project: one without a prompt is refused

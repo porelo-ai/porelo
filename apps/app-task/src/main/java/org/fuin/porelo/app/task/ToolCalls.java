@@ -26,9 +26,9 @@ import org.jspecify.annotations.Nullable;
  * says which ({@code stream}, {@code duration} or {@code arrival}), and no end is before its start.
  * A shell call's command line is masked here, before anything holds it, and no other text of the
  * stream is kept. Each entry names the sub-agent call it ran under, when that call was started
- * before it and is still open. A sub-agent named by an issue the task was started for carries that
- * issue, and so does every call under it, followed up through nested sub-agents; a sub-agent's own
- * tokens are those its first end gives. Every call the run starts is kept, however many.
+ * before it and is still open. A sub-agent carries the name its agent gave it, and so does every
+ * call under it, followed up through nested sub-agents; a sub-agent's own tokens are those its
+ * first end gives. Every call the run starts is kept, however many.
  */
 public final class ToolCalls {
 
@@ -55,7 +55,6 @@ public final class ToolCalls {
 
     private final String task;
     private final CommandMask mask;
-    private final Set<String> work;
     private final List<Call> calls = new ArrayList<>();
     private final Map<String, Call> byId = new HashMap<>();
     private final Map<String, Call> byJob = new HashMap<>();
@@ -70,12 +69,10 @@ public final class ToolCalls {
      *
      * @param task The task's container name, which every entry names.
      * @param mask How a command line is masked for this task.
-     * @param work The issues the task was started for: a sub-agent names no other.
      */
-    public ToolCalls(final String task, final CommandMask mask, final Set<String> work) {
+    public ToolCalls(final String task, final CommandMask mask) {
         this.task = task;
         this.mask = mask;
-        this.work = Set.copyOf(work);
     }
 
     /**
@@ -134,8 +131,8 @@ public final class ToolCalls {
                         event.background(),
                         parent,
                         event.kind() == ToolEvent.Kind.SUB_AGENT
-                                ? issue(event.name(), parent)
-                                : parent == null ? null : parent.issue);
+                                ? subAgent(event.name(), parent)
+                                : parent == null ? null : parent.subAgentName);
         calls.add(call);
         byId.put(event.id(), call);
         final String job = event.jobId();
@@ -155,14 +152,14 @@ public final class ToolCalls {
     }
 
     /**
-     * A sub-agent's issue: its own name where that is an issue of the task's work, as the work
-     * names it, else the issue of the sub-agent it ran under.
+     * A sub-agent's name: the one its agent gave it, where that is printable, else the name of the
+     * sub-agent it ran under.
      */
-    private @Nullable String issue(final @Nullable String name, final @Nullable Call parent) {
-        if (name != null && work.contains(name)) {
+    private @Nullable String subAgent(final @Nullable String name, final @Nullable Call parent) {
+        if (name != null && printable(name, true)) {
             return name;
         }
-        return parent == null ? null : parent.issue;
+        return parent == null ? null : parent.subAgentName;
     }
 
     /** A job's id an agent uses again is the later call's: its next end is that call's. */
@@ -260,9 +257,9 @@ public final class ToolCalls {
      *     open sub-agent call it ran under, else null), {@code tool}, {@code kind}, {@code start}
      *     and {@code startFrom}, {@code end} and {@code endFrom} (null for one the run never
      *     ended), {@code command} (a shell call's, masked; else null), {@code background}, {@code
-     *     issue} (null outside a sub-agent named by an issue of the task's work) and {@code tokens}
-     *     (a sub-agent's, each kind null where its agent gave none; null for any other call and
-     *     where its agent gave none at all).
+     *     subAgent} (null outside a named sub-agent) and {@code tokens} (a sub-agent's, each kind
+     *     null where its agent gave none; null for any other call and where its agent gave none at
+     *     all).
      */
     public synchronized List<Map<String, Object>> entries() {
         final List<Map<String, Object>> entries = new ArrayList<>();
@@ -279,7 +276,7 @@ public final class ToolCalls {
             entry.put("endFrom", call.endFrom);
             entry.put("command", call.command);
             entry.put("background", Boolean.valueOf(call.background));
-            entry.put("issue", call.issue);
+            entry.put("subAgent", call.subAgentName);
             entry.put("tokens", call.tokens == null ? null : tokens(call.tokens));
             entries.add(entry);
         }
@@ -305,7 +302,7 @@ public final class ToolCalls {
         private final @Nullable Instant streamStart;
         private final @Nullable String command;
         private final @Nullable Call parent;
-        private final @Nullable String issue;
+        private final @Nullable String subAgentName;
         private boolean background;
         private Instant start;
         private String startFrom;
@@ -322,7 +319,7 @@ public final class ToolCalls {
                 final @Nullable String command,
                 final boolean background,
                 final @Nullable Call parent,
-                final @Nullable String issue) {
+                final @Nullable String subAgentName) {
             this.id = id;
             this.tool = tool;
             this.kind = kind;
@@ -333,7 +330,7 @@ public final class ToolCalls {
             this.command = command;
             this.background = background;
             this.parent = parent;
-            this.issue = issue;
+            this.subAgentName = subAgentName;
         }
     }
 }

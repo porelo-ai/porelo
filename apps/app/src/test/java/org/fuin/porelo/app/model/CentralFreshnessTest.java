@@ -101,6 +101,28 @@ class CentralFreshnessTest {
         assertThat(follows).as("the host was asked to follow first").isEqualTo(1);
     }
 
+    // Harm: a task given parameters is judged by another rule for central than one given none, so
+    // a copy that is behind is let through or refused by what the caller typed.
+    @ParameterizedTest
+    @ValueSource(strings = {"up-to-date", "moved-on"})
+    void theDecisionIsTheSameForAProjectThatDeclaresParametersAsForOneThatDoesNot(String state)
+            throws Exception {
+        final String without = refusal(state, 0);
+        final int followsWithout = follows;
+        Files.writeString(
+                dir.resolve("params.yml"),
+                Files.readString(dir.resolve("demo.yml"))
+                        + "parameters:\n  kind:\n    default: feature\n");
+        project = ProjectReader.read(dir.resolve("params.yml"));
+        follows = 0;
+
+        final String with = refusal(state, 0);
+
+        assertThat(project.parameters().declared()).as("the project declares one").isNotEmpty();
+        assertThat(with).as("the same answer").isEqualTo(without);
+        assertThat(follows).as("followed as often").isEqualTo(followsWithout);
+    }
+
     @Test
     void aCopyBehindCentralThatTheFollowDidNotMoveRefusesTheStart() throws Exception {
         // A task given work on the host's older copy would work on code its work was not planned

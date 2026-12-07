@@ -115,22 +115,24 @@ public class LiveTaskSteps {
     }
 
     /**
-     * Starts a task of a given name for an issue's work and leaves it running.
+     * Starts a task of a given name with values for the project's parameters and leaves it running.
      *
      * @param task The task's name.
      * @param project Project directory in the operator's home.
      * @param agent Which agent to run.
-     * @param work The work, {@code <issue>:<phase>}.
+     * @param values The values, {@code NAME=VALUE}, separated by spaces.
      * @throws IOException If the machine cannot be reached.
      */
     @When(
-            "a task called {string} is started in {string} for the {string} agent with the work"
-                    + " {string} and left running")
-    public void aNamedTaskIsStartedForWork(String task, String project, String agent, String work)
-            throws IOException {
-        started(
-                world.run(
-                        startCommand(task, project, agent, null) + " --work " + Shell.quote(work)));
+            "a task called {string} is started in {string} for the {string} agent with the"
+                    + " values {string} and left running")
+    public void aNamedTaskIsStartedWithValues(
+            String task, String project, String agent, String values) throws IOException {
+        final StringBuilder sets = new StringBuilder();
+        for (final String value : values.split(" ")) {
+            sets.append(" --set ").append(Shell.quote(value));
+        }
+        started(world.run(startCommand(task, project, agent, null) + sets));
     }
 
     /**

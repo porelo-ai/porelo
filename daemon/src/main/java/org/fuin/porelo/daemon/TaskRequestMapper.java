@@ -13,7 +13,6 @@ import static org.fuin.porelo.daemon.VarlinkParameters.shortName;
 import static org.fuin.porelo.daemon.VarlinkParameters.subagents;
 import static org.fuin.porelo.daemon.VarlinkParameters.text;
 import static org.fuin.porelo.daemon.VarlinkParameters.values;
-import static org.fuin.porelo.daemon.VarlinkParameters.work;
 
 import java.nio.file.Path;
 import java.util.Map;
@@ -134,12 +133,13 @@ final class TaskRequestMapper {
                 .named(task.isEmpty() || parameters.get(UNNAMED) instanceof Own ? null : task)
                 .shortName(shortName(parameters))
                 .allRepositories(allRepositories)
-                .work(work(parameters))
                 // Refused by the launch with exitCode 64 when it is no file's name.
                 .result(resultName(parameters))
                 .readOnly(flag(parameters, "readOnly"))
                 // Refused by the launch with exitCode 64 past its bounds, as the name above.
                 .given(givenFiles(parameters))
+                // Absent screens: the files are screened unless the call says false.
+                .screenGiven(!Boolean.FALSE.equals(parameters.get("screenGiven")))
                 // Refused by the launch with exitCode 64 when the agent does not list it.
                 .effort(effort(parameters))
                 .stopOnExit(flag(parameters, "stopOnExit"))

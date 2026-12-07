@@ -786,6 +786,12 @@ type StartStep (
 # from having hung. Start answers when its start has ended, "now" given or not; meanwhile the task is
 # in List and Watch with its phase set, and Tail reads the output.
 #
+# On a host, a start that creates a task first has the host follow central once ('porelo host follow') and is
+# refused with exitCode 69, reason "central_behind", before anything is made unless the host's copy of the
+# repository then holds central's main: a copy behind central that the follow could not move (a change of its
+# workflows), one that diverged from it, or a standing that cannot be read. Its line names the way back. A task
+# brought back is not asked. CanStart does not ask the host to follow and does not answer this.
+#
 # The task outlives this call and this connection either way. Closing the socket mid-build does not
 # cancel it; List shows it afterwards.
 # x-mcp: true
@@ -846,9 +852,12 @@ method Start(
   credentials: ?[string]string,
   # Values for what project.yml declares under 'parameters:', by name. Each is checked against its
   # declaration before anything is made, a declared default fills one left out, and the task records each
-  # with the origin the client gives ("client" when it gives none). Refused when a value is not allowed, names nothing declared, or a required one
-  # is missing: CanStart answers PARAMETER_REFUSED. A task brought back keeps the values it was made with
-  # and refuses new ones.
+  # with the origin the client gives ("client" when it gives none). Refused when a value is not allowed, names
+  # nothing declared, or a required one is missing: CanStart answers PARAMETER_REFUSED. A task brought back keeps
+  # the values it was made with and refuses new ones.
+  # A parameter declared with list: true takes 1 to 16 values; any other exactly one. The task sees a list
+  # parameter as one variable whose values are joined by a newline, in their order, and its guide names one
+  # line per value.
   parameters: ?[string]ParameterValue,
   # The task's branch at the forge, named outright: what an online task's push arrives as, and where a
   # guarded task's approval goes by default in a project with a branch block. Omitted, project.yml's
@@ -894,18 +903,24 @@ method Start(
   # is refused with exitCode 64 before anything is made. A task brought back keeps the name it was
   # made with: another is refused with exitCode 64.
   result: ?string,
-  # Files the task is given to read, file name to UTF-8 text, such as the text of what the task works on
-  # now. Each name as 'result' takes one: a file name, no directory, at most 255 bytes of UTF-8, no
-  # control character, never "." or "..". At most 16 files, each at most 1 MiB of UTF-8, and all of
-  # them together, written as JSON, under the 4 MiB one varlink message may carry less 64 KiB, which
-  # is left for the rest of the Start: a caller keeps the prompt, parameters and credentials within
-  # it. Otherwise refused with exitCode 64 before anything is made ("--given: <why>"), in dryRun too. The host keeps them
-  # where only its account reads them and mounts them read only at /run/porelo/given/, and the
-  # task's guide names them as the current text, newer than any copy under /workspace/. Porelo never
-  # reads what they hold. A task brought back keeps the files it was made with, and a start that
-  # brings it back with given is refused with exitCode 64; a new task of the name has only its
-  # own. Not offered through a task's MCP start.
+  # Files the task is given to read, file name to UTF-8 text. Each name as 'result' takes one: a file name,
+  # no directory, at most 255 bytes of UTF-8, no control character, never "." or "..". At most 16 files, each
+  # at most 1 MiB of UTF-8, and all of them together, written as JSON, under the 4 MiB one varlink message may
+  # carry less 64 KiB, which is left for the rest of the Start: a caller keeps the prompt, parameters and
+  # credentials within it. Otherwise refused with exitCode 64 before anything is made ("--given: <why>"), in
+  # dryRun too. The host keeps them where only its account reads them and mounts them read only at
+  # /run/porelo/given/, and the task's guide names them as the current text, newer than any copy under
+  # /workspace/. Porelo itself never reads what they hold; screenGiven says whether the message filter does.
+  # A task brought back keeps the files it was made with, and a start that brings it back with given is
+  # refused with exitCode 64; a new task of the name has only its own. Not offered through a task's MCP start.
   given: ?[string]string,
+  # Whether each file of given is screened by the message filter before anything is made. Absent means true.
+  # Screened, a file the filter withholds stops the start with reason "given_withheld" (exitCode 65), and one it
+  # cannot judge, or a filter that cannot be reached, with reason "given_unscreened" (exitCode 69); either reply
+  # carries givenRefused, the file's name, and its line names the file alone, never what it holds. Screened in
+  # dryRun too. false hands every file over unread. Without given it changes nothing and is accepted. Not
+  # offered through a task's MCP start.
+  screenGiven: ?bool,
   # Does everything up to starting the container, then stops and reports. Nothing is created.
   dryRun: ?bool,
   # What to do with a blocked connection: prompt, allow, deny or off. Default: "prompt".
@@ -987,21 +1002,6 @@ method Start(
   certify: ?bool,
   # Streams each step as its own reply, carrying step and no line. Default false: the stream is lines only, as before.
   steps: ?bool,
-  # The issues and the phases of the project's own workflow this task works on, in their order, kept in its record
-  # as given. Each issue, such as a tracker's reference owner/repo#123, is 1 to 200 characters of printable ASCII
-  # without a space, ':' or '`', not led by '-', and named once; each phase is one line of 1 to 64 characters; at
-  # most 16 pairs. The first pair's issue is the one each of the task's commits carries as the trailer
-  # 'Porelo-Issue: <issue>', its gate refusing a push with a commit that does not, and the one its guide names. An
-  # empty list, an issue named twice and a pair either rule refuses are refused with exitCode 64; a value that is
-  # neither a list of (issue, phase) nor one such pair, as an older client sends it, is
-  # org.varlink.service.InvalidParameter. Porelo does not know the phases. A task brought back
-  # keeps the work it was made with. On a host, a start given work first has the host follow central once
-  # ('porelo host follow') and is refused with exitCode 69 before anything is made unless the host's copy of
-  # the repository then holds central's main: a copy behind central that the follow could not move (a change
-  # of its workflows), one that diverged from it, or a standing that cannot be read. Its line names the way
-  # back: 'porelo host pull' and a task that merges central/main, or 'porelo host push' where only the host is
-  # ahead. CanStart does not ask the host to follow and does not answer this.
-  work: ?[](issue: string, phase: string),
   # The rights the run holds, actions and judgments in one list. Absent takes the default set, push and
   # reply, for own work alone; with readOnly, allRepositories or noGate absent is the empty set, and push
   # named there is refused as StartRuleBroken with the rule pushWithoutOwnWork. An empty list is a start
@@ -1054,7 +1054,7 @@ method Start(
   # "wrong_use" (64): the options, names or values given cannot go together or are not allowed.
   # "not_set_up" (69): this machine is not set up for tasks yet.
   # "project_refused" (2): the project file cannot be read, or the project refuses the start.
-  # "central_behind" (69): a task given work needs central's newest main, and this copy is behind.
+  # "central_behind" (69): a new task on a host needs central's newest main, and this copy is behind.
   # "settings_refused" (64): the repository's own settings or its image cannot be used.
   # "agent_refused" (2): the agent or provider asked for cannot run this start.
   # "machine_unsupported" (69): podman, OpenSSH or the commit hooks are below what a task needs.
@@ -1102,10 +1102,16 @@ method Start(
   # "effort_gone" (64): the task was started with an effort its agent no longer takes.
   # "container_gone" (69): the task's container is gone, so there is nothing to bring back.
   # "record_unreadable" (69): the task's record or the runtime's listing of it could not be read.
+  # "given_withheld" (65): the message filter withheld a given file; givenRefused names it.
+  # "given_unscreened" (69): a given file could not be screened: the filter could not judge it or could not be
+  # reached; givenRefused names it.
   # "organization_refused" (64, 65, 66, 69, 70 or 78): the organization's project refused the start;
   # the output names the organization's word.
   # A client shows a word it does not know by itself; this list may grow.
   reason: ?string,
+  # The name of the given file a screened start was refused for, on the final reply of a start whose reason is
+  # given_withheld or given_unscreened; absent otherwise. Never anything the file holds.
+  givenRefused: ?string,
   # Set on the final reply when a start without task took the repository's name followed by a number
   # because the name itself was held: "name my-first is held by the task my-first; this task is my-first-2".
   # The holder is "the task <name>", "a container of that name" or "a start reserving it". Absent when
@@ -1305,9 +1311,12 @@ method Lock(
 )
 
 # A value a task was started with, and where it came from: "command line", "file <path>", "environment",
-# "default", or what a client of Start says, such as "form" - "client" when it says nothing.
+# "default", or what a client of Start says, such as "form" - "client" when it says nothing. values holds exactly
+# one value for a parameter project.yml does not declare a list, and 1 to 16 values, in the order given, each
+# once, for one it declares with list: true. Each value is checked against the declaration on its own and holds
+# no control character, so no newline.
 type ParameterValue (
-  value: string,
+  values: []string,
   origin: string
 )
 
@@ -1435,10 +1444,7 @@ type StartOutcome (
   # a project admin or a developer with access to that repository. 'file' and 'commit' name it,
   # 'detail' says it in words; a history rewritten under the change this machine took last is refused
   # the same way, with 'commit' "". Nothing here can allow it: a person signs with their own commit.
-  SETTINGS_UNSIGNED,
-  # The work given, its issue or its phase, is not one Start takes (see Start's work). 'detail' says which,
-  # in the words Start refuses with (exitCode 64). Answered before anything else, as Start refuses it.
-  WORK_REFUSED
+  SETTINGS_UNSIGNED
 )
 
 # One setting a repository's porelo.yml asks for that this machine has not allowed.
@@ -1544,9 +1550,6 @@ method CanStart(
   from: ?string,
   # The upstream override, as Start takes it; only checked, nothing started.
   upstream: ?string,
-  # The issues and the phases the task would work on, as Start takes them. Work Start would refuse with exitCode 64 is
-  # WORK_REFUSED; a value Start answers InvalidParameter for is InvalidParameter here too.
-  work: ?[](issue: string, phase: string),
   # The run's rights, as Start takes them; refused by the same errors.
   rights: ?[]Right,
   # The tasks whose landed work the run would read, as Start takes them.
@@ -2175,10 +2178,9 @@ type ToolCall (
   # the vault could not be read. Absent for any other kind.
   command: ?string,
   background: bool,
-  # The issue of the task's work a sub-agent is named by, exactly as the work names it (ISSUE-1, owner/repo#123): for
-  # a sub-agent call its own name, else the sub-agent's it ran under, followed up through nested sub-agents. Absent
-  # outside any sub-agent so named.
-  issue: ?string,
+  # The name a sub-agent was given by its agent: for a sub-agent call its own, else the sub-agent's it ran under,
+  # followed up through nested sub-agents. Absent outside any named sub-agent.
+  subAgent: ?string,
   # For a sub-agent call, the tokens the sub-agent spent as its agent's stream gave them at its first end, each kind
   # absent where it gave none; absent for every other call and where the stream gives none. The task's totals stay
   # the usage record's.
@@ -2201,8 +2203,8 @@ type TaskRecord (
   task: string,
   project: string,
   repository: ?string,
-  # As Start's work gave it, in its order, or absent; always a list, an older record's one pair a list of one.
-  work: ?[](issue: string, phase: string),
+  # The values it was started with, as Task.parameters; absent in older records.
+  parameters: ?[string]ParameterValue,
   agent: ?string,
   # Absent for the agent's default; modelFrom as Task.modelFrom.
   model: ?string,

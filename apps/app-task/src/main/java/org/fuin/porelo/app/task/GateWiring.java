@@ -44,20 +44,45 @@ final class GateWiring {
         return this;
     }
 
-    /** The trailers each of the task's commits carries, empty for none. */
-    private java.util.List<String> trailers = java.util.List.of();
+    /** The trailers each commit of the task carries, by name; empty for none. */
+    private java.util.Map<String, java.util.List<String>> trailers = java.util.Map.of();
 
     /**
-     * Has the task's gate refuse a push whose commits do not each carry the trailers.
+     * Has the task's gate refuse a push whose commits do not each carry, for every key, a trailer
+     * line with one of its values.
      *
-     * @param required Each {@code <key>: <value>}, several of one key accepting any one of their
-     *     values; empty for none.
+     * @param required The accepted values by trailer name, or empty for none.
      * @return This wiring.
      */
-    GateWiring requiring(final java.util.List<String> required) {
-        this.trailers = java.util.List.copyOf(required);
+    GateWiring requiring(final java.util.Map<String, java.util.List<String>> required) {
+        this.trailers = required;
         return this;
     }
+
+    /**
+     * Reads the trailers a gate was started with from its recorded command line.
+     *
+     * @param command The gate's command line.
+     * @return The accepted values by trailer name; empty for none.
+     */
+    static java.util.Map<String, java.util.List<String>> recordedTrailers(
+            final java.util.List<String> command) {
+        final java.util.Map<String, java.util.List<String>> read = new java.util.LinkedHashMap<>();
+        for (final String each : command) {
+            if (!each.startsWith(TRAILER)) {
+                continue;
+            }
+            final String line = each.substring(TRAILER.length());
+            final int colon = line.indexOf(": ");
+            if (colon > 0) {
+                read.computeIfAbsent(line.substring(0, colon), key -> new java.util.ArrayList<>())
+                        .add(line.substring(colon + 2));
+            }
+        }
+        return read;
+    }
+
+    private static final String TRAILER = "--trailer=";
 
     /**
      * Whether the task reads another task's work, whose gate shows its pinned ref and takes
@@ -344,7 +369,7 @@ final class GateWiring {
      * @param reads The tasks whose landed work it reads; none for every other task.
      * @param followsBuilds Whether the project follows the builds of what it passes on.
      * @param watched Whether the task's build watch started.
-     * @param trailers The trailers its commits carry, empty for none.
+     * @param trailers The accepted values by trailer name, or empty for none.
      * @return The command.
      */
     static java.util.List<String> serving(
@@ -359,7 +384,7 @@ final class GateWiring {
             final java.util.List<String> reads,
             final boolean followsBuilds,
             final boolean watched,
-            final java.util.List<String> trailers) {
+            final java.util.Map<String, java.util.List<String>> trailers) {
         final java.util.List<String> command =
                 new java.util.ArrayList<>(
                         java.util.List.of(
@@ -421,11 +446,11 @@ final class GateWiring {
             command.add("--reads");
             command.add(String.join(",", reads));
         }
-        for (final String trailer : trailers) {
-            // On the recorded command line too, so a resumed task's gate judges as it did; joined
-            // to its option, so the value is never read as an option of its own.
-            command.add("--trailer=" + trailer);
-        }
+        // On the recorded command line too, so a resumed task's gate judges as it did; joined to
+        // its option, so the value is never read as an option of its own.
+        trailers.forEach(
+                (key, values) ->
+                        values.forEach(value -> command.add(TRAILER + key + ": " + value)));
         if (repository != null) {
             // On the recorded command line, so that resuming the task brings back a gate on the
             // same mirror. A resumed task that served the project's own repository instead would
@@ -476,7 +501,7 @@ final class GateWiring {
                 reads,
                 followsBuilds,
                 watched,
-                java.util.List.of());
+                java.util.Map.of());
     }
 
     /**

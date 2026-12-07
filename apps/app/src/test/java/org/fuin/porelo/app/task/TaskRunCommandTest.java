@@ -1845,6 +1845,7 @@ public class TaskRunCommandTest {
                                     new HostPerson(context, hostHelper),
                                     socket,
                                     projects)
+                            .centralUpToDate()
                             .launch(
                                     new PrintedNotices(
                                             new PrintWriter(out, true), new PrintWriter(err, true)),
@@ -1915,13 +1916,17 @@ public class TaskRunCommandTest {
         runner.answering("ps", String.join("\n", complete) + "\n");
     }
 
+    /** What the message filter says of a given file, where a test sets it; accepts everything. */
+    private GivenScreen.Filter givenFilter = (peer, text) -> java.util.Optional.empty();
+
     private int execute(PoreloContext context, String... args) {
         if (args.length > 1 && args[0].equals("task") && args[1].equals("start"))
             recordedTasks(context);
         final CommandLine cmd = PoreloCli.commandLine(context);
         ((TaskRunCommand)
                         cmd.getSubcommands().get("task").getSubcommands().get("start").getCommand())
-                .refusingTo(refusedWith::add);
+                .refusingTo(refusedWith::add)
+                .screeningGivenBy(givenFilter);
         final RunPlace checked = checkedPlace;
         if (checked != null) {
             // The forge's reading of a place is measured by the check's own tests.
@@ -2099,6 +2104,31 @@ public class TaskRunCommandTest {
                 .isEqualTo(
                         "porelo: --caller-key holds a control character, so it cannot be kept"
                                 + System.lineSeparator());
+        assertThat(firstStartAsked).as("nothing is asked").isEmpty();
+        assertThat(checkout.resolve("porelo.yml")).as("no file written").doesNotExist();
+    }
+
+    // Harm: the option that gave a task its work, removed, is still taken and starts a task the
+    // gate no longer knows how to judge.
+    @Test
+    void aWorkOptionIsAUsageErrorNamingTheUnknownOption(@TempDir Path dir) throws IOException {
+        final Path checkout = Files.createDirectories(dir.resolve("shop")).toRealPath();
+        Files.writeString(checkout.resolve("project.yml"), APPROVED);
+
+        final int code =
+                firstStartAt(
+                        context(dir, true),
+                        checkout,
+                        true,
+                        "y",
+                        "--work",
+                        "X:Y",
+                        "--attach",
+                        "shell",
+                        "--detach");
+
+        assertThat(code).as("said: %s", err).isEqualTo(64);
+        assertThat(err.toString()).contains("'--work' is not an option of");
         assertThat(firstStartAsked).as("nothing is asked").isEmpty();
         assertThat(checkout.resolve("porelo.yml")).as("no file written").doesNotExist();
     }
@@ -3649,7 +3679,7 @@ public class TaskRunCommandTest {
                 .startExisting(
                         new PrintedNotices(new PrintWriter(out), new PrintWriter(err)), false);
 
-        assertThat(new TaskWorkRecords(context).since("uc", java.time.Instant.EPOCH).getFirst())
+        assertThat(new TaskRunRecords(context).since("uc", java.time.Instant.EPOCH).getFirst())
                 .as("said: %s", err)
                 .containsEntry("end", "done")
                 .containsEntry("runs", 1L);
@@ -3679,8 +3709,15 @@ public class TaskRunCommandTest {
     }
 
     private static void unsettled(final PoreloContext context) throws IOException {
-        new TaskWorkRecords(context)
-                .started("porelo-uc-shell", "uc", null, null, "preview", null, "default");
+        new TaskRunRecords(context)
+                .started(
+                        "porelo-uc-shell",
+                        "uc",
+                        null,
+                        java.util.Map.of(),
+                        "preview",
+                        null,
+                        "default");
         RunLimit.started(
                 context.paths().tasks().containerState("porelo-uc-shell"),
                 30,
@@ -3864,8 +3901,15 @@ public class TaskRunCommandTest {
     void aRunThatEndsIsClosedWithItsEnd(@TempDir Path dir) throws IOException {
         final PoreloContext context = endedRunContext(dir, true);
         final Path state = context.paths().tasks().containerState("porelo-uc-shell");
-        new TaskWorkRecords(context)
-                .started("porelo-uc-shell", "uc", null, null, "preview", null, "default");
+        new TaskRunRecords(context)
+                .started(
+                        "porelo-uc-shell",
+                        "uc",
+                        null,
+                        java.util.Map.of(),
+                        "preview",
+                        null,
+                        "default");
         runner.answering("systemctl is-system-running", "running\n");
 
         assertThat(runAgain(context, dir)).as("said: %s", err).isZero();
@@ -3881,8 +3925,15 @@ public class TaskRunCommandTest {
         // run as failed, though nothing but the restart interrupted it.
         final PoreloContext context = endedRunContext(dir, true);
         final Path state = context.paths().tasks().containerState("porelo-uc-shell");
-        new TaskWorkRecords(context)
-                .started("porelo-uc-shell", "uc", null, null, "preview", null, "default");
+        new TaskRunRecords(context)
+                .started(
+                        "porelo-uc-shell",
+                        "uc",
+                        null,
+                        java.util.Map.of(),
+                        "preview",
+                        null,
+                        "default");
         Files.createDirectories(
                 new TaskRepositories(context.paths(), "porelo-uc-shell").directory(true));
         runner.answering("systemctl is-system-running", "stopping\n");
@@ -3905,8 +3956,15 @@ public class TaskRunCommandTest {
         // The agent goes on: its task was stopped under it, and a half-written result kept.
         final PoreloContext context = endedRunContext(dir, true);
         final Path state = context.paths().tasks().containerState("porelo-uc-shell");
-        new TaskWorkRecords(context)
-                .started("porelo-uc-shell", "uc", null, null, "preview", null, "default");
+        new TaskRunRecords(context)
+                .started(
+                        "porelo-uc-shell",
+                        "uc",
+                        null,
+                        java.util.Map.of(),
+                        "preview",
+                        null,
+                        "default");
         Files.createDirectories(
                 new TaskRepositories(context.paths(), "porelo-uc-shell").directory(true));
         runner.answering("systemctl is-system-running", "running\n");
@@ -3998,7 +4056,8 @@ public class TaskRunCommandTest {
         final PoreloContext context = endedRunContext(dir, true);
         final String container = "porelo-uc-shell";
         final Path state = context.paths().tasks().containerState(container);
-        new TaskWorkRecords(context).started(container, "uc", null, null, "preview", null, "");
+        new TaskRunRecords(context)
+                .started(container, "uc", null, java.util.Map.of(), "preview", null, "");
         RunLimit.started(
                 state,
                 30,
@@ -4026,7 +4085,7 @@ public class TaskRunCommandTest {
 
     private static java.util.Map<String, Object> workRecord(PoreloContext context)
             throws IOException {
-        return new TaskWorkRecords(context).since("uc", java.time.Instant.EPOCH).getFirst();
+        return new TaskRunRecords(context).since("uc", java.time.Instant.EPOCH).getFirst();
     }
 
     /** Runs the up task's agent again, with a client that ends at once. */
@@ -4454,6 +4513,169 @@ public class TaskRunCommandTest {
                 .contains("value          label=from-the-file (file " + file + ")");
     }
 
+    // Harm: a value read from the shell by a bare --set is recorded as typed on the command line,
+    // so the record and the guide give the wrong source for where a branch's ticket came from.
+    @Test
+    void aBareSetTakesTheValueFromTheShellAndSaysItCameFromTheEnvironment(@TempDir Path dir)
+            throws IOException {
+        final int code =
+                execute(
+                        context(dir, true, name -> "TASK_TICKET".equals(name) ? "CD-34" : null),
+                        "task",
+                        "start",
+                        "-p",
+                        projectFile(dir, WITH_PARAMETERS),
+                        "--set",
+                        "ticket",
+                        "--dry-run");
+
+        assertThat(code).as(err.toString()).isZero();
+        assertThat(out.toString())
+                .contains("value          ticket=CD-34 (environment)")
+                .doesNotContain("(command line)");
+    }
+
+    private static final String WITH_LIST =
+            MINIMAL
+                    + """
+                    parameters:
+                      CUSTOMER:
+                        list: true
+                    """;
+
+    @Test
+    void aSetFileListIsTakenEntryByEntryAndOneThatIsNoStringIsRefused(@TempDir Path dir)
+            throws IOException {
+        final Path good = dir.resolve("good.yml");
+        Files.writeString(good, "CUSTOMER: [acme, globex]\n");
+        final Path bad = dir.resolve("bad.yml");
+        Files.writeString(bad, "CUSTOMER: [acme, 7]\n");
+        final PoreloContext context = context(dir, true);
+
+        final int ok =
+                execute(
+                        context,
+                        "task",
+                        "start",
+                        "-p",
+                        projectFile(dir, WITH_LIST),
+                        "--set-file",
+                        good.toString(),
+                        "--dry-run");
+
+        assertThat(ok).as(err.toString()).isZero();
+        assertThat(out.toString()).contains("value          CUSTOMER=acme,globex (file " + good);
+
+        out.getBuffer().setLength(0);
+        err.getBuffer().setLength(0);
+        final int refused =
+                execute(
+                        context,
+                        "task",
+                        "start",
+                        "-p",
+                        projectFile(dir, WITH_LIST),
+                        "--set-file",
+                        bad.toString(),
+                        "--dry-run");
+
+        assertThat(refused).isEqualTo(64);
+        assertThat(err.toString()).contains("an entry of 'CUSTOMER' is not a string");
+    }
+
+    // Harm: a value given twice for a parameter that takes one is read as the first, or as both, so
+    // a task is named and branched from a value the person had already replaced.
+    @Test
+    void aParameterThatIsNoListKeepsTheLastValueGivenAndAListKeepsAll(@TempDir Path dir)
+            throws IOException {
+        final PoreloContext context = context(dir, true);
+
+        final int single =
+                execute(
+                        context,
+                        "task",
+                        "start",
+                        "-p",
+                        projectFile(dir, WITH_PARAMETERS),
+                        "--set",
+                        "ticket=AB-1",
+                        "--set",
+                        "ticket=CD-2",
+                        "--dry-run");
+
+        assertThat(single).as(err.toString()).isZero();
+        assertThat(out.toString())
+                .contains("value          ticket=CD-2 (command line)")
+                .doesNotContain("AB-1");
+
+        out.getBuffer().setLength(0);
+        final int list =
+                execute(
+                        context,
+                        "task",
+                        "start",
+                        "-p",
+                        projectFile(dir, WITH_LIST),
+                        "--set",
+                        "CUSTOMER=acme",
+                        "--set",
+                        "CUSTOMER=globex",
+                        "--dry-run");
+
+        assertThat(list).as(err.toString()).isZero();
+        assertThat(out.toString()).contains("value          CUSTOMER=acme,globex (command line)");
+    }
+
+    // Harm: a list's values reach the task in some other shape than the one its guide and the
+    // gate's trailers are made from, so the task reads one value where it was given two.
+    @Test
+    void aListParametersValuesReachTheTasksVariableJoinedByNewlinesAndItsGuideShowsOneLineEach(
+            @TempDir Path dir) throws IOException {
+        final PoreloContext context = context(dir, true);
+        execute(
+                context,
+                "task",
+                "start",
+                "--attach",
+                "shell",
+                "--detach",
+                "-p",
+                projectFile(dir, WITH_LIST),
+                "--set",
+                "CUSTOMER=acme",
+                "--set",
+                "CUSTOMER=globex");
+
+        assertThat(runner.only("create").environment())
+                .containsEntry("PORELO_PARAM_CUSTOMER", "acme\nglobex");
+        final String guide =
+                Files.readString(new TaskGuide(context.paths(), "porelo-uc_shell").file());
+        assertThat(guide)
+                .contains("- `CUSTOMER`, in `$PORELO_PARAM_CUSTOMER`, one value per line:")
+                .contains("  - `acme`\n")
+                .contains("  - `globex`\n");
+    }
+
+    // Harm: a value holding a line break, given to a list, splits into two values at the task's
+    // variable and one of them is a trailer nobody asked for.
+    @Test
+    void aListValueHoldingANewlineIsRefusedAsAControlCharacter(@TempDir Path dir)
+            throws IOException {
+        final int code =
+                execute(
+                        context(dir, true),
+                        "task",
+                        "start",
+                        "-p",
+                        projectFile(dir, WITH_LIST),
+                        "--set",
+                        "CUSTOMER=a\nb",
+                        "--dry-run");
+
+        assertThat(code).isEqualTo(64);
+        assertThat(err.toString()).contains("control character");
+    }
+
     private static final String WITH_BRANCH =
             WITH_PARAMETERS
                     + """
@@ -4605,54 +4827,6 @@ public class TaskRunCommandTest {
 
         assertThat(code).as(err.toString()).isEqualTo(64);
         assertThat(err.toString()).contains("stay as they were");
-    }
-
-    @Test
-    void aStoppedTaskBroughtBackKeepsItsIssueAndRefusesAnother(@TempDir Path dir)
-            throws IOException {
-
-        // Its gate judges the issue it was made for, from its recorded command line; another one
-        // given now would be shown in the guide while the gate refused by the first.
-        final PoreloContext context = context(dir, true);
-        existing(
-                "porelo-uc-shell\tExited (0) 4 minutes ago\t1700000000\t1700000100\tuc\tguarded\tuc\t\n");
-        new TaskWorkRecords(context)
-                .started(
-                        "porelo-uc-shell",
-                        "uc",
-                        null,
-                        new TaskWorkList(List.of(new TaskWork("owner/repo#1", "Implementing"))),
-                        null,
-                        null,
-                        "start");
-
-        final int other =
-                execute(
-                        context,
-                        "task",
-                        "start",
-                        "shell",
-                        "-p",
-                        projectFile(dir, WITH_BRANCH),
-                        "--work",
-                        "owner/repo#2:Implementing");
-
-        assertThat(other).as(err.toString()).isEqualTo(64);
-        assertThat(err.toString()).as("names the issue it keeps").contains("owner/repo#1");
-        for (final String work : List.of("owner/repo#1:Reading", "owner/repo#1:")) {
-            assertThat(
-                            execute(
-                                    context,
-                                    "task",
-                                    "start",
-                                    "shell",
-                                    "-p",
-                                    projectFile(dir, WITH_BRANCH),
-                                    "--work",
-                                    work))
-                    .as("the same issue, another or no phase: %s", work)
-                    .isEqualTo(64);
-        }
     }
 
     @Test
@@ -5344,7 +5518,7 @@ public class TaskRunCommandTest {
         final TaskInventory inventory = new TaskInventory(context, null);
         final java.util.Map<String, Object> row = inventory.rows(inventory.tasks()).getFirst();
         final java.util.Map<String, Object> record =
-                new TaskWorkRecords(context).since("uc", java.time.Instant.EPOCH).getFirst();
+                new TaskRunRecords(context).since("uc", java.time.Instant.EPOCH).getFirst();
         assertThat(row).as("nothing held, with a gate or without").containsEntry("held", 0);
         if (reading) {
             assertThat(row)
@@ -7613,26 +7787,27 @@ public class TaskRunCommandTest {
             final java.util.function.Supplier<TaskLaunch> launch =
                     () ->
                             new TaskLaunch(
-                                    context,
-                                    TaskLaunch.Request.builder()
-                                            .task("shell")
-                                            .projectFile(projectFile)
-                                            .agentName(null)
-                                            .providerName(null)
-                                            .credentialType(null)
-                                            .tokenHours(8)
-                                            .upstream(null)
-                                            .noGate(false)
-                                            .dryRun(false)
-                                            .clearance("deny")
-                                            .keep(false)
-                                            .minutes(60)
-                                            .repository("uc")
-                                            .build(),
-                                    new StartSteps(step -> {}),
-                                    new HostPerson(context, hostHelper),
-                                    socket,
-                                    projects);
+                                            context,
+                                            TaskLaunch.Request.builder()
+                                                    .task("shell")
+                                                    .projectFile(projectFile)
+                                                    .agentName(null)
+                                                    .providerName(null)
+                                                    .credentialType(null)
+                                                    .tokenHours(8)
+                                                    .upstream(null)
+                                                    .noGate(false)
+                                                    .dryRun(false)
+                                                    .clearance("deny")
+                                                    .keep(false)
+                                                    .minutes(60)
+                                                    .repository("uc")
+                                                    .build(),
+                                            new StartSteps(step -> {}),
+                                            new HostPerson(context, hostHelper),
+                                            socket,
+                                            projects)
+                                    .centralUpToDate();
 
             final int first =
                     launch.get()
@@ -9024,96 +9199,23 @@ public class TaskRunCommandTest {
     }
 
     @Test
-    void aStartedTasksRecordSaysItsWorkItsModelAndHowItsRunEnded(@TempDir Path dir)
-            throws IOException {
+    void aStartedTasksRecordSaysItsModelAndHowItsRunEnded(@TempDir Path dir) throws IOException {
 
         // The record is the start's, not a test's own: started, run and ended by the command.
         final PoreloContext context = modelContext(dir, true);
 
-        final int code =
-                echoingStart(
-                        context,
-                        dir,
-                        WITH_MODEL,
-                        "--model",
-                        "model-b",
-                        "--work",
-                        "B622:Implementing"); // not-a-citation
+        final int code = echoingStart(context, dir, WITH_MODEL, "--model", "model-b");
 
         assertThat(code).as("started and run: %s", err).isZero();
         final List<java.util.Map<String, Object>> records =
-                new TaskWorkRecords(context).since("uc", java.time.Instant.EPOCH);
+                new TaskRunRecords(context).since("uc", java.time.Instant.EPOCH);
         assertThat(records).as("one record of the task").hasSize(1);
         assertThat(records.getFirst())
-                .containsEntry(
-                        "work",
-                        List.of(
-                                java.util.Map.of(
-                                        "issue",
-                                        "B622", // not-a-citation
-                                        "phase",
-                                        "Implementing")))
                 .containsEntry("model", "model-b")
                 .containsEntry("modelFrom", "start")
-                .containsEntry("end", TaskWorkRecords.DONE);
+                .containsEntry("end", TaskRunRecords.DONE);
         assertThat(records.getFirst().get("startedAt")).isNotNull();
         assertThat(records.getFirst().get("endedAt")).isNotNull();
-    }
-
-    @Test
-    void twoWorkPairsReachTheRecordInTheirOrder(@TempDir Path dir) throws IOException {
-        final PoreloContext context = modelContext(dir, true);
-
-        final int code =
-                echoingStart(
-                        context,
-                        dir,
-                        WITH_MODEL,
-                        "--work",
-                        "B622:Implementing", // not-a-citation
-                        "--work",
-                        "ISSUE-1:Reviewing");
-
-        assertThat(code).as("started and run: %s", err).isZero();
-        assertThat(new TaskWorkRecords(context).since("uc", java.time.Instant.EPOCH))
-                .as("one record of the task")
-                .singleElement()
-                .satisfies(
-                        record ->
-                                assertThat(record.get("work"))
-                                        .as("both pairs, in the order given")
-                                        .isEqualTo(
-                                                List.of(
-                                                        java.util.Map.of(
-                                                                "issue",
-                                                                "B622", // not-a-citation
-                                                                "phase",
-                                                                "Implementing"),
-                                                        java.util.Map.of(
-                                                                "issue",
-                                                                "ISSUE-1",
-                                                                "phase",
-                                                                "Reviewing"))));
-    }
-
-    @Test
-    void aStartNamingOneIssueTwiceIsRefusedNamingIt(@TempDir Path dir) throws IOException {
-        final PoreloContext context = modelContext(dir, true);
-
-        final int twice =
-                echoingStart(
-                        context,
-                        dir,
-                        WITH_MODEL,
-                        "--work",
-                        "ISSUE-2:Implementing",
-                        "--work",
-                        "ISSUE-3:Reviewing",
-                        "--work",
-                        "ISSUE-2:Reviewing");
-
-        assertThat(twice).as("an issue given twice: %s", err).isEqualTo(64);
-        assertThat(err.toString()).as("names the issue given twice").contains("ISSUE-2");
     }
 
     @Test
@@ -9167,7 +9269,7 @@ public class TaskRunCommandTest {
                 .as("the agent's command carries the effort as its definition spells it")
                 .contains("-c model_reasoning_effort=high");
         assertThat(recorded(context).effort()).as("the task records its effort").isEqualTo("high");
-        assertThat(new TaskWorkRecords(context).since("uc", java.time.Instant.EPOCH))
+        assertThat(new TaskRunRecords(context).since("uc", java.time.Instant.EPOCH))
                 .as("the task's record says it")
                 .singleElement()
                 .satisfies(record -> assertThat(record).containsEntry("effort", "high"));
@@ -12502,6 +12604,74 @@ public class TaskRunCommandTest {
                 .contains("--read-only");
         assertThat(runner.lines())
                 .noneMatch(line -> line.contains("podman start") || line.contains("podman create"));
+    }
+
+    private int startGiving(final Path dir, final String... more) throws Exception {
+        final PoreloContext context = context(dir, true);
+        final String project = projectFile(dir, WITH_BACKEND);
+        backendMain(context, dir);
+        final Path file = Files.writeString(dir.resolve("note.md"), "echo marker\n");
+        runner.answering("{{.State.Pid}}", "4711\n");
+        runner.answering("container inspect", "c0ffee\n");
+        runner.answering("exec", "1 2\n");
+        final java.util.List<String> all =
+                new java.util.ArrayList<>(
+                        java.util.List.of(
+                                "task",
+                                "start",
+                                "analysis",
+                                "--read-only",
+                                "--repository",
+                                "backend",
+                                "--given",
+                                "note.md=" + file,
+                                "--attach",
+                                "shell",
+                                "-p",
+                                project));
+        all.addAll(java.util.List.of(more));
+        return execute(context, all.toArray(new String[0]));
+    }
+
+    @Test
+    void aGivenFileTheFilterWithholdsStopsTheStartNamingTheFileAlone(@TempDir Path dir)
+            throws Exception {
+        givenFilter = (peer, text) -> java.util.Optional.of("rule");
+
+        final int code = startGiving(dir);
+
+        assertThat(code).as("said: %s", err).isEqualTo(65);
+        assertThat(err.toString())
+                .contains("--given: note.md was withheld by the message filter")
+                .doesNotContain("echo marker");
+        assertThat(runner.lines()).noneMatch(line -> line.contains(" create "));
+    }
+
+    @Test
+    void aGivenFileTheFilterCannotJudgeStopsTheStartAsUnscreened(@TempDir Path dir)
+            throws Exception {
+        givenFilter =
+                (peer, text) -> {
+                    throw new IOException("no filter");
+                };
+
+        final int code = startGiving(dir);
+
+        assertThat(code).as("said: %s", err).isEqualTo(69);
+        assertThat(runner.lines()).noneMatch(line -> line.contains(" create "));
+    }
+
+    @Test
+    void noScreenGivenGivesTheFileWithoutAskingTheFilter(@TempDir Path dir) throws Exception {
+        givenFilter =
+                (peer, text) -> {
+                    throw new AssertionError("asked");
+                };
+
+        final int code = startGiving(dir, "--no-screen-given");
+
+        assertThat(code).as("said: %s / %s", err, out).isZero();
+        assertThat(refusedWith).isEmpty();
     }
 
     @Test
