@@ -720,19 +720,23 @@ run as that person by porelo keep. Each keeps 48 snapshots. Neither the vault
 nor a Maven cache is an entry.
 .PP
 Probe the repository with restic cat config; only exit 10 (repository absent)
-permits restic init. Use a fresh account-owned directory per entry, run its
-backup command through runuser, then root's restic backup and restic forget.
-Back up the directory's relative contents, grouping snapshots and retention by
-entry tag across staging paths and hosts. Stop at the first failed step and
+permits restic init. Use a fresh account-owned directory per entry and run its
+backup command through runuser. The account itself then packs the directory with
+tar, run through runuser, into a stream held in a file only root can open; root
+never reads a tree the account controls. Root's restic backup reads that stream
+on standard input alone, as one file, then runs restic forget. Snapshots and
+retention are grouped by entry tag across staging paths and hosts. Stop at the first failed step and
 name its entry; a failed copy or backup runs no forget. Remove only this run's
 staging, without following links.
 .TP
 .B store restore
 Restore before the homeserver and the first task start. An absent repository
 or a successful empty snapshot listing is first start, reported per entry.
-Other repository or snapshot failures stop with 70. Restore the latest snapshot
-with the entry's tag into private staging before its restore command runs as
-the entry's account. The room's restore present answer is unchanged.
+Other repository or snapshot failures stop with 70. Dump the latest snapshot
+with the entry's tag with restic dump into a file only root can open; the
+entry's account unpacks it with tar, run through runuser, into its own empty
+directory before its restore command runs as that account. Root never walks or
+changes ownership of unpacked files. The room's restore present answer is unchanged.
 A person's porelo keep --restore refusal with exit 69 stops the operation with 69.
 .PP
 Restic receives only paths in RESTIC_REPOSITORY_FILE, RESTIC_PASSWORD_FILE and

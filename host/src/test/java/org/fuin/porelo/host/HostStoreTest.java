@@ -39,6 +39,10 @@ class HostStoreTest {
     private final List<Call> calls = new ArrayList<>();
     private Function<List<String>, HostPrograms.Result> reply = argv -> null;
     private String ioFailure = "";
+    private boolean truncated;
+    private static final byte[] PACKED = "packed".getBytes(StandardCharsets.UTF_8);
+    private final List<byte[]> streamed = new ArrayList<>();
+    private final List<byte[]> unpacked = new ArrayList<>();
     private final List<Path> scratch = new ArrayList<>();
 
     private record Call(List<String> argv, Map<String, String> environment) {}
@@ -83,7 +87,8 @@ class HostStoreTest {
                         Path::of,
                         (socket, token) -> {
                             throw new AssertionError("the store never reaches the forge");
-                        });
+                        },
+                        this::transfer);
         final StringWriter out = new StringWriter();
         final StringWriter err = new StringWriter();
         final int code =
@@ -134,6 +139,25 @@ class HostStoreTest {
         return new HostPrograms.Result(0, "");
     }
 
+    private HostPrograms.Result transfer(
+            List<String> argv,
+            java.io.InputStream input,
+            java.io.OutputStream output,
+            Map<String, String> environment,
+            Duration timeout)
+            throws IOException {
+        calls.add(new Call(List.copyOf(argv), Map.copyOf(environment)));
+        if (argv.contains(ioFailure)) throw new IOException(KEYS.get("password"));
+        final HostPrograms.Result custom = reply.apply(argv);
+        if (custom != null) return custom;
+        if (argv.contains("restic") && argv.contains("backup"))
+            streamed.add(truncated ? input.readNBytes(3) : input.readAllBytes());
+        if (argv.contains("restic") && argv.contains("dump")) output.write(PACKED);
+        if (argv.contains("tar") && argv.contains("-cf")) output.write(PACKED);
+        if (argv.contains("tar") && argv.contains("-xf")) unpacked.add(input.readAllBytes());
+        return new HostPrograms.Result(0, "");
+    }
+
     private static int mode(Path path) throws IOException {
         return ((Number) Files.getAttribute(path, "unix:mode", LinkOption.NOFOLLOW_LINKS))
                         .intValue()
@@ -141,7 +165,10 @@ class HostStoreTest {
     }
 
     private List<List<String>> commands(String word) {
-        return calls.stream().map(Call::argv).filter(argv -> argv.contains(word)).toList();
+        return calls.stream()
+                .map(Call::argv)
+                .filter(argv -> argv.contains(word) && !argv.contains("tar"))
+                .toList();
     }
 
     private void noSecrets(HostReadFixture.Answer answer) {
@@ -303,9 +330,9 @@ class HostStoreTest {
                     .as("retention follows a successful backup")
                     .isGreaterThan(calls.stream().map(Call::argv).toList().indexOf(backup));
             assertThat(backup)
-                    .as("relative backup paths give restore a stable root")
-                    .containsSequence("-C", helpers.get(i).getLast())
-                    .contains(".");
+                    .as("root's restic reads a stream only, never the account's tree")
+                    .contains("--stdin")
+                    .doesNotContain(helpers.get(i).getLast(), ".");
             assertThat(forget)
                     .as("48 snapshots belong to the tag across staging paths and hosts")
                     .containsSequence("--keep-last", "48")
@@ -318,6 +345,103 @@ class HostStoreTest {
         for (final Path data : scratch)
             assertThat(data.getParent()).as("successful staging is removed").doesNotExist();
         noSecrets(answer);
+    }
+
+    @Test
+    void theBackupReadsTheTreeAsTheAccountAndRootsResticOnlyReadsTheStream() throws Exception {
+        keys();
+        reply =
+                argv -> {
+                    if (argv.contains("tar") && argv.contains("-cf")) {
+                        assertThat(argv)
+                                .as("the tree is packed as the entry's own account")
+                                .contains("runuser", "-u");
+                    }
+                    return null;
+                };
+        assertThat(run("", "store", "keep").code()).isZero();
+        final var packs = calls.stream().map(Call::argv).filter(a -> a.contains("-cf")).toList();
+        assertThat(packs).as("one pack per entry, each as its account").hasSize(3);
+        for (final var pack : packs)
+            assertThat(pack).containsSequence("--").contains("-C", "-cf", "-");
+        final var backups = restic("backup");
+        assertThat(backups).hasSize(3);
+        for (final var backup : backups) {
+            assertThat(backup).as("restic reads standard input alone").contains("--stdin");
+            assertThat(backup).doesNotContain("runuser", "-C", "tar");
+        }
+        assertThat(streamed)
+                .as("what root's restic read is the stream the account packed")
+                .hasSize(3)
+                .allSatisfy(bytes -> assertThat(bytes).isEqualTo(PACKED));
+    }
+
+    @Test
+    void anOldStyleLatestSnapshotIsRefusedInPlainWordsBeforeAnyDump() throws Exception {
+        keys();
+        reply =
+                argv ->
+                        argv.contains("snapshots")
+                                ? new HostPrograms.Result(
+                                        0,
+                                        "[{\"id\":\""
+                                                + "a".repeat(64)
+                                                + "\",\"paths\":[\"/var/cache/x/data\"]}]")
+                                : null;
+        final var answer = run("", "store", "restore");
+        assertThat(answer.code()).isEqualTo(70);
+        assertThat(answer.err())
+                .contains("taken before the store packed it as its account")
+                .contains("porelo-host store keep first");
+        assertThat(restic("dump")).as("no dump is tried").isEmpty();
+    }
+
+    @Test
+    void aSnapshotWhoseStreamWasNotReadToItsEndIsForgottenAndTheKeepFails() throws Exception {
+        keys();
+        truncated = true;
+        final String partial = "b".repeat(64);
+        final int[] asked = {0};
+        reply =
+                argv -> {
+                    if (argv.contains("restic") && argv.contains("snapshots")) {
+                        asked[0]++;
+                        return new HostPrograms.Result(
+                                0,
+                                asked[0] == 1
+                                        ? "[]"
+                                        : "[{\"id\":\""
+                                                + partial
+                                                + "\",\"paths\":[\"/data.tar\"]}]");
+                    }
+                    return null;
+                };
+        final var answer = run("", "store", "keep");
+        assertThat(answer.code()).isEqualTo(70);
+        assertThat(answer.err()).contains("room", "restic backup");
+        assertThat(restic("forget"))
+                .as("the partial snapshot is removed, and nothing is retired by count")
+                .anySatisfy(argv -> assertThat(argv).contains(partial))
+                .noneMatch(argv -> argv.contains("--keep-last"));
+    }
+
+    @Test
+    void realTarPacksASymlinkToAFileOutsideTheTreeAsALinkNotItsContent() throws Exception {
+        final Path tar = Path.of("/usr/bin/tar");
+        org.junit.jupiter.api.Assumptions.assumeTrue(
+                Files.isExecutable(tar), "assumes GNU or BSD tar at /usr/bin/tar");
+        final Path outside = Files.writeString(directory.resolve("secret"), "root-only-marker");
+        final Path tree = Files.createDirectory(directory.resolve("packed"));
+        Files.createSymbolicLink(tree.resolve("link"), outside);
+        final Process process =
+                new ProcessBuilder(tar.toString(), "-C", tree.toString(), "-cf", "-", ".")
+                        .redirectError(ProcessBuilder.Redirect.DISCARD)
+                        .start();
+        final byte[] bytes = process.getInputStream().readAllBytes();
+        assertThat(process.waitFor()).isZero();
+        assertThat(new String(bytes, StandardCharsets.ISO_8859_1))
+                .as("the link is stored, never the content it points at")
+                .doesNotContain("root-only-marker");
     }
 
     private List<List<String>> restic(String verb) {
@@ -518,7 +642,9 @@ class HostStoreTest {
         reply =
                 argv -> {
                     if (argv.contains("snapshots"))
-                        return new HostPrograms.Result(0, "[{\"id\":\"" + "a".repeat(64) + "\"}]");
+                        return new HostPrograms.Result(
+                                0,
+                                "[{\"id\":\"" + "a".repeat(64) + "\",\"paths\":[\"/data.tar\"]}]");
                     if (argv.contains("runuser") && argv.contains("porelo-message-matrix"))
                         return new HostPrograms.Result(0, "{\"restore\":\"present\"}\n");
                     return null;
@@ -528,16 +654,19 @@ class HostStoreTest {
         assertThat(answer.out())
                 .as("an already present room causes no change")
                 .contains("room: unchanged");
-        final var restores = restic("restore");
+        final var restores = restic("dump");
         final var helpers = commands("runuser");
-        assertThat(restores).as("each entry restores its own latest snapshot").hasSize(3);
+        assertThat(restic("restore")).as("root never restores a tree itself").isEmpty();
+        assertThat(restores).as("each entry dumps its own latest snapshot").hasSize(3);
+        assertThat(unpacked).as("the account unpacks what root dumped").hasSize(3);
+        assertThat(unpacked).allSatisfy(bytes -> assertThat(bytes).isEqualTo(PACKED));
+        assertThat(calls.stream().map(Call::argv).filter(a -> a.contains("-xf")).toList())
+                .as("unpacking runs as the entry's account")
+                .allSatisfy(a -> assertThat(a).contains("runuser", "-u"));
         for (int i = 0; i < restores.size(); i++) {
             final var restore = restores.get(i);
             final var helper = helpers.get(i);
-            assertThat(restore)
-                    .as("root restores to the directory later given to its owner")
-                    .contains("latest")
-                    .containsSequence("--target", helper.getLast());
+            assertThat(restore).contains("latest").doesNotContain("--target");
             assertThat(calls.stream().map(Call::argv).toList().indexOf(restore))
                     .as("the account sees only complete restored data")
                     .isLessThan(calls.stream().map(Call::argv).toList().indexOf(helper));
@@ -555,8 +684,10 @@ class HostStoreTest {
         reply =
                 argv -> {
                     if (argv.contains("snapshots"))
-                        return new HostPrograms.Result(0, "[{\"id\":\"" + "a".repeat(64) + "\"}]");
-                    if (argv.contains("runuser") && argv.contains("alice"))
+                        return new HostPrograms.Result(
+                                0,
+                                "[{\"id\":\"" + "a".repeat(64) + "\",\"paths\":[\"/data.tar\"]}]");
+                    if (argv.contains("runuser") && argv.contains("alice") && !argv.contains("tar"))
                         return new HostPrograms.Result(69, KEYS.get("password"));
                     return null;
                 };
@@ -684,18 +815,21 @@ class HostStoreTest {
                 argv ->
                         argv.contains("snapshots")
                                 ? new HostPrograms.Result(
-                                        0, "[{\"id\":\"" + "a".repeat(64) + "\"}]")
-                                : argv.contains("restore")
+                                        0,
+                                        "[{\"id\":\""
+                                                + "a".repeat(64)
+                                                + "\",\"paths\":[\"/data.tar\"]}]")
+                                : argv.contains("dump")
                                         ? new HostPrograms.Result(1, KEYS.get("password"))
                                         : null;
         final var answer = run("", "store", "restore");
         assertThat(answer.code()).as("incomplete restored data is not consumed").isEqualTo(70);
         assertThat(answer.err())
                 .as("the entry and root restore step are named")
-                .contains("room", "restic restore");
+                .contains("room", "restic dump");
         assertThat(commands("runuser")).as("no helper sees an incomplete tree").isEmpty();
-        assertThat(commands("chown"))
-                .as("failed restored data is never handed to an account")
+        assertThat(calls.stream().map(Call::argv).filter(a -> a.contains("-xf")).toList())
+                .as("failed restored data is never unpacked")
                 .isEmpty();
         noSecrets(answer);
     }
@@ -724,7 +858,7 @@ class HostStoreTest {
         Files.setAttribute(sibling.getParent().getParent(), "unix:mode", 0711);
         reply =
                 argv -> {
-                    if (argv.contains("runuser")) {
+                    if (argv.contains("runuser") && !argv.contains("tar")) {
                         final Path data = Path.of(argv.getLast());
                         assertThat(data.getFileName().toString())
                                 .as("the account's directory has a fixed leaf under root's parent")
@@ -756,22 +890,18 @@ class HostStoreTest {
     }
 
     @Test
-    void rootRestoresAndAssignsOwnershipBeforeMakingStagingSearchable() throws Exception {
+    void rootDumpsOnlyIntoItsOwnFileAfterTheEmptyDirectoryIsTheAccounts() throws Exception {
         keys();
         reply =
                 argv -> {
                     if (argv.contains("snapshots"))
-                        return new HostPrograms.Result(0, "[{\"id\":\"" + "a".repeat(64) + "\"}]");
-                    if (argv.contains("restic") && argv.contains("restore")) {
-                        final Path data = Path.of(argv.get(argv.indexOf("--target") + 1));
-                        try {
-                            assertThat(mode(data.getParent()))
-                                    .as("no account can change root's active restore tree")
-                                    .isEqualTo(0700);
-                        } catch (IOException ex) {
-                            throw new java.io.UncheckedIOException(ex);
-                        }
-                    }
+                        return new HostPrograms.Result(
+                                0,
+                                "[{\"id\":\"" + "a".repeat(64) + "\",\"paths\":[\"/data.tar\"]}]");
+                    if (argv.contains("restic") && argv.contains("dump"))
+                        assertThat(commands("chown"))
+                                .as("the account owns only an empty directory when root dumps")
+                                .isNotEmpty();
                     if (argv.contains("chown"))
                         assertThat(argv)
                                 .as("ownership assignment never follows restored links")

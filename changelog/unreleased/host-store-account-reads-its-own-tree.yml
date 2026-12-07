@@ -1,0 +1,2 @@
+title: "The host store no longer reads, as root, a directory that an account wrote: the account packs its own tree with tar and root's restic reads only that stream, and a restore unpacks as the account, so a swapped link or hard link cannot pull root-only files into a snapshot; a restore refuses in plain words a latest snapshot taken before this packing, and a snapshot whose stream was not read to its end is forgotten and the keep fails"
+type: fixed

@@ -205,9 +205,18 @@ final class HostStore {
                     "backup command",
                     as(entry, account, entry.backup(scratch.data), "backup command"),
                     false);
-            // A relative source restores at the target root, independent of this run's staging
-            // path.
-            checked(entry.name(), "restic backup", backup(entry, scratch.data, environment), false);
+            // Root never reads what the account wrote: the account packs its own tree into a
+            // stream, and root's restic reads that stream alone.
+            final Path packed = scratch.root.resolve("data.tar");
+            checked(entry.name(), "pack command", pack(entry, account, scratch, packed), false);
+            final @Nullable String before = latest(entry, environment);
+            final Counted counted = counted(entry, packed);
+            final HostPrograms.Result stored = backup(entry, counted, environment);
+            if (!counted.complete() || stored.exitCode() != 0) {
+                discardPartial(entry, before, environment);
+            }
+            checked(entry.name(), "restic backup", stored, false);
+            if (!counted.complete()) throw failed(entry.name(), "restic backup", 70);
             checked(
                     entry.name(),
                     "restic forget",
@@ -262,28 +271,29 @@ final class HostStore {
                                                 || !(row.get("id") instanceof String id)
                                                 || !id.matches("[0-9a-f]{64}")))
             throw failed(entry.name(), "restic snapshots returned invalid JSON", 70);
+        for (final Object snapshot : snapshots) {
+            if (!(snapshot instanceof Map<?, ?> row)
+                    || !(row.get("paths") instanceof List<?> paths)
+                    || !paths.equals(List.of("/data.tar")))
+                throw new HostRefusal(
+                        70,
+                        "store "
+                                + entry.name()
+                                + ": the latest snapshot was taken before the store packed it as"
+                                + " its account; run porelo-host store keep first");
+        }
         return !snapshots.isEmpty();
     }
 
     private void restore(
             StoreEntries.Entry entry, Map<String, String> environment, PrintWriter out) {
         try (final Scratch scratch = scratch(entry)) {
-            checked(
-                    entry.name(),
-                    "restic restore",
-                    restic(
-                            entry.name(),
-                            List.of(
-                                    "restore",
-                                    "latest",
-                                    "--tag",
-                                    entry.name(),
-                                    "--target",
-                                    scratch.data.toString()),
-                            environment),
-                    false);
             final ProjectRuntime.Account account = account(entry);
             own(entry, account, scratch);
+            // Root only moves the stream; the account unpacks it into its own directory.
+            final Path packed = scratch.root.resolve("data.tar");
+            checked(entry.name(), "restic dump", dump(entry, packed, environment), false);
+            checked(entry.name(), "unpack command", unpack(entry, account, scratch, packed), false);
             final var result = as(entry, account, entry.restore(scratch.data), "restore command");
             checked(entry.name(), "restore command", result, true);
             out.println(entry.name() + (present(result.output()) ? ": unchanged" : ": restored"));
@@ -324,21 +334,170 @@ final class HostStore {
         }
     }
 
-    private HostPrograms.Result backup(
-            StoreEntries.Entry entry, Path data, Map<String, String> environment) {
-        try {
-            final List<String> command =
-                    new ArrayList<>(
+    private HostPrograms.Result pack(
+            StoreEntries.Entry entry,
+            ProjectRuntime.Account account,
+            Scratch scratch,
+            Path packed) {
+        try (final var output =
+                Files.newOutputStream(
+                        Files.createFile(
+                                packed,
+                                PosixFilePermissions.asFileAttribute(
+                                        PosixFilePermissions.fromString("rw-------"))),
+                        java.nio.file.StandardOpenOption.WRITE)) {
+            return runtime.stream(
+                    runtime.switched(
+                            account,
                             List.of(
-                                    runtime.personProgram("env").toString(),
+                                    runtime.personProgram("tar").toString(),
                                     "-C",
-                                    data.toString()));
-            command.addAll(
+                                    scratch.data.toString(),
+                                    "-cf",
+                                    "-",
+                                    ".")),
+                    InputStream.nullInputStream(),
+                    output,
+                    HostPrograms.ENVIRONMENT,
+                    Duration.ZERO);
+        } catch (IOException | HostRefusal ex) {
+            throw failed(entry.name(), "pack command", 70);
+        }
+    }
+
+    private HostPrograms.Result unpack(
+            StoreEntries.Entry entry,
+            ProjectRuntime.Account account,
+            Scratch scratch,
+            Path packed) {
+        try (final var input = Files.newInputStream(packed)) {
+            return runtime.stream(
+                    runtime.switched(
+                            account,
+                            List.of(
+                                    runtime.personProgram("tar").toString(),
+                                    "-C",
+                                    scratch.data.toString(),
+                                    "-xf",
+                                    "-")),
+                    input,
+                    java.io.OutputStream.nullOutputStream(),
+                    HostPrograms.ENVIRONMENT,
+                    Duration.ZERO);
+        } catch (IOException | HostRefusal ex) {
+            throw failed(entry.name(), "unpack command", 70);
+        }
+    }
+
+    private HostPrograms.Result backup(
+            StoreEntries.Entry entry, Counted input, Map<String, String> environment) {
+        try (input) {
+            return runtime.stream(
                     resticCommand(
-                            List.of("backup", "--tag", entry.name(), "--group-by", "tags", ".")));
-            return execute(entry.name(), "restic backup", command, environment);
-        } catch (HostRefusal ex) {
+                            List.of(
+                                    "backup",
+                                    "--stdin",
+                                    "--stdin-filename",
+                                    "data.tar",
+                                    "--tag",
+                                    entry.name(),
+                                    "--group-by",
+                                    "tags")),
+                    input,
+                    java.io.OutputStream.nullOutputStream(),
+                    environment,
+                    Duration.ZERO);
+        } catch (IOException | HostRefusal ex) {
+            return new HostPrograms.Result(70, "");
+        }
+    }
+
+    private static Counted counted(StoreEntries.Entry entry, Path packed) {
+        try {
+            return new Counted(packed);
+        } catch (IOException ex) {
             throw failed(entry.name(), "restic backup", 70);
+        }
+    }
+
+    /** The newest snapshot id of the entry, or null when it has none. */
+    private @Nullable String latest(StoreEntries.Entry entry, Map<String, String> environment) {
+        final var result =
+                restic(
+                        entry.name(),
+                        List.of("snapshots", "--json", "--tag", entry.name(), "--latest", "1"),
+                        environment);
+        if (result.exitCode() != 0) return null;
+        try {
+            if (Json.parse(result.output()) instanceof List<?> rows
+                    && !rows.isEmpty()
+                    && rows.getLast() instanceof Map<?, ?> row
+                    && row.get("id") instanceof String id
+                    && id.matches("[0-9a-f]{64}")) return id;
+        } catch (JsonException ex) {
+            return null;
+        }
+        return null;
+    }
+
+    /** Removes a snapshot a read of the packed stream that did not end may have left newest. */
+    private void discardPartial(
+            StoreEntries.Entry entry, @Nullable String before, Map<String, String> environment) {
+        final @Nullable String now = latest(entry, environment);
+        if (now != null && !now.equals(before)) {
+            restic(entry.name(), List.of("forget", now), environment);
+        }
+    }
+
+    /** The packed file as restic reads it, and whether every byte of it was read to its end. */
+    private static final class Counted extends java.io.FilterInputStream {
+        private final long size;
+        private long read;
+        private boolean ended;
+
+        private Counted(Path packed) throws IOException {
+            super(Files.newInputStream(packed));
+            this.size = Files.size(packed);
+        }
+
+        boolean complete() {
+            return ended && read == size;
+        }
+
+        @Override
+        public int read() throws IOException {
+            final int value = super.read();
+            if (value < 0) ended = true;
+            else read++;
+            return value;
+        }
+
+        @Override
+        public int read(byte[] buffer, int offset, int length) throws IOException {
+            final int count = super.read(buffer, offset, length);
+            if (count < 0) ended = true;
+            else read += count;
+            return count;
+        }
+    }
+
+    private HostPrograms.Result dump(
+            StoreEntries.Entry entry, Path packed, Map<String, String> environment) {
+        try (final var output =
+                Files.newOutputStream(
+                        Files.createFile(
+                                packed,
+                                PosixFilePermissions.asFileAttribute(
+                                        PosixFilePermissions.fromString("rw-------"))),
+                        java.nio.file.StandardOpenOption.WRITE)) {
+            return runtime.stream(
+                    resticCommand(List.of("dump", "--tag", entry.name(), "latest", "/data.tar")),
+                    InputStream.nullInputStream(),
+                    output,
+                    environment,
+                    Duration.ZERO);
+        } catch (IOException | HostRefusal ex) {
+            throw failed(entry.name(), "restic dump", 70);
         }
     }
 
