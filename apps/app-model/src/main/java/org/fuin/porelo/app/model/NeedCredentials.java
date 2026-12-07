@@ -486,6 +486,41 @@ public final class NeedCredentials {
         if (named != null && named.address().equalsIgnoreCase(origin)) {
             return named;
         }
+        final org.fuin.porelo.core.project.@Nullable ServiceInstance recorded =
+                credentialNamed(origin);
+        if (recorded != null) {
+            return recorded;
+        }
+        return describedReview(
+                address.toString(), origin, "describe reviews at " + origin, "at " + origin, false);
+    }
+
+    /**
+     * Resolves the instance of a forge's own address, for a call a token was selected for there:
+     * from credential metadata, then installed describes, where an adapter for any host takes it
+     * when it is the only one.
+     *
+     * @param address The forge's own address.
+     * @return Its instance.
+     * @throws CredentialRefusal When none or two describe one there.
+     */
+    public org.fuin.porelo.core.project.ServiceInstance forgeInstance(final java.net.URI address) {
+        final String origin = origin(address);
+        final org.fuin.porelo.core.project.@Nullable ServiceInstance named =
+                credentialNamed(origin);
+        return named != null
+                ? named
+                : describedReview(
+                        address.toString(),
+                        origin,
+                        "describe reviews at " + origin,
+                        "at " + origin,
+                        true);
+    }
+
+    /** The instance a review credential at the origin names, or {@code null} for none. */
+    private org.fuin.porelo.core.project.@Nullable ServiceInstance credentialNamed(
+            final String origin) {
         final java.util.Set<String> adapters = new java.util.TreeSet<>();
         for (final Credential credential : registries.get().all()) {
             if (!"git".equals(credential.instance().adapter())
@@ -504,19 +539,42 @@ public final class NeedCredentials {
             return new org.fuin.porelo.core.project.ServiceInstance(
                     adapters.iterator().next(), origin, null);
         }
+        return null;
+    }
+
+    /**
+     * Finds a review instance among the installed describes whose forms name the address's host. A
+     * form standing for any host never takes a host that nothing names, however many adapters
+     * describe one: the refusal says which of them could serve an instance there, and how to name
+     * it.
+     *
+     * @param address The address looked for.
+     * @param origin Where an instance there would be, for the refusal's advice.
+     * @param ambiguous What two adapters both do, for the refusal of that.
+     * @param where Where no review service is described, for the refusal of that.
+     * @param anyHost Whether a form for any host takes a host that nothing names.
+     */
+    private org.fuin.porelo.core.project.ServiceInstance describedReview(
+            final String address,
+            final String origin,
+            final String ambiguous,
+            final String where,
+            final boolean anyHost) {
+        final List<AdapterDescription> reviews =
+                descriptions().stream().filter(each -> each.service("review").isPresent()).toList();
         final AddressInstance.Found found =
                 AddressInstance.of(
-                        descriptions().stream()
-                                .filter(each -> each.service("review").isPresent())
-                                .toList(),
-                        address.toString());
+                        anyHost
+                                ? reviews
+                                : reviews.stream().map(NeedCredentials::namingHosts).toList(),
+                        address);
         if (found.ambiguous()) {
             throw new CredentialRefusal(
                     "INSTANCE_AMBIGUOUS",
                     "the adapters "
                             + String.join(" and ", found.candidates())
-                            + " both describe reviews at "
-                            + origin);
+                            + " both "
+                            + ambiguous);
         }
         if (found.found()) {
             return new org.fuin.porelo.core.project.ServiceInstance(
@@ -524,11 +582,31 @@ public final class NeedCredentials {
                     java.util.Objects.requireNonNull(found.address()),
                     null);
         }
+        final List<String> could = AddressInstance.of(reviews, address).candidates();
         throw new CredentialRefusal(
                 "INSTANCE_UNKNOWN",
-                "no installed adapter describes a review service at "
-                        + origin
-                        + "; no project file or credential names an instance there");
+                "no installed adapter describes a review service "
+                        + where
+                        + "; "
+                        + (could.isEmpty()
+                                ? "no project file or credential names an instance there"
+                                : "no project file or credential names an instance there, which "
+                                        + String.join(" or ", could)
+                                        + " could serve: name it as the project file's review, or"
+                                        + " declare a credential with --instance "
+                                        + could.getFirst()
+                                        + "@"
+                                        + origin));
+    }
+
+    /** The describe with only its forms that name a host, none that stands for any host. */
+    private static AdapterDescription namingHosts(final AdapterDescription description) {
+        return new AdapterDescription(
+                description.adapter(),
+                description.services(),
+                description.gitAddresses().stream()
+                        .filter(form -> !form.contains(AddressInstance.ANY_HOST))
+                        .toList());
     }
 
     /** Resolves the review instance of a repository, including an SSH git address. */
@@ -574,26 +652,16 @@ public final class NeedCredentials {
                                     .map(each -> each.adapter() + "@" + each.address())
                                     .collect(java.util.stream.Collectors.joining(" and "))
                             + " both name the repository's host");
-        final AddressInstance.Found found =
-                AddressInstance.of(
-                        descriptions().stream()
-                                .filter(each -> each.service("review").isPresent())
-                                .toList(),
-                        upstream);
-        if (found.ambiguous())
-            throw new CredentialRefusal(
-                    "INSTANCE_AMBIGUOUS",
-                    "the adapters "
-                            + String.join(" and ", found.candidates())
-                            + " both cover the repository");
-        if (!found.found())
-            throw new CredentialRefusal(
-                    "INSTANCE_UNKNOWN",
-                    "no installed adapter describes a review service for the repository");
-        return new org.fuin.porelo.core.project.ServiceInstance(
-                java.util.Objects.requireNonNull(found.adapter()),
-                java.util.Objects.requireNonNull(found.address()),
-                null);
+        return describedReview(
+                upstream,
+                repository.getHost() == null
+                        ? upstream
+                        : "https://"
+                                + repository.getHost().toLowerCase(java.util.Locale.ROOT)
+                                + "/",
+                "cover the repository",
+                "for the repository",
+                false);
     }
 
     /** Maps the repository path onto its exact review origin, without a git suffix. */

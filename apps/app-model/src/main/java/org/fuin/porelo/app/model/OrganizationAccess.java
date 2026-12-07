@@ -290,7 +290,7 @@ public final class OrganizationAccess {
         }
         final String origin = instance(address);
         final org.fuin.porelo.core.project.ServiceInstance instance =
-                needs.reviewInstance(java.net.URI.create(origin), null);
+                needs.forgeInstance(java.net.URI.create(origin));
         if (!origin.equals(instance.address().toLowerCase(java.util.Locale.ROOT))) {
             throw new org.fuin.porelo.core.credential.CredentialRefusal(
                     "INSTANCE_UNKNOWN",

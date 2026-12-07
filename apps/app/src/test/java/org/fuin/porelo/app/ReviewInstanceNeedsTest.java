@@ -110,12 +110,16 @@ class ReviewInstanceNeedsTest {
     }
 
     private static ForgeAdapters.Described describes(String adapter) {
+        return describes(adapter, "https://<host>/");
+    }
+
+    private static ForgeAdapters.Described describes(String adapter, String form) {
         return new ForgeAdapters.Described(
                 adapter,
                 false,
                 AdapterDescription.of(
                         adapter,
-                        List.of("https://<host>/"),
+                        List.of(form),
                         AdapterDescription.Service.of(
                                 org.fuin.porelo.build.api.ForgeContracts.REVIEW,
                                 List.of("token"),
@@ -128,18 +132,46 @@ class ReviewInstanceNeedsTest {
     }
 
     @Test
-    void anInstalledDescribeNamesAReviewInstanceWithoutAVaultOrCredential() {
+    void anInstalledDescribeForAnyHostNamesNoReviewInstanceWithoutAVaultOrCredential() {
+        assertThatThrownBy(
+                        () ->
+                                needs(List.of(), List.of(describes("fallback")))
+                                        .reviewInstance(PR, null))
+                .as("a form for any host never takes a host nothing names")
+                .isInstanceOf(org.fuin.porelo.core.credential.CredentialRefusal.class)
+                .hasMessageContaining("no installed adapter describes a review service at")
+                .hasMessageContaining("fallback could serve");
+    }
+
+    @Test
+    void anInstalledDescribeNamingTheHostNamesAReviewInstanceWithoutAVaultOrCredential() {
         final var instance =
-                needs(List.of(), List.of(describes("fallback"))).reviewInstance(PR, null);
+                needs(
+                                List.of(),
+                                List.of(
+                                        describes("fallback"),
+                                        describes("named", "https://review.example:8443/")))
+                        .reviewInstance(PR, null);
         assertThat(instance.adapter())
                 .as("describe is the final source of instances")
-                .isEqualTo("fallback");
+                .isEqualTo("named");
         assertThat(instance.address())
                 .as("the original port is preserved")
                 .isEqualTo("https://review.example:8443/");
         assertThat(instance.comments())
                 .as("inferred instances never grant trust")
                 .isEqualTo(ServiceInstance.Comments.EXTENDED);
+    }
+
+    // Harm: a call at an organization's own forge, whose token was selected there, is refused once
+    // only the forms naming a host take one.
+    @Test
+    void aForgesOwnAddressIsTakenByTheOneAdapterForAnyHost() {
+        final var instance =
+                needs(List.of(), List.of(describes("fallback")))
+                        .forgeInstance(java.net.URI.create("https://review.example:8443/"));
+        assertThat(instance.adapter()).isEqualTo("fallback");
+        assertThat(instance.address()).isEqualTo("https://review.example:8443/");
     }
 
     @Test

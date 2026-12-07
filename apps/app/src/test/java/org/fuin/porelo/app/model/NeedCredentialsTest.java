@@ -297,4 +297,103 @@ class NeedCredentialsTest {
                 .as("the forge adapter, never the directory one")
                 .isEqualTo("forgejo");
     }
+
+    private static ForgeAdapters.Described reviewing(final String name, final String form) {
+        return new ForgeAdapters.Described(
+                name,
+                false,
+                org.fuin.porelo.wire.adapter.AdapterDescription.of(
+                        name,
+                        List.of(form),
+                        org.fuin.porelo.wire.adapter.AdapterDescription.Service.of(
+                                org.fuin.porelo.build.api.ForgeContracts.REVIEW,
+                                List.of("token"),
+                                "read",
+                                "account")),
+                null);
+    }
+
+    private static final URI NOWHERE = URI.create("https://unknown.stub.invalid/shop/app/pull/7");
+
+    // Harm: a pull request at a host nothing names is taken by whichever adapter serves any host,
+    // or refused as ambiguous, instead of as an unknown forge before anything starts.
+    @Test
+    void aHostNothingNamesIsAnUnknownForgeWithTwoAdaptersForAnyHost() {
+        final NeedCredentials needs =
+                new NeedCredentials(context())
+                        .describedBy(
+                                List.of(
+                                        reviewing("forgejo", "https://<host>/"),
+                                        reviewing("github", "https://<host>/")));
+
+        assertThatThrownBy(() -> needs.reviewInstance(NOWHERE, null))
+                .isInstanceOfSatisfying(
+                        CredentialRefusal.class,
+                        refusal -> assertThat(refusal.outcome()).isEqualTo("INSTANCE_UNKNOWN"))
+                .hasMessageContaining(
+                        "no installed adapter describes a review service at"
+                                + " https://unknown.stub.invalid/")
+                .hasMessageContaining("forgejo or github could serve")
+                .hasMessageContaining("--instance forgejo@https://unknown.stub.invalid/");
+    }
+
+    @Test
+    void aHostNothingNamesIsAnUnknownForgeWithOneAdapterForAnyHost() {
+        final NeedCredentials needs =
+                new NeedCredentials(context())
+                        .describedBy(List.of(reviewing("forgejo", "https://<host>/")));
+
+        assertThatThrownBy(() -> needs.reviewInstance(NOWHERE, null))
+                .isInstanceOfSatisfying(
+                        CredentialRefusal.class,
+                        refusal -> assertThat(refusal.outcome()).isEqualTo("INSTANCE_UNKNOWN"))
+                .hasMessageContaining("no installed adapter describes a review service")
+                .hasMessageContaining("forgejo could serve");
+    }
+
+    @Test
+    void aHostADescribeNamesIsServedBesideAnAdapterForAnyHost() {
+        final NeedCredentials needs =
+                new NeedCredentials(context())
+                        .describedBy(
+                                List.of(
+                                        reviewing("forgejo", "https://<host>/"),
+                                        reviewing("github", "https://github.com/")));
+
+        final var instance =
+                needs.reviewInstance(URI.create("https://github.com/shop/app/pull/7"), null);
+
+        assertThat(instance.adapter()).isEqualTo("github");
+        assertThat(instance.address()).isEqualTo("https://github.com/");
+    }
+
+    @Test
+    void aHostACredentialNamesIsServedWithAdaptersForAnyHost() {
+        final Credential recorded =
+                new Credential(
+                        "forgejo-token",
+                        new Credential.Instance("forgejo", "https://unknown.stub.invalid/", null),
+                        null,
+                        NeedCredentials.PERSON,
+                        null,
+                        "token",
+                        Map.of(),
+                        Map.of(),
+                        Credential.Source.ENVIRONMENT,
+                        "VAR",
+                        null,
+                        false);
+        final NeedCredentials needs =
+                new NeedCredentials(
+                                context(),
+                                () ->
+                                        new org.fuin.porelo.core.credential.CredentialRegistry(
+                                                List.of(recorded)))
+                        .describedBy(
+                                List.of(
+                                        reviewing("forgejo", "https://<host>/"),
+                                        reviewing("github", "https://<host>/")));
+
+        assertThat(needs.reviewInstance(NOWHERE, null).adapter()).isEqualTo("forgejo");
+    }
 }
