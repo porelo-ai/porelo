@@ -278,6 +278,30 @@ the files say now. A start through a task's [MCP endpoint](#a-tasks-mcp-endpoint
 on the model it settles, whichever file named it; one naming no model for an agent with a list is still refused
 with `AgentNotAllowed`, since the endpoint judges it before any file is read.
 
+## Signed services
+
+`signed`, a top-level list of service names and empty unless the file says otherwise, names each service a task's
+porelo-mcp may have its requests signed for. It stands on its own: a file with `signed` and no `mcp` section is valid,
+and its task's socket carries `SignFor` alone, with no `List`, `Start` or other method; `mcp` is not needed for signing.
+A service not listed gets no signature. A name is `[a-z][a-z0-9-]*`, at most 32 characters, and appears once; another
+shape or a repeat is refused when the file is read, naming the entry. With a service listed, the task's own socket
+carries `SignFor(service, bytes)`, which `porelod` answers with an SSH signature over the request porelo-mcp builds,
+made with the task's key in the namespace `porelo-service-<service>` and naming the task's certificate. The request
+must begin with the label `porelo-service-<service>-task-request-1` and a zero byte. Porelo checks only that the
+service is in the list: `ServiceNotSigned` answers one that is not, `InvalidParameter` names a service of another
+shape, and the service itself decides what it does with the signature. The service checks it with `porelod`'s
+`VerifySignature`, on the person's own socket alone. Where the project's file is on that machine it judges a service
+only when the project lists it (`ServiceNotSigned` otherwise), and a file that is found but cannot be read answers
+`CheckImpossible`. Where there is no file the list is not consulted, since the namespace already binds the service and
+`SignFor` signs only for a listed one, and the signature is judged as always: a name that is no project of the
+organization is refused as `SignatureRefused` with `projectNotListed`, and `InvalidParameter` is for a malformed name
+alone. It so knows which task of which project wrote; where the check cannot run it answers `CheckImpossible`, never a
+task.
+`SignFor` is marked `x-mcp: false`: it is porelo-mcp's own call, never a tool the agent sees, and `methods` cannot
+name it. Without a listed service the socket has no `SignFor` and answers `MethodNotFound`, and a task without a
+certificate is refused with `TaskUncertified`. A `signed` key inside the `mcp` section, or any former key of it that signed, is refused as an unknown
+key, naming it; `mcp.methods` and `mcp.agents` stay required, but only inside an `mcp` section.
+
 ## A task's MCP endpoint
 
 The `mcp` section lets a task of the project reach Porelo itself, through an MCP endpoint `porelod` serves it: the
@@ -319,17 +343,6 @@ at once; a start past it is refused with `ChildLimitReached`.
 `minutes`, 240 unless the file says otherwise, is the longest run a start through the endpoint may give;
 `minutes` above it, or a default of 30 above it, is refused with `RunTooLong`, below 1 with `RunTooShort`, and an
 agent or model not allowed with `AgentNotAllowed`.
-
-### Planner tools
-
-`planner`, false unless the file says `true`, lets a task's endpoint offer the planner's tools. The task's own
-socket then carries `SignForPlanner`, which `porelod` answers with an SSH signature over the request porelo-mcp
-builds, made with the task's key in the namespace `porelo-planner` and naming the task's certificate; the
-planner checks it with `porelod`'s `VerifySignature`, on the person's own socket alone, and so knows which task of
-which project wrote; where that check cannot run it answers `CheckImpossible`, never a task. `SignForPlanner` is
-marked `x-mcp: false`: it is porelo-mcp's own call, never a tool the agent sees, and `methods` cannot name it.
-Without `planner: true` the socket answers `MethodNotFound`, and a task without a certificate is refused with
-`TaskUncertified`.
 
 ### Start parameters
 

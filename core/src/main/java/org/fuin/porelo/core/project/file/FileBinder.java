@@ -105,7 +105,25 @@ final class FileBinder {
                 toolRepositories,
                 extensions,
                 serviceAt(b, top.get("git"), "git"),
-                serviceAt(b, top.get("reviews"), "reviews"));
+                serviceAt(b, top.get("reviews"), "reviews"),
+                commits(b, top.get("commits")),
+                b.names(top.get("signed"), "signed"));
+    }
+
+    private static @Nullable Commits commits(final Binding b, final @Nullable Node node) {
+        final Map<String, Node> s = b.section(node, "commits", "commits");
+        if (s == null) {
+            return null;
+        }
+        final Map<String, String> trailers = new LinkedHashMap<>();
+        b.named(s.get("trailers"), "commits.trailers")
+                .forEach(
+                        (name, template) -> {
+                            final String text =
+                                    b.text(template, Binding.join("commits.trailers", name));
+                            trailers.put(name, text == null ? "" : text);
+                        });
+        return new Commits(trailers);
     }
 
     private static @Nullable ServiceAt serviceAt(
@@ -342,8 +360,7 @@ final class FileBinder {
                 b.names(s.get("methods"), "mcp.methods"),
                 agents,
                 b.number(s.get("tasks"), "mcp.tasks"),
-                b.number(s.get("minutes"), "mcp.minutes"),
-                b.bool(s.get("planner"), "mcp.planner"));
+                b.number(s.get("minutes"), "mcp.minutes"));
     }
 
     private static @Nullable Parameter parameter(

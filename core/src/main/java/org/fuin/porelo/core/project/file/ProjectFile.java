@@ -2,6 +2,7 @@ package org.fuin.porelo.core.project.file;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
@@ -34,6 +35,10 @@ import org.jspecify.annotations.Nullable;
  *     values: text, truth values, numbers, lists and maps ({@code extensions}).
  * @param git The instance its repositories are fetched and pushed at ({@code git}).
  * @param reviews The instance its pull requests are reviewed at ({@code reviews}).
+ * @param commits What every commit of a task carries ({@code commits}).
+ * @param signed The services a task of the project may have sign its requests ({@code signed}, at
+ *     the top level, independent of {@code mcp}), each named {@code [a-z][a-z0-9-]*}, at most 32
+ *     characters, once; {@code null} when the file does not say.
  */
 public record ProjectFile(
         @Nullable ProjectInfo project,
@@ -53,7 +58,75 @@ public record ProjectFile(
         java.util.List<ToolRepositoryEntry> toolRepositories,
         Map<String, Object> extensions,
         @Nullable ServiceAt git,
-        @Nullable ServiceAt reviews) {
+        @Nullable ServiceAt reviews,
+        @Nullable Commits commits,
+        @Nullable List<String> signed) {
+
+    /**
+     * Constructor for a file that lists no service to sign for.
+     *
+     * @param project Who the project is.
+     * @param image What a task's container is built from.
+     * @param build What the image build fetches from.
+     * @param egress What a task may reach.
+     * @param limits What one task may consume.
+     * @param mail Whom its tasks may write to.
+     * @param builds Where its builds are read.
+     * @param parameters The values a task may be started with.
+     * @param branch How a task's branch is named.
+     * @param credentials Vault entries to their destinations.
+     * @param repositories The repositories by name.
+     * @param baseBranch The branch a task starts from by default.
+     * @param mcp What a task may do through its MCP endpoint, or {@code null}.
+     * @param providers Each provider's default model, by name.
+     * @param toolRepositories The repositories a build tool reaches.
+     * @param extensions The block kept for each ecosystem adapter, by its name.
+     * @param git The instance its repositories are fetched and pushed at.
+     * @param reviews The instance its pull requests are reviewed at.
+     * @param commits What every commit of a task carries.
+     */
+    public ProjectFile(
+            @Nullable ProjectInfo project,
+            @Nullable Image image,
+            @Nullable BuildSources build,
+            @Nullable Egress egress,
+            @Nullable Limits limits,
+            @Nullable Mail mail,
+            @Nullable Builds builds,
+            Map<String, Parameter> parameters,
+            @Nullable BranchScheme branch,
+            Map<String, String> credentials,
+            Map<String, RepositoryEntry> repositories,
+            @Nullable String baseBranch,
+            @Nullable Mcp mcp,
+            Map<String, ProviderEntry> providers,
+            java.util.List<ToolRepositoryEntry> toolRepositories,
+            Map<String, Object> extensions,
+            @Nullable ServiceAt git,
+            @Nullable ServiceAt reviews,
+            @Nullable Commits commits) {
+        this(
+                project,
+                image,
+                build,
+                egress,
+                limits,
+                mail,
+                builds,
+                parameters,
+                branch,
+                credentials,
+                repositories,
+                baseBranch,
+                mcp,
+                providers,
+                toolRepositories,
+                extensions,
+                git,
+                reviews,
+                commits,
+                null);
+    }
 
     /**
      * Constructor for a file that names no instance for git or reviews.
@@ -145,6 +218,7 @@ public record ProjectFile(
                         ? java.util.List.of()
                         : java.util.List.copyOf(toolRepositories);
         extensions = ordered(extensions);
+        signed = signed == null ? null : List.copyOf(signed);
     }
 
     /**

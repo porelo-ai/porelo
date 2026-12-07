@@ -687,7 +687,7 @@ class InterfaceDescriptionTest {
                 // The person's own socket describes what it answers: not what a task's alone does.
                 assertThat(String.valueOf(reply.get("description")))
                         .isEqualTo(PoreloDaemon.ownDescription())
-                        .doesNotContain("method SignForPlanner(");
+                        .doesNotContain("method SignFor(");
             }
         }
     }

@@ -229,7 +229,7 @@ class McpTaskEndpointRightsTest {
         final PoreloContext context = context(HEAD + section("Start"));
         at(context, new RunPlace(ownWorkWith(Right.START, Right.REPLY), null, "lead"));
         final McpEndpoint endpoint =
-                new McpEndpoint(List.of("Start"), Map.of("alpha", List.of()), 2, 60, false);
+                new McpEndpoint(List.of("Start"), Map.of("alpha", List.of()), 2, 60, List.of());
 
         assertThatThrownBy(() -> sockets.start(LEAD, "uc", endpoint, start(), null, NEVER))
                 .isInstanceOfSatisfying(
@@ -252,7 +252,7 @@ class McpTaskEndpointRightsTest {
                 new RunPlace(
                         TaskParts.anothersWork(List.of(Right.START, Right.REPLY)), null, "other"));
         final McpEndpoint endpoint =
-                new McpEndpoint(List.of("Start"), Map.of("alpha", List.of()), 2, 60, false);
+                new McpEndpoint(List.of("Start"), Map.of("alpha", List.of()), 2, 60, List.of());
 
         assertThatThrownBy(() -> sockets.start(LEAD, "uc", endpoint, start(), null, NEVER))
                 .isInstanceOfSatisfying(
@@ -267,7 +267,7 @@ class McpTaskEndpointRightsTest {
     }
 
     private static final McpEndpoint STARTS =
-            new McpEndpoint(List.of("Start"), Map.of("alpha", List.of()), 2, 60, false);
+            new McpEndpoint(List.of("Start"), Map.of("alpha", List.of()), 2, 60, List.of());
 
     /** The lead's parts at its own work: start, push, reply and report, the project's services. */
     private static TaskParts lead() {

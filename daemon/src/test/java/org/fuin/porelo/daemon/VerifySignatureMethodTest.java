@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloPaths;
-import org.fuin.porelo.app.task.PlannerSigner;
+import org.fuin.porelo.app.task.ServiceSigner;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
 import org.fuin.porelo.wire.varlink.VarlinkClient;
@@ -29,6 +29,8 @@ import org.junit.jupiter.api.io.TempDir;
  * what another task, another project or nobody's task asked.
  */
 class VerifySignatureMethodTest {
+
+    private static final String SERVICE = "ledger";
 
     @TempDir Path dir;
 
@@ -96,6 +98,11 @@ class VerifySignatureMethodTest {
 
         assertThat(refused("other", form, good)).isEqualTo("wrongPrincipal");
         assertThat(refused("demo", changed, good)).isEqualTo("notVerified");
+        // A project this machine has a file for, which the organization does not list.
+        file(
+                context.paths().projects().defaultProjectFile("missing"),
+                "missing",
+                "signed: [" + SERVICE + "]\n");
         assertThat(refused("missing", form, missing(form))).isEqualTo("projectNotListed");
         assertThat(refused("demo", form, "")).isEqualTo("notASignature");
         for (final String principals : List.of("task:demo:fix,task:demo:other", "task:demo:*")) {
@@ -145,9 +152,10 @@ class VerifySignatureMethodTest {
     }
 
     @Test
-    void whatIsNoServiceNoProjectOrNoBase64IsAnInvalidParameter() {
+    void whatIsNoServiceNoProjectOrNoBase64IsAnInvalidParameter() throws Exception {
+        listed("demo", "2999-01-01", "null");
         for (final Map.Entry<String, String> wrong :
-                Map.of("service", "git", "project", "../demo", "bytes", "%", "signature", "a b")
+                Map.of("service", "Git", "project", "../demo", "bytes", "%", "signature", "a b")
                         .entrySet()) {
             final Map<String, Object> parameters = parameters("demo", form(), "AAAA");
             parameters.put(wrong.getKey(), wrong.getValue());
@@ -155,6 +163,85 @@ class VerifySignatureMethodTest {
             final VarlinkException ex = failing(parameters);
             assertThat(ex.getErrorName()).isEqualTo("org.varlink.service.InvalidParameter");
             assertThat(ex.getParameters()).containsEntry("parameter", wrong.getKey());
+        }
+    }
+
+    @Test
+    void aServiceTheProjectDoesNotListIsNotJudgedWhatEverTheSignature() throws Exception {
+        listed("demo", "2999-01-01", "null");
+        // The project's file lists no other service, so a signature in that service's own
+        // namespace is not judged: the namespace is the service's, never the caller's.
+        final byte[] form = form();
+        final Map<String, Object> parameters =
+                parameters("demo", form, signed("person", "task:demo:fix", "-5m:+1d", form));
+        parameters.put("service", "other");
+
+        final VarlinkException ex = failing(parameters);
+
+        assertThat(ex.getErrorName()).isEqualTo(PoreloDaemon.INTERFACE + ".ServiceNotSigned");
+        assertThat(ex.getParameters()).containsEntry("service", "other");
+    }
+
+    @Test
+    void aProjectWithoutSignedServicesJudgesNone() throws Exception {
+        listed("demo", "2999-01-01", "null");
+        file(
+                context.paths().projects().organizationClone("demo").resolve("project.yml"),
+                "demo",
+                "");
+        final byte[] form = form();
+
+        final VarlinkException ex =
+                failing(
+                        parameters(
+                                "demo", form, signed("person", "task:demo:fix", "-5m:+1d", form)));
+
+        assertThat(ex.getErrorName()).isEqualTo(PoreloDaemon.INTERFACE + ".ServiceNotSigned");
+    }
+
+    @Test
+    void aProjectWithNoFileHereIsJudgedAsBeforeBecauseTheNamespaceBindsTheService()
+            throws Exception {
+        // Listed by the organization for its persons, but no clone here to read the signed list
+        // from.
+        listed("demo", "2999-01-01", "null");
+        Files.delete(context.paths().projects().organizationClone("demo").resolve("project.yml"));
+        Files.delete(context.paths().projects().organizationClone("demo"));
+        final byte[] form = form();
+
+        assertThat(verify("demo", form, signed("person", "task:demo:fix", "-5m:+1d", form)))
+                .containsEntry("principal", "task:demo:fix");
+        assertThat(refused("demo", form, signed("stranger", "task:demo:fix", "-5m:+1d", form)))
+                .isEqualTo("certifierNotListed");
+    }
+
+    @Test
+    void aNameThatIsNoProjectOfTheOrganizationIsRefusedAsNotListed() throws Exception {
+        final byte[] form = form();
+
+        assertThat(refused("nowhere", form, signed("person", "task:nowhere:fix", "-5m:+1d", form)))
+                .isEqualTo("projectNotListed");
+    }
+
+    @Test
+    void aProjectFileThatIsFoundButCannotBeReadIsNeitherAnAnswerNorAnAbsence() throws Exception {
+        listed("demo", "2999-01-01", "null");
+        final Path clone =
+                context.paths().projects().organizationClone("demo").resolve("project.yml");
+        final byte[] form = form();
+        final String good = signed("person", "task:demo:fix", "-5m:+1d", form);
+        // An unknown key (the former planner key) and a YAML error.
+        for (final String broken :
+                List.of(Files.readString(clone) + "  planner: true\n", "project: [unclosed\n")) {
+            Files.writeString(clone, broken);
+
+            final VarlinkException ex = failing(parameters("demo", form, good));
+
+            assertThat(ex.getErrorName())
+                    .as(broken)
+                    .isEqualTo(PoreloDaemon.INTERFACE + ".CheckImpossible");
+            assertThat(ex.getParameters()).containsEntry("reason", "listingUnreadable");
+            assertThat(String.valueOf(ex.getParameters().get("detail"))).contains("project.yml");
         }
     }
 
@@ -166,9 +253,26 @@ class VerifySignatureMethodTest {
         return context.paths().projects().organizationProjects().resolve(project + ".json");
     }
 
-    /** A project the organization lists the person for. */
+    /** A project's file as the organization's clone holds it, listing the services it signs for. */
+    private void file(final Path where, final String project, final String signed)
+            throws Exception {
+        Files.createDirectories(where.getParent());
+        Files.writeString(
+                where,
+                "project:\n  name: \""
+                        + project
+                        + "\"\n  security_class: \"guarded\"\nimage:\n  from: \"ubuntu:24.04\"\n"
+                        + "mcp:\n  methods: [\"List\"]\n  agents:\n    alpha:\n"
+                        + signed);
+    }
+
+    /** A project the organization lists the person for, whose file lists the service. */
     private void listed(final String project, final String until, final String revoked)
             throws Exception {
+        file(
+                context.paths().projects().organizationClone(project).resolve("project.yml"),
+                project,
+                "signed: [" + SERVICE + "]\n");
         Files.createDirectories(record(project).getParent());
         Files.writeString(
                 record(project),
@@ -193,7 +297,7 @@ class VerifySignatureMethodTest {
         return new HashMap<>(
                 Map.of(
                         "service",
-                        "planner",
+                        SERVICE,
                         "project",
                         project,
                         "bytes",
@@ -233,7 +337,7 @@ class VerifySignatureMethodTest {
                 "-f",
                 path("task"),
                 "-n",
-                PlannerSigner.NAMESPACE,
+                ServiceSigner.namespace(SERVICE),
                 message.toString());
         return blob(Files.readString(dir.resolve("form.sig")));
     }
@@ -241,7 +345,7 @@ class VerifySignatureMethodTest {
     /** A request form as porelo-mcp builds one: the label, a zero byte, length-prefixed fields. */
     private static byte[] form() {
         final ByteArrayOutputStream form = new ByteArrayOutputStream();
-        form.writeBytes(PlannerSigner.LABEL.getBytes(StandardCharsets.US_ASCII));
+        form.writeBytes(ServiceSigner.label(SERVICE).getBytes(StandardCharsets.US_ASCII));
         form.write(0);
         for (final String field :
                 new String[] {
@@ -264,7 +368,7 @@ class VerifySignatureMethodTest {
             final String validity,
             final byte[] form)
             throws Exception {
-        return signedIn(PlannerSigner.NAMESPACE, certifier, principal, validity, form);
+        return signedIn(ServiceSigner.namespace(SERVICE), certifier, principal, validity, form);
     }
 
     private String signedIn(

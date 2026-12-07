@@ -20,19 +20,16 @@ import org.fuin.porelo.vault.SshCertificate;
 import org.fuin.porelo.vault.SshSignature;
 
 /**
- * Judges a task's signature over a request to the planner, for whoever asks: it answers the task
- * only when the signature verifies in the planner's namespace through a certificate naming exactly
- * one task of that project, issued by a person the organization lists for the project today, and
- * valid now. {@code ssh-keygen -Y verify} judges the signature and the certificate, as it judges
- * every other task signature here. A check that cannot run is never an answer, nor a refusal.
+ * Judges a task's signature over a request to a service, for whoever asks: it answers the task only
+ * when the signature verifies in the service's namespace through a certificate naming exactly one
+ * task of that project, issued by a person the organization lists for the project today, and valid
+ * now. {@code ssh-keygen -Y verify} judges the signature and the certificate, as it judges every
+ * other task signature here. A check that cannot run is never an answer, nor a refusal.
  */
 public final class TaskSignatureCheck {
 
     /** How long ssh-keygen is given. */
     static final long KEYGEN_SECONDS = 30;
-
-    /** The service whose requests are judged; it names the namespace. */
-    public static final String SERVICE = "planner";
 
     private TaskSignatureCheck() {}
 
@@ -152,6 +149,7 @@ public final class TaskSignatureCheck {
      * Judges one signature.
      *
      * @param context The machine.
+     * @param service The service the request is for, one the project lists.
      * @param project The project the task must belong to, a project's name.
      * @param form The request form.
      * @param blob The signature, not armored.
@@ -160,26 +158,31 @@ public final class TaskSignatureCheck {
      * @throws Impossible When it could not be judged.
      */
     public static Answer check(
-            final PoreloContext context, final String project, final byte[] form, final byte[] blob)
+            final PoreloContext context,
+            final String service,
+            final String project,
+            final byte[] form,
+            final byte[] blob)
             throws Refused, Impossible {
-        return check(context, project, form, blob, "ssh-keygen");
+        return check(context, service, project, form, blob, "ssh-keygen");
     }
 
     /** Public for the tests that use it, which live in another package. */
     public static Answer check(
             final PoreloContext context,
+            final String service,
             final String project,
             final byte[] form,
             final byte[] blob,
             final String verifier)
             throws Refused, Impossible {
-        if (form.length > PlannerSigner.MOST || !isRequestForm(form)) {
+        if (form.length > ServiceSigner.MOST || !isRequestForm(service, form)) {
             throw new Refused(
                     Reason.NOT_A_REQUEST,
                     "the signed bytes are no request form: at most "
-                            + PlannerSigner.MOST
+                            + ServiceSigner.MOST
                             + " bytes, beginning with "
-                            + PlannerSigner.LABEL
+                            + ServiceSigner.label(service)
                             + " and a zero byte");
         }
         final String armored;
@@ -204,7 +207,7 @@ public final class TaskSignatureCheck {
                     Reason.NOT_CERTIFIED, "the signature is not made through a task's certificate");
         }
         final List<String> principals = certificate.principals();
-        final String prefix = PlannerSigner.principal(project, "");
+        final String prefix = ServiceSigner.principal(project, "");
         final String principal = principals.size() == 1 ? principals.getFirst() : "";
         final String task =
                 principal.startsWith(prefix) ? principal.substring(prefix.length()) : "";
@@ -236,7 +239,7 @@ public final class TaskSignatureCheck {
                             + project
                             + " today");
         }
-        keygenVerifies(form, armored, principal, certifiers, verifier);
+        keygenVerifies(service, form, armored, principal, certifiers, verifier);
         return new Answer(principal, project, task);
     }
 
@@ -293,6 +296,7 @@ public final class TaskSignatureCheck {
      * its allowed signers for this principal and namespace alone.
      */
     private static void keygenVerifies(
+            final String service,
             final byte[] form,
             final String armored,
             final String principal,
@@ -313,7 +317,7 @@ public final class TaskSignatureCheck {
             for (final String key : certifiers) {
                 allowed.append(principal)
                         .append(" cert-authority,namespaces=\"")
-                        .append(PlannerSigner.NAMESPACE)
+                        .append(ServiceSigner.namespace(service))
                         .append("\" ")
                         .append(key)
                         .append('\n');
@@ -334,7 +338,7 @@ public final class TaskSignatureCheck {
                                     "-I",
                                     principal,
                                     "-n",
-                                    PlannerSigner.NAMESPACE,
+                                    ServiceSigner.namespace(service),
                                     "-s",
                                     signature.toString())
                             .redirectInput(message.toFile())
@@ -392,8 +396,8 @@ public final class TaskSignatureCheck {
         return new String(bytes, StandardCharsets.UTF_8).strip().lines().findFirst().orElse("");
     }
 
-    private static boolean isRequestForm(final byte[] form) {
-        final byte[] label = PlannerSigner.LABEL.getBytes(StandardCharsets.US_ASCII);
+    private static boolean isRequestForm(final String service, final byte[] form) {
+        final byte[] label = ServiceSigner.label(service).getBytes(StandardCharsets.US_ASCII);
         return form.length > label.length
                 && Arrays.equals(form, 0, label.length, label, 0, label.length)
                 && form[label.length] == 0;

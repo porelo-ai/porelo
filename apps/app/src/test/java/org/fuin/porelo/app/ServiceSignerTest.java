@@ -11,36 +11,39 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import org.fuin.porelo.app.model.TaskSecrets;
-import org.fuin.porelo.app.task.PlannerSigner;
+import org.fuin.porelo.app.task.ServiceSigner;
 import org.fuin.porelo.vault.OpenSshPrivateKey;
 import org.fuin.porelo.vault.SshCertificate;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Tests for {@link PlannerSigner}: a task's request to its planner signed with the task's key,
- * through its certificate, in the planner's namespace alone.
+ * Tests for {@link ServiceSigner}: a task's request to a service its project lists signed with the
+ * task's key, through its certificate, in that service's namespace alone.
  */
-class PlannerSignerTest {
+class ServiceSignerTest {
+
+    private static final String SERVICE = "ledger";
 
     @TempDir Path dir;
 
     /**
-     * The planner's own test vector: its request form, and what {@code ssh-keygen -Y sign -f
-     * task-cert.pub -n porelo-planner} wrote over it with the task's throwaway key, made for the
-     * vector alone. Ed25519 signs the same bytes alike, so porelod's signature is that one, byte
-     * for byte, and the planner and porelo-mcp are held to the same form.
+     * A test vector: a service's request form, and what {@code ssh-keygen -Y sign -f task-cert.pub
+     * -n porelo-service-ledger} wrote over it with the task's throwaway key, made for the vector
+     * alone. Ed25519 signs the same bytes alike, so porelod's signature is that one, byte for byte,
+     * and the planner and porelo-mcp are held to the same form.
      */
     @Test
-    void theSignatureOverThePlannersVectorIsTheOneSshKeygenWrote() throws Exception {
+    void theSignatureOverTheVectorIsTheOneSshKeygenWrote() throws Exception {
         final TaskSecrets.Signing signing =
                 new TaskSecrets.Signing(
                         OpenSshPrivateKey.seedBase64(vector("task-key")),
                         vector("task-cert.pub").strip());
         final byte[] form = vectorBytes("form.bin");
 
-        final PlannerSigner.Signed signed =
-                PlannerSigner.sign(
+        final ServiceSigner.Signed signed =
+                ServiceSigner.sign(
+                        SERVICE,
                         "walk357",
                         "coord",
                         form,
@@ -57,29 +60,79 @@ class PlannerSignerTest {
 
     private static byte[] vectorBytes(final String name) throws Exception {
         try (java.io.InputStream in =
-                PlannerSignerTest.class.getResourceAsStream("planner-request-vector/" + name)) {
+                ServiceSignerTest.class.getResourceAsStream("service-request-vector/" + name)) {
             assertThat(in).as(name).isNotNull();
             return java.util.Objects.requireNonNull(in).readAllBytes();
         }
     }
 
     @Test
-    void aRequestSignedForATaskVerifiesInThePlannersNamespaceAndInNoOther() throws Exception {
+    void aRequestSignedForATaskVerifiesInTheServicesNamespaceAndInNoOther() throws Exception {
         final TaskSecrets.Signing signing = certified("task:demo:fix", "+1d");
         final byte[] request = request("GET");
 
-        final PlannerSigner.Signed signed =
-                PlannerSigner.sign("demo", "fix", request, () -> Optional.of(signing), now());
+        final ServiceSigner.Signed signed =
+                ServiceSigner.sign(
+                        SERVICE, "demo", "fix", request, () -> Optional.of(signing), now());
 
         assertThat(signed.principal()).isEqualTo("task:demo:fix");
         Files.writeString(dir.resolve("request.sig"), signed.signature());
-        assertThat(verifies(request, "task:demo:fix", "porelo-planner")).isTrue();
+        assertThat(verifies(request, "task:demo:fix", ServiceSigner.namespace(SERVICE))).isTrue();
         assertThat(verifies(request, "task:demo:fix", "git")).as("never a commit's").isFalse();
         assertThat(verifies(request, "task:demo:fix", "porelo-message"))
                 .as("never a message's")
                 .isFalse();
-        assertThat(verifies(request("PUT"), "task:demo:fix", "porelo-planner"))
+        assertThat(verifies(request("PUT"), "task:demo:fix", ServiceSigner.namespace(SERVICE)))
                 .as("over these bytes alone")
+                .isFalse();
+    }
+
+    @Test
+    void theNamespaceAndTheLabelAreBuiltFromTheServicesName() {
+
+        assertThat(ServiceSigner.namespace("billing")).isEqualTo("porelo-service-billing");
+        assertThat(ServiceSigner.label("billing"))
+                .isEqualTo("porelo-service-billing-task-request-1");
+    }
+
+    @Test
+    void aNameThatIsNoServicesIsRefusedBeforeAnyNamespaceOrLabelIsBuilt() {
+        for (final String bad : List.of("", "Ledger", "led ger", "led\0ger", "a".repeat(33))) {
+            assertThatThrownBy(() -> ServiceSigner.namespace(bad))
+                    .as(bad)
+                    .isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> ServiceSigner.label(bad))
+                    .as(bad)
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @Test
+    void aRequestFormOfAnotherServiceIsNotSignedAndItsNamespaceIsNotVerified() throws Exception {
+        final TaskSecrets.Signing signing = certified("task:demo:fix", "+1d");
+        final byte[] request = request("GET");
+
+        assertThatThrownBy(
+                        () ->
+                                ServiceSigner.sign(
+                                        "billing",
+                                        "demo",
+                                        "fix",
+                                        request,
+                                        () -> Optional.of(signing),
+                                        now()))
+                .isInstanceOfSatisfying(
+                        ServiceSigner.Refused.class,
+                        refused ->
+                                assertThat(refused.why())
+                                        .isEqualTo(ServiceSigner.Why.NOT_A_REQUEST));
+        Files.writeString(
+                dir.resolve("request.sig"),
+                ServiceSigner.sign(
+                                SERVICE, "demo", "fix", request, () -> Optional.of(signing), now())
+                        .signature());
+        assertThat(verifies(request, "task:demo:fix", ServiceSigner.namespace("billing")))
+                .as("a service's signature is no other's")
                 .isFalse();
     }
 
@@ -88,12 +141,14 @@ class PlannerSignerTest {
         final TaskSecrets.Signing signing = certified("task:demo:fix", "+1d");
         final byte[] commit = "tree 1\n\nfix\n".getBytes(StandardCharsets.UTF_8);
         // The label without its zero byte, and another form's label, are not this form.
-        final byte[] noZero = (PlannerSigner.LABEL + "x").getBytes(StandardCharsets.US_ASCII);
+        final byte[] noZero =
+                (ServiceSigner.label(SERVICE) + "x").getBytes(StandardCharsets.US_ASCII);
 
         for (final byte[] bytes : new byte[][] {commit, noZero, new byte[0]}) {
             assertThatThrownBy(
                             () ->
-                                    PlannerSigner.sign(
+                                    ServiceSigner.sign(
+                                            SERVICE,
                                             "demo",
                                             "fix",
                                             bytes,
@@ -102,10 +157,10 @@ class PlannerSignerTest {
                                             },
                                             now()))
                     .isInstanceOfSatisfying(
-                            PlannerSigner.Refused.class,
+                            ServiceSigner.Refused.class,
                             refused ->
                                     assertThat(refused.why())
-                                            .isEqualTo(PlannerSigner.Why.NOT_A_REQUEST));
+                                            .isEqualTo(ServiceSigner.Why.NOT_A_REQUEST));
         }
         assertThat(signing).isNotNull();
     }
@@ -113,23 +168,26 @@ class PlannerSignerTest {
     @Test
     void aRequestPastTheBoundIsRefusedAndOneAtItIsSigned() throws Exception {
         final TaskSecrets.Signing signing = certified("task:demo:fix", "+1d");
-        final byte[] at = padded(PlannerSigner.MOST);
+        final byte[] at = padded(ServiceSigner.MOST);
 
-        assertThat(PlannerSigner.sign("demo", "fix", at, () -> Optional.of(signing), now()))
+        assertThat(
+                        ServiceSigner.sign(
+                                SERVICE, "demo", "fix", at, () -> Optional.of(signing), now()))
                 .isNotNull();
         assertThatThrownBy(
                         () ->
-                                PlannerSigner.sign(
+                                ServiceSigner.sign(
+                                        SERVICE,
                                         "demo",
                                         "fix",
-                                        padded(PlannerSigner.MOST + 1),
+                                        padded(ServiceSigner.MOST + 1),
                                         () -> Optional.of(signing),
                                         now()))
                 .isInstanceOfSatisfying(
-                        PlannerSigner.Refused.class,
+                        ServiceSigner.Refused.class,
                         refused ->
                                 assertThat(refused.why())
-                                        .isEqualTo(PlannerSigner.Why.NOT_A_REQUEST));
+                                        .isEqualTo(ServiceSigner.Why.NOT_A_REQUEST));
     }
 
     @Test
@@ -138,16 +196,17 @@ class PlannerSignerTest {
 
         assertThatThrownBy(
                         () ->
-                                PlannerSigner.sign(
+                                ServiceSigner.sign(
+                                        SERVICE,
                                         "demo",
                                         "fix",
                                         request("GET"),
                                         () -> Optional.of(signing),
                                         now()))
                 .isInstanceOfSatisfying(
-                        PlannerSigner.Refused.class,
+                        ServiceSigner.Refused.class,
                         refused -> {
-                            assertThat(refused.why()).isEqualTo(PlannerSigner.Why.UNCERTIFIED);
+                            assertThat(refused.why()).isEqualTo(ServiceSigner.Why.UNCERTIFIED);
                             assertThat(refused.getMessage())
                                     .contains("task:demo:other", "task:demo:fix");
                         });
@@ -158,12 +217,17 @@ class PlannerSignerTest {
         // A locked vault and a task never certified both read as no key.
         assertThatThrownBy(
                         () ->
-                                PlannerSigner.sign(
-                                        "demo", "fix", request("GET"), Optional::empty, now()))
+                                ServiceSigner.sign(
+                                        SERVICE,
+                                        "demo",
+                                        "fix",
+                                        request("GET"),
+                                        Optional::empty,
+                                        now()))
                 .isInstanceOfSatisfying(
-                        PlannerSigner.Refused.class,
+                        ServiceSigner.Refused.class,
                         refused ->
-                                assertThat(refused.why()).isEqualTo(PlannerSigner.Why.UNCERTIFIED));
+                                assertThat(refused.why()).isEqualTo(ServiceSigner.Why.UNCERTIFIED));
     }
 
     @Test
@@ -173,16 +237,17 @@ class PlannerSignerTest {
 
         assertThatThrownBy(
                         () ->
-                                PlannerSigner.sign(
+                                ServiceSigner.sign(
+                                        SERVICE,
                                         "demo",
                                         "fix",
                                         request("GET"),
                                         () -> Optional.of(signing),
                                         ended))
                 .isInstanceOfSatisfying(
-                        PlannerSigner.Refused.class,
+                        ServiceSigner.Refused.class,
                         refused -> {
-                            assertThat(refused.why()).isEqualTo(PlannerSigner.Why.ENDED);
+                            assertThat(refused.why()).isEqualTo(ServiceSigner.Why.ENDED);
                             assertThat(refused.ended()).contains(ended);
                         });
     }
@@ -196,17 +261,18 @@ class PlannerSignerTest {
         for (final TaskSecrets.Signing each : List.of(signing, garbled)) {
             assertThatThrownBy(
                             () ->
-                                    PlannerSigner.sign(
+                                    ServiceSigner.sign(
+                                            SERVICE,
                                             "demo",
                                             "fix",
                                             request("GET"),
                                             () -> Optional.of(each),
                                             now()))
                     .isInstanceOfSatisfying(
-                            PlannerSigner.Refused.class,
+                            ServiceSigner.Refused.class,
                             refused ->
                                     assertThat(refused.why())
-                                            .isEqualTo(PlannerSigner.Why.UNCERTIFIED));
+                                            .isEqualTo(ServiceSigner.Why.UNCERTIFIED));
         }
     }
 
@@ -214,9 +280,9 @@ class PlannerSignerTest {
     void theSignatureNeverHoldsTheSeed() throws Exception {
         final TaskSecrets.Signing signing = certified("task:demo:fix", "+1d");
 
-        final PlannerSigner.Signed signed =
-                PlannerSigner.sign(
-                        "demo", "fix", request("GET"), () -> Optional.of(signing), now());
+        final ServiceSigner.Signed signed =
+                ServiceSigner.sign(
+                        SERVICE, "demo", "fix", request("GET"), () -> Optional.of(signing), now());
 
         assertThat(signed.signature()).doesNotContain(signing.seed());
         assertThat(signed.toString()).doesNotContain(signing.seed());
@@ -229,7 +295,7 @@ class PlannerSignerTest {
     /** A request form: the label, a zero byte, then fields each prefixed by its length. */
     private static byte[] request(final String method) {
         final ByteArrayOutputStream out = new ByteArrayOutputStream();
-        out.writeBytes(PlannerSigner.LABEL.getBytes(StandardCharsets.US_ASCII));
+        out.writeBytes(ServiceSigner.label(SERVICE).getBytes(StandardCharsets.US_ASCII));
         out.write(0);
         for (final String field : new String[] {method, "/issues/7", "127.0.0.1:4711", ""}) {
             final byte[] bytes = field.getBytes(StandardCharsets.US_ASCII);
@@ -270,7 +336,7 @@ class PlannerSignerTest {
         // Every namespace the task's key signs in, so only the namespace in the signature decides.
         Files.writeString(
                 dir.resolve("allowed"),
-                "task:demo:* cert-authority,namespaces=\"porelo-planner,git,porelo-message\" "
+                "task:demo:* cert-authority,namespaces=\"porelo-service-ledger,porelo-service-billing,git,porelo-message\" "
                         + Files.readString(dir.resolve("person.pub")));
         return new TaskSecrets.Signing(
                 OpenSshPrivateKey.seedBase64(Files.readString(dir.resolve("task"))),

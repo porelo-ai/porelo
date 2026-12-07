@@ -316,11 +316,19 @@ public final class TaskGuideText {
                         `Mcp-Session-Id` is needed, and a `tools/call` needs no `initialize` before it. A refusal
                         comes back as a result with `isError: true`, its `structuredContent.error` naming it.
 
-                        Its tools are Porelo's own methods of the same names, these alone:
-
                         """);
-        for (final String method : endpoint.methods()) {
-            part.append("- `").append(method).append("`\n");
+        if (endpoint.methods().isEmpty()) {
+            part.append(
+                    """
+                    It has no tools of Porelo's methods: it carries `SignFor` alone, which the endpoint's own
+                    program calls to sign this task's requests to the services its project lists, so those
+                    services know which task wrote. No tool names it, and every other method is refused.
+                    """);
+        } else {
+            part.append("Its tools are Porelo's own methods of the same names, these alone:\n\n");
+            for (final String method : endpoint.methods()) {
+                part.append("- `").append(method).append("`\n");
+            }
         }
         part.append(
                 """

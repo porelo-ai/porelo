@@ -11,7 +11,7 @@ import java.util.Optional;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.app.model.TaskSecrets;
-import org.fuin.porelo.app.task.PlannerSigner;
+import org.fuin.porelo.app.task.ServiceSigner;
 import org.fuin.porelo.app.task.TaskSignatureCheck;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.process.ProcessCommandRunner;
@@ -25,6 +25,8 @@ import org.junit.jupiter.api.io.TempDir;
  * porelod signs with, and with a verifier that does not run.
  */
 class TaskSignatureCheckTest {
+
+    private static final String SERVICE = "ledger";
 
     @TempDir Path dir;
 
@@ -51,7 +53,8 @@ class TaskSignatureCheckTest {
                         Files.readString(dir.resolve("task-cert.pub")).strip());
         final byte[] form = form();
         final String armored =
-                PlannerSigner.sign(
+                ServiceSigner.sign(
+                                SERVICE,
                                 "demo",
                                 "fix",
                                 form,
@@ -62,6 +65,7 @@ class TaskSignatureCheckTest {
         assertThat(
                         TaskSignatureCheck.check(
                                 context,
+                                SERVICE,
                                 "demo",
                                 form,
                                 Base64.getUrlDecoder().decode(blob(armored))))
@@ -78,7 +82,12 @@ class TaskSignatureCheckTest {
         org.assertj.core.api.Assertions.assertThatThrownBy(
                         () ->
                                 TaskSignatureCheck.check(
-                                        context, "demo", form, blob, path("no-such-program")))
+                                        context,
+                                        SERVICE,
+                                        "demo",
+                                        form,
+                                        blob,
+                                        path("no-such-program")))
                 .isInstanceOfSatisfying(
                         TaskSignatureCheck.Impossible.class,
                         ex ->
@@ -120,7 +129,7 @@ class TaskSignatureCheckTest {
         final byte[] blob =
                 Base64.getUrlDecoder().decode(signed("person", "task:demo:fix", "-5m:+1d", form));
         try {
-            TaskSignatureCheck.check(context, "demo", form, blob, verifier);
+            TaskSignatureCheck.check(context, SERVICE, "demo", form, blob, verifier);
         } catch (final TaskSignatureCheck.Impossible ex) {
             return ex.reason();
         } catch (final TaskSignatureCheck.Refused ex) {
@@ -132,7 +141,7 @@ class TaskSignatureCheckTest {
     /** A request form as porelo-mcp builds one: the label, a zero byte, length-prefixed fields. */
     private static byte[] form() {
         final ByteArrayOutputStream form = new ByteArrayOutputStream();
-        form.writeBytes(PlannerSigner.LABEL.getBytes(StandardCharsets.US_ASCII));
+        form.writeBytes(ServiceSigner.label(SERVICE).getBytes(StandardCharsets.US_ASCII));
         form.write(0);
         for (final String field :
                 new String[] {
@@ -155,7 +164,7 @@ class TaskSignatureCheckTest {
             final String validity,
             final byte[] form)
             throws Exception {
-        return signedIn(PlannerSigner.NAMESPACE, certifier, principal, validity, form);
+        return signedIn(ServiceSigner.namespace(SERVICE), certifier, principal, validity, form);
     }
 
     private String signedIn(

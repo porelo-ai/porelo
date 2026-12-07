@@ -14,9 +14,9 @@ import static org.fuin.porelo.daemon.ReplyFilters.settled;
 import static org.fuin.porelo.daemon.ReplyFilters.withoutTheRun;
 import static org.fuin.porelo.daemon.TaskRightsPolicy.AT_ITS_PLACE;
 import static org.fuin.porelo.daemon.TaskRightsPolicy.HELD;
-import static org.fuin.porelo.daemon.TaskRightsPolicy.PLANNER;
 import static org.fuin.porelo.daemon.TaskRightsPolicy.PROJECT_LISTS;
 import static org.fuin.porelo.daemon.TaskRightsPolicy.PROJECT_ROWS;
+import static org.fuin.porelo.daemon.TaskRightsPolicy.SIGN_FOR;
 import static org.fuin.porelo.daemon.TaskRightsPolicy.START_PARAMETERS;
 import static org.fuin.porelo.daemon.TaskRightsPolicy.TASK_LISTS;
 import static org.fuin.porelo.daemon.TaskRightsPolicy.TASK_ROWS;
@@ -258,9 +258,15 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
                 PoreloDaemon.register(server, context, inventory, control, signIns, sweep, reviews);
                 // Registered on a task's own socket alone, and answered only while its file allows.
                 server.method(
-                        "SignForPlanner",
+                        "SignFor",
                         (parameters, replies) ->
-                                replies.last(signForPlanner(context, task, project, parameters)));
+                                replies.last(
+                                        signFor(
+                                                context,
+                                                task,
+                                                project,
+                                                ALLOWED.get(),
+                                                parameters)));
                 thread = Thread.ofPlatform().daemon().name("porelod-mcp-" + task).start(server);
             } catch (RuntimeException ex) {
                 // Bound and not served: the socket goes, as a stale one would.
@@ -623,20 +629,30 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
     }
 
     /**
-     * Signs a planner request as a task: the task is its socket's, never a parameter, and its key
-     * and certificate are read from the vault at this call and dropped after it.
+     * Signs a request to a service as a task: the task is its socket's, never a parameter, and its
+     * key and certificate are read from the vault at this call and dropped after it.
      *
      * @param context The machine.
      * @param container The socket's task, by its container name.
      * @param project The socket's project.
-     * @param parameters The call's {@code bytes}.
+     * @param endpoint What the project's file allows now, whose {@code signed} lists the services.
+     * @param parameters The call's {@code service} and {@code bytes}.
      * @return The reply: the armored signature and the principal it names.
      */
-    private static Map<String, Object> signForPlanner(
+    private static Map<String, Object> signFor(
             final PoreloContext context,
             final String container,
             final String project,
+            final McpEndpoint endpoint,
             final Map<String, Object> parameters) {
+        final String service = VarlinkParameters.text(parameters, "service");
+        if (!McpEndpoint.SERVICE.matcher(service).matches()) {
+            throw new VarlinkException(
+                    "org.varlink.service.InvalidParameter", Map.of("parameter", "service"));
+        }
+        if (!endpoint.signsFor(service)) {
+            throw new VarlinkException(INTERFACE + ".ServiceNotSigned", Map.of("service", service));
+        }
         final byte[] bytes;
         try {
             bytes =
@@ -656,15 +672,16 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
         final org.fuin.porelo.app.model.TaskSecrets secrets =
                 new org.fuin.porelo.app.model.TaskSecrets(context);
         try {
-            final org.fuin.porelo.app.task.PlannerSigner.Signed signed =
-                    org.fuin.porelo.app.task.PlannerSigner.sign(
+            final org.fuin.porelo.app.task.ServiceSigner.Signed signed =
+                    org.fuin.porelo.app.task.ServiceSigner.sign(
+                            service,
                             project,
                             identity.task(),
                             bytes,
                             () -> secrets.signing(identity),
                             java.time.Instant.now());
             return Map.of("signature", signed.signature(), "principal", signed.principal());
-        } catch (org.fuin.porelo.app.task.PlannerSigner.Refused refused) {
+        } catch (org.fuin.porelo.app.task.ServiceSigner.Refused refused) {
             throw switch (refused.why()) {
                 case NOT_A_REQUEST ->
                         new VarlinkException(
@@ -681,7 +698,7 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
                                 INTERFACE + ".CertificateEnded",
                                 Map.of(
                                         "principal",
-                                        org.fuin.porelo.app.task.PlannerSigner.principal(
+                                        org.fuin.porelo.app.task.ServiceSigner.principal(
                                                 project, identity.task()),
                                         "ended",
                                         refused.ended().map(String::valueOf).orElse("")));
@@ -997,6 +1014,15 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
         }
 
         /**
+         * Returns what the file allows now.
+         *
+         * @return The endpoint this socket answers by.
+         */
+        McpEndpoint endpoint() {
+            return endpoint;
+        }
+
+        /**
          * Takes what the file allows now: the methods answered, the description, and what a start
          * is held to. A call already running keeps the endpoint it read.
          *
@@ -1012,8 +1038,8 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
                     kept.add(method);
                 }
             }
-            if (now.planner()) {
-                kept.add(PLANNER);
+            if (!now.signed().isEmpty()) {
+                kept.add(SIGN_FOR);
             }
             describedBy(cut(PoreloDaemon.description(), kept));
         }

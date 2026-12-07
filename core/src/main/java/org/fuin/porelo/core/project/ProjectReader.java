@@ -94,30 +94,41 @@ public final class ProjectReader {
      *
      * @param reader Source of the YAML.
      * @param origin Name used in error messages.
-     * @return The endpoint's methods and limits, or empty when the file has no {@code mcp} section.
+     * @return The endpoint's methods and limits, or empty when the file has neither an {@code mcp}
+     *     section nor a {@code signed} list.
      * @throws ProjectException If the file is not usable.
      */
     public static java.util.Optional<McpEndpoint> endpoint(
             final Reader reader, final String origin) {
-        return java.util.Optional.ofNullable(
-                endpoint(ProjectFileReader.read(reader, origin).mcp()));
+        return java.util.Optional.ofNullable(endpoint(ProjectFileReader.read(reader, origin)));
     }
 
     /**
      * Reads what a project's file on this machine allows a task's MCP endpoint.
      *
      * @param file Path to {@code project.yml}.
-     * @return The endpoint's methods and limits, or empty when the file has no {@code mcp} section.
+     * @return The endpoint's methods and limits, or empty when the file has neither an {@code mcp}
+     *     section nor a {@code signed} list.
      * @throws ProjectException If the file cannot be read or is not usable.
      */
     public static java.util.Optional<McpEndpoint> endpoint(final Path file) {
-        return java.util.Optional.ofNullable(endpoint(ProjectFileReader.read(file).mcp()));
+        return java.util.Optional.ofNullable(endpoint(ProjectFileReader.read(file)));
     }
 
     private static @Nullable McpEndpoint endpoint(
-            final org.fuin.porelo.core.project.file.@Nullable Mcp mcp) {
+            final org.fuin.porelo.core.project.file.ProjectFile file) {
+        final org.fuin.porelo.core.project.file.Mcp mcp = file.mcp();
+        final List<String> signed = file.signed() == null ? List.of() : file.signed();
         if (mcp == null) {
-            return null;
+            // A file that only lists services to sign for gives the endpoint that method alone.
+            return signed.isEmpty()
+                    ? null
+                    : new McpEndpoint(
+                            List.of(),
+                            Map.of(),
+                            McpEndpoint.DEFAULT_TASKS,
+                            McpEndpoint.DEFAULT_MINUTES,
+                            signed);
         }
         final Map<String, List<String>> agents = new LinkedHashMap<>();
         Objects.requireNonNull(mcp.agents(), "checked: mcp.agents")
@@ -129,7 +140,7 @@ public final class ProjectReader {
                 agents,
                 tasks == null ? McpEndpoint.DEFAULT_TASKS : tasks,
                 minutes == null ? McpEndpoint.DEFAULT_MINUTES : minutes,
-                Boolean.TRUE.equals(mcp.planner()));
+                signed);
     }
 
     /**

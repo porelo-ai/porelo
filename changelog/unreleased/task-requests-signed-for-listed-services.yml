@@ -1,0 +1,2 @@
+title: "A project file's top-level `signed` lists the services a task's porelo-mcp may have sign its requests through porelod's SignFor, with the task's certificate in the namespace porelo-service-<service>, with no `mcp` section needed; a service tells which task of which project wrote by porelod's VerifySignature, which judges only a service the project lists, and a service not listed is answered ServiceNotSigned where the project file is on the machine, with the signature judged as always where it is not"
+type: added

@@ -8,8 +8,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * What a task of a project may do through its MCP endpoint, as the project's signed file allows it
- * in its {@code mcp} section: which Tasks1 methods the endpoint carries, and the limits on a task
- * started through it.
+ * in its {@code mcp} section and its top-level {@code signed} list: which Tasks1 methods the
+ * endpoint carries, and the limits on a task started through it.
  *
  * @param methods The methods the endpoint carries, by name without the interface, in the order
  *     written.
@@ -17,15 +17,19 @@ import org.jspecify.annotations.Nullable;
  *     empty list allows any model.
  * @param tasks The most tasks one task may have running through it at once.
  * @param minutes The longest run a task started through it may be given, in minutes.
- * @param planner Whether the endpoint carries the method that signs a task's calls to the planner,
- *     false when the file does not say.
+ * @param signed The services a task of the project may have sign its requests, by name; none when
+ *     the file does not say.
  */
 public record McpEndpoint(
         List<String> methods,
         Map<String, List<String>> agents,
         int tasks,
         int minutes,
-        boolean planner) {
+        List<String> signed) {
+
+    /** What a service's name looks like under the top-level {@code signed}. */
+    public static final java.util.regex.Pattern SERVICE =
+            java.util.regex.Pattern.compile("[a-z][a-z0-9-]{0,31}");
 
     /** The most tasks one task may have running at once when the file does not say. */
     public static final int DEFAULT_TASKS = 6;
@@ -40,13 +44,24 @@ public record McpEndpoint(
      * @param agents The agents to their models.
      * @param tasks The most tasks at once.
      * @param minutes The longest run.
-     * @param planner Whether it signs for the planner.
+     * @param signed The services it signs for.
      */
     public McpEndpoint {
         methods = List.copyOf(methods);
+        signed = List.copyOf(signed);
         final Map<String, List<String>> copied = new LinkedHashMap<>();
         agents.forEach((agent, models) -> copied.put(agent, List.copyOf(models)));
         agents = Collections.unmodifiableMap(copied);
+    }
+
+    /**
+     * Tells whether a task of the project may have a request signed for a service.
+     *
+     * @param service The service's name.
+     * @return Whether the project lists it under the top-level {@code signed}.
+     */
+    public boolean signsFor(final String service) {
+        return signed.contains(service);
     }
 
     /**

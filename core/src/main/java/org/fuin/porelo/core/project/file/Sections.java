@@ -36,6 +36,11 @@ final class Sections {
     /** The section that allows a task an MCP endpoint: the project file's alone. */
     private static final String MCP = "mcp";
 
+    /**
+     * The top-level key listing the services a task's requests are signed for: the file's alone.
+     */
+    private static final String SIGNED = "signed";
+
     /** Keys of the image a file written before this model used, each with the one it became. */
     private static final Map<String, String> RENAMED =
             Map.of("base_image", "from", "snippet", "run", "snippet_file", "run_file");
@@ -49,7 +54,11 @@ final class Sections {
         keys.put(
                 TOP,
                 project.keys(TOP).stream()
-                        .filter(key -> !"repositories".equals(key) && !MCP.equals(key))
+                        .filter(
+                                key ->
+                                        !"repositories".equals(key)
+                                                && !MCP.equals(key)
+                                                && !SIGNED.equals(key))
                         .toList());
         keys.remove("repositories.<name>");
         keys.remove(MCP);
@@ -80,6 +89,7 @@ final class Sections {
                         "branch",
                         "base_branch",
                         MCP,
+                        SIGNED,
                         "providers",
                         "tool_repositories",
                         "extensions"));
@@ -131,7 +141,8 @@ final class Sections {
                 "parameters.<name>",
                 List.of("description", "values", "pattern", "default", "required", "env"));
         keys.put("branch", List.of("template", "pattern"));
-        keys.put(MCP, List.of("methods", "agents", "tasks", "minutes", "planner"));
+        keys.put("commits", List.of("trailers"));
+        keys.put(MCP, List.of("methods", "agents", "tasks", "minutes"));
         keys.put("providers.<name>", List.of("model", "label"));
         keys.put(TOOL_REPOSITORY, List.of("ecosystem", "name", "url", "credential"));
     }
@@ -184,6 +195,19 @@ final class Sections {
                             + where
                             + "' cannot be set here; only from, env, run and run_file may be set"
                             + " under image";
+        }
+        if (MCP.equals(section) && SIGNED.equals(key)) {
+            return "'"
+                    + where
+                    + "' is no longer a setting; 'signed' at the top level of the file lists the"
+                    + " services a task's requests are signed for, whether or not the file has an"
+                    + " 'mcp' section";
+        }
+        if (TOP.equals(section) && SIGNED.equals(key)) {
+            return "'"
+                    + where
+                    + "' cannot be set here; which services a task's requests are signed for is"
+                    + " the project file's alone";
         }
         if (TOP.equals(section) && MCP.equals(key)) {
             return "'"

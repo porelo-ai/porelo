@@ -252,14 +252,19 @@ final class TaskRightsPolicy {
         return taking;
     }
 
-    /** The method that signs a task's requests to its planner, carried by mcp.planner alone. */
-    static final String PLANNER = "SignForPlanner";
+    /**
+     * The method that signs a task's requests to a service, carried by the file's signed list
+     * alone.
+     */
+    static final String SIGN_FOR = "SignFor";
 
     /**
      * Tells whether a project file's section allows a method: one a task's socket alone carries by
      * its own key, every other by mcp.methods.
      */
     static boolean fileAllows(final McpEndpoint allowed, final String method) {
-        return PLANNER.equals(method) ? allowed.planner() : allowed.methods().contains(method);
+        return SIGN_FOR.equals(method)
+                ? !allowed.signed().isEmpty()
+                : allowed.methods().contains(method);
     }
 }

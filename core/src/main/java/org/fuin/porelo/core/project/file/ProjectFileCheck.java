@@ -231,6 +231,7 @@ public final class ProjectFileCheck {
         if (file.mcp() != null) {
             mcp(file.mcp());
         }
+        signed(file.signed());
         providers(file.providers());
         toolRepositories(file, label, securityClass);
         extensions(file.extensions());
@@ -542,6 +543,26 @@ public final class ProjectFileCheck {
         }
         if (mcp.minutes() != null && mcp.minutes() < 1) {
             fault("mcp.minutes", "'mcp.minutes' is at least 1, not " + mcp.minutes());
+        }
+    }
+
+    /** Checks the services the file lists for a task's requests to be signed for. */
+    private void signed(final @Nullable List<String> signed) {
+        if (signed == null) {
+            return;
+        }
+        final java.util.Set<String> seen = new java.util.HashSet<>();
+        for (final String service : signed) {
+            if (!org.fuin.porelo.core.project.McpEndpoint.SERVICE.matcher(service).matches()) {
+                fault(
+                        "signed",
+                        "'signed' names a service as [a-z][a-z0-9-]*, at most 32"
+                                + " characters, not '"
+                                + shown(service)
+                                + "'");
+            } else if (!seen.add(service)) {
+                fault("signed", "'signed' names '" + service + "' twice");
+            }
         }
     }
 

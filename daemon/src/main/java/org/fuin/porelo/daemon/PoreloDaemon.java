@@ -412,7 +412,7 @@ public final class PoreloDaemon {
 
     /** The methods a task's own socket alone carries, and only where its project file allows. */
     static final java.util.Set<String> TASK_SOCKET_ONLY =
-            java.util.Set.of(TaskRightsPolicy.PLANNER);
+            java.util.Set.of(TaskRightsPolicy.SIGN_FOR);
 
     /**
      * Returns the interface description the person's own socket serves: every method but those a

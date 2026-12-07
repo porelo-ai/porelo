@@ -451,7 +451,11 @@ public final class EgressControl {
                 file.mcp(),
                 file.providers(),
                 file.toolRepositories(),
-                file.extensions());
+                file.extensions(),
+                file.git(),
+                file.reviews(),
+                file.commits(),
+                file.signed());
     }
 
     /** The egress section alone, which is what a person writes. */

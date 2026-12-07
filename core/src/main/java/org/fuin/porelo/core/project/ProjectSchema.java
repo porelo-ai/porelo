@@ -692,14 +692,18 @@ final class ProjectSchema {
                             String.valueOf(McpEndpoint.DEFAULT_MINUTES),
                             false),
                     key(
-                            "mcp",
-                            "planner",
-                            "Whether a task's endpoint offers the planner's tools: the daemon signs"
-                                    + " the task's calls to the project's planner with its"
-                                    + " certificate, so the planner knows which task wrote. Only a"
-                                    + " certified task gets them.",
-                            "boolean",
-                            "false",
+                            "",
+                            "signed",
+                            "The services a task's requests are signed for: the daemon signs a"
+                                    + " call the task's porelo-mcp sends a listed service with the"
+                                    + " task's certificate, so that service knows which task wrote."
+                                    + " Independent of 'mcp': a file with this key and no 'mcp'"
+                                    + " gives a task the signing method alone. Each name is"
+                                    + " [a-z][a-z0-9-]*, at most 32 characters, once; a service not"
+                                    + " listed gets no signature, and without the key a task has no"
+                                    + " such method.",
+                            "list",
+                            "",
                             false),
                     key(
                             "",

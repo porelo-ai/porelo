@@ -296,7 +296,7 @@ class McpTaskSocketsTest {
                         + "\twork\n");
         final var endpoint =
                 new org.fuin.porelo.core.project.McpEndpoint(
-                        List.of("Start"), Map.of("alpha", List.of()), 2, 60, false);
+                        List.of("Start"), Map.of("alpha", List.of()), 2, 60, List.of());
         assertThatThrownBy(
                         () ->
                                 sockets.start(
@@ -327,7 +327,7 @@ class McpTaskSocketsTest {
                         + "\twork\n");
         final var endpoint =
                 new org.fuin.porelo.core.project.McpEndpoint(
-                        List.of("Start"), Map.of("alpha", List.of()), 2, 60, false);
+                        List.of("Start"), Map.of("alpha", List.of()), 2, 60, List.of());
         final var selected = new java.util.ArrayList<String>();
         sockets.start(
                 LEAD,
@@ -577,22 +577,31 @@ class McpTaskSocketsTest {
     }
 
     @Test
-    void theSignatureForThePlannerIsCarriedOnlyWhereTheFileSaysPlanner() throws Exception {
+    void theSignatureForAServiceIsCarriedOnlyWhereTheFileListsAService() throws Exception {
         final Path without = opened(HEAD + SECTION);
-        assertThat(offered(without)).doesNotContain("SignForPlanner");
+        assertThat(offered(without)).doesNotContain("SignFor");
         refused(
                 without,
-                "SignForPlanner",
-                Map.of("bytes", requestForm()),
+                "SignFor",
+                Map.of("service", "ledger", "bytes", requestForm("ledger")),
                 "org.varlink.service.MethodNotFound",
-                Map.of("method", PoreloDaemon.INTERFACE + ".SignForPlanner"));
+                Map.of("method", PoreloDaemon.INTERFACE + ".SignFor"));
 
-        rewrite(HEAD + SECTION + "  planner: true\n");
+        rewrite(HEAD + SECTION + "signed: [ledger]\n");
         sockets.open(LEAD, "uc");
 
-        assertThat(offered(without)).contains("SignForPlanner");
+        assertThat(offered(without)).contains("SignFor");
         // Reached, and refused for want of the task's certified key: no vault here holds one.
-        assertThatThrownBy(() -> call(without, "SignForPlanner", Map.of("bytes", requestForm())))
+        assertThatThrownBy(
+                        () ->
+                                call(
+                                        without,
+                                        "SignFor",
+                                        Map.of(
+                                                "service",
+                                                "ledger",
+                                                "bytes",
+                                                requestForm("ledger"))))
                 .isInstanceOfSatisfying(
                         VarlinkException.class,
                         ex -> {
@@ -606,57 +615,120 @@ class McpTaskSocketsTest {
         rewrite(HEAD + SECTION);
         sockets.open(LEAD, "uc");
 
-        assertThat(offered(without)).doesNotContain("SignForPlanner");
+        assertThat(offered(without)).doesNotContain("SignFor");
         refused(
                 without,
-                "SignForPlanner",
-                Map.of("bytes", requestForm()),
+                "SignFor",
+                Map.of("service", "ledger", "bytes", requestForm("ledger")),
                 "org.varlink.service.MethodNotFound",
-                Map.of("method", PoreloDaemon.INTERFACE + ".SignForPlanner"));
+                Map.of("method", PoreloDaemon.INTERFACE + ".SignFor"));
     }
 
     @Test
-    void thePlannersSignatureIsRefusedForBytesThatAreNoRequestForm() throws Exception {
-        final Path socket = opened(HEAD + SECTION + "  planner: true\n");
+    void aFileWithSignedAndNoMcpSectionGivesTheSocketTheSignatureAlone() throws Exception {
+        final Path socket = opened(HEAD + "signed: [ledger]\n");
+
+        assertThat(offered(socket)).contains("SignFor").doesNotContain("List");
+        // Reached, and refused for want of the task's certified key: no vault here holds one.
+        assertThatThrownBy(
+                        () ->
+                                call(
+                                        socket,
+                                        "SignFor",
+                                        Map.of(
+                                                "service",
+                                                "ledger",
+                                                "bytes",
+                                                requestForm("ledger"))))
+                .isInstanceOfSatisfying(
+                        VarlinkException.class,
+                        ex ->
+                                assertThat(ex.getErrorName())
+                                        .isEqualTo(PoreloDaemon.INTERFACE + ".TaskUncertified"));
+        refused(
+                socket,
+                "List",
+                Map.of("project", "uc"),
+                "org.varlink.service.MethodNotFound",
+                Map.of("method", PoreloDaemon.INTERFACE + ".List"));
+        refused(
+                socket,
+                "SignFor",
+                Map.of("service", "other", "bytes", requestForm("other")),
+                PoreloDaemon.INTERFACE + ".ServiceNotSigned",
+                Map.of("service", "other"));
+    }
+
+    @Test
+    void aServiceTheFileDoesNotListIsRefusedAsNotSignedAndOneOfAnotherShapeAsInvalid()
+            throws Exception {
+        final Path socket = opened(HEAD + SECTION + "signed: [ledger]\n");
+
+        refused(
+                socket,
+                "SignFor",
+                Map.of("service", "other", "bytes", requestForm("other")),
+                PoreloDaemon.INTERFACE + ".ServiceNotSigned",
+                Map.of("service", "other"));
+        // The shape is judged first, so a name that is no service's is no list lookup.
+        for (final String shape : new String[] {"Ledger", "", "led ger", "a".repeat(33)}) {
+            refused(
+                    socket,
+                    "SignFor",
+                    Map.of("service", shape, "bytes", requestForm("ledger")),
+                    "org.varlink.service.InvalidParameter",
+                    Map.of("parameter", "service"));
+        }
+    }
+
+    @Test
+    void theSignatureIsRefusedForBytesThatAreNoRequestFormOfThatService() throws Exception {
+        final Path socket = opened(HEAD + SECTION + "signed: [ledger, audit]\n");
         final String commit =
                 java.util.Base64.getEncoder()
                         .encodeToString("tree 1\n\nfix\n".getBytes(StandardCharsets.UTF_8));
 
         refused(
                 socket,
-                "SignForPlanner",
-                Map.of("bytes", commit),
+                "SignFor",
+                Map.of("service", "ledger", "bytes", commit),
                 "org.varlink.service.InvalidParameter",
                 Map.of("parameter", "bytes"));
         refused(
                 socket,
-                "SignForPlanner",
-                Map.of("bytes", "not base64!"),
+                "SignFor",
+                Map.of("service", "ledger", "bytes", "not base64!"),
+                "org.varlink.service.InvalidParameter",
+                Map.of("parameter", "bytes"));
+        // Another listed service's label is no form of this one.
+        refused(
+                socket,
+                "SignFor",
+                Map.of("service", "ledger", "bytes", requestForm("audit")),
                 "org.varlink.service.InvalidParameter",
                 Map.of("parameter", "bytes"));
     }
 
     @Test
-    void aSectionNamingThePlannersSignatureAmongItsMethodsIsRefused() throws IOException {
-        // It is porelo-mcp's own call, carried by mcp.planner alone, never a tool an agent names.
-        assertThat(TaskRightsPolicy.refusals(List.of("List", "SignForPlanner")))
+    void aSectionNamingTheSignatureAmongItsMethodsIsRefused() throws IOException {
+        // It is porelo-mcp's own call, carried by the file's signed list alone, never a tool an
+        // agent names.
+        assertThat(TaskRightsPolicy.refusals(List.of("List", "SignFor")))
                 .singleElement()
                 .asString()
-                .contains("'SignForPlanner'")
+                .contains("'SignFor'")
                 .contains("never an agent's tool");
-        context(HEAD + SECTION.replace("\"Stop\"]", "\"Stop\", \"SignForPlanner\"]"));
+        context(HEAD + SECTION.replace("\"Stop\"]", "\"Stop\", \"SignFor\"]"));
 
         assertThatThrownBy(() -> sockets.open(LEAD, "uc"))
                 .isInstanceOf(IOException.class)
-                .hasMessageContaining("'SignForPlanner'");
+                .hasMessageContaining("'SignFor'");
     }
 
     /** A request form's head: the label and its zero byte, as porelo-mcp begins every one. */
-    private static String requestForm() {
-        final byte[] label =
-                org.fuin.porelo.app.task.PlannerSigner.LABEL.getBytes(StandardCharsets.US_ASCII);
+    private static String requestForm(final String service) {
         return java.util.Base64.getEncoder()
-                .encodeToString(java.util.Arrays.copyOf(label, label.length + 1));
+                .encodeToString(org.fuin.porelo.app.task.ServiceSigner.prefix(service));
     }
 
     @Test

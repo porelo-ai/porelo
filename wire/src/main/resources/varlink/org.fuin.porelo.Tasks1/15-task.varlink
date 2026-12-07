@@ -629,18 +629,20 @@ method Done(task: string, outcome: ?(DONE, BLOCKED), why: ?string) -> ()
 # x-mcp: true
 method Report(task: string, kind: string, text: string) -> (seq: int)
 
-# Signs one request a task's porelo-mcp sends the project's planner, so the planner knows which task wrote.
-# Served only on a task's own socket, and only while its project file says mcp.planner: true; any other
-# socket answers MethodNotFound and its description lacks the method. The task is the socket's, never a
-# parameter. bytes is the standard base64 of the request form, at most 4096 bytes decoded, beginning with
-# the label porelo-planner-task-request-1 and a zero byte, else InvalidParameter names bytes; porelod checks
-# the label and the size, never the fields after it. signature is the armored SSHSIG, as ssh-keygen -Y sign
-# writes it, in the namespace porelo-planner, made with the task's key and naming its certificate, read from
+# Signs one request a task's porelo-mcp sends a service its project names in the project file's signed list, so that service
+# knows which task wrote. Served only on a task's own socket, and only while the project file's signed list names
+# a service; any other socket answers MethodNotFound and its description lacks the method. The task is the
+# socket's, never a parameter. service is checked first: one not shaped [a-z][a-z0-9-]*, at most 32 characters,
+# is InvalidParameter naming service, and one the project file's signed list does not name is ServiceNotSigned. bytes is the
+# standard base64 of the request form, at most 4096 bytes decoded, beginning with the label
+# porelo-service-<service>-task-request-1 and a zero byte, else InvalidParameter names bytes; porelod checks the
+# label and the size, never the fields after it. signature is the armored SSHSIG, as ssh-keygen -Y sign writes
+# it, in the namespace porelo-service-<service>, made with the task's key and naming its certificate, read from
 # the vault at each call; principal is task:<project>:<task>. TaskUncertified when the task has no key or
 # certificate, its certificate names another principal, or the vault is locked; CertificateEnded when the
 # certificate is no longer valid. Nothing is kept of the call.
-# x-mcp: false porelo-mcp's own call to sign for the planner, never an agent's tool
-method SignForPlanner(bytes: string) -> (signature: string, principal: string)
+# x-mcp: false porelo-mcp's own call to sign for a service, never an agent's tool
+method SignFor(service: string, bytes: string) -> (signature: string, principal: string)
 
 # The reports after `after` (all when absent), oldest first, at most 1 MiB; `more` when some were
 # left out. Kept as long as the task's records (records.kept_days), a removed task's included. Porelo
@@ -719,11 +721,15 @@ method ShownContent(task: string, number: int, offset: ?int) -> (data: string, m
 method Result(task: string) -> (name: string, state: string, bytes: int, content: ?string)
 
 # Whose task signed a request to a service, for that service to know who wrote it: the signature verifies in the
-# service's own namespace, through a certificate naming exactly one task of the project, issued by a person the
-# organization lists for the project today, and valid now. service is "planner"; it names the namespace, and a caller
-# never gives one. bytes is the request form, its label and a zero byte first and at most 4096 bytes; signature is the
-# SSH signature over it, not armored. Both are base64, base64url taken too. A service not known, a name that is no
-# project's, or a text that is no base64 answers InvalidParameter. Answered on the person's own socket alone.
+# namespace porelo-service-<service>, through a certificate naming exactly one task of the project, issued by a
+# person the organization lists for the project today, and valid now. service is one the project file's signed list
+# names; it names the namespace, and a caller never gives one. bytes is the request form, its label
+# porelo-service-<service>-task-request-1 and a zero byte first and at most 4096 bytes; signature is the SSH
+# signature over it, not armored. Both are base64, base64url taken too. A service or project name of another shape,
+# or a text that is no base64, answers InvalidParameter. Where the project's file is on this machine and the service is one the project file's signed list does not name, the answer is ServiceNotSigned, and a file found that cannot be read is CheckImpossible
+# (listingUnreadable); where no file is here the list is not consulted, the namespace already binding the service,
+# since SignFor signs only for a service the project lists, and the signature is judged as always, so a name that is
+# no project of the organization is SignatureRefused (projectNotListed). Answered on the person's own socket alone.
 # x-mcp: false a service's check of who signed a request to it, never an agent's tool
 method VerifySignature(service: string, project: string, bytes: string, signature: string) -> (
   # task:<project>:<task>, the certificate's one principal.
@@ -2024,10 +2030,13 @@ error NotItsOwn(task: string, parent: string)
 # prompt, agent, model, minutes, mode, maxTurns, parameters, dryRun and steps; whatever widens what the
 # started task may reach, hold or spend is the project file's or a person's.
 error ParameterNotAllowed(parameter: string)
-# SignForPlanner found no certified key of the task's own: none kept, the vault locked, or a certificate
+# The service named is not one the project file's signed list names, so no task of the project signs for it and no
+# signature for it is judged. 'service' is the name as the call gave it.
+error ServiceNotSigned(service: string)
+# SignFor found no certified key of the task's own: none kept, the vault locked, or a certificate
 # naming another principal. 'reason' says which, never a key.
 error TaskUncertified(reason: string)
-# SignForPlanner's task holds a certificate that is no longer valid; 'ended' is its end, ISO-8601 UTC.
+# SignFor's task holds a certificate that is no longer valid; 'ended' is its end, ISO-8601 UTC.
 error CertificateEnded(principal: string, ended: string)
 # A Start named another project than the caller's own, or none. 'own' is the caller's.
 error ProjectNotItsOwn(project: string, own: string)

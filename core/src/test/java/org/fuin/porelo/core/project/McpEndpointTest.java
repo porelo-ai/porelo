@@ -38,16 +38,83 @@ class McpEndpointTest {
     }
 
     @Test
-    void theSignatureForThePlannerIsTheFilesToAllowAndOffWithoutIt() {
+    void theSignatureForAServiceIsTheFilesToAllowAndOffWithoutIt() {
         final String section = "mcp:\n  methods: [\"List\"]\n  agents:\n    alpha:\n";
 
-        assertThat(read(section).orElseThrow().planner()).as("absent").isFalse();
-        assertThat(read(section + "  planner: false\n").orElseThrow().planner()).isFalse();
-        assertThat(read(section + "  planner: true\n").orElseThrow().planner()).isTrue();
-        assertThatThrownBy(() -> read(section + "  planner: maybe\n"))
+        assertThat(read(section).orElseThrow().signed()).as("absent").isEmpty();
+        assertThat(read(section + "signed: []\n").orElseThrow().signed()).isEmpty();
+        assertThat(read(section + "signed: [svc-a, audit-log]\n").orElseThrow().signed())
+                .containsExactly("svc-a", "audit-log");
+        assertThat(read(section + "signed: [svc-a]\n").orElseThrow().signsFor("svc-a")).isTrue();
+        assertThat(read(section + "signed: [svc-a]\n").orElseThrow().signsFor("other")).isFalse();
+        assertThat(ProjectReader.schema().get("")).contains("signed");
+        assertThat(ProjectReader.schema().get("mcp"))
+                .doesNotContain("signed")
+                .doesNotContain("plan" + "ner");
+    }
+
+    @Test
+    void aFileWithSignedAndNoMcpSectionIsValidAndItsEndpointSignsForTheListedServiceAlone() {
+        final McpEndpoint endpoint = read("signed: [svc-a]\n").orElseThrow();
+
+        assertThat(endpoint.signed()).containsExactly("svc-a");
+        assertThat(endpoint.signsFor("svc-a")).isTrue();
+        assertThat(endpoint.signsFor("service-a")).as("a service not listed").isFalse();
+        assertThat(endpoint.methods()).as("no method of its own").isEmpty();
+        assertThat(endpoint.agents()).isEmpty();
+        assertThat(read("signed: []\n")).as("nothing listed, no endpoint").isEmpty();
+    }
+
+    @Test
+    void mcpMethodsAndAgentsAreRequiredOnlyInsideTheMcpSection() {
+        assertThat(read("signed: [svc-a]\n")).isPresent();
+        assertThatThrownBy(() -> read("mcp:\n  tasks: 2\nsigned: [svc-a]\n"))
                 .isInstanceOf(ProjectException.class)
-                .hasMessageContaining("mcp.planner");
-        assertThat(ProjectReader.schema().get("mcp")).contains("planner");
+                .hasMessageContaining("'mcp.methods' is required");
+    }
+
+    @Test
+    void aServiceNameOfAnotherShapeOrNamedTwiceIsRefusedNamingTheKey() {
+        for (final String bad :
+                new String[] {
+                    "[Ledger]",
+                    "[1ledger]",
+                    "[led_ger]",
+                    "[\"\"]",
+                    "[svc-a, svc-a]",
+                    "[" + "a".repeat(33) + "]",
+                    "svc-a"
+                }) {
+            assertThatThrownBy(() -> read("signed: " + bad + "\n"))
+                    .as(bad)
+                    .isInstanceOf(ProjectException.class)
+                    .hasMessageContaining("'signed'");
+        }
+        assertThat(read("signed: [" + "a".repeat(32) + "]\n")).isPresent();
+    }
+
+    @Test
+    void signedInsideTheMcpSectionIsRefusedNamingTheKey() {
+        final String section = "mcp:\n  methods: [\"List\"]\n  agents:\n    alpha:\n";
+
+        assertThatThrownBy(() -> read(section + "  signed: [svc-a]\n"))
+                .isInstanceOf(ProjectException.class)
+                .hasMessageContaining("'mcp." + "signed'")
+                .hasMessageContaining("no longer a setting");
+    }
+
+    @Test
+    void aRemovedKeyOfTheSectionIsRefusedNamingIt() {
+        final String key = "plan" + "ner";
+        assertThatThrownBy(
+                        () ->
+                                read(
+                                        "mcp:\n  methods: [\"List\"]\n  agents:\n    alpha:\n"
+                                                + "  "
+                                                + key
+                                                + ": true\n"))
+                .isInstanceOf(ProjectException.class)
+                .hasMessageContaining("'mcp." + key + "'");
     }
 
     @Test
@@ -136,7 +203,7 @@ class McpEndpointTest {
     @Test
     void theSchemaDescribesEveryKeyOfTheSection() {
         assertThat(ProjectReader.schema())
-                .containsEntry("mcp", List.of("agents", "methods", "minutes", "planner", "tasks"));
+                .containsEntry("mcp", List.of("agents", "methods", "minutes", "tasks"));
         assertThat(ProjectReader.openSections()).contains("mcp.agents");
         assertThat(ProjectReader.keys())
                 .filteredOn(key -> key.section().equals("mcp") && key.name().equals("tasks"))

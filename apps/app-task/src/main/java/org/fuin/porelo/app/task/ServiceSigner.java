@@ -12,26 +12,52 @@ import org.fuin.porelo.vault.SshCertificate;
 import org.fuin.porelo.vault.SshSignature;
 
 /**
- * Signs a request a task's porelo-mcp sends the project's planner, with the task's key through its
- * certificate, in the namespace {@value #NAMESPACE} alone: the key is the one that signs the task's
- * commits in {@code git}, so the namespace, fixed here and never asked for, is what keeps one kind
- * of signature from passing as the other. Only bytes that begin with the request form's label are
- * signed, so the task's socket cannot be asked to sign anything else.
+ * Signs a request a task's porelo-mcp sends a service its project lists, with the task's key
+ * through its certificate, in the namespace {@code porelo-service-<service>} alone: the key is the
+ * one that signs the task's commits in {@code git}, so the namespace, built here from the service's
+ * name and never asked for, is what keeps one kind of signature from passing as the other. Only
+ * bytes that begin with the service's request-form label are signed, so the task's socket cannot be
+ * asked to sign anything else.
  */
-public final class PlannerSigner {
+public final class ServiceSigner {
 
-    /** The SSHSIG namespace of a planner request. */
-    public static final String NAMESPACE = "porelo-planner";
-
-    /** What the signed bytes begin with, before a zero byte. */
-    public static final String LABEL = "porelo-planner-task-request-1";
+    /** What every service's namespace and label begin with. */
+    private static final String SERVICE_PREFIX = "porelo-service-";
 
     /** The most bytes one request form may hold. */
     public static final int MOST = 4096;
 
-    private static final byte[] PREFIX = prefix();
+    private ServiceSigner() {}
 
-    private PlannerSigner() {}
+    private static void checked(final String service) {
+        if (!org.fuin.porelo.core.project.McpEndpoint.SERVICE.matcher(service).matches()) {
+            throw new IllegalArgumentException("not a service's name");
+        }
+    }
+
+    /**
+     * Returns the SSHSIG namespace of a service's requests.
+     *
+     * @param service The service's name.
+     * @return {@code porelo-service-<service>}.
+     * @throws IllegalArgumentException When the name is not a service's.
+     */
+    public static String namespace(final String service) {
+        checked(service);
+        return SERVICE_PREFIX + service;
+    }
+
+    /**
+     * Returns what a service's signed bytes begin with, before a zero byte.
+     *
+     * @param service The service's name.
+     * @return {@code porelo-service-<service>-task-request-1}.
+     * @throws IllegalArgumentException When the name is not a service's.
+     */
+    public static String label(final String service) {
+        checked(service);
+        return SERVICE_PREFIX + service + "-task-request-1";
+    }
 
     /**
      * What was signed, and as whom.
@@ -43,7 +69,7 @@ public final class PlannerSigner {
 
     /** Why nothing was signed. */
     public enum Why {
-        /** The bytes are not a planner request form. */
+        /** The bytes are not the service's request form. */
         NOT_A_REQUEST,
         /** No key, no certificate, a locked vault, or a certificate naming another principal. */
         UNCERTIFIED,
@@ -88,6 +114,7 @@ public final class PlannerSigner {
     /**
      * Signs one request form as the task.
      *
+     * @param service The service the request is for, one the project lists.
      * @param project The task's project.
      * @param task The task's name, as its certificate's principal names it.
      * @param bytes The request form, label first.
@@ -97,6 +124,7 @@ public final class PlannerSigner {
      * @throws Refused If the bytes are no request form, or the task has no valid certified key.
      */
     public static Signed sign(
+            final String service,
             final String project,
             final String task,
             final byte[] bytes,
@@ -109,11 +137,12 @@ public final class PlannerSigner {
                     "a request form holds at most " + MOST + " bytes, not " + bytes.length,
                     Optional.empty());
         }
-        if (bytes.length < PREFIX.length
-                || !Arrays.equals(bytes, 0, PREFIX.length, PREFIX, 0, PREFIX.length)) {
+        final byte[] prefix = prefix(service);
+        if (bytes.length < prefix.length
+                || !Arrays.equals(bytes, 0, prefix.length, prefix, 0, prefix.length)) {
             throw new Refused(
                     Why.NOT_A_REQUEST,
-                    "the bytes do not begin with " + LABEL + " and a zero byte",
+                    "the bytes do not begin with " + label(service) + " and a zero byte",
                     Optional.empty());
         }
         final String principal = principal(project, task);
@@ -163,7 +192,8 @@ public final class PlannerSigner {
         try {
             final SigningKey key = new SigningKey(seed, "task");
             return new Signed(
-                    SshSignature.sign(key, certificate.blob(), bytes, NAMESPACE), principal);
+                    SshSignature.sign(key, certificate.blob(), bytes, namespace(service)),
+                    principal);
         } finally {
             Arrays.fill(seed, (byte) 0);
         }
@@ -180,8 +210,14 @@ public final class PlannerSigner {
         return "task:" + project + ":" + task;
     }
 
-    private static byte[] prefix() {
-        final byte[] label = LABEL.getBytes(StandardCharsets.US_ASCII);
+    /**
+     * Returns the bytes a service's request form begins with.
+     *
+     * @param service The service's name.
+     * @return Its label and the zero byte after it.
+     */
+    public static byte[] prefix(final String service) {
+        final byte[] label = label(service).getBytes(StandardCharsets.US_ASCII);
         return Arrays.copyOf(label, label.length + 1);
     }
 }

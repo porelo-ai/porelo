@@ -53,8 +53,8 @@ final class TaskLifecycleMethods {
     static Map<String, Object> verifySignature(
             final PoreloContext context, final Map<String, Object> parameters) {
         final String project = text(parameters, "project");
-        if (!org.fuin.porelo.app.task.TaskSignatureCheck.SERVICE.equals(
-                text(parameters, "service"))) {
+        final String service = text(parameters, "service");
+        if (!org.fuin.porelo.core.project.McpEndpoint.SERVICE.matcher(service).matches()) {
             throw new VarlinkException(
                     "org.varlink.service.InvalidParameter", Map.of("parameter", "service"));
         }
@@ -62,10 +62,41 @@ final class TaskLifecycleMethods {
             throw new VarlinkException(
                     "org.varlink.service.InvalidParameter", Map.of("parameter", "project"));
         }
+        // Where the project's file is here, its list decides; where there is none (a service's
+        // machine need not hold a clone), the namespace already binds the service, since SignFor
+        // signs only for a service the project lists, and the check below judges as always. A file
+        // that is found but cannot be read is no absence: nothing is known, so nothing is judged.
+        java.util.@org.jspecify.annotations.Nullable List<String> listed = null;
+        final java.nio.file.Path file =
+                org.fuin.porelo.app.model.ProjectSource.resolve(context, project).file();
+        if (file != null) {
+            try {
+                listed =
+                        org.fuin.porelo.core.project.ProjectReader.endpoint(
+                                        org.fuin.porelo.app.model.ProjectSource.require(
+                                                context, project))
+                                .map(org.fuin.porelo.core.project.McpEndpoint::signed)
+                                .orElse(java.util.List.of());
+            } catch (org.fuin.porelo.core.project.ProjectException unreadable) {
+                throw new VarlinkException(
+                        INTERFACE + ".CheckImpossible",
+                        Map.of(
+                                "reason",
+                                org.fuin.porelo.app.task.TaskSignatureCheck.Cannot
+                                        .LISTING_UNREADABLE
+                                        .word(),
+                                "detail",
+                                "the project file " + file + " cannot be read"));
+            }
+        }
+        if (listed != null && !listed.contains(service)) {
+            throw new VarlinkException(INTERFACE + ".ServiceNotSigned", Map.of("service", service));
+        }
         try {
             final org.fuin.porelo.app.task.TaskSignatureCheck.Answer signed =
                     org.fuin.porelo.app.task.TaskSignatureCheck.check(
                             context,
+                            service,
                             project,
                             base64(parameters, "bytes"),
                             base64(parameters, "signature"));

@@ -319,6 +319,10 @@ extensions:
     mirrorOf:
       corp: "*"                    # this repository stands in for every other
 
+# Optional. Services whose requests a task's porelo-mcp has signed as the task, through its socket's
+# SignFor alone; a service not listed gets no signature, and no mcp section is needed. See "Signed services".
+# signed: [ledger]
+
 # Optional. Gives each task of this project an MCP endpoint, through which it starts, lists and
 # stops tasks within these limits; without it a task gets none. See "A task's MCP endpoint" below.
 # mcp:
@@ -329,7 +333,6 @@ extensions:
 #     agy:
 #   tasks: 6                       # optional: the most it has running at once
 #   minutes: 240                   # optional: the longest run it may give one
-#   planner: false                 # optional: offer the planner's tools, signed as the task
 ```
 
 ## A build tool's repositories
