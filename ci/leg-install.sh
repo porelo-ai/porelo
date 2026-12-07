@@ -1,6 +1,6 @@
 #!/bin/sh
 # Installs what ci/leg-build.sh built into the account that runs it, where a package would put it: the binaries
-# ci/leg-binaries names (an agent as an adapter of its own, the rest on the PATH), the providers, the egress lists, and the
+# ci/leg-binaries names (an agent as an adapter of its own, the rest on the PATH), the stub's provider, the egress lists, and the
 # stub build reader under the forge name the suite's projects give it.
 #
 # Run from the tree's root after ci/leg-build.sh. LegTreePathsTest in acceptance/legs, which runs in builds with
@@ -29,7 +29,7 @@ done <ci/leg-binaries
     echo "ci/leg-binaries names no agent, so no scenario that starts a task can run" >&2
     exit 1
 }
-cp providers/*.yaml "$share/providers/"
+cp agents/stub/providers/*.yaml "$share/providers/"
 cp egress/*.yaml "$share/egress/"
 if [ -x builds/stub/target/porelo-build-stub ]; then
     install -D -m 0755 builds/stub/target/porelo-build-stub "$share/adapters/stub-forge/adapter"

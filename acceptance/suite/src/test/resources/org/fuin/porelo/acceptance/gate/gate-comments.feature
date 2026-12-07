@@ -8,7 +8,7 @@ Feature: Review comments on waiting work, carried back to the task that pushed i
     Scenario: the owner account comments and resolves, and a reject carries the open threads back
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And a project called "commented" of class "guarded" with a file in it
         When a task called "answers" is started in "commented" for the "stub" agent and left running
         And a script runs about the task:

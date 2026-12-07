@@ -9,7 +9,7 @@ Feature: A start through the daemon has the person's own computer certify its ta
     Background:
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And a project called "certifying" of class "guarded" with a file in it
         And a daemon of this scenario's own
 

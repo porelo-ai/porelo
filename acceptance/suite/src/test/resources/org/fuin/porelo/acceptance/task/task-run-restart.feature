@@ -8,7 +8,7 @@ Feature: A run the machine's restart interrupted keeps its record open
         Given a script runs "porelo task remove porelo-interrupted_run --force"
         And the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And a project called "interrupted" of class "guarded" with a file in it
         When a script runs:
             """

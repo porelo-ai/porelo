@@ -154,4 +154,26 @@ public interface Agent {
     default Agent withLimits(org.fuin.porelo.wire.LimitFactors limits) {
         return this;
     }
+
+    /**
+     * Reads one answer's usage from what Porelo's proxy observed.
+     *
+     * <p>Called only when the describe names the function {@code read-usage}, once per observed
+     * answer, after it ended. Porelo keeps the framing, the bounds and the count measured on the
+     * wire; what the provider's format says of tokens, tools, model and cost is read here, so
+     * Porelo itself knows no provider's format.
+     *
+     * @param target The request's path and query.
+     * @param request The request body as sent upstream, after any rewrite, its content coding
+     *     undone.
+     * @param stream Whether the answer was an event stream.
+     * @param events The stream's event blocks in order, each with its {@code event:} and {@code
+     *     data:} lines as received and without its closing blank line; one element holding the
+     *     whole body for an answer that was not streamed.
+     * @return The usage, or {@code null} when the answer is none this agent reads.
+     */
+    default @org.jspecify.annotations.Nullable AnswerUsage readUsage(
+            String target, String request, boolean stream, List<String> events) {
+        return null;
+    }
 }

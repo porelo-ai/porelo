@@ -1,0 +1,21 @@
+name: provider-b
+label: Provider B
+upstream: https://api.provider-b.example
+
+dialects:
+    dialect-b: "/v1"
+
+auth_header:
+    _default: Authorization
+auth_prefix:
+    _default: "Bearer "
+
+token_env:
+    _default: PROVIDER_B_API_KEY
+
+unbrokerable:
+    oauth: "A sign-in is served by the subscription's own backend, the provider 'provider-c', not by api.provider-b.example, which takes an API key (porelo vault put provider-b)"
+
+models:
+    path: /models
+    format: data

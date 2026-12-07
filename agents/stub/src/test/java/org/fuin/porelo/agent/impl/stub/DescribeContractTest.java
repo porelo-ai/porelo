@@ -15,27 +15,18 @@ class DescribeContractTest {
     void statedFunctionsMatchTheMethodsTheStubOverrides() {
         final StubAgent agent = new StubAgent();
         final Map<String, String> methods =
-                Map.of(
-                        "definition",
-                        "definition",
-                        "build-command",
-                        "headlessCommand",
-                        "extract-credential",
-                        "credentialExtractor",
-                        "find",
-                        "finder",
-                        "container-setup",
-                        "containerSetup",
-                        "format-log",
-                        "logFormatter",
-                        "ended",
-                        "ended",
-                        "tool-events",
-                        "toolEvents",
-                        "image-layer",
-                        "imageLayer",
-                        "headless",
-                        "headless");
+                Map.ofEntries(
+                        Map.entry("definition", "definition"),
+                        Map.entry("build-command", "headlessCommand"),
+                        Map.entry("extract-credential", "credentialExtractor"),
+                        Map.entry("find", "finder"),
+                        Map.entry("container-setup", "containerSetup"),
+                        Map.entry("format-log", "logFormatter"),
+                        Map.entry("ended", "ended"),
+                        Map.entry("tool-events", "toolEvents"),
+                        Map.entry("image-layer", "imageLayer"),
+                        Map.entry("headless", "headless"),
+                        Map.entry("read-usage", "readUsage"));
         final var overridden =
                 java.util.Arrays.stream(StubAgent.class.getMethods())
                         .filter(method -> method.getDeclaringClass() != Agent.class)

@@ -669,8 +669,6 @@ public final class Leg {
                 + from
                 + "/.local/share/porelo/adapters "
                 + from
-                + "/.local/share/porelo/providers "
-                + from
                 + "/.local/share/porelo/egress "
                 + home
                 + "/.local/share/porelo/"

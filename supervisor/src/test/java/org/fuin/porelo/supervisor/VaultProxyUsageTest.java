@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.sun.net.httpserver.HttpServer;
 import java.io.ByteArrayInputStream;
-import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.UnixDomainSocketAddress;
 import java.nio.channels.Channels;
@@ -16,6 +15,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
+import org.fuin.porelo.agent.api.UsageDeclaration;
+import org.fuin.porelo.agent.api.UsageRewrite;
 import org.fuin.porelo.wire.Json;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -27,18 +28,6 @@ class VaultProxyUsageTest {
     private static final String REAL = "real-private-credential";
     private static final String PHANTOM = "phantom-private-token";
 
-    private static byte[] fixture(String name) throws IOException {
-        try (var in = VaultProxyUsageTest.class.getResourceAsStream("/usage/" + name)) {
-            final byte[] bytes = java.util.Objects.requireNonNull(in, name).readAllBytes();
-            if (name.endsWith(".json")) {
-                final Map<?, ?> fixture =
-                        (Map<?, ?>) Json.parse(new String(bytes, StandardCharsets.UTF_8));
-                return ((String) fixture.get("answer")).getBytes(StandardCharsets.UTF_8);
-            }
-            return bytes;
-        }
-    }
-
     private record Replay(byte[] answer, byte[] request, Map<?, ?> record, String log) {}
 
     private Replay replay(
@@ -47,7 +36,8 @@ class VaultProxyUsageTest {
             String request,
             byte[] answer,
             boolean stream,
-            boolean streamUsage,
+            UsageDeclaration declaration,
+            UsageReader reader,
             int status)
             throws Exception {
         final var received = new AtomicReference<byte[]>();
@@ -60,27 +50,7 @@ class VaultProxyUsageTest {
                 exchange -> {
                     final byte[] arrived = exchange.getRequestBody().readAllBytes();
                     received.set(arrived);
-                    byte[] payload = answer;
-                    if (path.split("\\?", 2)[0].endsWith("/chat/completions") && stream) {
-                        boolean include = false;
-                        try {
-                            if (Json.parse(new String(arrived, StandardCharsets.UTF_8))
-                                            instanceof Map<?, ?> root
-                                    && root.get("stream_options") instanceof Map<?, ?> options) {
-                                include = Boolean.TRUE.equals(options.get("include_usage"));
-                            }
-                        } catch (RuntimeException ex) {
-                        }
-                        if (!include) {
-                            final StringBuilder withoutUsage = new StringBuilder();
-                            for (final String event :
-                                    new String(answer, StandardCharsets.UTF_8).split("\n\n")) {
-                                if (!event.contains("\"choices\":[]"))
-                                    withoutUsage.append(event).append("\n\n");
-                            }
-                            payload = withoutUsage.toString().getBytes(StandardCharsets.UTF_8);
-                        }
-                    }
+                    final byte[] payload = answer;
                     exchange.getResponseHeaders()
                             .set("Content-Type", stream ? "text/event-stream" : "application/json");
                     exchange.getResponseHeaders().set("X-Private", "HEADER_PRIVATE");
@@ -112,7 +82,8 @@ class VaultProxyUsageTest {
                                     "test-worker",
                                     "test-provider",
                                     "test-key",
-                                    streamUsage))) {
+                                    declaration,
+                                    reader))) {
                 Thread.ofVirtual().start(proxy);
                 final byte[] body = request.getBytes(StandardCharsets.UTF_8);
                 final byte[] reply;
@@ -141,7 +112,7 @@ class VaultProxyUsageTest {
                                         new ByteArrayInputStream(after), answer.length + 1)
                                 : after;
             }
-            if (UsageReading.format(path) != null) {
+            if (UsageRequest.matches(declaration, path)) {
                 assertThat(Files.exists(record))
                         .as("broker shutdown drains every completed generation record")
                         .isTrue();
@@ -171,43 +142,43 @@ class VaultProxyUsageTest {
         }
     }
 
+    private static final UsageDeclaration DECLARED =
+            new UsageDeclaration(
+                    List.of("/v1/example", ":generate"),
+                    List.of(
+                            new UsageRewrite(
+                                    "/v1/example",
+                                    true,
+                                    Map.of("options.include_usage", Boolean.TRUE))));
+
+    private static final String SSE =
+            "event: a\ndata: usage- model=answered-model input=70 cache=30 tool=lookup\n\n"
+                    + "event: b\ndata: usage-end output=20 stop=done cost=0.0123\n\n";
+
+    private static final String BODY =
+            "{\"text\":\"usage-end model=answered-model input=70 cache=30 output=20 tool=lookup"
+                    + " stop=done cost=0.0123\"}";
+
     @ParameterizedTest
-    @ValueSource(
-            strings = {
-                "chat.json",
-                "chat.sse",
-                "responses.json",
-                "responses.sse",
-                "messages.json",
-                "messages.sse",
-                "gemini.json",
-                "gemini.sse"
-            })
-    void recordsDocumentedCountsWithoutChangingAnAnswer(String name, @TempDir Path dir)
+    @ValueSource(booleans = {false, true})
+    void recordsTheAdaptersCountsWithoutChangingAnAnswer(boolean stream, @TempDir Path dir)
             throws Exception {
-        final boolean stream = name.endsWith("sse");
-        final String path =
-                name.startsWith("chat")
-                        ? "/v1/chat/completions"
-                        : name.startsWith("responses")
-                                ? "/responses"
-                                : name.startsWith("messages")
-                                        ? "/v1/messages"
-                                        : stream
-                                                ? "/v1beta/models/asked-model:streamGenerateContent?alt=sse"
-                                                : "/v1beta/models/asked-model:generateContent";
-        final byte[] answer = fixture(name);
+        final byte[] answer = (stream ? SSE : BODY).getBytes(StandardCharsets.UTF_8);
+        final NeutralReader reader = new NeutralReader();
+
         final Replay seen =
                 replay(
                         dir,
-                        path,
+                        "/v1/example",
                         "{\"model\":\"asked-model\",\"stream\":"
                                 + stream
-                                + ",\"messages\":[{\"content\":\"PROMPT_PRIVATE\"}],\"stream_options\":{\"include_usage\":false}}",
+                                + ",\"messages\":[{\"content\":\"PROMPT_PRIVATE\"}]}",
                         answer,
                         stream,
-                        true,
+                        DECLARED,
+                        reader,
                         200);
+
         assertThat(seen.answer())
                 .as("the provider's answer reaches the agent byte for byte")
                 .isEqualTo(answer);
@@ -228,6 +199,7 @@ class VaultProxyUsageTest {
                                 "cache_write",
                                 "output",
                                 "reasoning",
+                                "reported",
                                 "asked",
                                 "tools",
                                 "reported_cost",
@@ -235,143 +207,188 @@ class VaultProxyUsageTest {
                                 "end",
                                 "closed_by",
                                 "status"));
-        assertThat(java.time.Instant.parse((String) line.get("time")))
-                .as("record time is a UTC instant")
-                .isNotNull();
-        assertThat(line.get("status"))
-                .as("the provider's HTTP status is retained")
-                .isEqualTo(200.0);
+        assertThat(line.get("format")).as("the adapter's name of it").isEqualTo("neutral");
+        assertThat(line.get("status")).isEqualTo(200.0);
         assertThat(line.get("closed_by")).as("a complete response was not cut off").isNull();
-        assertThat(line.get("reported_cost"))
-                .as("reported cost keeps the provider's unit and decimal value")
-                .isEqualTo(name.startsWith("chat") ? Map.of("cost", "0.0123") : Map.of());
-        assertThat(line.get("input")).as("cache is excluded from input").isEqualTo(70.0);
-        assertThat(line.get("cache_read")).as("cached input is counted separately").isEqualTo(30.0);
-        assertThat(line.get("output")).as("output includes reasoning").isEqualTo(20.0);
-        assertThat(line.get("cache_write"))
-                .as("an unreported count stays null")
-                .isEqualTo(name.startsWith("messages") ? 10.0 : null);
-        assertThat(line.get("reasoning"))
-                .as("only documented reasoning is counted")
-                .isEqualTo(name.startsWith("messages") ? null : 5.0);
-        assertThat(line.get("model_asked"))
-                .as("the request identifies its model")
-                .isEqualTo("asked-model");
-        assertThat(line.get("model_answered"))
-                .as("the provider identifies its model")
-                .isEqualTo("answered-model");
-        assertThat(line.get("agent"))
-                .as("the task's agent crosses the broker boundary")
-                .isEqualTo("test-worker");
-        assertThat(line.get("provider"))
-                .as("the route identifies its provider")
-                .isEqualTo("test-provider");
-        assertThat(line.get("credential"))
-                .as("a sum needs no credential join")
-                .isEqualTo("test-key");
-        assertThat(line.get("tools"))
-                .as("tool arguments are discarded and fragmented names are joined")
-                .isEqualTo(Map.of("lookup", 1.0));
-        assertThat(line.get("end"))
-                .as("the final event or full body arrived")
-                .isEqualTo("complete");
+        assertThat(line.get("reported_cost")).isEqualTo(Map.of("cost", "0.0123"));
+        assertThat(line.get("input")).isEqualTo(70.0);
+        assertThat(line.get("cache_read")).isEqualTo(30.0);
+        assertThat(line.get("cache_write")).as("an unreported count stays null").isNull();
+        assertThat(line.get("model_asked")).isEqualTo("asked-model");
+        assertThat(line.get("model_answered")).isEqualTo("answered-model");
+        assertThat(line.get("agent")).isEqualTo("test-worker");
+        assertThat(line.get("provider")).isEqualTo("test-provider");
+        assertThat(line.get("credential")).isEqualTo("test-key");
+        assertThat(line.get("tools")).isEqualTo(Map.of("lookup", 1.0));
+        assertThat(line.get("end")).as("the adapter saw the end mark").isEqualTo("complete");
         assertThat(line.get("asked"))
-                .as("only a streamed Chat Completions request is changed")
-                .isEqualTo(stream && name.startsWith("chat"));
-        if (name.startsWith("chat") && stream) {
-            assertThat(new String(seen.request(), StandardCharsets.UTF_8))
-                    .as("the agent cannot turn usage off")
-                    .contains("\"include_usage\":true");
-        }
-    }
-
-    @Test
-    void asksForUsageWhenTheAgentLeavesTheOptionOut(@TempDir Path dir) throws Exception {
-        final Replay seen =
-                replay(
-                        dir,
-                        "/chat/completions",
-                        "{\"model\":\"asked-model\",\"stream\":true}",
-                        fixture("chat.sse"),
-                        true,
-                        true,
-                        200);
-        assertThat(new String(seen.request(), StandardCharsets.UTF_8))
-                .as("missing options still request the extra usage chunk")
-                .contains("\"include_usage\":true");
-        assertThat(seen.answer())
-                .as("the extra usage chunk is relayed unchanged")
-                .isEqualTo(fixture("chat.sse"));
+                .as("only a streamed request the declaration rewrites is changed")
+                .isEqualTo(stream);
+        assertThat(reader.calls).hasSize(1);
+        assertThat(reader.calls.getFirst().stream()).isEqualTo(stream);
+        assertThat(
+                        new String(seen.request(), StandardCharsets.UTF_8)
+                                .contains("\"include_usage\":true"))
+                .as("the agent cannot turn usage off")
+                .isEqualTo(stream);
+        assertThat(reader.calls.getFirst().request())
+                .as("the adapter is shown the request as sent upstream")
+                .isEqualTo(new String(seen.request(), StandardCharsets.UTF_8));
     }
 
     @Test
     void keepsPartialCountsWhenTheProviderCutsAStreamOff(@TempDir Path dir) throws Exception {
-        final byte[] answer = fixture("messages-aborted.sse");
+        final byte[] answer =
+                "event: a\ndata: usage- input=70\n\n".getBytes(StandardCharsets.UTF_8);
+
         final Replay seen =
-                replay(dir, "/v1/messages", "{\"stream\":true}", answer, true, true, 200);
-        assertThat(seen.answer()).as("an unfinished event is still relayed").isEqualTo(answer);
-        assertThat(seen.record().get("end")).as("no final event arrived").isEqualTo("aborted");
-        assertThat(seen.record().get("closed_by"))
-                .as("the provider ended the body")
-                .isEqualTo("provider");
-        assertThat(seen.record().get("input"))
-                .as("message_start already reported input")
-                .isEqualTo(70.0);
+                replay(
+                        dir,
+                        "/v1/example",
+                        "{\"stream\":true}",
+                        answer,
+                        true,
+                        DECLARED,
+                        new NeutralReader(),
+                        200);
+
+        assertThat(seen.answer()).isEqualTo(answer);
+        assertThat(seen.record().get("end")).as("no end mark arrived").isEqualTo("aborted");
+        assertThat(seen.record().get("closed_by")).isEqualTo("provider");
+        assertThat(seen.record().get("input")).isEqualTo(70.0);
         assertThat(seen.record().get("output")).as("unknown output is never zero").isNull();
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/v1/messages/count_tokens", "/models/model:countTokens", "/models"})
-    void doesNotRecordACountingOrListingCall(String path, @TempDir Path dir) throws Exception {
-        // Written from the Messages count_tokens documentation; this is not a live answer.
+    @ValueSource(strings = {"/v1/example/count_tokens", "/models/model:countTokens", "/models"})
+    void doesNotRecordAPathTheAgentDidNotDeclare(String path, @TempDir Path dir) throws Exception {
         final byte[] answer = "{\"input_tokens\":70}".getBytes(StandardCharsets.UTF_8);
-        assertThat(replay(dir, path, "{}", answer, false, true, 200).answer())
-                .as("counting calls still relay their answer")
+        final NeutralReader reader = new NeutralReader();
+
+        assertThat(replay(dir, path, "{}", answer, false, DECLARED, reader, 200).answer())
+                .as("such calls still relay their answer")
                 .isEqualTo(answer);
+        assertThat(reader.calls).as("and nothing is asked of the adapter").isEmpty();
     }
 
     @Test
-    void aProviderCanDeclineStreamUsageWithoutChangingItsRequest(@TempDir Path dir)
+    void theAdapterIsShownTheTargetWithoutAnyQueryValue(@TempDir Path dir) throws Exception {
+        final NeutralReader reader = new NeutralReader();
+
+        replay(
+                dir,
+                "/v1/example?key=QUERY_SECRET&alt=sse",
+                "{}",
+                "usage- input=3".getBytes(StandardCharsets.UTF_8),
+                false,
+                DECLARED,
+                reader,
+                200);
+
+        assertThat(reader.calls).hasSize(1);
+        assertThat(reader.calls.getFirst().target())
+                .doesNotContain("QUERY_SECRET")
+                .startsWith("/v1/example?key=");
+    }
+
+    @Test
+    void aPathOfNoKnownProviderIsObservedWhenTheAgentDeclaresIt(@TempDir Path dir)
             throws Exception {
-        final String request = "{ \"stream\": true, \"model\": \"asked-model\" }";
+        final UsageDeclaration neutral = new UsageDeclaration(List.of("/v9/anything"), List.of());
+
         final Replay seen =
-                replay(dir, "/chat/completions", request, fixture("chat.sse"), true, false, 200);
-        assertThat(seen.request())
-                .as("stream_usage false preserves the request")
-                .isEqualTo(request.getBytes(StandardCharsets.UTF_8));
-        assertThat(seen.record().get("input"))
-                .as("a declined usage request is recorded as unknown")
-                .isNull();
-        assertThat(seen.record().get("asked"))
-                .as("the broker asked for no extra chunk")
-                .isEqualTo(false);
+                replay(
+                        dir,
+                        "/v9/anything",
+                        "{}",
+                        BODY.getBytes(StandardCharsets.UTF_8),
+                        false,
+                        neutral,
+                        new NeutralReader(),
+                        200);
+
+        assertThat(seen.record().get("input")).isEqualTo(70.0);
+    }
+
+    @Test
+    void aDeclarationWithNoRewriteLeavesTheRequestAlone(@TempDir Path dir) throws Exception {
+        final String request = "{ \"stream\": true, \"model\": \"asked-model\" }";
+        final UsageDeclaration none = new UsageDeclaration(List.of("/v1/example"), List.of());
+
+        final Replay seen =
+                replay(
+                        dir,
+                        "/v1/example",
+                        request,
+                        SSE.getBytes(StandardCharsets.UTF_8),
+                        true,
+                        none,
+                        new NeutralReader(),
+                        200);
+
+        assertThat(seen.request()).isEqualTo(request.getBytes(StandardCharsets.UTF_8));
+        assertThat(seen.record().get("asked")).isEqualTo(false);
+    }
+
+    @Test
+    void anAgentWhoseAdapterCannotReadUsageHasEveryUsageUnknown(@TempDir Path dir)
+            throws Exception {
+        final Replay seen =
+                replay(
+                        dir,
+                        "/v1/example",
+                        "{}",
+                        BODY.getBytes(StandardCharsets.UTF_8),
+                        false,
+                        DECLARED,
+                        null,
+                        200);
+
+        assertThat(seen.record().get("input")).isNull();
+        assertThat(seen.record().get("end")).as("the relay itself completed").isEqualTo("complete");
     }
 
     @Test
     void aNonJsonRequestPassesThroughUnchanged(@TempDir Path dir) throws Exception {
         final String request = "not JSON PROMPT_PRIVATE";
+
         final Replay seen =
-                replay(dir, "/chat/completions", request, fixture("chat.json"), false, true, 200);
-        assertThat(seen.request())
-                .as("JSON rewriting never touches another body")
-                .isEqualTo(request.getBytes(StandardCharsets.UTF_8));
+                replay(
+                        dir,
+                        "/v1/example",
+                        request,
+                        BODY.getBytes(StandardCharsets.UTF_8),
+                        false,
+                        DECLARED,
+                        new NeutralReader(),
+                        200);
+
+        assertThat(seen.request()).isEqualTo(request.getBytes(StandardCharsets.UTF_8));
     }
 
     @Test
-    void aUsageParseFailureKeepsAllTheAnswerBytes(@TempDir Path dir) throws Exception {
-        // Written from the Chat Completions usage shape with a deliberately invalid count, not a
-        // live answer.
-        final byte[] answer =
-                "{\"model\":\"answered-model\",\"choices\":[{\"message\":{\"content\":\"ANSWER_PRIVATE\"}}],\"usage\":{\"prompt_tokens\":\"bad\",\"completion_tokens\":5}}"
-                        .getBytes(StandardCharsets.UTF_8);
-        final Replay seen = replay(dir, "/chat/completions", "{}", answer, false, true, 200);
+    void anAdapterFailureKeepsAllTheAnswerBytesAndWarnsOnce(@TempDir Path dir) throws Exception {
+        final byte[] answer = "{\"text\":\"ANSWER_PRIVATE\"}".getBytes(StandardCharsets.UTF_8);
+
+        final Replay seen =
+                replay(
+                        dir,
+                        "/v1/example",
+                        "{}",
+                        answer,
+                        false,
+                        DECLARED,
+                        (target, request, stream, events) -> {
+                            throw new IllegalStateException("ANSWER_PRIVATE");
+                        },
+                        200);
+
         assertThat(seen.answer())
-                .as("broken usage cannot withhold or alter a byte")
+                .as("a failed reading cannot withhold or alter a byte")
                 .isEqualTo(answer);
-        assertThat(seen.record().get("input")).as("a failed reading is unknown").isNull();
-        assertThat(seen.record().get("output"))
-                .as("a failed reading invalidates every count")
-                .isNull();
+        assertThat(seen.record().get("input")).isNull();
+        assertThat(seen.log().lines().filter(line -> line.contains("read-usage")).count())
+                .isEqualTo(1);
     }
 
     @Test
@@ -381,11 +398,11 @@ class VaultProxyUsageTest {
         final byte[] answer =
                 "{\"access_token\":\"a\",\"refresh_token\":\"b\"}".getBytes(StandardCharsets.UTF_8);
 
-        final Replay seen = replay(dir, "/v1/messages", "{}", answer, false, true, 200);
+        final Replay seen =
+                replay(dir, "/v1/example", "{}", answer, false, DECLARED, new NeutralReader(), 200);
 
         assertThat(new String(seen.answer(), StandardCharsets.UTF_8))
-                .as("what the agent got")
                 .doesNotContain("access_token");
-        assertThat(seen.record().get("end")).as("end").isEqualTo("error");
+        assertThat(seen.record().get("end")).isEqualTo("error");
     }
 }

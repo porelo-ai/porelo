@@ -22,7 +22,6 @@
         <package.name>porelo</package.name>
         <hook.install.dir>/usr/libexec/porelo/hooks</hook.install.dir>
         <!-- Data files an operator can add to, not executables, so share rather than libexec. -->
-        <provider.install.dir>/usr/share/porelo/providers</provider.install.dir>
         <egress.install.dir>/usr/share/porelo/egress</egress.install.dir>
         <selinux.install.dir>/usr/share/porelo/selinux</selinux.install.dir>
         <sbom.install.dir>/usr/share/porelo/sbom</sbom.install.dir>
@@ -165,17 +164,6 @@
                                     <controlDir>${project.basedir}/src/deb/control</controlDir>
                                     <skipPOMs>false</skipPOMs>
                                     <dataSet>
-                                        <data>
-                                            <src>${project.basedir}/../../providers</src>
-                                            <type>directory</type>
-                                            <mapper>
-                                                <type>perm</type>
-                                                <prefix>${provider.install.dir}</prefix>
-                                                <filemode>644</filemode>
-                                                <user>root</user>
-                                                <group>root</group>
-                                            </mapper>
-                                        </data>
                                         <data>
                                             <src>${project.basedir}/../../egress</src>
                                             <type>directory</type>

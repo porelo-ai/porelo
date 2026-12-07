@@ -1,0 +1,19 @@
+name: provider-f
+label: Provider F
+upstream: https://api.provider-f.example
+
+dialects:
+    dialect-b: "/api/v1"
+    dialect-a: "/api"
+
+auth_header:
+    _default: Authorization
+auth_prefix:
+    _default: "Bearer "
+
+token_env:
+    _default: PROVIDER_F_API_KEY
+
+models:
+    path: /api/v1/models
+    format: data

@@ -3,24 +3,38 @@ package org.fuin.porelo.supervisor;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.fuin.porelo.agent.api.AnswerUsage;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * Prevents unbounded observation and false certainty after a broken usage event. All inline answer
- * fragments are written from provider documentation, with synthetic values; no live answer is
- * recorded yet.
+ * Prevents unbounded observation and false certainty: the proxy frames what it saw and hands it to
+ * the adapter, and keeps only how the answer ended.
  */
 class UsageReadingTest {
-    private UsageReading reading(String path, boolean stream) {
+
+    private final NeutralReader reader = new NeutralReader();
+
+    private final List<String> logs = new ArrayList<>();
+
+    private UsageReading reading(boolean stream, UsageReader with) {
         final UsageReading reading =
-                new UsageReading(path, "{}".getBytes(StandardCharsets.UTF_8), false, true);
+                new UsageReading(
+                        "test-adapter",
+                        "/v1/example?x=1",
+                        "{\"model\":\"asked\"}".getBytes(StandardCharsets.UTF_8),
+                        false,
+                        with,
+                        logs::add);
         reading.start(stream, 200);
         return reading;
     }
 
-    private void feed(UsageReading reading, String value) {
+    private static void feed(UsageReading reading, String value) {
         final byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
         for (int at = 0; at < bytes.length; at += 7) {
             final byte[] part =
@@ -29,263 +43,267 @@ class UsageReadingTest {
         }
     }
 
+    @Test
+    void theAdapterIsHandedTheEventBlocksInOrderAsReceivedWithoutTheirBlankLine() {
+        final UsageReading reading = reading(true, reader);
+        feed(
+                reading,
+                "event: a\r\ndata: usage- input=1\r\n\r\ndata: one\ndata: two\n\ndata: usage-end\n\n");
+
+        reading.finish(null);
+
+        assertThat(reader.calls).hasSize(1);
+        final NeutralReader.Call call = reader.calls.getFirst();
+        assertThat(call.events())
+                .as("each block with its own lines, joined by a line feed, no closing blank line")
+                .containsExactly(
+                        "event: a\ndata: usage- input=1",
+                        "data: one\ndata: two",
+                        "data: usage-end");
+        assertThat(call.target()).as("path and query").isEqualTo("/v1/example?x=1");
+        assertThat(call.request()).as("the request as given").isEqualTo("{\"model\":\"asked\"}");
+        assertThat(call.stream()).isTrue();
+    }
+
+    @Test
+    void anAnswerLabeledJsonThatOpensAsEventsIsHandedOverAsAStream() {
+        // The label said no stream; the opening bytes show one, and the adapter is told so.
+        final UsageReading reading = reading(false, reader);
+        feed(reading, "data: usage- input=1\n\ndata: usage-end\n\n");
+
+        reading.finish(null);
+
+        assertThat(reader.calls.getFirst().stream()).isTrue();
+        assertThat(reader.calls.getFirst().events())
+                .containsExactly("data: usage- input=1", "data: usage-end");
+    }
+
+    @Test
+    void anAnswerNotStreamedIsOneElementHoldingTheWholeBody() {
+        final UsageReading reading = reading(false, reader);
+        feed(reading, "{\"text\":\"usage- input=3 output=4\"}");
+
+        final var line = reading.finish(null);
+
+        assertThat(reader.calls.getFirst().events())
+                .containsExactly("{\"text\":\"usage- input=3 output=4\"}");
+        assertThat(reader.calls.getFirst().stream()).isFalse();
+        assertThat(line.get("input")).as("the adapter's count").isEqualTo(3L);
+        assertThat(line.get("output")).isEqualTo(4L);
+        assertThat(line.get("format"))
+                .as("the adapter's own name of the format")
+                .isEqualTo("neutral");
+    }
+
+    @Test
+    void theRecordedKindsAreTheOnesTheAdapterReports() {
+        final UsageReading reading = reading(false, reader);
+        feed(reading, "usage- input=3 output=4");
+
+        assertThat(reading.finish(null).get("reported"))
+                .as("named as the line's own fields are")
+                .isEqualTo(List.of("input", "cache_read", "output"));
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void anOversizedBodyOrEventHasUnknownCounts(boolean stream) {
-        final UsageReading reading = reading("/responses", stream);
+    void anOversizedBodyOrEventCallsNothingAndHasUnknownCounts(boolean stream) {
+        final UsageReading reading = reading(stream, reader);
         feed(
                 reading,
                 (stream ? "data: " : "")
-                        + "{\"text\":\""
-                        + "x".repeat(1024 * 1024)
-                        + "\",\"usage\":{\"input_tokens\":999}}"
+                        + "usage- "
+                        + "x".repeat(UsageReading.LIMIT)
+                        + " input=999"
                         + (stream ? "\n\n" : ""));
-        assertThat(reading.finish(null).get("input"))
-                .as("a body or event over 1 MiB is never parsed")
-                .isNull();
-        if (!stream)
-            assertThat(reading.finish(null).get("end"))
-                    .as("a fully relayed body is complete even when usage is unreadable")
-                    .isEqualTo("complete");
+
+        final var line = reading.finish(null);
+
+        assertThat(reader.calls).as("an overflow calls nothing").isEmpty();
+        assertThat(line.get("input")).as("unknown").isNull();
+        assertThat(line.get("end"))
+                .as("a fully relayed answer is complete even when its usage is unknown")
+                .isEqualTo("complete");
     }
 
     @Test
-    void aMalformedUsageEventDoesNotLeaveEarlierCountsLookingComplete() {
-        final UsageReading reading = reading("/responses", true);
-        feed(reading, "data: {\"usage\":{\"input_tokens\":9}}\n\ndata: {invalid}\n\n");
-        assertThat(reading.finish(null).get("input"))
-                .as("a failed parse records unknown counts")
-                .isNull();
-    }
-
-    @Test
-    void repeatedCumulativeCountsAreReplacedAndNullDoesNotEraseThem() {
-        final UsageReading reading = reading("/models/m:streamGenerateContent", true);
-        for (int i = 0; i < 2000; i++) {
-            feed(
-                    reading,
-                    "data: {\"usageMetadata\":{\"promptTokenCount\":100,\"cachedContentTokenCount\":30,\"candidatesTokenCount\":15,\"thoughtsTokenCount\":5}}\r\n\r\n");
+    void aStreamOverTheWholeAnswerBoundCallsNothing() {
+        final UsageReading reading = reading(true, reader);
+        final String block = "data: " + "x".repeat(UsageReading.LIMIT / 2) + "\n\n";
+        for (int i = 0; i <= UsageReading.ANSWER_LIMIT / (UsageReading.LIMIT / 2); i++) {
+            feed(reading, block);
         }
-        feed(
-                reading,
-                "data: {\"candidates\":[{\"finishReason\":\"STOP\"}],\"usageMetadata\":{\"promptTokenCount\":null}}\n\n");
-        final var line = reading.finish(null);
-        assertThat(line.get("input")).as("cumulative chunks are never added").isEqualTo(70L);
-        assertThat(line.get("output")).as("reasoning belongs in output").isEqualTo(20L);
-        assertThat(line.get("cache_write")).as("an unreported field stays null").isNull();
+
+        assertThat(reading.finish(null).get("input")).isNull();
+        assertThat(reader.calls).isEmpty();
     }
 
     @Test
-    void anErrorEventAndANonSuccessStatusAreErrors() {
-        final UsageReading event = reading("/responses", true);
-        feed(event, "event: error\ndata: {\"type\":\"error\",\"message\":\"PRIVATE_ERROR\"}\n\n");
-        assertThat(event.finish(null).get("end"))
-                .as("provider errors are named without their text")
-                .isEqualTo("error");
-        final UsageReading status = reading("/responses", false);
-        status.start(false, 429);
-        feed(status, "{\"error\":{\"message\":\"PRIVATE_ERROR\"}}");
-        assertThat(status.finish(null).get("end"))
-                .as("HTTP failures never read as complete")
-                .isEqualTo("error");
-        assertThat(status.finish(null).toString())
-                .as("provider error text is discarded")
-                .doesNotContain("PRIVATE_ERROR");
-    }
-
-    @Test
-    void anAgentDisconnectKeepsTheCountsAlreadyObserved() {
-        final UsageReading reading = reading("/v1/messages", true);
-        feed(
-                reading,
-                "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":7}}}\n\n");
-        final var line = reading.finish("agent");
-        assertThat(line.get("end")).as("an agent disconnect is aborted").isEqualTo("aborted");
-        assertThat(line.get("closed_by"))
-                .as("the caller identifies a failed write")
-                .isEqualTo("agent");
-        assertThat(line.get("input")).as("partial input is already billable").isEqualTo(7L);
-    }
-
-    @Test
-    void twoCallsOfTheSameToolAreCountedAsTwoCalls() {
-        final UsageReading reading = reading("/chat/completions", false);
-        // Written from the Chat Completions documentation; this is not a live answer.
-        feed(
-                reading,
-                """
-                {"choices":[{"message":{"tool_calls":[{"function":{"name":"lookup","arguments":"PRIVATE_ONE"}},{"function":{"name":"lookup","arguments":"PRIVATE_TWO"}}]}}]}
-                """);
-        assertThat(reading.finish(null).get("tools"))
-                .as("tool names do not collapse distinct calls")
-                .isEqualTo(java.util.Map.of("lookup", 2L));
-    }
-
-    @Test
-    void invalidNumbersAndTooManyToolCallsMakeUsageUnknown() {
-        final UsageReading invalid = reading("/responses", false);
-        feed(invalid, "{\"usage\":{\"input_tokens\":-1,\"output_tokens\":3}}");
-        assertThat(invalid.finish(null).get("output"))
-                .as("a bad usage member invalidates the reading")
-                .isNull();
-        final UsageReading tools = reading("/responses", true);
-        for (int i = 0; i < 300; i++) {
-            feed(
-                    tools,
-                    "data: {\"type\":\"response.output_item.added\",\"output_index\":"
-                            + i
-                            + ",\"item\":{\"type\":\"function_call\",\"name\":\"lookup\"}}\n\n");
+    void eventsThatTogetherPassTheCallLimitAreNotHandedOverAndOneWarningNamesTheAdapter() {
+        final UsageReading reading = reading(true, reader);
+        final String block = "data: " + "x".repeat(900 * 1024) + "\n\n";
+        for (int i = 0; i < 5; i++) {
+            feed(reading, block);
         }
-        feed(
-                tools,
-                "data: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":8}}}\n\n");
-        assertThat(tools.finish(null).get("input"))
-                .as("tool bookkeeping is bounded for an arbitrarily long stream")
-                .isNull();
-    }
-
-    @Test
-    void reportedCostAndLargeCountsKeepTheirExactValues() {
-        final UsageReading reading = reading("/chat/completions", false);
-        // Written from the documented usage shape; values stress decimal precision, not a live
-        // answer.
-        feed(
-                reading,
-                "{\"usage\":{\"prompt_tokens\":9007199254740993,\"cost\":0.123456789012345678901,\"cost_in_usd_ticks\":9007199254740993}}");
-        final var line = reading.finish(null);
-        assertThat(line.get("input"))
-                .as("integer counts never pass through a double")
-                .isEqualTo(9007199254740993L);
-        assertThat(line.get("reported_cost"))
-                .as("each cost remains a decimal string in its own unit")
-                .isEqualTo(
-                        java.util.Map.of(
-                                "cost",
-                                "0.123456789012345678901",
-                                "cost_in_usd_ticks",
-                                "9007199254740993"));
-    }
-
-    @Test
-    void geminiCountsEachFunctionCallAcrossSeparateChunks() {
-        final UsageReading reading = reading("/models/m:streamGenerateContent", true);
-        // Written from the Gemini streaming documentation; these are separate synthetic chunks.
-        feed(
-                reading,
-                "data: {\"candidates\":[{\"index\":0,\"content\":{\"parts\":[{\"functionCall\":{\"name\":\"lookup\",\"args\":{}}}]}}]}\n\n");
-        feed(
-                reading,
-                "data: {\"candidates\":[{\"index\":0,\"content\":{\"parts\":[{\"functionCall\":{\"name\":\"lookup\",\"args\":{}}},{\"functionCall\":{\"name\":\"save\",\"args\":{}}}]},\"finishReason\":\"STOP\"}]}\n\n");
-        assertThat(reading.finish(null).get("tools"))
-                .as("chunk-local part indices cannot overwrite earlier calls")
-                .isEqualTo(java.util.Map.of("lookup", 2L, "save", 1L));
-    }
-
-    @Test
-    void onlyAPostToAGeneratingPathIsObserved() {
-        // Reading a stored completion back generates nothing and bills nothing.
-        assertThat(UsageReading.observes("POST", "/v1/chat/completions")).as("POST").isTrue();
-        assertThat(UsageReading.observes("GET", "/v1/chat/completions")).as("GET").isFalse();
-    }
-
-    @Test
-    void aCodeAssistAnswerIsReadThroughItsWrapper() {
-        final UsageReading reading = reading("/v1internal:streamGenerateContent?alt=sse", true);
-
-        feed(
-                reading,
-                "data: {\"response\":{\"modelVersion\":\"m\",\"candidates\":[{\"finishReason\":"
-                        + "\"STOP\"}],\"usageMetadata\":{\"promptTokenCount\":9,"
-                        + "\"candidatesTokenCount\":2}},\"traceId\":\"t\"}\n\n");
 
         final var line = reading.finish(null);
-        assertThat(line.get("input")).as("input").isEqualTo(9L);
-        assertThat(line.get("end")).as("end").isEqualTo("complete");
+
+        assertThat(reader.calls).as("the call would pass the interface's message limit").isEmpty();
+        assertThat(line.get("input")).isNull();
+        assertThat(line.get("end")).as("the relay itself completed").isEqualTo("complete");
+        assertThat(logs).hasSize(1);
+        assertThat(logs.getFirst()).contains("test-adapter");
     }
 
     @Test
-    void aCountInAContentChunkDoesNotMakeACutStreamComplete() {
-        // Some providers repeat the count: a cut answer called complete would hide that it was cut.
-        final UsageReading reading = reading("/v1/chat/completions", true);
-
-        feed(
-                reading,
-                "data: {\"choices\":[{\"index\":0,\"delta\":{}}],\"usage\":{\"prompt_tokens\":9}}\n\n");
-
-        assertThat(reading.finish(null).get("end")).isEqualTo("aborted");
-    }
-
-    @Test
-    void aCountInTheLastChoiceCompletesAStreamWithoutAClosingEvent() {
-        final UsageReading reading = reading("/v1/chat/completions", true);
-
-        feed(
-                reading,
-                "data: {\"choices\":[{\"index\":0,\"finish_reason\":\"stop\",\"delta\":{}}],"
-                        + "\"usage\":{\"prompt_tokens\":9}}\n\n");
-
-        assertThat(reading.finish(null).get("end")).isEqualTo("complete");
-    }
-
-    @Test
-    void anAnthropicOutputReportedOnlyAtTheStartIsUnknown() {
-        // The opening count is a placeholder, not what was generated.
-        final UsageReading reading = reading("/v1/messages", true);
-
-        feed(
-                reading,
-                "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"usage\":"
-                        + "{\"input_tokens\":7,\"output_tokens\":1}}}\n\n");
-
-        final var line = reading.finish(null);
-        assertThat(line.get("input")).as("input").isEqualTo(7L);
-        assertThat(line.get("output")).as("output").isNull();
-    }
-
-    @Test
-    void aGeminiAnswerOfOnlyThoughtsCountsThemAsOutput() {
-        // Output is with the reasoning: a count of thoughts alone must not leave it unknown.
-        final UsageReading reading = reading("/v1beta/models/m:generateContent", false);
-
-        feed(reading, "{\"usageMetadata\":{\"thoughtsTokenCount\":5}}");
-
-        final var line = reading.finish(null);
-        assertThat(line.get("reasoning")).as("reasoning").isEqualTo(5L);
-        assertThat(line.get("output")).as("output").isEqualTo(5L);
-    }
-
-    @Test
-    void aChatCompletionsOutputAlreadyHoldsItsReasoning() {
-        // completion_tokens include reasoning_tokens: adding them would count reasoning twice.
-        final UsageReading reading = reading("/v1/chat/completions", false);
-
-        feed(
-                reading,
-                "{\"choices\":[{\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":10,"
-                        + "\"completion_tokens\":100,"
-                        + "\"completion_tokens_details\":{\"reasoning_tokens\":40}}}");
-
-        final var line = reading.finish(null);
-        assertThat(line.get("output")).as("output").isEqualTo(100L);
-        assertThat(line.get("reasoning")).as("reasoning").isEqualTo(40L);
-    }
-
-    @Test
-    void aModelNameWithATildeIsKept() {
-        // Seen in a real task: OpenRouter's rolling names start with one, and the model asked for
-        // was lost for every such request.
+    void aRequestThatWouldPassTheCallLimitIsHandedOverEmptyNeverCut() {
+        final byte[] big = new byte[UsageReading.CALL_LIMIT];
+        java.util.Arrays.fill(big, (byte) 'x');
         final UsageReading reading =
-                new UsageReading(
-                        "/v1/chat/completions",
-                        "{\"model\":\"~vendor/model-latest\"}".getBytes(StandardCharsets.UTF_8),
-                        false,
-                        true);
+                new UsageReading("test-adapter", "/v1/example", big, false, reader, logs::add);
         reading.start(false, 200);
-        feed(reading, "{\"model\":\"~vendor/model-latest\"}");
+        feed(reading, "usage- input=3 output=4");
 
         final var line = reading.finish(null);
 
-        assertThat(line.get("model_asked")).as("asked").isEqualTo("~vendor/model-latest");
-        assertThat(line.get("model_answered")).as("answered").isEqualTo("~vendor/model-latest");
+        assertThat(reader.calls.getFirst().request()).isEmpty();
+        assertThat(line.get("input")).as("still counted").isEqualTo(3L);
+        assertThat(logs).isEmpty();
+    }
+
+    @Test
+    void aStreamThatEndsWithoutItsClosingBlankLineStillHandsOverItsLastBlock() {
+        final UsageReading reading = reading(true, reader);
+        feed(reading, "data: usage- input=1\n\ndata: usage-end output=2");
+
+        final var line = reading.finish(null);
+
+        assertThat(reader.calls.getFirst().events())
+                .containsExactly("data: usage- input=1", "data: usage-end output=2");
+        assertThat(line.get("output")).isEqualTo(2L);
+    }
+
+    @Test
+    void theWholeAnswerBoundCountsBytesNotCharacters() {
+        final UsageReading reading = reading(true, reader);
+        // Three bytes a character: counted as characters these would stay far under the bound.
+        final String block = "data: " + "\u20ac".repeat(UsageReading.LIMIT / 3 - 16) + "\n\n";
+        for (int i = 0; i <= UsageReading.ANSWER_LIMIT / (UsageReading.LIMIT - 64); i++) {
+            feed(reading, block);
+        }
+
+        reading.finish(null);
+
+        assertThat(reader.calls).isEmpty();
+        assertThat(logs).as("past the bound: observed no more, no warning").isEmpty();
+    }
+
+    @Test
+    void anAdapterThatFailsLeavesUsageUnknownWithOneWarningNamingNoAnswerBytes() {
+        final UsageReading reading =
+                reading(
+                        false,
+                        (target, request, stream, events) -> {
+                            throw new IllegalStateException("PRIVATE_ANSWER_TEXT");
+                        });
+        feed(reading, "usage- input=3");
+
+        final var line = reading.finish(null);
+
+        assertThat(line.get("input")).isNull();
+        assertThat(line.get("end")).as("the relay itself completed").isEqualTo("complete");
+        assertThat(logs).hasSize(1);
+        assertThat(logs.getFirst()).doesNotContain("PRIVATE_ANSWER_TEXT").contains("read-usage");
+    }
+
+    @Test
+    void anAdapterThatReadsNothingOrIsAbsentLeavesUsageUnknown() {
+        final UsageReading none = reading(false, (t, r, s, e) -> null);
+        feed(none, "usage- input=3");
+        assertThat(none.finish(null).get("input")).isNull();
+
+        final UsageReading absent = reading(false, null);
+        feed(absent, "usage- input=3");
+        assertThat(absent.finish(null).get("input")).isNull();
+    }
+
+    @Test
+    void theEndIsComposedFromTheStatusTheReaderAndWhoClosedTheAnswer() {
+        final UsageReading complete = reading(true, reader);
+        feed(complete, "data: usage-end input=1\n\n");
+        assertThat(complete.finish(null).get("end")).isEqualTo("complete");
+
+        final UsageReading unfinished = reading(true, reader);
+        feed(unfinished, "data: usage- input=1\n\n");
+        assertThat(unfinished.finish(null).get("end"))
+                .as("the format's own end mark was not seen")
+                .isEqualTo("aborted");
+
+        final UsageReading cut = reading(true, reader);
+        feed(cut, "data: usage-end input=1\n\n");
+        final var cutLine = cut.finish("agent");
+        assertThat(cutLine.get("end")).as("closed early").isEqualTo("aborted");
+        assertThat(cutLine.get("closed_by")).isEqualTo("agent");
+
+        final UsageReading failed = reading(true, reader);
+        feed(failed, "data: usage-end usage-error\n\n");
+        assertThat(failed.finish(null).get("end"))
+                .as("the adapter saw an error")
+                .isEqualTo("error");
+
+        final UsageReading status = reading(false, reader);
+        status.start(false, 429);
+        feed(status, "usage-end");
+        assertThat(status.finish(null).get("end")).as("a non-2xx status").isEqualTo("error");
+
+        final UsageReading withheld = reading(false, reader);
+        feed(withheld, "usage-end");
+        withheld.withhold();
+        assertThat(withheld.finish(null).get("end"))
+                .as("an answer the agent never got")
+                .isEqualTo("error");
+    }
+
+    @Test
+    void aReportedCostKeepsItsExactText() {
+        final UsageReading reading = reading(false, reader);
+        feed(reading, "usage-end cost=0.0123");
+
+        assertThat(reading.finish(null).get("reported_cost")).isEqualTo(Map.of("cost", "0.0123"));
+    }
+
+    @Test
+    void whatTheAdapterAnswersIsWhatTheLineHolds() {
+        final AnswerUsage answer =
+                new AnswerUsage(
+                        "x",
+                        "a",
+                        "b",
+                        1L,
+                        2L,
+                        3L,
+                        4L,
+                        5L,
+                        List.of("input"),
+                        Map.of("t", 2L),
+                        Map.of(),
+                        "stop",
+                        true,
+                        false);
+        final UsageReading reading = reading(false, (t, r, s, e) -> answer);
+        feed(reading, "{}");
+
+        final var line = reading.finish(null);
+
+        assertThat(line)
+                .containsEntry("model_asked", "a")
+                .containsEntry("model_answered", "b")
+                .containsEntry("input", 1L)
+                .containsEntry("cache_read", 2L)
+                .containsEntry("cache_write", 3L)
+                .containsEntry("output", 4L)
+                .containsEntry("reasoning", 5L)
+                .containsEntry("tools", Map.of("t", 2L))
+                .containsEntry("finish_reason", "stop");
     }
 }

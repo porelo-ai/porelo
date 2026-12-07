@@ -7,7 +7,7 @@ Feature: Work starts without a project, in the project every machine has
     Scenario: a task starts in a checkout with no project named, and 'default' cannot be given more
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         When a script runs:
             """
             base=$(mktemp -d)
@@ -87,7 +87,7 @@ Feature: Work starts without a project, in the project every machine has
         # and its approved work lands there, never at the origin.
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         When a script runs:
             """
             base=$(mktemp -d)
@@ -217,7 +217,7 @@ Feature: Work starts without a project, in the project every machine has
         # bare repository. The account's own keys are not admitted, so what a start offers by default is refused.
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And a daemon of this scenario's own
         When a script runs:
             """

@@ -11,7 +11,7 @@ Feature: A task's runs at a pull request on GitHub, each answer released before 
         Given the GitHub test identity is given by "PORELO_GITHUB_TEST_TOKEN" and "PORELO_GITHUB_TEST_ORG"
         And the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And the credentials hold the value of "PORELO_GITHUB_TEST_TOKEN" as "github-review" for the instance "github@https://github.com/" of kind "token"
         And the credentials hold the value of "PORELO_GITHUB_TEST_TOKEN" as "github-git" for the instance "git@https://github.com/" of kind "token"
         And a daemon of this scenario's own

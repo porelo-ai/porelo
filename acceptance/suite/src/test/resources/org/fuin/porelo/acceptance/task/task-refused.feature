@@ -45,7 +45,7 @@ Feature: A task that must not start, and what its refusal leaves behind
         # found later by somebody who did not start it, with a workspace and a container to clear up.
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And a project called "locked" of class "guarded" with a file in it
         # The vault still holds the credential; what is missing is the ability to read it.
         When a script runs:

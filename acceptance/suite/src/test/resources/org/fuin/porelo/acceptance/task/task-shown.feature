@@ -10,7 +10,7 @@ Feature: A task shows its person a picture, and the person gets Porelo's copy
     Scenario: a guarded task shows a PNG and a cleaned SVG, an HTML file named .png is refused, and no task reads them
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And a project called "shows" of class "guarded" whose project file also says:
             """
             limits:

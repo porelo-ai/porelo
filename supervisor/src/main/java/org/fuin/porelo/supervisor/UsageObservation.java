@@ -42,6 +42,8 @@ final class UsageObservation {
                     // Even a provider echoing a credential as a model name cannot put it on disk.
                     if (!real.isEmpty() && json.contains(real)
                             || !phantom.isEmpty() && json.contains(phantom)) {
+                        line.put("format", null);
+                        line.put("reported_cost", Map.of());
                         line.put("model_asked", null);
                         line.put("model_answered", null);
                         line.put("finish_reason", null);

@@ -149,7 +149,74 @@ public final class AgentDefinitionReader {
                 openingFlag(session, origin),
                 effort(root, origin),
                 models(root, origin),
-                commitTrailer(root, origin));
+                commitTrailer(root, origin),
+                usage(root, origin));
+    }
+
+    /**
+     * Reads {@code usage}: which requests porelo observes for usage and the rewrites that ask a
+     * stream for it. Absent, the agent declares none.
+     *
+     * @param root The whole definition.
+     * @param origin Where it was read from, for a refusal.
+     * @return The declaration, or {@code null} when none is made.
+     * @throws AgentException If the section is malformed.
+     */
+    static @Nullable UsageDeclaration usage(Map<?, ?> root, String origin) {
+        if (root.get("usage") == null) {
+            return null;
+        }
+        if (!(root.get("usage") instanceof Map<?, ?> section)) {
+            throw new AgentException(origin + ": usage must be a mapping");
+        }
+        only(section, List.of("paths", "rewrite"), origin, "usage");
+        final List<String> paths = texts(section.get("paths"), origin, "usage.paths");
+        final List<UsageRewrite> rewrites = new ArrayList<>();
+        final Object declared = section.get("rewrite");
+        if (declared != null && !(declared instanceof List<?>)) {
+            throw new AgentException(origin + ": usage.rewrite must be a list");
+        }
+        if (declared instanceof List<?> list) {
+            for (final Object each : list) {
+                if (!(each instanceof Map<?, ?> rule)) {
+                    throw new AgentException(origin + ": a usage.rewrite entry must be a mapping");
+                }
+                only(rule, List.of("path_suffix", "when_stream", "set"), origin, "usage.rewrite");
+                if (rule.get("when_stream") != null
+                        && !(rule.get("when_stream") instanceof Boolean)) {
+                    throw new AgentException(
+                            origin + ": usage.rewrite.when_stream must be true or false");
+                }
+                if (!(rule.get("set") instanceof Map<?, ?> set)) {
+                    throw new AgentException(origin + ": usage.rewrite.set must be a mapping");
+                }
+                final Map<String, Object> values = new LinkedHashMap<>();
+                set.forEach(
+                        (key, value) -> {
+                            if (!(key instanceof String path) || value == null) {
+                                throw new AgentException(
+                                        origin
+                                                + ": usage.rewrite.set names a path and gives it a"
+                                                + " value");
+                            }
+                            values.put(path, value);
+                        });
+                try {
+                    rewrites.add(
+                            new UsageRewrite(
+                                    required(rule, "path_suffix", origin),
+                                    Boolean.TRUE.equals(rule.get("when_stream")),
+                                    values));
+                } catch (AgentException refused) {
+                    throw new AgentException(origin + ": " + refused.getMessage());
+                }
+            }
+        }
+        try {
+            return new UsageDeclaration(paths, rewrites);
+        } catch (AgentException refused) {
+            throw new AgentException(origin + ": " + refused.getMessage());
+        }
     }
 
     /**

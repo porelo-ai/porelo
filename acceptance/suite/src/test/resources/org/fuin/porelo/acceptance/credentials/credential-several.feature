@@ -8,7 +8,7 @@ Feature: A task holds more than one credential
     Scenario: a second credential reaches its own service with its real key, and the key never enters the container
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "search" of kind "api-key"
         # Asked of the daemon below: one that is known to answer, not whatever state a prepared account's is in.
         And a daemon of this scenario's own
@@ -78,7 +78,7 @@ Feature: A task holds more than one credential
         # server that cannot be reached makes it as missing as a key the vault lacks.
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And a script runs:
             """
             # A made-up client secret: the runner's secrets reach the machine on standard input only, never as a
@@ -111,7 +111,7 @@ Feature: A task holds more than one credential
         # vault. Without one, an unattended run is refused before anything exists, as with a missing key.
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         # Asked of the daemon below, so a second person would see the refused start as a question.
         And a daemon of this scenario's own
         And a script runs:

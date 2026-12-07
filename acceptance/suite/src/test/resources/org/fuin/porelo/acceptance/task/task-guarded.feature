@@ -16,7 +16,7 @@ Feature: A task in a guarded project, from its image to what it hands back
         Given the suite runs as an unprivileged user
         And the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And a project called "guarded" of class "guarded" whose project file also says:
             """
               run: |
@@ -88,7 +88,7 @@ Feature: A task in a guarded project, from its image to what it hands back
         # Which service its prompts go to is the task's own record, answerable after the start has scrolled away.
         When a script runs about the task:
             """
-            porelo task status {task} | grep -E '^provider +anthropic$' && echo "the task names its provider"
+            porelo task status {task} | grep -E '^provider +provider-a$' && echo "the task names its provider"
             """
         Then its output contains "the task names its provider"
         # The stub asks the provider through the socket it was pointed at, with the token it was given.

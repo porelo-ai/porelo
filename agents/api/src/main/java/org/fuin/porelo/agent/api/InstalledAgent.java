@@ -109,6 +109,8 @@ public class InstalledAgent implements AutoCloseable {
 
     private final VarlinkClient client;
 
+    private final UsageCaller usageCaller;
+
     private final AgentDefinition definition;
 
     private final AdapterDescription description;
@@ -205,6 +207,9 @@ public class InstalledAgent implements AutoCloseable {
         this.endGrace = endGrace(limits);
         this.executable = executable;
         this.socket = socketFor(executable, socketDirectory);
+        this.usageCaller =
+                new UsageCaller(
+                        () -> new VarlinkClient(socket, limits), executable, this.slowDeadline);
 
         try {
             Directories.create(socketDirectory);
@@ -948,6 +953,72 @@ public class InstalledAgent implements AutoCloseable {
     }
 
     /**
+     * Asks the agent to read one answer's usage from what Porelo's proxy observed.
+     *
+     * <p>One call at a time, over a connection of its own: a call that fails or runs late is
+     * followed by one over a new connection. Bounded by the agent's call limit; an agent that is
+     * slow, fails or answers out of shape is a failure here, which the caller records as usage
+     * unknown.
+     *
+     * @param target The request's path and query.
+     * @param request The request body as sent upstream, decoded.
+     * @param stream Whether the answer was an event stream.
+     * @param events The event blocks in order, or one element holding the whole body.
+     * @return The usage, or {@code null} when the agent reads no such answer.
+     * @throws FunctionNotSupported When the agent's describe leaves {@code read-usage} out.
+     * @throws AgentException When the agent does not answer in time, fails or answers out of shape.
+     */
+    public @Nullable AnswerUsage readUsage(
+            String target, String request, boolean stream, List<String> events) {
+        return supported(
+                description, "read-usage", () -> usageCaller.read(target, request, stream, events));
+    }
+
+    static @Nullable AnswerUsage readUsage(
+            final VarlinkClient client,
+            final Path executable,
+            final java.time.Duration deadline,
+            final String target,
+            final String request,
+            final boolean stream,
+            final List<String> events) {
+        final Map<String, Object> reply;
+        try {
+            reply =
+                    client.call(
+                            AgentProtocol.READ_USAGE,
+                            Map.of(
+                                    "target",
+                                    target,
+                                    "request",
+                                    request,
+                                    "stream",
+                                    Boolean.valueOf(stream),
+                                    "events",
+                                    events),
+                            deadline);
+        } catch (org.fuin.porelo.wire.varlink.VarlinkException ex) {
+            if (AgentProtocol.NOT_SUPPORTED.equals(ex.getErrorName())) {
+                throw ex;
+            }
+            // Without the exception's words: they may hold the answer's bytes.
+            throw new AgentException(executable + " did not answer read-usage");
+        }
+        if (reply.get("usage") == null) {
+            return null;
+        }
+        if (!(reply.get("usage") instanceof Map<?, ?> said)) {
+            throw new AgentException(executable + " answered read-usage out of shape");
+        }
+        try {
+            return AnswerUsage.fromMap(said);
+        } catch (IllegalArgumentException ex) {
+            throw new AgentException(
+                    executable + " answered read-usage out of shape: " + ex.getMessage());
+        }
+    }
+
+    /**
      * Asks the agent which tool calls lines of its output start or end.
      *
      * @param lines Lines of its raw output, in their order.
@@ -987,6 +1058,7 @@ public class InstalledAgent implements AutoCloseable {
 
     @Override
     public void close() {
+        usageCaller.close();
         try {
             client.close();
         } catch (IOException ex) {

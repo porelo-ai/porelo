@@ -71,7 +71,7 @@ Feature: The AppArmor profile a task runs in, on a machine Porelo was installed 
         And the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a script runs "porelo task remove porelo-armored_kept --force; porelo task remove porelo-armored_asked --force"
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And a project called "armored" of class "guarded" with a file in it
         When a task called "kept" is started in "armored" for the "stub" agent and left running
         # A detached start runs no agent: attaching starts its session, and the stub, in a terminal and

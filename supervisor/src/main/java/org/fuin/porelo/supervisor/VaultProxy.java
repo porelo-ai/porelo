@@ -123,6 +123,9 @@ public class VaultProxy implements AutoCloseable, Runnable {
     /** Largest body or SSE event parsed for optional usage metadata, in bytes. */
     public static final int USAGE_LIMIT = 1024 * 1024;
 
+    /** Most event blocks of one streamed answer observed for usage in all, in bytes. */
+    public static final int USAGE_ANSWER_LIMIT = 16 * 1024 * 1024;
+
     /**
      * How much of an answer is read and examined before any of it is handed over; the rest is
      * examined as it streams.
@@ -185,13 +188,25 @@ public class VaultProxy implements AutoCloseable, Runnable {
     private final Set<UsageObservation> observations =
             java.util.concurrent.ConcurrentHashMap.newKeySet();
 
-    /** Task identity and the private append-only usage destination. */
+    /**
+     * Task identity, the private append-only usage destination, and how usage is read.
+     *
+     * @param file The record.
+     * @param agent The task's agent.
+     * @param provider The provider of the primary credential, or {@code null}.
+     * @param credential The primary credential's name.
+     * @param declaration Which requests are observed and rewritten, as the agent declared it, or
+     *     {@code null} when it declares none: then no request is observed.
+     * @param reader The agent adapter that reads an observed answer, or {@code null} when it
+     *     cannot: then every usage is unknown.
+     */
     public record Usage(
             Path file,
             @Nullable String agent,
             @Nullable String provider,
             String credential,
-            boolean streamUsage) {}
+            org.fuin.porelo.agent.api.@Nullable UsageDeclaration declaration,
+            @Nullable UsageReader reader) {}
 
     private volatile boolean running = true;
 
@@ -281,8 +296,7 @@ public class VaultProxy implements AutoCloseable, Runnable {
             String authPrefix,
             @org.jspecify.annotations.Nullable String authQuery,
             Map<String, String> headers,
-            @Nullable String provider,
-            boolean streamUsage) {
+            @Nullable String provider) {
 
         /** Retains routes that do not identify a model provider. */
         public Route(
@@ -291,7 +305,7 @@ public class VaultProxy implements AutoCloseable, Runnable {
                 String authPrefix,
                 @Nullable String authQuery,
                 Map<String, String> headers) {
-            this(upstream, authHeader, authPrefix, authQuery, headers, null, true);
+            this(upstream, authHeader, authPrefix, authQuery, headers, null);
         }
 
         /**
@@ -675,7 +689,8 @@ public class VaultProxy implements AutoCloseable, Runnable {
 
         // A model request is read whole, as the usage counting needs it; every other body is passed
         // on as it arrives.
-        final boolean whole = UsageReading.format(head.target()) != null;
+        final boolean whole =
+                UsageRequest.matches(usage == null ? null : usage.declaration(), head.target());
         final byte[] body = whole ? body(head, in) : new byte[0];
         final long length = whole ? body.length : declared(head);
 
@@ -777,7 +792,7 @@ public class VaultProxy implements AutoCloseable, Runnable {
                         head.target(),
                         sent,
                         head.value("content-encoding"),
-                        route.streamUsage());
+                        usage == null ? null : usage.declaration());
         final HttpRequest outbound;
         try {
             outbound =
@@ -806,13 +821,20 @@ public class VaultProxy implements AutoCloseable, Runnable {
         }
         final Usage configured = usage;
         final UsageObservation observation =
-                configured != null && UsageReading.observes(head.method(), head.target())
+                configured != null
+                                && UsageRequest.observes(
+                                        configured.declaration(), head.method(), head.target())
                         ? new UsageObservation(
                                 new UsageReading(
-                                        head.target(),
+                                        configured.agent() == null
+                                                ? "of the task's agent"
+                                                : configured.agent(),
+                                        // No value of any query parameter: one may be a credential.
+                                        Query.redacted(head.target()),
                                         request.plain(),
                                         request.asked(),
-                                        route.streamUsage()),
+                                        configured.reader(),
+                                        log),
                                 configured,
                                 route.provider(),
                                 granted.scope() == null ? configured.credential() : granted.scope(),
@@ -1320,8 +1342,7 @@ public class VaultProxy implements AutoCloseable, Runnable {
                 authPrefix,
                 authQuery,
                 ownHeaders,
-                usage == null ? null : usage.provider(),
-                usage == null || usage.streamUsage());
+                usage == null ? null : usage.provider());
     }
 
     private java.util.Set<String> queryParameters() {

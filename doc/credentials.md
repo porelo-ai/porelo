@@ -41,10 +41,10 @@ You want to choose a model service for an agent.
 A provider describes the service's address and request format. See
 [provider files](credentials-details.md#model-providers) to add one.
 
-### The providers Porelo ships
+### The providers installed with the agent side
 
 You want to find the credential for your chosen provider. Run `porelo agents --verbose` to see the
-available pairs. The [provider table](credentials-details.md#the-providers-porelo-ships) lists the
+available pairs. The [provider table](credentials-details.md#the-providers-installed-with-the-agent-side) lists the
 service addresses, credential kinds, and storage commands.
 
 ## Getting a credential in

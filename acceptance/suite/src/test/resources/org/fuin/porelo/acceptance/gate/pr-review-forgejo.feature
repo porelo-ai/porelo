@@ -13,7 +13,7 @@ Feature: A task's runs at a pull request on Forgejo, each answer released before
         Given the Forgejo test identity is given by its environment
         And the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And a daemon of this scenario's own
         And the scenario's vault is open to its daemon
         And the installed forge adapter "forgejo" reads the Forgejo test instance

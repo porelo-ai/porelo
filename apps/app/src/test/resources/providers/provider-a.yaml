@@ -1,0 +1,27 @@
+name: provider-a
+label: Provider A
+upstream: https://api.provider-a.example
+
+dialects:
+    dialect-a: ""
+
+auth_header:
+    _default: x-key-a
+    oauth: Authorization
+auth_prefix:
+    _default: ""
+    oauth: "Bearer "
+
+token_env:
+    _default: PROVIDER_A_API_KEY
+    oauth: PROVIDER_A_OAUTH_TOKEN
+
+models:
+    path: /models
+    format: last-id-pages
+    headers:
+        _default:
+            version-a: "1"
+        oauth:
+            version-a: "1"
+            beta-a: oauth-a

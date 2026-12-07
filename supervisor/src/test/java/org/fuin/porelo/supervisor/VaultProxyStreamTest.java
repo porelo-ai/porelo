@@ -334,21 +334,41 @@ class VaultProxyStreamTest {
     @Test
     void aModelRequestIsStillReadWholeUnderItsOwnBound(@TempDir Path dir) throws Exception {
 
-        // The usage counting reads and may rewrite a model request, so it is held whole before
-        // anything of it goes on: past its own bound it is refused, never streamed.
+        // The usage counting reads and may rewrite a request to a path the agent declares, so it
+        // is held whole before anything of it goes on: past its own bound it is refused, never
+        // streamed.
         try (Upstream upstream = Upstream.tcp();
-                VaultProxy proxy = proxy(dir, upstream.address())) {
+                VaultProxy proxy = proxy(dir, upstream.address(), "/v1/example")) {
             final String answer =
                     exchange(
                             proxy.socket(),
                             head(
-                                    "POST /v1/chat/completions",
+                                    "POST /v1/example",
                                     "content-length: " + (VaultProxy.WHOLE_LIMIT + 1L)),
                             out -> pattern(out, VaultProxy.WHOLE_LIMIT + 1L));
 
             assertThat(answer).doesNotStartWith("HTTP/1.1 200");
             Thread.sleep(200);
             assertThat(upstream.connections()).isEmpty();
+        }
+    }
+
+    @Test
+    void aPathNoDeclarationNamesIsStreamedNotHeldWhole(@TempDir Path dir) throws Exception {
+
+        // Only the declared paths are read for usage; any other body passes as it arrives.
+        try (Upstream upstream = Upstream.tcp();
+                VaultProxy proxy = proxy(dir, upstream.address(), "/v1/example")) {
+            final String answer =
+                    exchange(
+                            proxy.socket(),
+                            head(
+                                    "POST /v1/other",
+                                    "content-length: " + (VaultProxy.WHOLE_LIMIT + 1L)),
+                            out -> pattern(out, VaultProxy.WHOLE_LIMIT + 1L));
+
+            assertThat(answer).startsWith("HTTP/1.1 200");
+            assertThat(upstream.connections()).isNotEmpty();
         }
     }
 
@@ -501,6 +521,37 @@ class VaultProxyStreamTest {
                                 : new TokenExchange.Rejected();
         final VaultProxy proxy =
                 new VaultProxy(dir.resolve("vault/v.sock"), upstream, exchange, "x-api-key", "");
+        Thread.ofPlatform().daemon().start(proxy);
+        return proxy;
+    }
+
+    /** A proxy whose agent declares one path as the one that counts usage. */
+    private static VaultProxy proxy(Path dir, String upstream, String declared) {
+        final TokenExchange exchange =
+                presented ->
+                        PHANTOM.equals(presented)
+                                ? new TokenExchange.Granted(REAL)
+                                : new TokenExchange.Rejected();
+        final VaultProxy proxy =
+                new VaultProxy(
+                        dir.resolve("vault/v.sock"),
+                        upstream,
+                        exchange,
+                        "x-api-key",
+                        "",
+                        null,
+                        java.util.Map.of(),
+                        java.util.Map.of(),
+                        line -> {},
+                        dir.resolve("no-authorities"),
+                        new VaultProxy.Usage(
+                                dir.resolve("usage.jsonl"),
+                                "test-worker",
+                                "test-provider",
+                                "test-key",
+                                new org.fuin.porelo.agent.api.UsageDeclaration(
+                                        List.of(declared), List.of()),
+                                null));
         Thread.ofPlatform().daemon().start(proxy);
         return proxy;
     }

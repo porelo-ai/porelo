@@ -125,6 +125,7 @@ class TaskSessionTest {
                 null,
                 org.fuin.porelo.agent.api.Effort.NONE,
                 org.fuin.porelo.agent.api.AgentModels.NONE,
+                null,
                 null);
     }
 

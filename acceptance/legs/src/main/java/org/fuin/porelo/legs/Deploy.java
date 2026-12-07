@@ -535,12 +535,30 @@ final class Deploy {
             throws IOException {
         final String remoteStub = staging + "/porelo-agent-stub";
         remote.upload(stub, remoteStub);
-        return must(
+        if (!must(
                 remote,
                 "install -D -m 0755 "
                         + AgentLeg.quote(remoteStub)
                         + " \"$HOME/.local/share/porelo/adapters/stub/adapter\""
                         + " && chmod go-w \"$HOME/.local/share/porelo/adapters/stub\"",
+                out)) {
+            return false;
+        }
+        // The provider the stub is driven through: the suite's own, beside the stub's sources,
+        // since no package ships a provider file any more.
+        final Path provider =
+                stub.toAbsolutePath().resolve("../../providers/provider-a.yaml").normalize();
+        if (!Files.isRegularFile(provider)) {
+            out.println("the stub's provider file is missing: " + provider);
+            return false;
+        }
+        final String remoteProvider = staging + "/provider-a.yaml";
+        remote.upload(provider, remoteProvider);
+        return must(
+                remote,
+                "install -D -m 0644 "
+                        + AgentLeg.quote(remoteProvider)
+                        + " \"$HOME/.local/share/porelo/providers/provider-a.yaml\"",
                 out);
     }
 
@@ -590,7 +608,7 @@ final class Deploy {
                 + " \"$d\"; "
                 + "mkdir -p "
                 + bin
-                + " \"$HOME/.local/share/porelo/providers\" \"$HOME/.local/share/porelo/egress\" "
+                + " \"$HOME/.local/share/porelo/egress\" "
                 + "\"$HOME/.config/systemd/user\"; "
                 + "for f in \"$d\"/usr/bin/porelo \"$d\"/usr/bin/porelod \"$d\"/usr/libexec/porelo/hooks/*; do "
                 + "install -m 0755 \"$f\" "
@@ -600,7 +618,6 @@ final class Deploy {
                 + "/.porelo-new "
                 + bin
                 + "/\"$(basename \"$f\")\"; done; "
-                + "install -m 0644 \"$d\"/usr/share/porelo/providers/*.yaml \"$HOME/.local/share/porelo/providers/\"; "
                 + "install -m 0644 \"$d\"/usr/share/porelo/egress/*.yaml \"$HOME/.local/share/porelo/egress/\"; "
                 + "sed 's|^ExecStart=/usr/bin/porelod|ExecStart=%h/"
                 + ACCOUNT_BIN

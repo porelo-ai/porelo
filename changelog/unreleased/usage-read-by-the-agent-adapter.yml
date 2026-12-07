@@ -1,0 +1,2 @@
+title: The task's agent adapter reads each answer's usage from what the proxy observed, and the proxy knows no provider's format
+type: changed

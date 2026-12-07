@@ -23,7 +23,7 @@ class NativeAgentApiTest {
     void aProviderDeclarationIsReadFromAModulesResources() {
         final ProviderDefinition provider =
                 ProviderDefinitionReader.fromResource(
-                        NativeAgentApiTest.class, "/providers/no-stream-usage.yaml");
+                        NativeAgentApiTest.class, "/providers/neutral-provider.yaml");
 
         assertThat(provider.name()).isEqualTo("test-provider");
     }

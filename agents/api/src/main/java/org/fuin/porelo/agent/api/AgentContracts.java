@@ -23,7 +23,8 @@ public final class AgentContracts {
                             Function.optional("ended", "Ended"),
                             Function.optional("tool-events", "ToolEvents"),
                             Function.optional("image-layer", "ImageLayer"),
-                            Function.optional("headless", "Headless")));
+                            Function.optional("headless", "Headless"),
+                            Function.optional("read-usage", "ReadUsage")));
 
     /** The services an agent executable may describe. */
     public static final List<ServiceContract> KNOWN = List.of(AGENT);

@@ -1,0 +1,2 @@
+title: Provider declarations are no longer part of Porelo's packages, which depend on the package that installs them; a provider file's stream_usage setting is replaced by the agent's usage declaration
+type: removed

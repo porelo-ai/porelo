@@ -8,7 +8,7 @@ Feature: A person alone, working locally, with no forge
     Scenario: approved work lands in the project's own repository on this machine, on a branch of its own
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And a project called "solo" of class "guarded" with a file in it
         When a task called "work" is started in "solo" for the "stub" agent and left running
         And a script runs about the task:

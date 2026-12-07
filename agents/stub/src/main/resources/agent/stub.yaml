@@ -71,17 +71,17 @@ session:
             text: said
 
 provider:
-    # Anthropic, because the credential-exchange check needs an upstream that answers a bad key
-    # with its own rejection - which is what proves the proxy swapped the phantom token rather
-    # than answering for itself. Any provider that rejects clearly would do.
-    default: anthropic
+    # A provider of the suite's own, agents/stub/providers/provider-a.yaml, whose upstream
+    # answers a bad key with its own rejection - which is what proves the proxy swapped the
+    # phantom token rather than answering for itself. Any provider that rejects clearly would do.
+    default: provider-a
     dialect: anthropic-messages
     endpoint: socket
     socket_env: PORELO_STUB_SOCKET
     base_url_env: PORELO_STUB_BASE_URL
 
 models:
-    anthropic:
+    provider-a:
         - { id: stub-large, name: Stub Large }
         - { id: stub-small, name: Stub Small }
 
@@ -160,3 +160,9 @@ install:
         - "      'echo' \\"
         - "      > /usr/local/bin/porelo-stub-cli \\"
         - "    && chmod 0755 /usr/local/bin/porelo-stub-cli"
+
+# The requests the proxy observes for usage: the stub's own provider answers under this path, each
+# with a line 'stub-usage input=N output=M' that its read-usage function reads. The stub's provider
+# wants no rewrite to report it.
+usage:
+    paths: ["/v1/stub-answers"]

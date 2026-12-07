@@ -19,8 +19,10 @@ Feature: The credentials commands
             | try-push   |
 
     Scenario: a declared credential is listed, checked and forgotten
-        # Cleared first, so a run that failed half-way does not decide this one.
-        Given a script runs "porelo credentials forget acceptance-declared"
+        # A vault of its own clears the account's records first and puts them back after: the last list
+        # below needs no record left once this scenario's own is forgotten, and a record that an earlier
+        # scenario or run left on the account would show there.
+        Given a vault of this scenario's own, unlocked with the passphrase "acceptance"
         When a script runs:
             """
             PORELO_ACCEPTANCE_TOKEN=marker porelo credentials declare --id acceptance-declared \

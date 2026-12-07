@@ -9,7 +9,7 @@ Feature: A person tries another task's waiting work in a task without an agent
     Background:
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And a daemon of this scenario's own
 
     Scenario: a task without an agent at the reviewed commit of a waiting push runs a command there and can push nothing

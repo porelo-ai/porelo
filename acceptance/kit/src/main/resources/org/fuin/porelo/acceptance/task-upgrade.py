@@ -320,8 +320,14 @@ def local_services(state):
 
 
 def write_provider(state):
-    (DATA / "providers/anthropic.yaml").write_text(
-        'name: anthropic\nlabel: Local upgrade fixture\n'
+    target = DATA / "providers/provider-a.yaml"
+    kept = ROOT / "provider-a.yaml.kept"
+    if target.exists() and not kept.exists():
+        # What the account held before the fixture, put back when the run ends.
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(target, kept)
+    target.write_text(
+        'name: provider-a\nlabel: Local upgrade fixture\n'
         f'upstream: {state["provider"]}\n'
         'dialects:\n  anthropic-messages: ""\n'
         'auth_header:\n  _default: x-api-key\n'
@@ -664,9 +670,9 @@ def cleanup(state):
         for name in (project + ".json", project + ".git"):
             (STATE / "organization-projects" / name).unlink(missing_ok=True)
     # The account remains on the candidate; do not leave a provider pointing at the stopped fixture.
-    source = ROOT / "candidate/usr/share/porelo/providers/anthropic.yaml"
+    source = ROOT / "provider-a.yaml.kept"
     if source.exists():
-        place(source, DATA / "providers/anthropic.yaml", 0o644)
+        place(source, DATA / "providers/provider-a.yaml", 0o644)
     shutil.rmtree(ROOT)
 
 

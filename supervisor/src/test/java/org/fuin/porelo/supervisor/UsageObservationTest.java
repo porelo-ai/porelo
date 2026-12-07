@@ -17,12 +17,17 @@ class UsageObservationTest {
     void aParserThatFallsBehindDropsCountsInsteadOfWaiting() {
         final var jobs = new ArrayList<Runnable>();
         final var result = new AtomicReference<Map<String, Object>>();
-        final var reading = new UsageReading("/responses", new byte[0], false, true);
+        final var reading =
+                new UsageReading(
+                        "test-adapter",
+                        "/v1/example",
+                        new byte[0],
+                        false,
+                        new NeutralReader(),
+                        line -> {});
         final var observation = new UsageObservation(reading, result::set, jobs::add);
         observation.start(true, 200);
-        final byte[] event =
-                "data: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":7}}}\n\n"
-                        .getBytes(StandardCharsets.UTF_8);
+        final byte[] event = "data: usage-end input=7\n\n".getBytes(StandardCharsets.UTF_8);
         for (int i = 0; i < 1000; i++) observation.accept(event, event.length);
         observation.finish(true);
         assertThat(result.get())
@@ -36,7 +41,14 @@ class UsageObservationTest {
     @Test
     void aFailedRecordWriterCannotFailTheRelay() {
         final var jobs = new ArrayList<Runnable>();
-        final var reading = new UsageReading("/responses", new byte[0], false, true);
+        final var reading =
+                new UsageReading(
+                        "test-adapter",
+                        "/v1/example",
+                        new byte[0],
+                        false,
+                        new NeutralReader(),
+                        line -> {});
         final var observation =
                 new UsageObservation(
                         reading,
@@ -58,7 +70,13 @@ class UsageObservationTest {
         final var result = new AtomicReference<Map<String, Object>>();
         final var observation =
                 new UsageObservation(
-                        new UsageReading("/responses", new byte[0], false, true),
+                        new UsageReading(
+                                "test-adapter",
+                                "/v1/example",
+                                new byte[0],
+                                false,
+                                new NeutralReader(),
+                                line -> {}),
                         result::set,
                         jobs::add);
         observation.start(true, 200);
@@ -77,12 +95,17 @@ class UsageObservationTest {
         // would be unknown for no reason.
         final var jobs = new ArrayList<Runnable>();
         final var result = new AtomicReference<Map<String, Object>>();
-        final var reading = new UsageReading("/responses", new byte[0], false, true);
+        final var reading =
+                new UsageReading(
+                        "test-adapter",
+                        "/v1/example",
+                        new byte[0],
+                        false,
+                        new NeutralReader(),
+                        line -> {});
         final var observation = new UsageObservation(reading, result::set, jobs::add);
         observation.start(true, 200);
-        final byte[] event =
-                "data: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":7}}}\n\n"
-                        .getBytes(StandardCharsets.UTF_8);
+        final byte[] event = "data: usage-end input=7\n\n".getBytes(StandardCharsets.UTF_8);
 
         for (int i = 0; i < 200; i++) observation.accept(event, event.length);
         observation.finish(true);
@@ -98,7 +121,13 @@ class UsageObservationTest {
         final var result = new AtomicReference<Map<String, Object>>();
         final var observation =
                 new UsageObservation(
-                        new UsageReading("/responses", new byte[0], false, true),
+                        new UsageReading(
+                                "test-adapter",
+                                "/v1/example",
+                                new byte[0],
+                                false,
+                                new NeutralReader(),
+                                line -> {}),
                         result::set,
                         jobs::add);
 
@@ -117,8 +146,14 @@ class UsageObservationTest {
         java.nio.file.Files.writeString(file, "{\"time\":\"2026");
         final var observation =
                 new UsageObservation(
-                        new UsageReading("/responses", new byte[0], false, true),
-                        new VaultProxy.Usage(file, "a", "p", "c", true),
+                        new UsageReading(
+                                "test-adapter",
+                                "/v1/example",
+                                new byte[0],
+                                false,
+                                new NeutralReader(),
+                                line -> {}),
+                        new VaultProxy.Usage(file, "a", "p", "c", null, null),
                         "p",
                         "c",
                         "real",

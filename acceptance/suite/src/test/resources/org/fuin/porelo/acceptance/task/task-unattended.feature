@@ -13,7 +13,7 @@ Feature: An unattended run, started at the terminal and through the daemon
     Background:
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And a project called "unattended" of class "guarded" with a file in it
 
     Scenario: a prompt given at the terminal runs the agent and keeps what it said
@@ -48,7 +48,7 @@ Feature: An unattended run, started at the terminal and through the daemon
         Then it exits zero
         And its output contains 'without a repository: "outcome":"NO_REPOSITORY_CHOSEN"'
         And its output contains 'with one: "outcome":"READY"'
-        And its output contains 'with one: "credential":"anthropic"'
+        And its output contains 'with one: "credential":"provider-a"'
         And its output contains 'an agent nobody installed: "outcome":"UNKNOWN_AGENT"'
         And its output contains 'locked: "outcome":"VAULT_LOCKED"'
 

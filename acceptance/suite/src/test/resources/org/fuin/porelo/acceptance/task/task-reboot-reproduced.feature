@@ -11,7 +11,7 @@ Feature: A task the machine's restart took down comes back whole when it is star
     Background:
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And a project called "boot" of class "guarded" with a file in it
 
     Scenario: a restarted task comes back with the tokens its container holds, and says why it was down

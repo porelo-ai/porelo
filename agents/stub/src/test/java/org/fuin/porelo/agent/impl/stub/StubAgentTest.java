@@ -19,6 +19,23 @@ class StubAgentTest {
     private final StubAgent agent = new StubAgent();
 
     @Test
+    void theStubReadsItsOwnAnswersUsageAndOthersNot() {
+        assertThat(agent.definition().usage().paths()).containsExactly("/v1/stub-answers");
+        final var usage =
+                agent.readUsage(
+                        "/v1/stub-answers",
+                        "{}",
+                        true,
+                        List.of("data: hello", "data: stub-usage input=12 output=34"));
+
+        assertThat(usage).isNotNull();
+        assertThat(usage.input()).isEqualTo(12L);
+        assertThat(usage.output()).isEqualTo(34L);
+        assertThat(usage.reported()).containsExactly("input", "output");
+        assertThat(agent.readUsage("/v1/stub-answers", "{}", false, List.of("{}"))).isNull();
+    }
+
+    @Test
     void aControlledLoginWaitsForInputIgnoringCtrlCAndStoresNothingUntilThen(
             @org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
         // An automatic login would let the acceptance task start without ever exercising its wait;

@@ -37,6 +37,22 @@ method ImageLayer() -> (asRoot: []string, asAgent: []string)
 # headless returns the command-line flags for a non-interactive run.
 method Headless() -> (promptFlag: string, modelFlag: ?string, maxTurnsFlag: ?string, verboseFlag: ?string, outputFormatFlags: []string)
 
+# One answer's usage as the agent's provider reported it, read by the adapter from what porelo's proxy saw.
+# format: an opaque label of the answer's format, a name, which porelo writes as is. modelAsked: the model the
+# request named; modelAnswered: the one the answer named. The counts are null when the answer does not carry
+# them or the reader cannot trust them. reported: the kinds of count this answer's format carries, each one of
+# "input", "cacheRead", "cacheWrite", "output", "reasoning". tools: each tool name called, with its call count.
+# reportedCost: a cost the answer reports, by its name, as decimal text. finishReason: the answer's own.
+# complete: the format's own end mark was seen. error: the answer holds an error event or object.
+type Usage (format: string, modelAsked: ?string, modelAnswered: ?string, input: ?int, cacheRead: ?int, cacheWrite: ?int, output: ?int, reasoning: ?int, reported: []string, tools: [string]int, reportedCost: [string]string, finishReason: ?string, complete: bool, error: bool)
+
+# read-usage reads one answer's usage. target: the request's path and query. request: the request body as sent
+# upstream, after any rewrite, its content coding undone, as UTF-8 text. stream: whether the answer was an event
+# stream. events: the stream's event blocks in order, each with its event: and data: lines as received and
+# without its closing blank line, or one element holding the whole body of an answer not streamed. usage is
+# absent when the answer is none the adapter reads.
+method ReadUsage(target: string, request: string, stream: bool, events: []string) -> (usage: ?Usage)
+
 # A function omitted from the describe is refused before calling the implementation.
 error NotSupported (function: string)
 

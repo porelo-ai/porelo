@@ -121,7 +121,6 @@ class LegTest {
                 .contains("loginctl enable-linger accept2")
                 .contains("/root/.ssh/authorized_keys /home/accept2/.ssh/authorized_keys")
                 .contains("cp -r /home/build/.local/bin /home/accept2/.local/")
-                .contains("/home/build/.local/share/porelo/providers")
                 .endsWith("chown -R accept2:accept2 /home/accept2/.local");
     }
 

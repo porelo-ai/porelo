@@ -11,7 +11,7 @@ Feature: A task started on a shut vault at a terminal
     Scenario: a start on a shut vault asks for the passphrase, starts the task and leaves the vault open
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And a project called "shut" of class "guarded" with a file in it
         And a terminal on the machine
         When I run "porelo vault lock"
@@ -25,5 +25,5 @@ Feature: A task started on a shut vault at a terminal
         # Asked by a script, with no terminal to ask at: only a vault left open answers, which the task's broker needs.
         When a script runs "porelo vault list"
         Then it exits zero
-        And its output contains "anthropic"
+        And its output contains "provider-a"
         And a script runs "porelo task remove porelo-shut_shell --force"

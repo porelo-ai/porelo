@@ -9,7 +9,7 @@ Feature: A kept task made by the predecessor survives a package upgrade
     Scenario: old task state stays with its original container through upgrade and daemon restart
         Given the pinned predecessor is installed in the isolated upgrade account
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "upgrade-route" of kind "api-key"
         And a project called "porelo" of class "guarded" whose project file also says:
             """
@@ -36,7 +36,7 @@ Feature: A kept task made by the predecessor survives a package upgrade
         And the candidate replaces the predecessor while the old task runs
         # A use finds its credential only through a record, which the predecessor's vault put does not write and
         # nothing carries over: the person stores each credential again, as on a machine set up afresh.
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "upgrade-route" of kind "api-key"
         And the scenario's vault is open to its daemon
         Then the old upgrade task still owns its running container and helpers

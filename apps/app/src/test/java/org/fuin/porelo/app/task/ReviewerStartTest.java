@@ -190,10 +190,10 @@ class ReviewerStartTest {
                 "test");
     }
 
-    /** The first provider this repository ships, whichever it is. */
+    /** The first neutral provider fixture that names a domain. */
     private static SelectedProvider provider() {
         final ProviderDefinition definition =
-                new ProviderDirectory(List.of(Path.of("..", "..", "providers")))
+                new ProviderDirectory(List.of(Path.of("src", "test", "resources", "providers")))
                         .all().values().stream()
                                 .filter(each -> !each.domains().isEmpty())
                                 .findFirst()

@@ -8,7 +8,7 @@ Feature: An offline project takes its code from a bundle and carries its work ou
     Scenario: a local offline project seeded from a bundle starts a task, and its work is backed up
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And a project called "carried" of class "offline" with a file in it
         When a script runs:
             """

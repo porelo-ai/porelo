@@ -36,8 +36,26 @@ class AgentIsolationTest {
     /** Everything under here is agent-shaped and exempt from both rules. */
     private static final String AGENTS_DIRECTORY = "agents";
 
-    /** Where provider declarations live; they are allowed to name themselves. */
-    private static final String PROVIDERS_DIRECTORY = "providers";
+    /**
+     * Forbidden words, not a roster: the names of providers whose declarations are not porelo's,
+     * which no string literal of porelo's product code may hold. Porelo keeps no declaration to
+     * take them from, so they are listed here and searched for.
+     */
+    private static final List<String> PROVIDER_NAMES =
+            List.of(
+                    "anthropic",
+                    "chatgpt",
+                    "github-copilot",
+                    "google-sign-in",
+                    "google",
+                    "openai",
+                    "openrouter");
+
+    /** What a provider's wire format looks like in code: a path or a format's own name. */
+    private static final java.util.regex.Pattern WIRE_FORMAT =
+            java.util.regex.Pattern.compile(
+                    "chat_completions|/chat/completions|/responses|/v1/messages|generateContent|gemini",
+                    java.util.regex.Pattern.CASE_INSENSITIVE);
 
     @Test
     void noCodeOutsideTheAgentModulesDependsOnAnAgent() {
@@ -120,8 +138,7 @@ class AgentIsolationTest {
         final Path root = RepositoryFiles.root();
         final List<String> agentNames = agentNames(root);
         assertThat(agentNames).as("the agents defined under %s/", AGENTS_DIRECTORY).isNotEmpty();
-        final List<String> providerNames = providerNames(root);
-        assertThat(providerNames).as("the providers under %s/", PROVIDERS_DIRECTORY).isNotEmpty();
+        final List<String> providerNames = PROVIDER_NAMES;
         final List<String> found = new ArrayList<>();
         for (final Path path : sources(root, false)) {
             scan(root, path, agentNames, found);
@@ -141,7 +158,7 @@ class AgentIsolationTest {
                 .anyMatch(
                         line ->
                                 line.startsWith(
-                                        "agents/api/src/test/java/org/fuin/porelo/agent/api/ProviderDefinitionReaderTest.java:"));
+                                        "agents/api/src/test/java/org/fuin/porelo/agent/api/AgentDefinitionReaderTest.java:"));
     }
 
     @Test
@@ -160,12 +177,7 @@ class AgentIsolationTest {
         // Declarations themselves may name providers: an agent says which it uses by default, which
         // is data, and moving that into data is the whole point.
         final Path root = RepositoryFiles.root();
-        final List<String> providerNames = providerNames(root);
-
-        if (providerNames.isEmpty()) {
-            assertThat(root.resolve(PROVIDERS_DIRECTORY)).exists();
-            return;
-        }
+        final List<String> providerNames = PROVIDER_NAMES;
 
         final List<String> offences = new ArrayList<>();
         sources(root, true).forEach(path -> scan(root, path, providerNames, offences));
@@ -209,27 +221,43 @@ class AgentIsolationTest {
         assertThat(offences).as("ecosystem names used outside ecosystems/").isEmpty();
     }
 
-    /**
-     * Returns the providers this repository declares, taken from the files themselves so the rule
-     * needs no maintaining when one is added.
-     *
-     * @param root Repository root.
-     * @return Names, sorted.
-     * @throws IOException If the directory cannot be read.
-     */
-    private static List<String> providerNames(Path root) throws IOException {
-        final Path providers = root.resolve(PROVIDERS_DIRECTORY);
-        if (!Files.isDirectory(providers)) {
-            return List.of();
+    @Test
+    void noProviderWireFormatIsInThePathThatCountsUsage() throws IOException {
+        // Porelo reads no provider's format: the agent's adapter does. The scan is shown to see a
+        // wire path where one stands, so that finding none means something.
+        assertThat(WIRE_FORMAT.matcher("path.endsWith(\"/v1/messages\")").find())
+                .as("the scan finds a planted wire path")
+                .isTrue();
+
+        final Path root = RepositoryFiles.root();
+        final List<String> offences = new ArrayList<>();
+        final List<String> scanned = new ArrayList<>();
+        for (final Path path : sources(root, true)) {
+            final String relative = root.relativize(path).toString();
+            if (!relative.startsWith("supervisor/src/main/")
+                    && !relative.startsWith("core/src/main/")
+                    && !relative.startsWith("apps/app-vault/src/main/")) {
+                continue;
+            }
+            scanned.add(relative);
+            final List<String> lines = Files.readAllLines(path);
+            for (int i = 0; i < lines.size(); i++) {
+                if (WIRE_FORMAT.matcher(lines.get(i)).find()) {
+                    offences.add(relative + ":" + (i + 1));
+                }
+            }
         }
-        try (Stream<Path> declarations = Files.list(providers)) {
-            return declarations
-                    .filter(path -> path.getFileName().toString().endsWith(".yaml"))
-                    .map(path -> path.getFileName().toString().replace(".yaml", ""))
-                    .distinct()
-                    .sorted()
-                    .toList();
-        }
+        assertThat(scanned)
+                .as(
+                        "the walk reaches the code that counts usage, so finding nothing means something")
+                .contains(
+                        "supervisor/src/main/java/org/fuin/porelo/supervisor/UsageReading.java",
+                        "supervisor/src/main/java/org/fuin/porelo/supervisor/VaultProxy.java",
+                        "core/src/main/java/org/fuin/porelo/core/project/McpEndpoint.java",
+                        "apps/app-vault/src/main/java/org/fuin/porelo/app/vault/UsageAdapter.java");
+        assertThat(offences)
+                .as("a provider's wire format named in the supervisor, core or the vault app")
+                .isEmpty();
     }
 
     /**

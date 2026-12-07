@@ -73,6 +73,9 @@ import org.jspecify.annotations.Nullable;
  *     the commit message file's path appended; the first element is an absolute path inside the
  *     task container, so nothing is looked up on a {@code PATH} the agent can change, and no
  *     argument holds a control character.
+ * @param usage Which requests porelo observes for usage and the rewrites that ask a stream for it,
+ *     or {@code null} when it declares none: then no request is observed and every usage is
+ *     unknown.
  */
 public record AgentDefinition(
         String name,
@@ -106,7 +109,8 @@ public record AgentDefinition(
         @Nullable String openingFlag,
         Effort effort,
         AgentModels models,
-        @Nullable List<String> commitTrailerArguments) {
+        @Nullable List<String> commitTrailerArguments,
+        @Nullable UsageDeclaration usage) {
 
     /**
      * Returns the grant this agent signs in to a provider with.
@@ -382,6 +386,49 @@ public record AgentDefinition(
             }
             commitTrailerArguments = List.copyOf(commitTrailerArguments);
         }
+    }
+
+    /**
+     * Returns this definition with the given usage declaration.
+     *
+     * @param declaration The declaration, or {@code null} for none.
+     * @return The definition.
+     */
+    AgentDefinition withUsage(@Nullable UsageDeclaration declaration) {
+        return new AgentDefinition(
+                name,
+                label,
+                binary,
+                gitIdentity,
+                headless,
+                supportsResume,
+                resumeFlag,
+                tokenEnvironment,
+                provider,
+                allowedDomains,
+                refusedDomains,
+                version,
+                artifacts,
+                installAsRoot,
+                installAsAgent,
+                packaged,
+                configDirectory,
+                loginArguments,
+                loginDocumentation,
+                sandboxedArguments,
+                ready,
+                waiting,
+                sessionIds,
+                instructionArguments,
+                atRest,
+                grants,
+                loginFlow,
+                subagents,
+                openingFlag,
+                effort,
+                models,
+                commitTrailerArguments,
+                declaration);
     }
 
     /**

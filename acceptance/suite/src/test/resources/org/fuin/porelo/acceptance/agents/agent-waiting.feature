@@ -10,7 +10,7 @@ Feature: Porelo shows an agent waiting for a person, read by the agent's own dec
     Background:
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
 
     Scenario: an attached agent that puts a question to the person is shown waiting
         Given a project called "waits" of class "guarded" with a file in it

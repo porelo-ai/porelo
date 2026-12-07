@@ -16,17 +16,16 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class UsageResponseTest {
-    // Synthetic Messages events follow the provider's streaming documentation, with no live body.
     private static final String ANSWER =
             """
-            event: message_start
-            data: {"type":"message_start","message":{"model":"claude-opus-5-5","content":[],"usage":{"input_tokens":70,"cache_read_input_tokens":30,"cache_creation_input_tokens":10,"output_tokens":1}}}
+            event: start
+            data: usage- model=answered-model input=70 cache=30 output=1
 
-            event: message_delta
-            data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":20}}
+            event: delta
+            data: usage- output=20 stop=end_turn
 
-            event: message_stop
-            data: {"type":"message_stop"}
+            event: stop
+            data: usage-end
 
             """;
 
@@ -35,13 +34,16 @@ class UsageResponseTest {
         final var observation =
                 new UsageObservation(
                         new UsageReading(
-                                "/v1/messages?beta=true",
+                                "test-adapter",
+                                "/v1/example?beta=true",
                                 "{\"model\":\"requested-model\",\"stream\":true}"
                                         .getBytes(StandardCharsets.UTF_8),
                                 false,
-                                true),
-                        new VaultProxy.Usage(file, "test-worker", "anthropic", "test-entry", true),
-                        "anthropic",
+                                new NeutralReader(),
+                                line -> {}),
+                        new VaultProxy.Usage(
+                                file, "test-worker", "example", "test-entry", null, null),
+                        "example",
                         "test-entry",
                         "",
                         "");
@@ -61,7 +63,7 @@ class UsageResponseTest {
 
     @ParameterizedTest
     @ValueSource(ints = {1, 7, 8192})
-    void aMessagesStreamLabeledJsonKeepsItsModelAndBillableTokens(int chunk, @TempDir Path dir)
+    void aStreamLabeledJsonKeepsItsModelAndBillableTokens(int chunk, @TempDir Path dir)
             throws Exception {
         // Lost response framing must not erase the model and durable billing counts.
         final Path file = record(dir, ANSWER, chunk, 200);
@@ -69,11 +71,9 @@ class UsageResponseTest {
         assertThat(lines).hasSize(1);
         final var line = (Map<?, ?>) Json.parseDecimals(lines.getFirst());
         assertThat(line.get("model_asked")).isEqualTo("requested-model");
-        assertThat(line.get("model_answered")).isEqualTo("claude-opus-5-5");
+        assertThat(line.get("model_answered")).isEqualTo("answered-model");
         assertThat(line.get("end")).isEqualTo("complete");
-        for (final var count :
-                Map.of("input", 70L, "cache_read", 30L, "cache_write", 10L, "output", 20L)
-                        .entrySet())
+        for (final var count : Map.of("input", 70L, "cache_read", 30L, "output", 20L).entrySet())
             assertThat(line.get(count.getKey()))
                     .isEqualTo(java.math.BigDecimal.valueOf(count.getValue()));
         assertThat(line.get("reasoning")).isNull();
@@ -81,31 +81,24 @@ class UsageResponseTest {
         assertThat(usage.state()).isEqualTo("available");
         assertThat(usage.models())
                 .extracting(UsageSums.Group::name)
-                .containsExactly("claude-opus-5-5");
-        assertThat(usage.models().getFirst().totals())
+                .containsExactly("answered-model");
+        assertThat(usage.totals())
                 .isEqualTo(
                         new UsageSums.Totals(
                                 1,
                                 java.util.List.of(
                                         new UsageSums.Count(70L, 0),
                                         new UsageSums.Count(30L, 0),
-                                        new UsageSums.Count(10L, 0),
+                                        // The format carries no cache write: unknown, never
+                                        // missing.
+                                        new UsageSums.Count(null, 0),
                                         new UsageSums.Count(20L, 0),
-                                        // Messages report no reasoning: unknown, never missing.
                                         new UsageSums.Count(null, 0))));
-        assertThat(usage.totals()).isEqualTo(usage.models().getFirst().totals());
     }
 
     @Test
-    void aStreamedErrorLabeledJsonDoesNotBecomeACompletedAnswer(@TempDir Path dir)
-            throws Exception {
-        // A lost error event must not certify a failed generation as complete.
-        final Path file =
-                record(
-                        dir,
-                        "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"PRIVATE_ERROR\"}}\n\n",
-                        1,
-                        200);
+    void aFailedAnswerIsAnErrorAndItsKindsAreMissingNotZero(@TempDir Path dir) throws Exception {
+        final Path file = record(dir, "event: error\ndata: usage-error PRIVATE_ERROR\n\n", 1, 200);
         final String json = Files.readString(file);
         assertThat(json).doesNotContain("PRIVATE_ERROR");
         final var line = (Map<?, ?>) Json.parseDecimals(json);
@@ -115,42 +108,35 @@ class UsageResponseTest {
         assertThat(usage.totals().requests()).isEqualTo(1);
         assertThat(usage.models()).extracting(UsageSums.Group::name).containsExactly("unknown");
         assertThat(usage.totals().fields())
-                .as(
-                        "every kind messages report is missing; reasoning, which they never report, is not")
+                .as("the kinds the format reports are missing; the ones it never reports are not")
                 .containsExactly(
                         new UsageSums.Count(null, 1),
                         new UsageSums.Count(null, 1),
-                        new UsageSums.Count(null, 1),
+                        new UsageSums.Count(null, 0),
                         new UsageSums.Count(null, 1),
                         new UsageSums.Count(null, 0));
     }
 
     @Test
-    void aRejectedMessageDoesNotInventAnAnsweringModelOrFreeTokens(@TempDir Path dir)
+    void aRejectedRequestDoesNotInventAnAnsweringModelOrFreeTokens(@TempDir Path dir)
             throws Exception {
-        // An authentication failure must not masquerade as a model answer or a zero-cost success.
-        final Path file =
-                record(
-                        dir,
-                        "{\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"PRIVATE_ERROR\"},\"request_id\":\"synthetic-request\"}",
-                        7,
-                        401);
+        final Path file = record(dir, "{\"error\":\"PRIVATE_ERROR usage-error\"}", 7, 401);
         final String json = Files.readString(file);
-        assertThat(json).doesNotContain("PRIVATE_ERROR", "synthetic-request");
+        assertThat(json).doesNotContain("PRIVATE_ERROR");
         final var line = (Map<?, ?>) Json.parseDecimals(json);
         assertThat(line.get("end")).isEqualTo("error");
         assertThat(line.get("model_answered")).isNull();
-        final var usage = UsageSums.read(file, ZoneId.of("UTC"));
-        assertThat(usage.totals().requests()).isEqualTo(1);
-        assertThat(usage.models()).extracting(UsageSums.Group::name).containsExactly("unknown");
-        assertThat(usage.totals().fields())
-                .as(
-                        "every kind messages report is missing; reasoning, which they never report, is not")
-                .containsExactly(
-                        new UsageSums.Count(null, 1),
-                        new UsageSums.Count(null, 1),
-                        new UsageSums.Count(null, 1),
-                        new UsageSums.Count(null, 1),
-                        new UsageSums.Count(null, 0));
+        assertThat(UsageSums.read(file, ZoneId.of("UTC")).totals().requests()).isEqualTo(1);
+    }
+
+    @Test
+    void aLineThatNamesNoKindsCountsEveryKindMissing(@TempDir Path dir) throws Exception {
+        // Usage unknown: no adapter answer, so nothing says which kinds the answer would have
+        // carried.
+        final Path file = dir.resolve("usage.jsonl");
+        Files.writeString(file, "{\"time\":\"2026-01-01T00:00:00Z\",\"input\":null}\n");
+
+        assertThat(UsageSums.read(file, ZoneId.of("UTC")).totals().fields())
+                .allSatisfy(count -> assertThat(count.missing()).isEqualTo(1));
     }
 }

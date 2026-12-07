@@ -14,7 +14,7 @@ Feature: What a task holds is what its start names, through its own endpoint, at
     Scenario: a task holding report and not start reports its result and cannot start a task through its endpoint
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And a project called "parted" of class "guarded" whose project file also says:
             """
             limits:
@@ -62,7 +62,7 @@ Feature: What a task holds is what its start names, through its own endpoint, at
     Scenario: a task holding start starts a child with fewer rights and is refused one with more
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And a project called "parted" of class "guarded" whose project file also says:
             """
             limits:
@@ -106,7 +106,7 @@ Feature: What a task holds is what its start names, through its own endpoint, at
     Scenario: a task at its own push reads its own waiting push through Pending and not another task's
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And a project called "parted" of class "guarded" whose project file also says:
             """
             mcp:
@@ -151,7 +151,7 @@ Feature: What a task holds is what its start names, through its own endpoint, at
     Scenario: a start naming no part shows the default set, and one without a gate shows no workspace and no right
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And a project called "partless" of class "guarded" with a file in it
         And a daemon of this scenario's own
         When a task called "plain" is started in "partless" for the stub agent naming no part and left running
@@ -170,7 +170,7 @@ Feature: What a task holds is what its start names, through its own endpoint, at
     Scenario Outline: a start by hand refuses the options that are gone and a push without its own work
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And a project called "partless" of class "guarded" with a file in it
         When a script runs 'porelo task start refused --project partless --repository partless --agent stub --detach --clearance deny <options>; echo "exit $?"'
         Then its output contains "<said>"
@@ -188,7 +188,7 @@ Feature: What a task holds is what its start names, through its own endpoint, at
     Scenario: a task at its own work started with reply alone has its push refused at its gate
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And a project called "partless" of class "guarded" with a file in it
         And a daemon of this scenario's own
         When a task called "replier" is started in "partless" for the stub agent with the options "--right reply" and left running
@@ -206,7 +206,7 @@ Feature: What a task holds is what its start names, through its own endpoint, at
         Given the suite runs as an unprivileged user
         And the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And a message transport "parked" that keeps every message waiting is installed
         And a project called "sender" of class "guarded" whose project file also says:
             """

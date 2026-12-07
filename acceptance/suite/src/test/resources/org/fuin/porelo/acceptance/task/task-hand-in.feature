@@ -10,7 +10,7 @@ Feature: A file handed to a running task
         Given the suite runs as an unprivileged user
         And the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And a project called "handin" of class "guarded" with a file in it
         When a task is started in "handin" for the "stub" agent and left running
         # There before anything is handed in, and empty; and the guide its agent is given names it.

@@ -238,7 +238,7 @@ Feature: The vault commands
     Scenario: a vault is cleared in one step, never past a running task that holds its token, and starts afresh
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And a project called "cleared" of class "guarded" with a file in it
         When a task called "first" is started in "cleared" for the "stub" agent and left running
         # Its proxy holds what it read from the vault: even --force stops at it, and names it.
@@ -283,7 +283,7 @@ Feature: The vault commands
         # A new vault where the old one was, and a task started from it.
         When a script runs "porelo vault init --passphrase-command 'printf afresh'"
         Then it exits zero
-        Given the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        Given the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         When a task called "second" is started in "cleared" for the "stub" agent and left running
         Then a script running "porelo task list | grep -E '^second +cleared '" mentions "second"
         And a script runs "porelo task remove porelo-cleared_second --force"
@@ -295,7 +295,7 @@ Feature: The vault commands
     Scenario: a person is locked out without a terminal: every task stopped, then the vault cleared
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And a project called "lockedout" of class "guarded" with a file in it
         When a task called "only" is started in "lockedout" for the "stub" agent and left running
         And a script runs:

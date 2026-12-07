@@ -12,7 +12,7 @@ Feature: An agent reaches work without being asked anything
     Background:
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
 
     Scenario: an agent that asks nothing reaches work within its bound
         Given a project called "ready" of class "guarded" with a file in it
@@ -50,5 +50,5 @@ Feature: An agent reaches work without being asked anything
 
     Scenario: an unattended run served by a provider the scenario names ends within its bound
         Given a project called "through" of class "guarded" with a file in it
-        When a task nobody is watching is started in "through" for the "stub" agent through "anthropic" and ends within 120 seconds
+        When a task nobody is watching is started in "through" for the "stub" agent through "provider-a" and ends within 120 seconds
         Then it exits zero

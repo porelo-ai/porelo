@@ -316,8 +316,7 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                                         destination.authPrefix(),
                                         destination.authQuery(),
                                         destination.headers(),
-                                        provider,
-                                        streamUsage(provider)));
+                                        provider));
                     });
         } catch (IllegalArgumentException ex) {
             err.println("porelo: " + ex.getMessage());
@@ -510,7 +509,11 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                     out.println("request   " + line);
                     out.flush();
                 };
-        try (VaultProxy proxy =
+        try (UsageAdapter adapter =
+                        usageFile == null
+                                ? UsageAdapter.open(context, null, err)
+                                : UsageAdapter.open(context, agent, err);
+                VaultProxy proxy =
                         new VaultProxy(
                                 socket,
                                 upstream,
@@ -545,7 +548,8 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                                                 agent,
                                                 providerName,
                                                 credential,
-                                                streamUsage(providerName)),
+                                                adapter.declaration(),
+                                                adapter.reader()),
                                 context.limits());
                 // Closed by a signal too, not only on return: the proxy's close removes its
                 // socket, and a socket left behind reads as a live broker.
@@ -698,13 +702,6 @@ public class VaultServeCommand implements Callable<Integer>, PoreloFactory.Conte
                 java.time.Clock.systemUTC(),
                 err,
                 context.limits());
-    }
-
-    private boolean streamUsage(@Nullable String name) {
-        if (name == null) return true;
-        final org.fuin.porelo.agent.api.ProviderDefinition definition =
-                context.providers().get(name);
-        return definition == null || definition.streamUsage();
     }
 
     private Path routeTokenFile(String name) {

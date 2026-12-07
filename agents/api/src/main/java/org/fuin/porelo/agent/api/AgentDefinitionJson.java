@@ -175,6 +175,9 @@ public final class AgentDefinitionJson {
                 definition.artifacts().stream().map(AgentDefinitionJson::writeArtifact).toList());
         out.put("installAsRoot", definition.installAsRoot());
         out.put("installAsAgent", definition.installAsAgent());
+        if (definition.usage() != null) {
+            out.put("usage", writeUsage(definition.usage()));
+        }
         return out;
     }
 
@@ -280,7 +283,65 @@ public final class AgentDefinitionJson {
                 // file's is, and an element that is not text is refused rather than turned into it.
                 source.get("commitTrailerArguments") == null
                         ? null
-                        : texts(source.get("commitTrailerArguments"), "commitTrailerArguments"));
+                        : texts(source.get("commitTrailerArguments"), "commitTrailerArguments"),
+                // Absent from an adapter that declares none, which then observes no request.
+                source.get("usage") == null ? null : readUsage(source.get("usage")));
+    }
+
+    private static Map<String, Object> writeUsage(UsageDeclaration usage) {
+        final Map<String, Object> out = new LinkedHashMap<>();
+        out.put("paths", usage.paths());
+        final List<Map<String, Object>> rewrites = new ArrayList<>();
+        for (final UsageRewrite rewrite : usage.rewrite()) {
+            final Map<String, Object> one = new LinkedHashMap<>();
+            one.put("pathSuffix", rewrite.pathSuffix());
+            one.put("whenStream", Boolean.valueOf(rewrite.whenStream()));
+            one.put("set", rewrite.set());
+            rewrites.add(one);
+        }
+        out.put("rewrite", rewrites);
+        return out;
+    }
+
+    /**
+     * Reads the usage declaration an adapter described; checked as a file's is.
+     *
+     * @param value The member from the wire.
+     * @return The declaration.
+     * @throws AgentException If it is no object or is out of shape.
+     */
+    private static UsageDeclaration readUsage(@Nullable Object value) {
+        final String origin = "The agent's own description: usage";
+        if (!(value instanceof Map<?, ?> usage)) {
+            throw new AgentException(origin + " must be an object");
+        }
+        final List<UsageRewrite> rewrites = new ArrayList<>();
+        if (usage.get("rewrite") != null) {
+            if (!(usage.get("rewrite") instanceof List<?> list)) {
+                throw new AgentException(origin + ".rewrite must be a list");
+            }
+            for (final Object each : list) {
+                if (!(each instanceof Map<?, ?> rule)
+                        || !(rule.get("pathSuffix") instanceof String suffix)
+                        || !(rule.get("set") instanceof Map<?, ?> set)) {
+                    throw new AgentException(
+                            origin + ".rewrite holds a pathSuffix and a set, and whenStream");
+                }
+                final Map<String, Object> values = new LinkedHashMap<>();
+                set.forEach(
+                        (key, setValue) -> {
+                            if (!(key instanceof String path) || setValue == null) {
+                                throw new AgentException(
+                                        origin + ".rewrite.set names a path and gives it a value");
+                            }
+                            values.put(path, setValue);
+                        });
+                rewrites.add(
+                        new UsageRewrite(
+                                suffix, Boolean.TRUE.equals(rule.get("whenStream")), values));
+            }
+        }
+        return new UsageDeclaration(texts(usage.get("paths"), "usage.paths"), rewrites);
     }
 
     /**

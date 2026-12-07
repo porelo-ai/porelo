@@ -1,0 +1,20 @@
+name: provider-c
+label: Provider C sign-in
+upstream: https://sub.provider-c.example
+
+dialects:
+    dialect-b: "/backend"
+
+auth_header:
+    _default: Authorization
+auth_prefix:
+    _default: "Bearer "
+
+token_env:
+    _default: PROVIDER_C_TOKEN
+
+credential_headers:
+    Account-Id-C: account_id
+
+unbrokerable:
+    api-key: "An API key is served by api.provider-b.example, the provider 'provider-b' (porelo vault put provider-b); 'provider-c' takes a sign-in (porelo vault login)"

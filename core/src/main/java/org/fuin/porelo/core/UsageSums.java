@@ -25,18 +25,6 @@ public final class UsageSums {
     private static final List<String> WIRE_FIELDS =
             List.of("input", "cacheRead", "cacheWrite", "output", "reasoning");
 
-    /**
-     * The kinds each request format reports, as the broker names the format on a line. A kind a
-     * format never reports is not missing from its reply; a format not named here reports them all.
-     * Every format's {@code output} holds its reasoning.
-     */
-    private static final Map<String, Set<String>> REPORTED =
-            Map.of(
-                    "messages", Set.of("input", "cache_read", "cache_write", "output"),
-                    "responses", Set.of("input", "cache_read", "output", "reasoning"),
-                    "chat_completions", Set.of("input", "cache_read", "output", "reasoning"),
-                    "gemini", Set.of("input", "cache_read", "output", "reasoning"));
-
     private static final Set<String> EVERY_KIND = Set.copyOf(FIELDS);
 
     /**
@@ -221,6 +209,10 @@ public final class UsageSums {
 
         /** Refuses what {@link #add} could not count, before anything was added. */
         static void check(Map<?, ?> entry) {
+            if (entry.get("reported") != null
+                    && !(entry.get("reported") instanceof List<?> named
+                            && named.stream().allMatch(String.class::isInstance)))
+                throw new IllegalArgumentException("Invalid reported kinds");
             for (final String field : FIELDS) {
                 final Object value = entry.get(field);
                 if (value != null
@@ -233,9 +225,16 @@ public final class UsageSums {
 
         void add(Map<?, ?> entry) {
             requests = Math.incrementExact(requests);
+            // The kinds the answer's format carries, as its reader named them; a kind a format
+            // never
+            // reports is not missing from its reply. A line that names none (usage unknown, a
+            // half line) reports them all.
             final Set<String> kinds =
-                    entry.get("format") instanceof String format
-                            ? REPORTED.getOrDefault(format, EVERY_KIND)
+                    entry.get("reported") instanceof List<?> named
+                            ? named.stream()
+                                    .filter(String.class::isInstance)
+                                    .map(String.class::cast)
+                                    .collect(java.util.stream.Collectors.toUnmodifiableSet())
                             : EVERY_KIND;
             for (int i = 0; i < FIELDS.size(); i++) {
                 final Object value = entry.get(FIELDS.get(i));

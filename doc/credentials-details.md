@@ -30,7 +30,7 @@ For commands and examples, see [Credentials](credentials.md).
   ignores the socket and sends the phantom token straight to the provider.
 - **An API key and a subscription token are not interchangeable.** They go in different headers.
   Sending one as the other fails like a wrong key. Each provider declares this once in
-  `providers/*.yaml` (`auth_header`, `auth_prefix`, with an `oauth:` entry beside `_default:`).
+  the provider's file (`auth_header`, `auth_prefix`, with an `oauth:` entry beside `_default:`).
 
 - A key for git is never in a container either, nor a socket that answers with it, in any security class.
 - The host lends it to the gate, which fetches from the upstream and, for an `online` task, passes the task's
@@ -67,9 +67,9 @@ For commands and examples, see [Credentials](credentials.md).
 
 ### What usage the proxy records
 
-- For generation requests, the broker appends one owner-only JSON line to
+- For the requests the task's agent declares, the broker appends one owner-only JSON line to
   `$XDG_STATE_HOME/porelo/usage/<container>.jsonl`. It holds the UTC time, agent, provider and credential
-  names, format, requested and answering model names, token counts, tool names and call counts, reported cost
+  names, the format's name as the agent's adapter gives it, requested and answering model names, token counts, tool names and call counts, reported cost
   in the provider's unit, finish reason, HTTP status and whether the answer completed, was aborted or failed.
   An aborted stream names which end closed it and keeps counts already reported.
 - The record contains no prompt, answer text, tool arguments, credential values or header values. Removing a
@@ -77,35 +77,45 @@ For commands and examples, see [Credentials](credentials.md).
 
 #### Requests counted
 
-Only paths ending in `/chat/completions`, `/responses`, `/v1/messages`, `:generateContent` or
-`:streamGenerateContent` count. Token-counting endpoints (`/count_tokens`, `:countTokens`), `/models`
-and other paths produce no usage record. Formats are recognized by path and answer shape, independently
-of a provider's declared dialect. WebSocket answers are not observed.
+Porelo reads no provider's format. The task's agent declares in its definition (`usage:`) the path suffixes
+of the requests the broker observes, and its adapter reads each observed answer through its optional
+function `read-usage`. A POST to a path no declared suffix ends, a counting or listing call among them,
+produces no usage record, and an agent that declares none has no request observed. WebSocket answers are
+not observed. An adapter that is absent, does not serve `read-usage`, answers too late or answers out of
+its shape leaves that answer's usage unknown, with one warning line naming the adapter; the relay is never
+touched.
 
 #### Counts and cost
 
-- Input excludes cache reads; output includes reasoning in every format, and reasoning is the part of it a
-  format names: OpenAI's `completion_tokens` and `output_tokens` already hold their `reasoning_tokens`,
-  Gemini's output is `candidatesTokenCount` plus `thoughtsTokenCount`, and Anthropic's `output_tokens` hold
-  thinking, which Messages report no part of. Unreported counts stay `null`, including cache writes where the
-  provider does not report them.
-- Cumulative stream counts replace previous counts; they are never added across chunks. Cost retains the
-  reported member name (`cost` or `cost_in_usd_ticks`) and a decimal string in that member's unit.
+- The adapter answers the counts in Porelo's own record: input not read from a cache, cache read, cache
+  write, output and reasoning, each `null` when the answer does not carry it or the reader cannot trust it,
+  and the kinds the format carries (`reported`). A kind a format never reports is unknown, never missing; a
+  kind it reports that an answer left out is missing, and the sums say how many requests missed it.
+- The adapter also answers the model asked and answered, the tool names with their call counts, a reported
+  cost by its name as decimal text, the finish reason, whether the format's own end mark was seen and
+  whether the answer holds an error. Porelo adds the time, agent, provider, credential, the status, who
+  closed an answer that was cut and the scrub of a credential echoed in a name.
+- The count stays measured on the wire: the broker frames the answer (a stream's event blocks, or the whole
+  body) and hands the adapter the request's path and query, its body as sent upstream and those blocks.
 
 #### Stream usage requests
 
-- For a streamed Chat Completions JSON request, the broker sets `stream_options.include_usage` to `true`,
-  including when the agent set it to `false`; one that says `true` already goes as it came. Other stream
-  options survive. A changed compressed request is sent as plain JSON with its length recalculated; a
-  non-JSON request stays untouched. The model asked for is left unknown for a request over 1 MiB.
-- A provider file can set `stream_usage: false` to leave those requests alone and record unknown counts for
-  their streams. The broker relays the provider's extra empty-`choices` usage chunk unchanged.
+- The agent's definition may declare rewrites (`usage.rewrite`): for a path suffix, optionally only when the
+  body says `"stream": true`, JSON members to set by dot-separated key path. The broker sets them in a POST
+  request's JSON object body before it goes upstream, creating a missing object on the path, even when the agent
+  set a member differently; a request that already holds every value goes as it came, and so does one whose body
+  is no JSON object, is over the bound or crosses a value that is no object. Other members survive. A changed
+  compressed request is sent as plain JSON with its length recalculated. A request left as it came is read for
+  the adapter up to 1 MiB; one that may be rewritten, up to the broker's request bound.
 
 #### Observation limits
 
 - Usage observation never waits for a full answer or event before relaying bytes. Parsing runs outside the
-  relay through a bounded queue; each JSON body or SSE event is limited to 1 MiB, and tool bookkeeping is
-  bounded. A malformed or oversized reading, or an observer that falls behind, records unknown counts and
+  relay through a bounded queue; each JSON body or SSE event is limited to 1 MiB and a stream's events to 16 MiB
+  in all, counted in bytes. A call to the adapter carries at most 3.75 MiB encoded, the interface's message limit
+  less a margin: past it the request goes as an empty string, and events that pass it alone call nothing. An
+  oversized or lost reading calls nothing, a failed call of the adapter is bounded by its call limit and is followed
+  by one over a new connection, and either records unknown counts. A malformed or oversized reading, or an observer that falls behind, records unknown counts and
   leaves the relay alone. A record that cannot be written does not fail the request.
 - The credential scan and its refusals still apply. These counts do not enforce a token or spending ceiling.
 
@@ -173,9 +183,10 @@ wrote. A credential carried to another host by name travels as the record's secr
 a parameter of the carry, so a provider that holds two kinds is not carried. The listings (`providers`, `agents`)
 show one kind of a provider, the first in the order `oauth`, `access-token`, `api-key`.
 
-### The providers Porelo ships
+### The providers installed with the agent side
 
-Each is reached through the broker, with the credential on the host and a stand-in token in the task;
+Porelo ships no provider file: they ship with the agent side, in the package `porelo-providers`, which Porelo's
+packages depend on, and are installed into the directory above. Each is reached through the broker, with the credential on the host and a stand-in token in the task;
 `porelo task status` names the provider a task was brokered to.
 
 | Provider | Upstream | Reached by | Credential |
@@ -466,7 +477,7 @@ porelo task start --provider github-copilot --model <a model the agent lists for
 - **Whose app is granted.** GitHub's device flow needs an OAuth app's client id. Porelo ships none of its own: it
   grants the app the agent itself signs in with, as declared in the agent's definition (`login.grants`), and
   says whose it is. Several installed agents sign in to Copilot? `--agent` picks one. The provider's URLs and
-  scope come from `providers/github-copilot.yaml`.
+  scope come from that provider's file.
 - **Another app.** `porelo vault put github-copilot --type oauth-device --setting client_id=<id> ...` stores your
   own; asked for its client secret, press Enter for a public client. `vault authorize` then uses that entry.
 

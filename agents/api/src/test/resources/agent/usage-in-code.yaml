@@ -1,0 +1,10 @@
+# An agent whose usage is declared in its Java code, so its file declares none.
+name: usage-in-code
+binary: usage-cli
+
+git_identity:
+  name: Usage In Code
+  email: noreply@example.com
+
+headless:
+  prompt_flag: "-p"

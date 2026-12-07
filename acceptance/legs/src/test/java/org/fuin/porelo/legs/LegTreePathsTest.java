@@ -75,6 +75,14 @@ class LegTreePathsTest {
     }
 
     @Test
+    void theProviderTheStubIsDrivenThroughIsInTheTreeAndTheInstallCopiesIt() throws IOException {
+        // No package ships a provider file, so a leg that did not install this one starts no task.
+        assertThat(ROOT.resolve("agents/stub/providers/provider-a.yaml")).isRegularFile();
+        assertThat(Files.readString(ROOT.resolve(Leg.INSTALL_SCRIPT)))
+                .contains("cp agents/stub/providers/*.yaml \"$share/providers/\"");
+    }
+
+    @Test
     void theInstallPutsEachBinaryWhereAPackageWould() throws Exception {
         final Path tree = Files.createDirectories(dir.resolve("tree"));
         Files.createDirectories(tree.resolve("ci"));
@@ -86,7 +94,7 @@ class LegTreePathsTest {
         }
         executable(tree.resolve("builds/stub/target/porelo-build-stub"));
         executable(tree.resolve("ecosystems/stub/target/porelo-ecosystem-stub"));
-        for (final String kept : List.of("providers", "egress")) {
+        for (final String kept : List.of("egress", "agents/stub/providers")) {
             Files.createDirectories(tree.resolve(kept));
             try (Stream<Path> yaml = Files.list(ROOT.resolve(kept))) {
                 for (final Path file :
@@ -110,8 +118,8 @@ class LegTreePathsTest {
         assertThat(home.resolve(".local/share/porelo/adapters/stub-ecosystem/adapter"))
                 .as("the tree install includes the ecosystem stub")
                 .isExecutable();
-        assertThat(home.resolve(".local/share/porelo/providers")).isNotEmptyDirectory();
         assertThat(home.resolve(".local/share/porelo/egress")).isNotEmptyDirectory();
+        assertThat(home.resolve(".local/share/porelo/providers/provider-a.yaml")).isRegularFile();
     }
 
     @Test

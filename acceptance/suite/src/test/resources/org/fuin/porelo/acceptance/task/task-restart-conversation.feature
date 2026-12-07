@@ -18,7 +18,7 @@ Feature: After the machine restarts, a task goes on with the conversation it was
         # In the home directory: a task's own tokens are kept in the vault, and the temporary directory may not
         # survive the reboot.
         And a vault of this scenario's own that a restart keeps, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
 
     Scenario: each task continues its conversation after a reboot, and the run nobody watches waits for its next start
         # Whatever a stopped run of this file left, so this one starts from a state somebody chose.

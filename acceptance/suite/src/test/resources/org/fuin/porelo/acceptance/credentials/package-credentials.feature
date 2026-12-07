@@ -12,7 +12,7 @@ Feature: A package repository's credential is a record at its address and path
         Given the suite runs as an unprivileged user
         And the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
 
     Scenario: one credential without a path answers both repositories below a manager, and the manager sees its login
         # Cleared first: a run that failed half-way leaves a manager and an authority behind.

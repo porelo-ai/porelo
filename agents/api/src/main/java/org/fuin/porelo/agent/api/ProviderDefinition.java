@@ -29,7 +29,6 @@ import org.jspecify.annotations.Nullable;
  * @param grant What a person grants once for it: the flow's {@code kind}, its URLs and {@code
  *     scopes}, the same for everyone; empty for a provider reached with a key. The client id is the
  *     signing-in agent's.
- * @param streamUsage Whether streamed Chat Completions may request a usage chunk.
  * @param credentialHeaders Header to the setting of the stored credential its value is taken from,
  *     for a provider that wants more than the token on each request; empty for most.
  * @param models Where and in which shape it lists the models it offers, or {@code null} where it
@@ -47,7 +46,6 @@ public record ProviderDefinition(
         Map<String, String> authQuery,
         Map<String, String> grant,
         Map<String, String> credentialHeaders,
-        boolean streamUsage,
         @Nullable ModelListing models) {
 
     /**
@@ -64,38 +62,7 @@ public record ProviderDefinition(
      * @param authQuery URL parameter by credential type.
      * @param grant What a person grants once, as everyone does.
      * @param credentialHeaders Header to the setting its value is taken from.
-     * @param streamUsage Whether streamed Chat Completions may request a usage chunk.
      */
-    public ProviderDefinition(
-            String name,
-            String label,
-            String upstream,
-            Map<String, String> dialects,
-            Map<String, String> authHeader,
-            Map<String, String> authPrefix,
-            Map<String, String> unbrokerable,
-            Map<String, String> tokenEnvironment,
-            Map<String, String> authQuery,
-            Map<String, String> grant,
-            Map<String, String> credentialHeaders,
-            boolean streamUsage) {
-        this(
-                name,
-                label,
-                upstream,
-                dialects,
-                authHeader,
-                authPrefix,
-                unbrokerable,
-                tokenEnvironment,
-                authQuery,
-                grant,
-                credentialHeaders,
-                streamUsage,
-                null);
-    }
-
-    /** Creates a provider that accepts the documented streamed usage option. */
     public ProviderDefinition(
             String name,
             String label,
@@ -120,7 +87,7 @@ public record ProviderDefinition(
                 authQuery,
                 grant,
                 credentialHeaders,
-                true);
+                null);
     }
 
     /**

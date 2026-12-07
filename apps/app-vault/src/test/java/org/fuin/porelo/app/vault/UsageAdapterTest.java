@@ -1,0 +1,128 @@
+package org.fuin.porelo.app.vault;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.util.List;
+import org.fuin.porelo.agent.api.AgentException;
+import org.fuin.porelo.agent.api.AnswerUsage;
+import org.fuin.porelo.agent.api.UsageDeclaration;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Prevents a task from running with no usage and no word about it: an adapter that cannot be used
+ * is said once, and one that is not there leaves every usage unknown.
+ */
+class UsageAdapterTest {
+
+    private static final UsageDeclaration DECLARED =
+            new UsageDeclaration(List.of("/v1/example"), List.of());
+
+    /** An adapter as far as usage goes. */
+    private static final class Fake implements UsageAdapter.Started {
+
+        boolean closed;
+
+        private final boolean reads;
+
+        Fake(boolean reads) {
+            this.reads = reads;
+        }
+
+        @Override
+        public @Nullable UsageDeclaration declaration() {
+            return DECLARED;
+        }
+
+        @Override
+        public boolean readsUsage() {
+            return reads;
+        }
+
+        @Override
+        public @Nullable AnswerUsage read(
+                String target, String request, boolean stream, List<String> events) {
+            return null;
+        }
+
+        @Override
+        public void close() {
+            closed = true;
+        }
+    }
+
+    private final StringWriter said = new StringWriter();
+
+    private final PrintWriter err = new PrintWriter(said);
+
+    @Test
+    void anAdapterThatCannotStartIsSaidOnceAndDeclaresNothing() {
+        try (UsageAdapter adapter =
+                UsageAdapter.open(
+                        name -> {
+                            throw new AgentException("PRIVATE_EXCEPTION_TEXT");
+                        },
+                        "some-agent",
+                        err)) {
+            assertThat(adapter.declaration()).isNull();
+            assertThat(adapter.reader()).isNull();
+        }
+
+        assertThat(said.toString().lines().toList()).hasSize(1);
+        assertThat(said.toString())
+                .contains("'some-agent'", "cannot be started")
+                .doesNotContain("PRIVATE_EXCEPTION_TEXT");
+    }
+
+    @Test
+    void anAgentNoUsableInstallationHasIsSaidTheSameWay() {
+        try (UsageAdapter adapter = UsageAdapter.open(name -> null, "some-agent", err)) {
+            assertThat(adapter.reader()).isNull();
+        }
+
+        assertThat(said.toString()).contains("'some-agent'", "cannot be started");
+    }
+
+    @Test
+    void anAdapterThatOffersNoReadUsageIsSaidOnceNamedAndStopped() {
+        final Fake fake = new Fake(false);
+        try (UsageAdapter adapter = UsageAdapter.open(name -> fake, "some-agent", err)) {
+            assertThat(adapter.declaration()).as("nothing observed, nothing asked").isNull();
+            assertThat(adapter.reader()).isNull();
+        }
+
+        assertThat(said.toString().lines().toList()).hasSize(1);
+        assertThat(said.toString()).contains("'some-agent'", "does not offer read-usage");
+        assertThat(fake.closed).as("not left running").isTrue();
+    }
+
+    @Test
+    void aTaskWithNoAgentHasNoAdapterAndNothingIsSaid() {
+        try (UsageAdapter adapter =
+                UsageAdapter.open(
+                        name -> {
+                            throw new AssertionError("nothing is started");
+                        },
+                        null,
+                        err)) {
+            assertThat(adapter.declaration()).isNull();
+            assertThat(adapter.reader()).isNull();
+        }
+
+        assertThat(said.toString()).isEmpty();
+    }
+
+    @Test
+    void anAdapterThatServesReadUsageDeclaresAndReadsAndIsClosedWithTheProxy() {
+        final Fake fake = new Fake(true);
+        try (UsageAdapter adapter = UsageAdapter.open(name -> fake, "some-agent", err)) {
+            assertThat(adapter.declaration()).isEqualTo(DECLARED);
+            assertThat(adapter.reader()).isNotNull();
+        }
+
+        assertThat(said.toString()).isEmpty();
+        assertThat(fake.closed).isTrue();
+    }
+}

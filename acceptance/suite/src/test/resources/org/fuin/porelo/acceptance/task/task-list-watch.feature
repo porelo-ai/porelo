@@ -15,7 +15,7 @@ Feature: The task list that stays open
     Scenario: a stopped task's row changes in the open list, and Ctrl-C leaves the terminal as it was
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And a daemon of this scenario's own
         And a project called "watched" with a file in it
         When a script runs "timeout 600 porelo task start shell --project watched --repository watched --agent stub --clearance deny --detach"

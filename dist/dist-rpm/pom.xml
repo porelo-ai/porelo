@@ -19,7 +19,6 @@
     <properties>
         <package.name>porelo</package.name>
         <hook.install.dir>/usr/libexec/porelo/hooks</hook.install.dir>
-        <provider.install.dir>/usr/share/porelo/providers</provider.install.dir>
         <egress.install.dir>/usr/share/porelo/egress</egress.install.dir>
         <selinux.install.dir>/usr/share/porelo/selinux</selinux.install.dir>
         <sbom.install.dir>/usr/share/porelo/sbom</sbom.install.dir>
@@ -96,6 +95,8 @@ Where SELinux is enforcing, a task container cannot reach porelo's sockets until
                             <packager>Michael Schnell &lt;michael@fuin.org&gt;</packager>
                             <requires>
                                 <!-- Podman 5 as setup demands, with Fedora's epoch: without one rpm reads epoch 0 and 5:4.9 passes. -->
+                                <!-- The providers' declarations, which an agent's side ships. -->
+                                <require>porelo-providers</require>
                                 <require>podman &gt;= 5:5.0</require>
                                 <require>nftables</require>
                                 <require>dnsmasq</require>
@@ -140,21 +141,6 @@ exit 0
                                 <skip>${rpm.sign.skip}</skip>
                             </signature>
                             <entries>
-                                <!-- Declarations an operator can add to, not executables. Collected rather
-                                     than listed, as the egress sets are: a provider added to providers/ ships in
-                                     both packages without anyone remembering to edit this file. -->
-                                <entry>
-                                    <name>${provider.install.dir}</name>
-                                    <collect>
-                                        <from>${project.basedir}/../../providers</from>
-                                        <includes>
-                                            <include>*.yaml</include>
-                                        </includes>
-                                    </collect>
-                                    <mode>0644</mode>
-                                    <user>root</user>
-                                    <group>root</group>
-                                </entry>
                                 <!-- Collected rather than listed: a set added to egress/ ships
                                      without anyone remembering to edit this file. -->
                                 <entry>

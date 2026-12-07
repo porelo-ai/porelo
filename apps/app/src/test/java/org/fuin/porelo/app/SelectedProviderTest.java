@@ -15,14 +15,14 @@ import org.fuin.porelo.app.base.Offer;
 import org.fuin.porelo.app.base.SelectedProvider;
 import org.junit.jupiter.api.Test;
 
-/** Tests for {@link SelectedProvider}, and for the declarations actually shipped. */
+/** Tests for {@link SelectedProvider}, over neutral provider fixtures. */
 class SelectedProviderTest {
 
-    /** The declarations this repository installs, read from where they live rather than a copy. */
-    private static final Path SHIPPED = Path.of("..", "..", "providers");
+    /** Neutral provider declarations, invented for these tests. */
+    private static final Path FIXTURES = Path.of("src", "test", "resources", "providers");
 
-    private static Map<String, ProviderDefinition> shipped() {
-        return new ProviderDirectory(java.util.List.of(SHIPPED)).all();
+    private static Map<String, ProviderDefinition> fixtures() {
+        return new ProviderDirectory(java.util.List.of(FIXTURES)).all();
     }
 
     private static AgentDefinition agent(String providerBlock) {
@@ -46,9 +46,10 @@ class SelectedProviderTest {
 
         // The point of the change: two agents reaching one provider find one entry, rather than
         // each storing its own copy of the same secret under its own name.
-        assertThat(SelectedProvider.credentialKey("one-agent", "anthropic")).isEqualTo("anthropic");
-        assertThat(SelectedProvider.credentialKey("other-agent", "anthropic"))
-                .isEqualTo("anthropic");
+        assertThat(SelectedProvider.credentialKey("one-agent", "provider-a"))
+                .isEqualTo("provider-a");
+        assertThat(SelectedProvider.credentialKey("other-agent", "provider-a"))
+                .isEqualTo("provider-a");
     }
 
     @Test
@@ -56,10 +57,10 @@ class SelectedProviderTest {
 
         // An entry stored under the agent's own name is no provider's credential: the key is the
         // provider's whatever else the vault holds, so a start says where one belongs.
-        assertThat(SelectedProvider.credentialKey("one-agent", "anthropic"))
+        assertThat(SelectedProvider.credentialKey("one-agent", "provider-a"))
                 .as("the agent's name is not a key of a brokered provider")
                 .isNotEqualTo("one-agent")
-                .isEqualTo("anthropic");
+                .isEqualTo("provider-a");
     }
 
     @Test
@@ -69,50 +70,41 @@ class SelectedProviderTest {
     }
 
     @Test
-    void theShippedDeclarationsParse() {
+    void providerBIsReachedWithItsApiKeyAndRefusesASignIn() {
 
-        // They are data files installed to /usr/share, so nothing else would catch a typo in them
-        // until a task failed to start.
-        assertThat(Files.isDirectory(SHIPPED)).isTrue();
-        assertThat(shipped()).containsKeys("anthropic", "openrouter");
-        assertThat(new ProviderDirectory(java.util.List.of(SHIPPED)).unreadable()).isEmpty();
-    }
-
-    @Test
-    void openAiIsReachedWithItsApiKeyAndRefusesASignIn() {
-
-        // A key sent to the wrong host or header leaks it or fails like a wrong key; a ChatGPT
-        // sign-in sent here would fail inside the task instead of being refused before the start.
-        final ProviderDefinition openai = shipped().get("openai");
+        // A key sent to the wrong host or header leaks it or fails like a wrong key; a sign-in
+        // of provider C sent here would fail inside the task instead of being refused before the
+        // start.
+        final ProviderDefinition providerB = fixtures().get("provider-b");
         final AgentDefinition native_ =
                 agent(
                         """
                 provider:
-                  default: openai
+                  default: provider-b
                   dialect: native
                   endpoint: url
                 """);
-        final AgentDefinition openaiDialect =
+        final AgentDefinition dialectB =
                 agent(
                         """
                 provider:
-                  default: openai
-                  dialect: openai
+                  default: provider-b
+                  dialect: dialect-b
                   endpoint: url
                 """);
 
-        assertThat(openai).as("openai is shipped").isNotNull();
-        assertThat(openai.upstreamHost()).isEqualTo("api.openai.com");
-        assertThat(openai.authHeaderFor("api-key")).isEqualTo("Authorization");
-        assertThat(openai.authPrefixFor("api-key")).isEqualTo("Bearer ");
-        assertThat(openai.tokenVariable("api-key")).isEqualTo("OPENAI_API_KEY");
-        assertThat(openai.unbrokerableReason("api-key")).as("the key is brokered").isNull();
-        assertThat(openai.unbrokerableReason("oauth"))
+        assertThat(providerB).as("provider-b is declared").isNotNull();
+        assertThat(providerB.upstreamHost()).isEqualTo("api.provider-b.example");
+        assertThat(providerB.authHeaderFor("api-key")).isEqualTo("Authorization");
+        assertThat(providerB.authPrefixFor("api-key")).isEqualTo("Bearer ");
+        assertThat(providerB.tokenVariable("api-key")).isEqualTo("PROVIDER_B_API_KEY");
+        assertThat(providerB.unbrokerableReason("api-key")).as("the key is brokered").isNull();
+        assertThat(providerB.unbrokerableReason("oauth"))
                 .as("a sign-in is refused before a start")
                 .isNotBlank();
-        for (final AgentDefinition agent : java.util.List.of(native_, openaiDialect)) {
+        for (final AgentDefinition agent : java.util.List.of(native_, dialectB)) {
             assertThat(
-                            SelectedProvider.choose(shipped(), agent, null)
+                            SelectedProvider.choose(fixtures(), agent, null)
                                     .route()
                                     .endpointFor("http://127.0.0.1:9419"))
                     .as("dialect %s", agent.provider().dialect())
@@ -121,120 +113,120 @@ class SelectedProviderTest {
     }
 
     @Test
-    void chatGptIsReachedWithASignInAndItsAccountAndRefusesAnApiKey() {
+    void providerCIsReachedWithASignInAndItsAccountAndRefusesAnApiKey() {
 
         // The subscription's backend answers a request without the account as a wrong sign-in, and
         // an API key sent there fails inside the task instead of being refused before the start.
-        final ProviderDefinition chatgpt = shipped().get("chatgpt");
+        final ProviderDefinition providerC = fixtures().get("provider-c");
         final AgentDefinition agent =
                 agent(
                         """
                 provider:
-                  default: chatgpt
-                  dialect: openai
+                  default: provider-c
+                  dialect: dialect-b
                   endpoint: url
                 """);
 
-        assertThat(chatgpt).as("chatgpt is shipped").isNotNull();
-        assertThat(chatgpt.upstreamHost()).isEqualTo("chatgpt.com");
-        assertThat(chatgpt.authHeaderFor("oauth")).isEqualTo("Authorization");
-        assertThat(chatgpt.authPrefixFor("oauth")).isEqualTo("Bearer ");
-        assertThat(chatgpt.unbrokerableReason("oauth")).as("a sign-in is brokered").isNull();
-        assertThat(chatgpt.unbrokerableReason("api-key"))
+        assertThat(providerC).as("provider-c is declared").isNotNull();
+        assertThat(providerC.upstreamHost()).isEqualTo("sub.provider-c.example");
+        assertThat(providerC.authHeaderFor("oauth")).isEqualTo("Authorization");
+        assertThat(providerC.authPrefixFor("oauth")).isEqualTo("Bearer ");
+        assertThat(providerC.unbrokerableReason("oauth")).as("a sign-in is brokered").isNull();
+        assertThat(providerC.unbrokerableReason("api-key"))
                 .as("an API key is refused, naming where it belongs")
-                .contains("'openai'");
-        assertThat(chatgpt.credentialHeaders())
+                .contains("'provider-b'");
+        assertThat(providerC.credentialHeaders())
                 .as("the account beside the token")
-                .containsExactly(java.util.Map.entry("ChatGPT-Account-Id", "account_id"));
-        assertThat(shipped().get("openai").unbrokerableReason("oauth"))
-                .as("a sign-in stored for openai names chatgpt")
-                .contains("'chatgpt'");
+                .containsExactly(java.util.Map.entry("Account-Id-C", "account_id"));
+        assertThat(fixtures().get("provider-b").unbrokerableReason("oauth"))
+                .as("a sign-in stored for provider-b names provider-c")
+                .contains("'provider-c'");
         assertThat(
-                        SelectedProvider.choose(shipped(), agent, null)
+                        SelectedProvider.choose(fixtures(), agent, null)
                                 .route()
                                 .endpointFor("http://127.0.0.1:9419"))
-                .isEqualTo("http://127.0.0.1:9419/backend-api/codex");
+                .isEqualTo("http://127.0.0.1:9419/backend");
     }
 
     @Test
-    void googleIsReachedWithItsApiKeyAndRefusesASignIn() {
+    void providerDIsReachedWithItsApiKeyAndRefusesASignIn() {
 
         // Its own wire format comes first so a 'native' agent gets '/v1beta'; a sign-in sent here
         // would fail in the task.
-        final ProviderDefinition google = shipped().get("google");
+        final ProviderDefinition providerD = fixtures().get("provider-d");
         final AgentDefinition native_ =
                 agent(
                         """
                 provider:
-                  default: google
+                  default: provider-d
                   dialect: native
                   endpoint: url
                 """);
-        final AgentDefinition googleDialect =
+        final AgentDefinition dialectD =
                 agent(
                         """
                 provider:
-                  default: google
-                  dialect: google-generative-ai
+                  default: provider-d
+                  dialect: dialect-d
                   endpoint: url
                 """);
 
-        assertThat(google).as("google is shipped").isNotNull();
-        assertThat(google.upstreamHost())
+        assertThat(providerD).as("provider-d is declared").isNotNull();
+        assertThat(providerD.upstreamHost())
                 .as("upstream host")
-                .isEqualTo("generativelanguage.googleapis.com");
-        assertThat(google.nativeDialect())
+                .isEqualTo("api.provider-d.example");
+        assertThat(providerD.nativeDialect())
                 .as("its own format is first so native gets it")
-                .isEqualTo("google-generative-ai");
-        assertThat(google.authHeaderFor("api-key")).as("key header").isEqualTo("x-goog-api-key");
-        assertThat(google.authPrefixFor("api-key")).as("no prefix on x-goog-api-key").isEmpty();
-        assertThat(google.tokenVariable("api-key"))
+                .isEqualTo("dialect-d");
+        assertThat(providerD.authHeaderFor("api-key")).as("key header").isEqualTo("x-key-d");
+        assertThat(providerD.authPrefixFor("api-key")).as("no prefix on x-key-d").isEmpty();
+        assertThat(providerD.tokenVariable("api-key"))
                 .as("token variable")
-                .isEqualTo("GEMINI_API_KEY");
-        assertThat(google.unbrokerableReason("api-key")).as("the key is brokered").isNull();
-        assertThat(google.unbrokerableReason("oauth"))
+                .isEqualTo("PROVIDER_D_API_KEY");
+        assertThat(providerD.unbrokerableReason("api-key")).as("the key is brokered").isNull();
+        assertThat(providerD.unbrokerableReason("oauth"))
                 .as("a sign-in is refused before a start")
-                .contains("porelo vault put google");
-        for (final AgentDefinition agent : java.util.List.of(native_, googleDialect)) {
+                .contains("porelo vault put provider-d");
+        for (final AgentDefinition agent : java.util.List.of(native_, dialectD)) {
             assertThat(
-                            SelectedProvider.choose(shipped(), agent, null)
+                            SelectedProvider.choose(fixtures(), agent, null)
                                     .route()
                                     .endpointFor("http://127.0.0.1:9419"))
                     .as("dialect %s", agent.provider().dialect())
                     .isEqualTo("http://127.0.0.1:9419/v1beta");
         }
-        assertThat(google.dialects())
-                .as("its OpenAI-compatible path answers 404 to x-goog-api-key, so it is not served")
-                .doesNotContainKey("openai");
+        assertThat(providerD.dialects())
+                .as("its dialect-b path answers 404 to x-key-d, so it is not served")
+                .doesNotContainKey("dialect-b");
     }
 
     @Test
-    void googleSignInIsShippedRoutesThroughItsDialectAndPairsWithGoogle() {
+    void providerESignInRoutesThroughItsDialectAndPairsWithProviderD() {
 
-        // The Google sign-in reaches daily-cloudcode-pa.googleapis.com in the cloud-code dialect,
-        // while a Gemini API key reaches generativelanguage.googleapis.com under google; each
+        // The provider-e sign-in reaches cloud.provider-e.example in the dialect-e dialect,
+        // while an API key reaches api.provider-d.example under provider-d; each
         // refuses the other's credential kind before a start, naming the other provider.
-        final ProviderDefinition signIn = shipped().get("google-sign-in");
-        final ProviderDefinition google = shipped().get("google");
+        final ProviderDefinition signIn = fixtures().get("provider-e");
+        final ProviderDefinition providerD = fixtures().get("provider-d");
         final AgentDefinition agent =
                 agent(
                         """
                 provider:
-                  default: google
-                  dialect: google-generative-ai
+                  default: provider-d
+                  dialect: dialect-d
                   endpoint: url
-                  base_url_env: GEMINI_API_BASE_URL
+                  base_url_env: PROVIDER_D_BASE_URL
                   adds_path: false
                   dialects:
-                    cloud-code:
+                    dialect-e:
                       base_url_env: CLOUDCODE_URL
                       adds_path: true
                 """);
 
-        assertThat(signIn).as("google-sign-in is shipped").isNotNull();
+        assertThat(signIn).as("provider-e is declared").isNotNull();
         assertThat(signIn.upstreamHost())
                 .as("sign-in upstream host")
-                .isEqualTo("daily-cloudcode-pa.googleapis.com");
+                .isEqualTo("cloud.provider-e.example");
         assertThat(signIn.authHeaderFor("oauth"))
                 .as("sign-in auth header")
                 .isEqualTo("Authorization");
@@ -242,36 +234,36 @@ class SelectedProviderTest {
         assertThat(signIn.unbrokerableReason("oauth")).as("a sign-in is brokered").isNull();
         assertThat(signIn.unbrokerableReason("api-key"))
                 .as(
-                        "an API key stored for google-sign-in is refused before the start, naming google")
-                .contains("'google'")
-                .contains("porelo vault put google");
-        assertThat(google.unbrokerableReason("oauth"))
+                        "an API key stored for provider-e is refused before the start, naming provider-d")
+                .contains("'provider-d'")
+                .contains("porelo vault put provider-d");
+        assertThat(providerD.unbrokerableReason("oauth"))
                 .as(
-                        "a sign-in stored for google is refused before the start, naming google-sign-in")
-                .contains("'google-sign-in'")
+                        "a sign-in stored for provider-d is refused before the start, naming provider-e")
+                .contains("'provider-e'")
                 .contains("porelo vault login");
 
-        final SelectedProvider toSignIn =
-                SelectedProvider.choose(shipped(), agent, "google-sign-in");
+        final SelectedProvider toSignIn = SelectedProvider.choose(fixtures(), agent, "provider-e");
         assertThat(toSignIn.route().baseUrlEnvironment())
-                .as("routed to google-sign-in under its cloud-code variable")
+                .as("routed to provider-e under its dialect-e variable")
                 .isEqualTo("CLOUDCODE_URL");
         assertThat(toSignIn.route().addsPath())
-                .as("takes the cloud-code dialect's adds_path")
+                .as("takes the dialect-e dialect's adds_path")
                 .isTrue();
         assertThat(toSignIn.route().endpointPath())
-                .as("cloud-code dialect has an empty path")
+                .as("dialect-e dialect has an empty path")
                 .isEmpty();
 
-        final SelectedProvider toGoogle = SelectedProvider.choose(shipped(), agent, "google");
-        assertThat(toGoogle.route().baseUrlEnvironment())
-                .as("routed to google under the block's own variable")
-                .isEqualTo("GEMINI_API_BASE_URL");
-        assertThat(toGoogle.route().addsPath()).as("takes the block's own adds_path").isFalse();
-        assertThat(toGoogle.route().endpointFor("http://127.0.0.1:9419"))
-                .as("google route appends /v1beta")
+        final SelectedProvider toProviderD =
+                SelectedProvider.choose(fixtures(), agent, "provider-d");
+        assertThat(toProviderD.route().baseUrlEnvironment())
+                .as("routed to provider-d under the block's own variable")
+                .isEqualTo("PROVIDER_D_BASE_URL");
+        assertThat(toProviderD.route().addsPath()).as("takes the block's own adds_path").isFalse();
+        assertThat(toProviderD.route().endpointFor("http://127.0.0.1:9419"))
+                .as("provider-d route appends /v1beta")
                 .isEqualTo("http://127.0.0.1:9419/v1beta");
-        assertThatThrownBy(() -> SelectedProvider.choose(shipped(), agent, "anthropic"))
+        assertThatThrownBy(() -> SelectedProvider.choose(fixtures(), agent, "provider-a"))
                 .as("refuses as today when no dialect the agent speaks fits the provider")
                 .isInstanceOf(AgentException.class)
                 .hasMessageContaining("does not serve");
@@ -280,54 +272,54 @@ class SelectedProviderTest {
                 agent(
                         """
                 provider:
-                  default: openrouter
-                  dialect: cloud-code
+                  default: provider-f
+                  dialect: dialect-e
                   endpoint: url
                   base_url_env: CLOUDCODE_URL
                   dialects:
-                    anthropic-messages:
-                      base_url_env: ANTHROPIC_BASE_URL
-                    openai:
-                      base_url_env: OPENAI_BASE_URL
+                    dialect-a:
+                      base_url_env: PROVIDER_A_BASE_URL
+                    dialect-b:
+                      base_url_env: PROVIDER_B_BASE_URL
                 """);
         assertThat(
-                        SelectedProvider.choose(shipped(), orderedDialects, "openrouter")
+                        SelectedProvider.choose(fixtures(), orderedDialects, "provider-f")
                                 .route()
                                 .baseUrlEnvironment())
                 .as("takes the first listed dialect in order when the block's own does not fit")
-                .isEqualTo("ANTHROPIC_BASE_URL");
+                .isEqualTo("PROVIDER_A_BASE_URL");
     }
 
     @Test
     void twoAgentsReachTheSameProviderWithoutEitherDescribingIt() {
 
-        // The whole point. Anthropic is declared once; an agent speaking its dialect and an agent
+        // The whole point. Provider A is declared once; an agent speaking its dialect and an agent
         // speaking whatever its provider speaks both reach it, and neither restates a header, a
         // prefix or a host.
         final AgentDefinition fixed =
                 agent(
                         """
                 provider:
-                  default: anthropic
-                  dialect: anthropic-messages
+                  default: provider-a
+                  dialect: dialect-a
                   socket_env: EXAMPLE_SOCKET
                 """);
         final AgentDefinition agnostic =
                 agent(
                         """
                 provider:
-                  default: anthropic
+                  default: provider-a
                   dialect: native
                   endpoint: url
                 """);
 
-        final SelectedProvider one = SelectedProvider.choose(shipped(), fixed, null);
-        final SelectedProvider two = SelectedProvider.choose(shipped(), agnostic, null);
+        final SelectedProvider one = SelectedProvider.choose(fixtures(), fixed, null);
+        final SelectedProvider two = SelectedProvider.choose(fixtures(), agnostic, null);
 
-        assertThat(one.route().upstreamHost()).isEqualTo("api.anthropic.com");
-        assertThat(two.route().upstreamHost()).isEqualTo("api.anthropic.com");
-        assertThat(one.route().authHeaderFor("api-key")).isEqualTo("x-api-key");
-        assertThat(two.route().authHeaderFor("api-key")).isEqualTo("x-api-key");
+        assertThat(one.route().upstreamHost()).isEqualTo("api.provider-a.example");
+        assertThat(two.route().upstreamHost()).isEqualTo("api.provider-a.example");
+        assertThat(one.route().authHeaderFor("api-key")).isEqualTo("x-key-a");
+        assertThat(two.route().authHeaderFor("api-key")).isEqualTo("x-key-a");
     }
 
     @Test
@@ -339,15 +331,15 @@ class SelectedProviderTest {
                 agent(
                         """
                 provider:
-                  default: openrouter
+                  default: provider-f
                   dialect: native
                   endpoint: url
                 """);
 
-        assertThat(SelectedProvider.choose(shipped(), agnostic, null).name())
-                .isEqualTo("openrouter");
-        assertThat(SelectedProvider.choose(shipped(), agnostic, "anthropic").name())
-                .isEqualTo("anthropic");
+        assertThat(SelectedProvider.choose(fixtures(), agnostic, null).name())
+                .isEqualTo("provider-f");
+        assertThat(SelectedProvider.choose(fixtures(), agnostic, "provider-a").name())
+                .isEqualTo("provider-a");
     }
 
     @Test
@@ -355,27 +347,28 @@ class SelectedProviderTest {
 
         // It was refused with "one has to be chosen with --provider", and the person typed the
         // start again.
-        final AgentDefinition anthropicOnly =
+        final AgentDefinition providerAOnly =
                 agent(
                         """
                 provider:
-                  dialect: anthropic-messages
+                  dialect: dialect-a
                   endpoint: url
                 """);
         final java.io.StringWriter said = new java.io.StringWriter();
-        final java.util.List<String> drivable = SelectedProvider.drivable(shipped(), anthropicOnly);
+        final java.util.List<String> drivable =
+                SelectedProvider.drivable(fixtures(), providerAOnly);
 
         assertThat(drivable)
                 .isNotEmpty()
                 .allSatisfy(
                         name ->
-                                assertThat(anthropicOnly.provider().canDrive(shipped().get(name)))
+                                assertThat(providerAOnly.provider().canDrive(fixtures().get(name)))
                                         .isTrue())
                 .isSorted();
         assertThat(
                         SelectedProvider.pick(
-                                shipped(),
-                                anthropicOnly,
+                                fixtures(),
+                                providerAOnly,
                                 new Offer(
                                         question -> "1",
                                         false,
@@ -383,36 +376,36 @@ class SelectedProviderTest {
                                         new java.io.PrintWriter(said, true))))
                 .isEqualTo(drivable.get(0));
         assertThat(said.toString()).contains("1  " + drivable.get(0));
-        assertThat(SelectedProvider.pick(shipped(), anthropicOnly, Offer.NOBODY)).isNull();
+        assertThat(SelectedProvider.pick(fixtures(), providerAOnly, Offer.NOBODY)).isNull();
     }
 
     @Test
     void theDialectDecidesThePathTheAgentIsGiven() {
 
-        final AgentDefinition openai =
+        final AgentDefinition dialectBAgent =
                 agent(
                         """
                 provider:
-                  default: openrouter
-                  dialect: openai
+                  default: provider-f
+                  dialect: dialect-b
                   endpoint: url
                 """);
-        final AgentDefinition anthropicDialect =
+        final AgentDefinition providerADialect =
                 agent(
                         """
                 provider:
-                  default: openrouter
-                  dialect: anthropic-messages
+                  default: provider-f
+                  dialect: dialect-a
                   endpoint: url
                 """);
 
         assertThat(
-                        SelectedProvider.choose(shipped(), openai, null)
+                        SelectedProvider.choose(fixtures(), dialectBAgent, null)
                                 .route()
                                 .endpointFor("http://127.0.0.1:9419"))
                 .isEqualTo("http://127.0.0.1:9419/api/v1");
         assertThat(
-                        SelectedProvider.choose(shipped(), anthropicDialect, null)
+                        SelectedProvider.choose(fixtures(), providerADialect, null)
                                 .route()
                                 .endpointFor("http://127.0.0.1:9419/"))
                 .isEqualTo("http://127.0.0.1:9419/api");
@@ -421,18 +414,18 @@ class SelectedProviderTest {
     @Test
     void refusesAPairingTheProviderCannotServe() {
 
-        // Anthropic serves its own dialect only. An agent speaking the OpenAI one would otherwise
+        // Provider A serves its own dialect only. An agent speaking dialect-b would otherwise
         // send a request that comes back as a confusing model error.
-        final AgentDefinition openai =
+        final AgentDefinition dialectBAgent =
                 agent(
                         """
                 provider:
-                  default: anthropic
-                  dialect: openai
+                  default: provider-a
+                  dialect: dialect-b
                   endpoint: url
                 """);
 
-        assertThatThrownBy(() -> SelectedProvider.choose(shipped(), openai, null))
+        assertThatThrownBy(() -> SelectedProvider.choose(fixtures(), dialectBAgent, null))
                 .isInstanceOf(AgentException.class)
                 .hasMessageContaining("does not serve");
     }
@@ -444,12 +437,12 @@ class SelectedProviderTest {
                 agent(
                         """
                 provider:
-                  default: openrouter
+                  default: provider-f
                   dialect: native
                   endpoint: url
                 """);
 
-        assertThatThrownBy(() -> SelectedProvider.choose(shipped(), agnostic, "nowhere"))
+        assertThatThrownBy(() -> SelectedProvider.choose(fixtures(), agnostic, "nowhere"))
                 .isInstanceOf(AgentException.class)
                 .hasMessageContaining("No provider 'nowhere' is declared");
     }
@@ -467,19 +460,19 @@ class SelectedProviderTest {
                 name: example-unknown
                 upstream: https://api.example-unknown.test
                 dialects:
-                  openai: /v1
+                  dialect-b: /v1
                 """);
         final Map<String, ProviderDefinition> declared =
-                new ProviderDirectory(java.util.List.of(own, SHIPPED)).all();
+                new ProviderDirectory(java.util.List.of(own, FIXTURES)).all();
         final AgentDefinition knowing =
                 agent(
                         """
                 provider:
-                  default: openai
+                  default: provider-b
                   dialect: native
                   endpoint: url
                   base_url_env: EXAMPLE_BASE_URL
-                  knows: [openai, anthropic]
+                  knows: [provider-b, provider-a]
                 """);
 
         final SelectedProvider.Choice refused =
@@ -488,14 +481,14 @@ class SelectedProviderTest {
         assertThat(refused.refusal()).isEqualTo(SelectedProvider.Refusal.UNKNOWN_TO_AGENT);
         assertThat(refused.wanted()).isEqualTo("example-unknown");
         assertThat(refused.detail())
-                .contains("'example'", "'example-unknown'", "openai, anthropic");
+                .contains("'example'", "'example-unknown'", "provider-b, provider-a");
         assertThatThrownBy(() -> SelectedProvider.choose(declared, knowing, "example-unknown"))
                 .isInstanceOf(AgentException.class)
                 .hasMessage(refused.detail());
         assertThat(SelectedProvider.drivable(declared, knowing))
-                .containsExactly("anthropic", "openai");
-        assertThat(SelectedProvider.choose(declared, knowing, "anthropic").name())
-                .isEqualTo("anthropic");
+                .containsExactly("provider-a", "provider-b");
+        assertThat(SelectedProvider.choose(declared, knowing, "provider-a").name())
+                .isEqualTo("provider-a");
     }
 
     @Test
@@ -506,21 +499,22 @@ class SelectedProviderTest {
                 agent(
                         """
                 provider:
-                  default: openrouter
+                  default: provider-f
                   dialect: native
                   endpoint: url
                 """);
 
-        assertThat(SelectedProvider.drivable(shipped(), listless))
-                .containsExactlyElementsOf(shipped().keySet().stream().sorted().toList());
-        assertThat(SelectedProvider.consider(shipped(), listless, "google").refusal()).isNull();
+        assertThat(SelectedProvider.drivable(fixtures(), listless))
+                .containsExactlyElementsOf(fixtures().keySet().stream().sorted().toList());
+        assertThat(SelectedProvider.consider(fixtures(), listless, "provider-d").refusal())
+                .isNull();
     }
 
     @Test
     void anAgentThatIsNotBrokeredSelectsNothing() {
 
         // Not an error: it takes its credential directly, and there is nothing to stand in for.
-        assertThat(SelectedProvider.choose(shipped(), agent(""), null)).isNull();
+        assertThat(SelectedProvider.choose(fixtures(), agent(""), null)).isNull();
     }
 
     @Test
@@ -528,18 +522,19 @@ class SelectedProviderTest {
             throws Exception {
 
         Files.writeString(
-                own.resolve("anthropic.yaml"),
+                own.resolve("providerA.yaml"),
                 """
-                name: anthropic
-                upstream: https://api.anthropic.test
+                name: provider-a
+                upstream: https://api.provider-a.test
                 dialects:
-                  anthropic-messages: ""
+                  dialect-a: ""
                 """);
 
-        final var directory = new ProviderDirectory(java.util.List.of(own, SHIPPED));
+        final var directory = new ProviderDirectory(java.util.List.of(own, FIXTURES));
 
-        assertThat(directory.all().get("anthropic").upstreamHost()).isEqualTo("api.anthropic.test");
-        assertThat(directory.all()).containsKey("openrouter");
+        assertThat(directory.all().get("provider-a").upstreamHost())
+                .isEqualTo("api.provider-a.test");
+        assertThat(directory.all()).containsKey("provider-f");
     }
 
     @Test
@@ -548,9 +543,9 @@ class SelectedProviderTest {
 
         Files.writeString(own.resolve("broken.yaml"), "name: [this is not a provider\n");
 
-        final var directory = new ProviderDirectory(java.util.List.of(own, SHIPPED));
+        final var directory = new ProviderDirectory(java.util.List.of(own, FIXTURES));
 
-        assertThat(directory.all()).containsKeys("anthropic", "openrouter");
+        assertThat(directory.all()).containsKeys("provider-a", "provider-f");
         assertThat(directory.unreadable()).hasSize(1);
     }
 
@@ -559,12 +554,13 @@ class SelectedProviderTest {
             @org.junit.jupiter.api.io.TempDir Path own) throws Exception {
 
         // The bug this test exists for: skipping a file must not also claim its name.
-        Files.writeString(own.resolve("anthropic.yaml"), "name: [broken\n");
+        Files.writeString(own.resolve("providerA.yaml"), "name: [broken\n");
 
-        final var directory = new ProviderDirectory(java.util.List.of(own, SHIPPED));
+        final var directory = new ProviderDirectory(java.util.List.of(own, FIXTURES));
 
-        assertThat(directory.all().get("anthropic")).isNotNull();
-        assertThat(directory.all().get("anthropic").upstreamHost()).isEqualTo("api.anthropic.com");
+        assertThat(directory.all().get("provider-a")).isNotNull();
+        assertThat(directory.all().get("provider-a").upstreamHost())
+                .isEqualTo("api.provider-a.example");
     }
 
     @Test
@@ -577,14 +573,14 @@ class SelectedProviderTest {
                 agent(
                         """
                 provider:
-                  dialect: anthropic-messages
+                  dialect: dialect-a
                   endpoint: socket
                   socket_env: EXAMPLE_SOCKET
                 """);
 
-        assertThat(SelectedProvider.consider(shipped(), noDefault, null).refusal())
+        assertThat(SelectedProvider.consider(fixtures(), noDefault, null).refusal())
                 .isEqualTo(SelectedProvider.Refusal.NO_PROVIDER_CHOSEN);
-        assertThat(SelectedProvider.consider(shipped(), noDefault, "nowhere").refusal())
+        assertThat(SelectedProvider.consider(fixtures(), noDefault, "nowhere").refusal())
                 .isEqualTo(SelectedProvider.Refusal.UNKNOWN_PROVIDER);
     }
 
@@ -597,12 +593,12 @@ class SelectedProviderTest {
                 agent(
                         """
                 provider:
-                  dialect: anthropic-messages
+                  dialect: dialect-a
                   endpoint: socket
                   socket_env: EXAMPLE_SOCKET
                 """);
 
-        assertThat(SelectedProvider.consider(shipped(), noDefault, "nowhere").wanted())
+        assertThat(SelectedProvider.consider(fixtures(), noDefault, "nowhere").wanted())
                 .isEqualTo("nowhere");
     }
 
@@ -615,19 +611,19 @@ class SelectedProviderTest {
                 agent(
                         """
                 provider:
-                  dialect: anthropic-messages
+                  dialect: dialect-a
                   endpoint: socket
                   socket_env: EXAMPLE_SOCKET
                 """);
-        for (final String requested : new String[] {null, "nowhere", "anthropic"}) {
+        for (final String requested : new String[] {null, "nowhere", "provider-a"}) {
             final SelectedProvider.Choice choice =
-                    SelectedProvider.consider(shipped(), noDefault, requested);
+                    SelectedProvider.consider(fixtures(), noDefault, requested);
             if (choice.refusal() == null) {
-                assertThat(SelectedProvider.choose(shipped(), noDefault, requested))
+                assertThat(SelectedProvider.choose(fixtures(), noDefault, requested))
                         .as("requested %s", requested)
                         .isNotNull();
             } else {
-                assertThatThrownBy(() -> SelectedProvider.choose(shipped(), noDefault, requested))
+                assertThatThrownBy(() -> SelectedProvider.choose(fixtures(), noDefault, requested))
                         .as("requested %s", requested)
                         .isInstanceOf(org.fuin.porelo.agent.api.AgentException.class)
                         .hasMessage(choice.detail());

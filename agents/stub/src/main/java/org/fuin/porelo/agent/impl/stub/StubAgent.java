@@ -122,7 +122,8 @@ public final class StubAgent implements Agent {
                         "ended",
                         "tool-events",
                         "image-layer",
-                        "headless"));
+                        "headless",
+                        "read-usage"));
     }
 
     @Override
@@ -153,6 +154,36 @@ public final class StubAgent implements Agent {
     @Override
     public org.fuin.porelo.agent.api.HeadlessFlags headless() {
         return definition.headless();
+    }
+
+    /** What the stub's own provider answers carry: its usage in one line of any event or body. */
+    private static final java.util.regex.Pattern STUB_USAGE =
+            java.util.regex.Pattern.compile("stub-usage input=([0-9]{1,15}) output=([0-9]{1,15})");
+
+    @Override
+    public org.fuin.porelo.agent.api.@org.jspecify.annotations.Nullable AnswerUsage readUsage(
+            String target, String request, boolean stream, java.util.List<String> events) {
+        for (final String event : events) {
+            final java.util.regex.Matcher found = STUB_USAGE.matcher(event);
+            if (found.find()) {
+                return new org.fuin.porelo.agent.api.AnswerUsage(
+                        "stub",
+                        null,
+                        null,
+                        Long.valueOf(found.group(1)),
+                        null,
+                        null,
+                        Long.valueOf(found.group(2)),
+                        null,
+                        java.util.List.of("input", "output"),
+                        java.util.Map.of(),
+                        java.util.Map.of(),
+                        null,
+                        true,
+                        false);
+            }
+        }
+        return null;
     }
 
     @Override

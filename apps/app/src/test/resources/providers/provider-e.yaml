@@ -1,0 +1,17 @@
+name: provider-e
+label: Provider E sign-in
+upstream: https://cloud.provider-e.example
+
+dialects:
+    dialect-e: ""
+
+auth_header:
+    _default: Authorization
+auth_prefix:
+    _default: "Bearer "
+
+token_env:
+    _default: PROVIDER_E_TOKEN
+
+unbrokerable:
+    api-key: "An API key is served by api.provider-d.example, the provider 'provider-d' (porelo vault put provider-d); 'provider-e' takes a sign-in (porelo vault login)"

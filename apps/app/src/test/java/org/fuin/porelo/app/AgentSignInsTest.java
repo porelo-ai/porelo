@@ -21,12 +21,12 @@ import org.junit.jupiter.api.Test;
  */
 class AgentSignInsTest {
 
-    private static final Path SHIPPED = Path.of("..", "..", "providers");
+    private static final Path FIXTURES = Path.of("src", "test", "resources", "providers");
 
-    private static final String SECRET = "sk-ant-not-a-real-key-0123456789";
+    private static final String SECRET = "not-a-real-key-0123456789";
 
     private static Map<String, ProviderDefinition> providers() {
-        return new ProviderDirectory(List.of(SHIPPED)).all();
+        return new ProviderDirectory(List.of(FIXTURES)).all();
     }
 
     private static AgentSignIns.Found agent(String name, String providerBlock) {
@@ -49,13 +49,13 @@ class AgentSignInsTest {
         return new AgentSignIns.Found(definition, Path.of("/usr/share/porelo/agents.d/" + name));
     }
 
-    private static AgentSignIns.Found anthropicAgent(String name) {
+    private static AgentSignIns.Found providerAAgent(String name) {
         return agent(
                 name,
                 """
                 provider:
-                  default: anthropic
-                  dialect: anthropic-messages
+                  default: provider-a
+                  dialect: dialect-a
                   endpoint: url
                 """);
     }
@@ -71,26 +71,26 @@ class AgentSignInsTest {
         final Map<String, Object> report =
                 AgentSignIns.report(
                         List.of(
-                                anthropicAgent("one"),
+                                providerAAgent("one"),
                                 agent(
                                         "two",
                                         """
                                 provider:
-                                  default: openrouter
-                                  dialect: openai
+                                  default: provider-f
+                                  dialect: dialect-b
                                   endpoint: url
                                 """)),
                         providers(),
                         true,
-                        Optional.of(Map.of("anthropic", VaultEntry.of(SECRET))));
+                        Optional.of(Map.of("provider-a", VaultEntry.of(SECRET))));
 
         assertThat(report.get("vault")).as("the vault's state").isEqualTo("open");
         assertThat(rows(report))
                 .as("each agent with the entry a login stores under")
                 .extracting(row -> row.get("name"), row -> row.get("credential"))
                 .containsExactly(
-                        org.assertj.core.groups.Tuple.tuple("one", "anthropic"),
-                        org.assertj.core.groups.Tuple.tuple("two", "openrouter"));
+                        org.assertj.core.groups.Tuple.tuple("one", "provider-a"),
+                        org.assertj.core.groups.Tuple.tuple("two", "provider-f"));
         assertThat(rows(report))
                 .as("signed in only where the vault holds that entry")
                 .extracting(row -> row.get("signed_in"))
@@ -104,14 +104,14 @@ class AgentSignInsTest {
         // start would be refused.
         final Map<String, Object> report =
                 AgentSignIns.report(
-                        List.of(anthropicAgent("one")),
+                        List.of(providerAAgent("one")),
                         providers(),
                         true,
                         Optional.of(Map.of("one", VaultEntry.of(SECRET))));
 
         assertThat(rows(report).get(0))
                 .as("the entry under the agent's name")
-                .containsEntry("credential", "anthropic")
+                .containsEntry("credential", "provider-a")
                 .containsEntry("signed_in", false);
     }
 
@@ -136,12 +136,12 @@ class AgentSignInsTest {
         // False would send a play to a sign-in the vault may already hold.
         final Map<String, Object> report =
                 AgentSignIns.report(
-                        List.of(anthropicAgent("one")), providers(), true, Optional.empty());
+                        List.of(providerAAgent("one")), providers(), true, Optional.empty());
 
         assertThat(report.get("vault")).as("the vault's state").isEqualTo("shut");
         assertThat(rows(report).get(0))
                 .as("no signed_in while shut")
-                .containsEntry("credential", "anthropic")
+                .containsEntry("credential", "provider-a")
                 .doesNotContainKey("signed_in");
     }
 
@@ -150,7 +150,7 @@ class AgentSignInsTest {
 
         final Map<String, Object> report =
                 AgentSignIns.report(
-                        List.of(anthropicAgent("one")), providers(), false, Optional.of(Map.of()));
+                        List.of(providerAAgent("one")), providers(), false, Optional.of(Map.of()));
 
         assertThat(report.get("vault")).as("the vault's state").isEqualTo("none");
         assertThat(rows(report).get(0))
@@ -168,7 +168,7 @@ class AgentSignInsTest {
                                         "open-ended",
                                         """
                                 provider:
-                                  dialect: openai
+                                  dialect: dialect-b
                                   endpoint: url
                                 """)),
                         providers(),
@@ -190,8 +190,8 @@ class AgentSignInsTest {
                         "codex",
                         """
                 provider:
-                  default: chatgpt
-                  dialect: openai
+                  default: provider-c
+                  dialect: dialect-b
                   endpoint: url
                 """);
 
@@ -200,7 +200,8 @@ class AgentSignInsTest {
                         List.of(agent),
                         providers(),
                         true,
-                        Optional.of(Map.of("chatgpt", new VaultEntry(SECRET, "oauth", Map.of()))));
+                        Optional.of(
+                                Map.of("provider-c", new VaultEntry(SECRET, "oauth", Map.of()))));
         final Map<String, Object> with =
                 AgentSignIns.report(
                         List.of(agent),
@@ -208,7 +209,7 @@ class AgentSignInsTest {
                         true,
                         Optional.of(
                                 Map.of(
-                                        "chatgpt",
+                                        "provider-c",
                                         new VaultEntry(
                                                 SECRET, "oauth", Map.of("account_id", "acct-1")))));
 
@@ -229,7 +230,7 @@ class AgentSignInsTest {
                                         """
                                 provider:
                                   default: nowhere
-                                  dialect: openai
+                                  dialect: dialect-b
                                   endpoint: url
                                 """)),
                         providers(),
@@ -249,7 +250,7 @@ class AgentSignInsTest {
                         agent("older", ""),
                         agent(
                                 "unusable",
-                                "login:\n  flow: loopback\nprovider:\n  dialect: openai\n  endpoint: url\n"));
+                                "login:\n  flow: loopback\nprovider:\n  dialect: dialect-b\n  endpoint: url\n"));
 
         for (final boolean vaultExists : List.of(false, true)) {
             final Map<String, Object> report =
@@ -268,10 +269,10 @@ class AgentSignInsTest {
         final String json =
                 org.fuin.porelo.wire.Json.write(
                         AgentSignIns.report(
-                                List.of(anthropicAgent("one")),
+                                List.of(providerAAgent("one")),
                                 providers(),
                                 true,
-                                Optional.of(Map.of("anthropic", VaultEntry.of(SECRET)))));
+                                Optional.of(Map.of("provider-a", VaultEntry.of(SECRET)))));
 
         assertThat(json)
                 .as("the printed report")

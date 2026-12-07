@@ -235,6 +235,28 @@ public class AgentServer implements AutoCloseable {
                 });
 
         method(
+                "read-usage",
+                "ReadUsage",
+                (parameters, replies) -> {
+                    if (!(parameters.get("target") instanceof String target)
+                            || !(parameters.get("request") instanceof String request)
+                            || !(parameters.get("stream") instanceof Boolean stream)
+                            || !(parameters.get("events") instanceof List<?> blocks)) {
+                        throw new AgentException(
+                                "ReadUsage needs a target, a request, a stream flag and events");
+                    }
+                    final List<String> events = new ArrayList<>();
+                    for (final Object block : blocks) {
+                        if (!(block instanceof String text)) {
+                            throw new AgentException("ReadUsage takes events that are text");
+                        }
+                        events.add(text);
+                    }
+                    final AnswerUsage usage = agent.readUsage(target, request, stream, events);
+                    replies.last(usage == null ? Map.of() : Map.of("usage", usage.asMap()));
+                });
+
+        method(
                 "headless",
                 "Headless",
                 (parameters, replies) -> {

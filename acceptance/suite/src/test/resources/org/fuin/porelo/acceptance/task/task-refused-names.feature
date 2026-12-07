@@ -10,7 +10,7 @@ Feature: A name refused by declaration does not resolve, whatever allows it
     Background:
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         # iana.org allowed and www.iana.org, under it, refused; example.net allowed here and refused by the stub.
         And a project called "refusing" of class "guarded" whose project file also says:
             """

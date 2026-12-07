@@ -35,11 +35,11 @@ Feature: An agent's login is stored, through the same chain a real login takes
     Scenario: a key and a subscription of one provider are both kept and a start naming no kind is refused naming both
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And a terminal on the machine
         When I run "porelo vault login stub"
         Then within 600 seconds the terminal shows "stub: logged in"
-        And within 120 seconds the terminal shows "Signed in - the credential is stored as 'anthropic'"
+        And within 120 seconds the terminal shows "Signed in - the credential is stored as 'provider-a'"
         When a script runs:
             """
             base=$(mktemp -d)
@@ -54,8 +54,8 @@ Feature: An agent's login is stored, through the same chain a real login takes
             porelo project default remove "$repo" > /dev/null 2>&1
             """
         Then its output contains "credentials of two kinds answer"
-        And its output contains "'anthropic-api-key' is a api-key"
-        And its output contains "'anthropic-oauth' is a oauth"
+        And its output contains "'provider-a-api-key' is a api-key"
+        And its output contains "'provider-a-oauth' is a oauth"
         And its output contains "name the kind"
         And its output does not contain "exit 0"
 
@@ -68,7 +68,7 @@ Feature: An agent's login is stored, through the same chain a real login takes
         # Ended by Porelo the moment it was stored, and said once: no "Press Enter" of the agent's beside it. Within two
         # minutes, not thirty seconds: copying the agent's directory out, stopping and removing its container took 31 s
         # with four accounts at once on a leg (both legs), where alone it takes about 16.
-        And within 120 seconds the terminal shows "Signed in - the credential is stored as 'anthropic'"
+        And within 120 seconds the terminal shows "Signed in - the credential is stored as 'provider-a'"
         And the terminal shows "Nothing more to do here."
         And the terminal does not show "the agent exited with"
         And the terminal does not show "porelo-stub-fixture-token"
@@ -135,7 +135,7 @@ Feature: An agent's login is stored, through the same chain a real login takes
         When I type "acceptance"
         Then within 600 seconds the terminal shows "stub: logged in"
         # Two minutes, as the first scenario's wait for the same store and for the reason measured there.
-        And within 120 seconds the terminal shows "Signed in - the credential is stored as 'anthropic'"
+        And within 120 seconds the terminal shows "Signed in - the credential is stored as 'provider-a'"
         And the terminal shows "Nothing more to do here."
         And the terminal does not show "porelo-stub-fixture-token"
         # The passphrase typed for a sign-in is the person opening the vault: it stays open, as 'vault unlock' leaves it,

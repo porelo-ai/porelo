@@ -153,6 +153,13 @@ login:
 commit_trailer:               # optional; the command that prints its commits' trailer lines
   arguments: ["/bin/sh", "/usr/local/bin/example-trailer"]   # absolute first element
 
+usage:                        # optional; the requests porelo observes for usage, and how it asks a stream for it
+  paths: ["/v1/example", ":generate"]      # path suffixes, each starting with / or :
+  rewrite:
+    - path_suffix: /v1/example             # one of paths
+      when_stream: true                    # only a request whose body says "stream": true
+      set: {options.include_usage: true}   # dot-separated object keys, any JSON value
+
 provider:
   token_env:
     oauth: EXAMPLE_OAUTH_TOKEN
@@ -196,6 +203,23 @@ list must not be empty, and no argument may hold a control character such as a l
 any of these is refused when read. Absent, the agent adds no trailer. Porelo names the hook in the task's system git
 configuration (`core.hooksPath`), so in a task it replaces the repository's own hooks; an agent sets no
 `core.hooksPath` and no hook of its own. Over the agent API the field is `commitTrailerArguments`.
+
+**`usage` declares which requests porelo observes for usage, and the one rewrite that asks a stream for it.** Porelo
+reads no provider's format. After an observed POST's answer ends, it hands the request's path and query with every query value removed, its body as
+sent upstream (after any rewrite, decoded) and the answer's event blocks, or the whole body of an answer that was not
+streamed, to the agent's optional function `read-usage`, which answers the usage in Porelo's own record, or none for
+an answer it does not read. Porelo frames the answer, bounds it (1 MiB a block or body, 16 MiB a stream), and keeps the
+time, agent, provider, credential, status and how the answer ended; an overflow, a lost chunk, an absent or late
+adapter, or an answer out of shape records usage unknown with one warning line naming the adapter, and never touches
+the relay. One call carries at most 3.75 MiB encoded (the interface's 4 MiB message limit less a margin): the request
+goes as an empty string, never cut, when it would pass that, and the answer's events passing it alone leave usage unknown.
+The call is made over a connection of its own, and one that failed or ran late is followed by a new connection. A name,
+model or finish reason an adapter reports is at most 256 characters without a control character. A
+`rewrite` sets JSON members of a POST request's object body before it goes upstream (a missing object on the path is
+created); a request that holds every value already, whose body is no JSON object, or that is over the bound goes as it
+came. Each `path_suffix` is one of `paths`. An agent without the section has no request observed. An agent written in
+Java may declare it in code with `YamlAgent(String name, UsageDeclaration usage)` instead, never in both: a file with
+the section beside a Java declaration is refused at load, naming the agent. Over the agent API the field is `usage`.
 
 **`models` is the agent's own menu, keyed by provider.** Each provider names a non-empty list of
 `{id, name}` entries, preserving provider and model order. Provider names follow the provider definition's name
@@ -530,6 +554,7 @@ constants are `AgentContracts.AGENT` in the agent API. `<agent> describe` prints
 | `tool-events` | no | `toolEvents(String)` |
 | `image-layer` | no | `imageLayer()` |
 | `headless` | no | `headless()` |
+| `read-usage` | no | `readUsage(String, String, boolean, List<String>)` |
 
 An agent states its describe in `describe()`; no reflection finds the methods it overrides, so a native image needs no
 metadata for it. A mandatory function is an abstract method. An optional function is a default method that throws

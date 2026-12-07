@@ -1,0 +1,18 @@
+# An agent that declares its usage in its definition file.
+name: usage-in-file
+binary: usage-cli
+
+git_identity:
+  name: Usage In File
+  email: noreply@example.com
+
+headless:
+  prompt_flag: "-p"
+
+usage:
+  paths: [/v1/messages, ":generate"]
+  rewrite:
+    - path_suffix: /v1/messages
+      when_stream: true
+      set:
+        stream_options.include_usage: true

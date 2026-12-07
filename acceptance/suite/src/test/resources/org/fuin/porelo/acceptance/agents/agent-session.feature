@@ -10,7 +10,7 @@ Feature: A task that comes back continues the conversation it was having
     Background:
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
 
     Scenario: an unattended run started again continues its session, and a removed task starts fresh
         Given a project called "cont" of class "guarded" with a file in it

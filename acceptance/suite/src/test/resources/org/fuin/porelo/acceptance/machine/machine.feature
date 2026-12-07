@@ -88,10 +88,10 @@ Feature: The commands a machine answers about itself
     Scenario: the providers say whether the credential each needs is stored, without showing it
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         When a script runs "porelo providers"
         Then it exits zero
-        And its output contains "stored as 'anthropic' (api-key)"
+        And its output contains "stored as 'provider-a' (api-key)"
         And its output does not contain the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL"
         When a script runs "porelo vault lock"
         And a script runs "porelo providers"
@@ -152,7 +152,7 @@ Feature: The commands a machine answers about itself
     Scenario: a client over ssh watches the tasks through the bridge and lists them through a forwarded socket
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And a project called "hop" of class "guarded" with a file in it
         And a daemon of this scenario's own
         When a script runs:

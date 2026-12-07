@@ -1,0 +1,21 @@
+# The provider the stub agent is driven through in the acceptance suite, installed by the suite's
+# legs beside the account's own providers. Its upstream is one that answers a bad key with its own
+# authentication error, which is what proves the proxy swapped the phantom token for the stored
+# credential rather than answering for itself; the stub's request is shaped for it.
+name: provider-a
+label: Provider A (acceptance)
+upstream: https://api.anthropic.com
+
+dialects:
+    anthropic-messages: ""
+
+auth_header:
+    _default: x-api-key
+    oauth: Authorization
+auth_prefix:
+    _default: ""
+    oauth: "Bearer "
+
+token_env:
+    _default: ANTHROPIC_API_KEY
+    oauth: CLAUDE_CODE_OAUTH_TOKEN

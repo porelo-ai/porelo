@@ -32,6 +32,9 @@ public final class AgentProtocol {
     /** Returns the agent's non-interactive flags. */
     public static final String HEADLESS = INTERFACE + ".Headless";
 
+    /** Reads one answer's usage from what the proxy observed. */
+    public static final String READ_USAGE = INTERFACE + ".ReadUsage";
+
     /** The error of a call needing a function the adapter does not serve. */
     public static final String NOT_SUPPORTED = INTERFACE + "." + FunctionNotSupported.ERROR;
 

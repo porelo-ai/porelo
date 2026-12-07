@@ -105,7 +105,6 @@ public final class ProviderDefinitionReader {
                 // Header to the setting of the stored credential its value comes from: what a
                 // provider wants on each request beside the token, such as an account's id.
                 ordered(root.get("credential_headers"), origin),
-                streamUsage(root, origin),
                 // Where and in which shape it lists its models to a key; absent, it lists none.
                 models(root.get("models"), origin));
     }
@@ -135,13 +134,6 @@ public final class ProviderDefinitionReader {
                     ? ex
                     : new AgentException(origin + ": " + ex.getMessage());
         }
-    }
-
-    private static boolean streamUsage(Map<?, ?> root, String origin) {
-        final Object value = root.get("stream_usage");
-        if (value == null) return true;
-        if (value instanceof Boolean flag) return flag;
-        throw new AgentException(origin + ": stream_usage must be true or false");
     }
 
     private static String required(Map<?, ?> section, String key, String origin) {

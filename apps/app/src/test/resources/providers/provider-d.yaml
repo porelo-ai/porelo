@@ -1,0 +1,17 @@
+name: provider-d
+label: Provider D
+upstream: https://api.provider-d.example
+
+dialects:
+    dialect-d: "/v1beta"
+
+auth_header:
+    _default: x-key-d
+auth_prefix:
+    _default: ""
+
+token_env:
+    _default: PROVIDER_D_API_KEY
+
+unbrokerable:
+    oauth: "A sign-in is served by cloud.provider-e.example, the provider 'provider-e' (porelo vault login), not by api.provider-d.example, which takes an API key (porelo vault put provider-d)"

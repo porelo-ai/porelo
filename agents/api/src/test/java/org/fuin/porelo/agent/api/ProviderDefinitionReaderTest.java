@@ -10,19 +10,6 @@ import org.junit.jupiter.api.Test;
 /** Tests for {@link ProviderDefinitionReader} and {@link ProviderDefinition}. */
 class ProviderDefinitionReaderTest {
 
-    @org.junit.jupiter.api.Test
-    void aProviderFileCanDeclineTheStreamedUsageOption() {
-        final var provider =
-                ProviderDefinitionReader.fromResource(
-                        getClass(), "/providers/no-stream-usage.yaml");
-        assertThat(provider.streamUsage())
-                .as("an explicit provider opt-out reaches the broker")
-                .isFalse();
-        assertThat(read(OPENROUTER).streamUsage())
-                .as("the documented usage option is the default")
-                .isTrue();
-    }
-
     private static final String OPENROUTER =
             """
             name: openrouter
@@ -235,33 +222,6 @@ class ProviderDefinitionReaderTest {
                 .isNull();
     }
 
-    @Test
-    void everyShippedProviderReadsAndCopilotIsReachedAtItsRootWithABearer()
-            throws java.io.IOException {
-        try (java.util.stream.Stream<java.nio.file.Path> files =
-                java.nio.file.Files.list(java.nio.file.Path.of("..", "..", "providers"))) {
-            for (final java.nio.file.Path file :
-                    files.filter(each -> each.toString().endsWith(".yaml")).toList()) {
-                assertThat(ProviderDefinitionReader.fromFile(file).name())
-                        .as(file.toString())
-                        .isEqualTo(file.getFileName().toString().replace(".yaml", ""));
-            }
-        }
-
-        final ProviderDefinition copilot =
-                ProviderDefinitionReader.fromFile(
-                        java.nio.file.Path.of("..", "..", "providers", "github-copilot.yaml"));
-
-        // Oh My Pi puts every Copilot path under one base, and Copilot serves them all at its root.
-        assertThat(copilot.pathFor(ProviderDefinition.NATIVE_DIALECT)).isEmpty();
-        assertThat(copilot.upstreamHost()).isEqualTo("api.githubcopilot.com");
-        assertThat(copilot.authHeaderFor("oauth-device")).isEqualTo("Authorization");
-        assertThat(copilot.authPrefixFor("oauth-device")).isEqualTo("Bearer ");
-        // Without a variable to put the task's token in, nothing was brokered and the agent had no
-        // key.
-        assertThat(copilot.tokenVariable("oauth-device")).isEqualTo("COPILOT_GITHUB_TOKEN");
-    }
-
     @org.junit.jupiter.api.Test
     void aProviderDeclaredTwiceSaysWhichFileWonAndWhichWasSetAside(
             @org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
@@ -357,21 +317,6 @@ class ProviderDefinitionReaderTest {
                     .as("'%s' would send the credential elsewhere", path)
                     .isInstanceOf(AgentException.class)
                     .hasMessageContaining("models.path");
-        }
-    }
-
-    @Test
-    void theShippedProvidersThatAKeyListsDeclareTheirModelList() {
-        final java.nio.file.Path shipped = java.nio.file.Path.of("../../providers");
-        for (final String name : List.of("anthropic", "openai", "openrouter")) {
-            assertThat(ProviderDefinitionReader.fromFile(shipped.resolve(name + ".yaml")).models())
-                    .as("%s lists its models to a key", name)
-                    .isNotNull();
-        }
-        for (final String name : List.of("chatgpt", "google-sign-in")) {
-            assertThat(ProviderDefinitionReader.fromFile(shipped.resolve(name + ".yaml")).models())
-                    .as("%s is a sign-in whose list no key reads", name)
-                    .isNull();
         }
     }
 }
