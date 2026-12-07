@@ -228,10 +228,34 @@ class ProjectFileFaultsTest {
                         "must be an https:// address"),
                 refused(
                         ONLINE
-                                + "builds:\n  adapter: github\n  address: https://github.com/\n  api: https://forge.example/api\n  credential: gh\n",
+                                + "reviews:\n  adapter: acme\n  address: https://forge.example/\n  ci_paths: [\"../ci/\"]\n",
                         10,
-                        "builds.api",
-                        "is at another host than 'builds.address'"),
+                        "reviews.ci_paths",
+                        "names a path that is none"),
+                refused(
+                        ONLINE
+                                + "reviews:\n  adapter: acme\n  address: https://forge.example/\n  ci_paths: [\"/ci/\"]\n",
+                        10,
+                        "reviews.ci_paths",
+                        "names a path that is none"),
+                refused(
+                        ONLINE
+                                + "reviews:\n  adapter: acme\n  address: https://forge.example/\n  ci_paths: [\"ci/run.yml\"]\n",
+                        10,
+                        "reviews.ci_paths",
+                        "names a path that is none"),
+                refused(
+                        ONLINE
+                                + "reviews:\n  adapter: acme\n  address: https://forge.example/\n  ci_paths: [\"a b\"]\n",
+                        10,
+                        "reviews.ci_paths",
+                        "names a path that is none"),
+                refused(
+                        ONLINE
+                                + "reviews:\n  adapter: acme\n  address: https://forge.example/\n  ci_paths: [\"x\", \"x\"]\n",
+                        10,
+                        "reviews.ci_paths",
+                        "twice"),
                 refused(
                         ONLINE.replace("  central: git@github.com:you/shop.git\n", ""),
                         1,

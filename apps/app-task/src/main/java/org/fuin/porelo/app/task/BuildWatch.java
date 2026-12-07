@@ -169,7 +169,9 @@ public final class BuildWatch {
             /** The vault cannot be read. */
             VAULT_SHUT,
             /** The readable vault does not contain the named entry. */
-            ENTRY_MISSING
+            ENTRY_MISSING,
+            /** The instance's API is refused for the token, whatever the vault holds. */
+            API_REFUSED
         }
 
         private final Reason reason;

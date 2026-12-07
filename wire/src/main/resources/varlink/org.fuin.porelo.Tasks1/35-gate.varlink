@@ -345,7 +345,11 @@ method Review(
   cut: ?ReviewCut,
   # Present when files, commits, log or diff holds only its first page; ReviewPage gives the rest. Absent
   # when all of it is here.
-  paged: ?ReviewPaged
+  paged: ?ReviewPaged,
+  # Present when an installed forge adapter gave no usable describe, so what it declares (the CI files it
+  # names) did not take part in the ranking; one line of text for a person for each. Absent when every
+  # adapter answered.
+  warnings: ?[]string
 )
 
 # Where a Review's diff was cut to fit one message.

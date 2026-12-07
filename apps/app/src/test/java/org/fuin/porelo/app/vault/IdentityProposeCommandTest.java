@@ -218,11 +218,10 @@ class IdentityProposeCommandTest {
     }
 
     @Test
-    void no_organization_defaults_to_github_and_bad_options_are_misuse() {
+    void no_organization_and_no_forge_named_is_misuse_and_so_are_bad_options() {
         defaultForge = true;
         greeting = "";
-        assertThat(propose()).isZero();
-        assertThat(registry.answer().get("forge")).isEqualTo("https://github.com");
+        assertThat(propose()).isEqualTo(64);
         defaultForge = false;
         assertThat(propose("--unknown")).isEqualTo(64);
         forge = URI.create("http://forge.example.org");

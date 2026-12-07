@@ -90,7 +90,8 @@ class IdentityKeePassXcTest {
                 .startsWith("This makes one Ed25519 key in " + keepass.database)
                 .contains("no file is written")
                 .contains("key ssh-ed25519 ")
-                .contains("https://github.com/settings/ssh/new")
+                .contains("add this key to your forge's account")
+                .doesNotContain("github")
                 .doesNotContain("PRIVATE KEY");
     }
 

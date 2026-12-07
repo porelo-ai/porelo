@@ -35,7 +35,7 @@ public class CredentialsSignInCommand implements Callable<Integer>, PoreloFactor
             required = true,
             description =
                     "The instance to sign in at: its adapter and address, such as"
-                            + " github@https://github.com/. An adapter that serves no sign-in is"
+                            + " forge@https://forge.example/. An adapter that serves no sign-in is"
                             + " refused by name; its tokens are made in the forge's page and stored"
                             + " with 'porelo credentials declare'.")
     private String instance;

@@ -271,6 +271,7 @@ credentials:
 #   address: https://forge.example/
 #   credential: person-review         # optional
 #   comments: extended                # optional: extended (default) or trusted
+#   ci_paths: [Jenkinsfile, .ci/]     # optional: CI definitions beyond the adapter's, ranked dangerous
 
 # Optional. The issue tracker a task's order is read from with 'porelo task run --issue
 # <reference>': the adapter as `porelo forge list` names it, which serves the issues service with

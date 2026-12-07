@@ -2,6 +2,7 @@ package org.fuin.porelo.app.egress;
 
 import java.io.PrintWriter;
 import org.fuin.porelo.agent.api.InstalledAgent;
+import org.fuin.porelo.app.base.ForgeFactsView;
 import org.fuin.porelo.app.base.SelectedProvider;
 import org.fuin.porelo.core.project.Project;
 import org.jspecify.annotations.Nullable;
@@ -17,18 +18,6 @@ import org.jspecify.annotations.Nullable;
  * different questions, and only the second tells an operator what to change.
  */
 public final class EgressReport {
-
-    /**
-     * Hosts whose reachability changes what the git gate is worth, matched on the registrable name
-     * so a subdomain counts too.
-     */
-    private static final java.util.List<String> FORGES =
-            java.util.List.of(
-                    "github.com",
-                    "gitlab.com",
-                    "bitbucket.org",
-                    "codeberg.org",
-                    "githubusercontent.com");
 
     private EgressReport() {
         throw new UnsupportedOperationException("Utility class");
@@ -155,31 +144,26 @@ public final class EgressReport {
      *
      * @param project The project.
      * @param origins Hosts and their origins.
+     * @param facts What the installed adapters declare: a host is a forge's when an adapter's git
+     *     addresses or known hosts name it or a host above it.
      * @return The sentence, or {@code null} when no forge is open or the class does not care.
      */
     @Nullable
-    static String forgeNote(Project project, java.util.Map<String, String> origins) {
+    static String forgeNote(
+            Project project, java.util.Map<String, String> origins, ForgeFactsView facts) {
         final java.util.List<String> forges =
-                origins.keySet().stream()
-                        .filter(
-                                host ->
-                                        FORGES.stream()
-                                                .anyMatch(
-                                                        forge ->
-                                                                host.equals(forge)
-                                                                        || host.endsWith(
-                                                                                "." + forge)))
-                        .toList();
+                origins.keySet().stream().filter(facts::isForgeHost).toList();
         if (forges.isEmpty()
                 || project.securityClass() != org.fuin.porelo.core.project.SecurityClass.GUARDED) {
             return null;
         }
         // Named, not listed: a whole set is eight hosts, and eight names in one sentence is a line
         // nobody reads - which would defeat the point of warning at all.
+        final String first = named(forges.get(0), facts);
         final String what =
                 forges.size() == 1
-                        ? forges.get(0) + " is"
-                        : forges.get(0)
+                        ? first + " is"
+                        : first
                                 + " and "
                                 + (forges.size() - 1)
                                 + " more forge host"
@@ -188,6 +172,11 @@ public final class EgressReport {
         return what
                 + " reachable, so the gate now rests on this container holding no credential"
                 + " for them";
+    }
+
+    /** A host as the adapter labels it, else bare. */
+    private static String named(String host, ForgeFactsView facts) {
+        return facts.label(host).map(label -> label + " (" + host + ")").orElse(host);
     }
 
     /**
@@ -240,6 +229,26 @@ public final class EgressReport {
     }
 
     /**
+     * Prints what a task may reach as {@link #reportReachable(Project, java.util.Map,
+     * java.util.Map, PrintWriter)} does, naming a forge's hosts as the installed adapters declare
+     * them.
+     *
+     * @param project The project.
+     * @param origins Host to the origin that granted it.
+     * @param refused Hosts refused whatever allows them, each with who refused it.
+     * @param facts What the installed adapters declare.
+     * @param out Where to report.
+     */
+    static void reportReachable(
+            Project project,
+            java.util.Map<String, String> origins,
+            java.util.Map<String, String> refused,
+            ForgeFactsView facts,
+            PrintWriter out) {
+        reportReachable(project, origins, refused, project.egress().hostServices(), facts, out);
+    }
+
+    /**
      * Prints every destination a task may reach, with who decided it, and the services it reaches
      * on this host.
      *
@@ -258,7 +267,28 @@ public final class EgressReport {
             java.util.Map<String, String> refused,
             java.util.List<String> hostServices,
             PrintWriter out) {
-        reportHosts(project, origins, refused, hostServices.isEmpty(), out);
+        reportReachable(project, origins, refused, hostServices, ForgeFactsView.NONE, out);
+    }
+
+    /**
+     * Prints every destination a task may reach, with who decided it, and the services it reaches
+     * on this host, a forge's hosts named as the installed adapters declare them.
+     *
+     * @param project The project.
+     * @param origins Host to the origin that granted it, in the order the sources were consulted.
+     * @param refused Hosts refused whatever allows them, each with who refused it.
+     * @param hostServices Names the task reaches on this host.
+     * @param facts What the installed adapters declare; with none, no host is called a forge's.
+     * @param out Where to report.
+     */
+    public static void reportReachable(
+            Project project,
+            java.util.Map<String, String> origins,
+            java.util.Map<String, String> refused,
+            java.util.List<String> hostServices,
+            ForgeFactsView facts,
+            PrintWriter out) {
+        reportHosts(project, origins, refused, hostServices.isEmpty(), facts, out);
         final int width = hostServices.stream().mapToInt(String::length).max().orElse(0);
         String label = "host service";
         for (final String name : hostServices) {
@@ -273,6 +303,7 @@ public final class EgressReport {
             java.util.Map<String, String> origins,
             java.util.Map<String, String> refused,
             boolean saysNothing,
+            ForgeFactsView facts,
             PrintWriter out) {
 
         final java.util.Map<String, String> reachable = reachable(origins, refused);
@@ -316,7 +347,7 @@ public final class EgressReport {
 
         // Said once, here, where the grants are. Not refused: an agent legitimately clones
         // dependencies from a forge.
-        final String forges = forgeNote(project, reachable);
+        final String forges = forgeNote(project, reachable, facts);
         if (forges != null) {
             out.println("               " + forges);
         }

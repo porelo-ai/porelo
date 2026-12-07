@@ -1,0 +1,2 @@
+title: An adapter declares the facts of its forge in its describe (CI paths, API aliases, where a token is revoked, the SSH key page, known hosts), and Porelo shows and uses those instead of any forge it knows by name
+type: changed

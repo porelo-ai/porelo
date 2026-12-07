@@ -1060,6 +1060,7 @@ public final class ProjectFileCheck {
                             + shown(Objects.requireNonNullElse(address, ""))
                             + "'");
         }
+        ciPaths(at.ciPaths());
         final String credential = at.credential();
         if (credential != null && !credential.matches("[a-z][a-z0-9-]{0,62}")) {
             fault(
@@ -1070,6 +1071,37 @@ public final class ProjectFileCheck {
                             + " the form [a-z][a-z0-9-]{0,62}, not '"
                             + shown(credential)
                             + "'");
+        }
+    }
+
+    /** What a CI path may be: a relative directory ending in "/" or a bare file name. */
+    private void ciPaths(final List<String> paths) {
+        if (paths.size() > 64) {
+            fault("reviews.ci_paths", "'reviews.ci_paths' names more than 64 paths");
+        }
+        final java.util.Set<String> seen = new java.util.HashSet<>();
+        for (final String path : paths) {
+            final boolean dotSegment =
+                    java.util.Arrays.asList(path.split("/", -1)).stream()
+                            .anyMatch(part -> part.equals(".") || part.equals(".."));
+            if (path.isEmpty()
+                    || path.length() > 256
+                    || path.startsWith("/")
+                    || path.indexOf('\\') >= 0
+                    || path.codePoints()
+                            .anyMatch(c -> Character.isWhitespace(c) || Character.isISOControl(c))
+                    || dotSegment
+                    || (!path.endsWith("/") && path.indexOf('/') >= 0)) {
+                fault(
+                        "reviews.ci_paths",
+                        "'reviews.ci_paths' names a path that is none: each is a directory"
+                                + " relative to the repository's root and ending in '/', or a file"
+                                + " name, with no '.' or '..' segment, not '"
+                                + shown(path)
+                                + "'");
+            } else if (!seen.add(path)) {
+                fault("reviews.ci_paths", "'reviews.ci_paths' names '" + shown(path) + "' twice");
+            }
         }
     }
 
@@ -1093,12 +1125,6 @@ public final class ProjectFileCheck {
                             + " loopback (127.0.0.1, ::1, localhost), not '"
                             + shown(api)
                             + "'");
-        } else if (api != null && builds.address() != null) {
-            final String elsewhere =
-                    org.fuin.porelo.core.project.Builds.apiElsewhere(builds.address(), api);
-            if (elsewhere != null) {
-                fault("builds.api", elsewhere);
-            }
         }
     }
 

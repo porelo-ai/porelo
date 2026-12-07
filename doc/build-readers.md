@@ -56,6 +56,19 @@ public static void main(String[] arguments) {
   kind: 1 to 64 of letters, digits, `.`, `_`, `-`; a git address of at most 256 characters without whitespace or
   control characters) and a version that is no whole number within an int are refused as a malformed describe
   (`AdapterDescribeMalformed`), without echoing what was given.
+- **Forge facts:** a describe may also declare, statically, what only its forge knows, and Porelo shows and uses
+  exactly that and nothing it knows of a forge itself. `ciPaths` lists where a repository holds CI definitions (an
+  entry ending in `/` is a directory from the root, any other entry a file name matched in every directory), which
+  the review ranks as dangerous beside the project file's `reviews.ci_paths`. `apiAliases` lists pairs of a web host
+  and the API host answering for it, the only other host a builds `api` may name. `revocationHints` gives where a
+  person revokes an authorized token, a phrase chosen by the client id's longest matching prefix, else a
+  `default`. `keySettingsPage` is the path below the forge's address where a person adds an SSH key (for example
+  `settings/keys`; a path only). `knownHosts` lists hosts beyond the git addresses, each with the label Porelo shows
+  in its egress report. A host belongs to a forge when it equals, or lies below, one of its git address hosts or
+  `knownHosts`. Each is checked for shape (lower-case DNS names, relative paths without `.` or `..`, bounded counts
+  and lengths) and refused as a malformed describe. With none declared, Porelo ranks no path as CI by forge, refuses
+  an API at another host, names the service's own settings for authorized applications, shows no key page and
+  calls no host a forge's.
 - **Functions:** `build` has `read-status` (mandatory: `head`, and `build` with no logs) and `read-log` (`build`
   with logs); `review` has `read` (mandatory: `pullRequest`, `pullRequestOf`, `comments`), `open`, `comment`,
   `thread-open`, `thread-resolve`, `approve`, `merge`, `account` and `sign-in`. Porelo calls no function an adapter does not

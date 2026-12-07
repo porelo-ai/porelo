@@ -13,8 +13,14 @@ Feature: Work waiting at the gate, reviewed, backed up and restored
         Then it exits zero
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
-        And a project called "gated" of class "guarded" with a file in it
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
+        And a project called "gated" of class "guarded" whose project file also says:
+            """
+            reviews:
+              adapter: "stub"
+              address: "https://forge.example/"
+              ci_paths: [".github/workflows/"]
+            """
         When a task called "reviewed" is started in "gated" for the "stub" agent and left running
         And a script runs about the task:
             """
@@ -84,7 +90,7 @@ Feature: Work waiting at the gate, reviewed, backed up and restored
     Scenario: approval forwards only a named reviewed revision for running and stopped tasks
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And a project called "bound" of class "guarded" with a file in it
         And a script runs:
             """
@@ -146,7 +152,7 @@ Feature: Work waiting at the gate, reviewed, backed up and restored
     Scenario: work pushed to the upstream by hand is marked already upstream, and is rejected only with --force
         Given the environment variable "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" is set
         And a vault of this scenario's own, unlocked with the passphrase "acceptance"
-        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "anthropic" of kind "api-key"
+        And the vault holds the value of "PORELO_ACCEPTANCE_FAKE_CREDENTIAL" as "provider-a" of kind "api-key"
         And a daemon of this scenario's own
         # Guarded, so its work waits at the gate: an online task's push is passed on at once and never waits. Its
         # upstream is a bare repository beside it, named in its local project file.

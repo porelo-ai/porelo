@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
+import org.fuin.porelo.app.base.ForgeFactsView;
 import org.fuin.porelo.app.base.Offer;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
@@ -331,6 +332,7 @@ public class ShieldEgressCommand implements Callable<Integer>, PoreloFactory.Con
                     project,
                     control.reachable(ProjectSource.require(context, name), repository, agentName),
                     control.refusals(ProjectSource.require(context, name), repository, agentName),
+                    ForgeFactsView.shown(context),
                     out);
             out.println("declared in    " + ProjectSource.require(context, name));
             out.flush();

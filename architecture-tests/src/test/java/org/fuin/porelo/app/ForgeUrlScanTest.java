@@ -44,10 +44,6 @@ class ForgeUrlScanTest {
                                     + " pass",
                             "/api/v1/"),
                     entry(
-                            "core" + MAIN + "org/fuin/porelo/core/project/Builds.java",
-                            "no call: compares two hosts of an address",
-                            "api.github.com"),
-                    entry(
                             "builds/api/src/main/resources/org/fuin/porelo/build/api/"
                                     + "org.fuin.porelo.Review2.varlink",
                             "no call: the contract's documentation of the base a reader derives",

@@ -219,12 +219,15 @@ public record BuildStatus(
         final Target target;
         try {
             target = BuildTarget.of(context, upstream, builds.api(), builds);
+        } catch (ProjectException ex) {
+            throw new Refused(Reason.CREDENTIAL_UNAVAILABLE, String.valueOf(ex.getMessage()));
         } catch (BuildWatch.NotNow ex) {
             throw new Refused(
                     Reason.CREDENTIAL_UNAVAILABLE,
                     ex.reason() == BuildWatch.NotNow.Reason.VAULT_SHUT
                             ? "the vault is shut; run 'porelo vault unlock --passphrase-command', then retry this build query."
                             : context.vault().exists()
+                                            || ex.reason() == BuildWatch.NotNow.Reason.API_REFUSED
                                     ? String.valueOf(ex.getMessage())
                                     : "there is no vault; run 'porelo vault init', then declare the credential these builds need with 'porelo credentials declare'.");
         }

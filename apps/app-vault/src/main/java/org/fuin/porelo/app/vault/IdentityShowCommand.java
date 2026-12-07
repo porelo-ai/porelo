@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.Callable;
+import org.fuin.porelo.app.base.ForgeFactsView;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.organization.Organization;
@@ -128,7 +129,12 @@ public class IdentityShowCommand implements Callable<Integer>, PoreloFactory.Con
                 "organization",
                 organization == null ? List.of() : List.of(filed(organization, card)));
         answer.put(
-                "forge", IdentityFacts.forgeAnswer(organization, card.login(), card.fingerprint()));
+                "forge",
+                IdentityFacts.forgeAnswer(
+                        organization,
+                        card.login(),
+                        card.fingerprint(),
+                        ForgeFactsView.shown(machine)));
         answer.put("pending", pending(machine, organization));
         answer.put("sole_without_backup", sole(organization, card.login()));
         return answer;

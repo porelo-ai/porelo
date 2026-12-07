@@ -1,6 +1,7 @@
 package org.fuin.porelo.gate;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -118,12 +119,6 @@ public final class ReviewRanking {
     /** Directories whose every file is dangerous by kind, with the reason. */
     private static final Map<String, String> DIRECTORIES =
             Map.ofEntries(
-                    Map.entry(".github/workflows/", CI),
-                    Map.entry(".github/actions/", CI),
-                    Map.entry(".circleci/", CI),
-                    Map.entry(".buildkite/", CI),
-                    Map.entry(".woodpecker/", CI),
-                    Map.entry(".gitlab/", CI),
                     Map.entry(".mvn/", BUILD),
                     Map.entry("gradle/wrapper/", BUILD),
                     Map.entry(".githooks/", ON_CHECKOUT),
@@ -158,19 +153,6 @@ public final class ReviewRanking {
 
     private static Map<String, String> names() {
         final Map<String, String> names = new java.util.HashMap<>();
-        for (final String name :
-                List.of(
-                        ".gitlab-ci.yml",
-                        "Jenkinsfile",
-                        ".travis.yml",
-                        "azure-pipelines.yml",
-                        "bitbucket-pipelines.yml",
-                        ".drone.yml",
-                        ".woodpecker.yml",
-                        "appveyor.yml",
-                        ".cirrus.yml")) {
-            names.put(name, CI);
-        }
         for (final String name :
                 List.of(
                         "pom.xml",
@@ -275,12 +257,15 @@ public final class ReviewRanking {
      * Ranks what git reported, the files a person should read first at the top.
      *
      * @param changes What git said, one entry per file.
+     * @param ciPaths Where CI definitions sit, as the forge's adapter and the project file name
+     *     them: an entry ending in "/" is a directory from the repository's root, any other entry a
+     *     file name matched in every directory. Porelo names none of its own.
      * @return The files, in the order a person should meet them.
      */
-    static List<File> rank(List<Change> changes) {
+    static List<File> rank(List<Change> changes, Collection<String> ciPaths) {
         final List<File> files = new ArrayList<>();
         for (final Change change : changes) {
-            final String danger = danger(change);
+            final String danger = danger(change, ciPaths);
             final Rank rank;
             final String reason;
             if (danger != null) {
@@ -315,13 +300,14 @@ public final class ReviewRanking {
      * Says why a change is dangerous by kind, or nothing.
      *
      * @param change What git said about it.
+     * @param ciPaths Where CI definitions sit, see {@link #rank}.
      * @return The reason, or {@code null}.
      */
-    static @Nullable String danger(Change change) {
+    static @Nullable String danger(Change change, Collection<String> ciPaths) {
         if ("120000".equals(change.newMode()) && !"120000".equals(change.oldMode())) {
             return "a symbolic link: it can point anywhere, outside the repository too";
         }
-        final String byPath = dangerByPath(change.path());
+        final String byPath = dangerByPath(change.path(), ciPaths);
         if (byPath != null) {
             return byPath;
         }
@@ -335,9 +321,17 @@ public final class ReviewRanking {
      * Says why a path is dangerous by kind, or nothing.
      *
      * @param path The path in the repository.
+     * @param ciPaths Where CI definitions sit, see {@link #rank}.
      * @return The reason, or {@code null}.
      */
-    public static @Nullable String dangerByPath(String path) {
+    public static @Nullable String dangerByPath(String path, Collection<String> ciPaths) {
+        for (final String ci : ciPaths) {
+            if (ci.endsWith("/")
+                    ? path.startsWith(ci) || path.contains("/" + ci)
+                    : path.equals(ci) || path.endsWith("/" + ci)) {
+                return CI;
+            }
+        }
         for (final Map.Entry<String, String> directory : DIRECTORIES.entrySet()) {
             if (path.startsWith(directory.getKey()) || path.contains("/" + directory.getKey())) {
                 return directory.getValue();

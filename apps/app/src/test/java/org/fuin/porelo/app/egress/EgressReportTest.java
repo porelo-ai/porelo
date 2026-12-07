@@ -46,10 +46,28 @@ class EgressReportTest {
             Project project, Map<String, String> origins, Map<String, String> refused) {
         final StringWriter written = new StringWriter();
         final PrintWriter out = new PrintWriter(written);
-        EgressReport.reportReachable(project, origins, refused, out);
+        EgressReport.reportReachable(project, origins, refused, FACTS, out);
         out.flush();
         return written.toString();
     }
+
+    /** One adapter declaring a forge, its raw-content host labeled. */
+    private static final org.fuin.porelo.app.base.ForgeFactsView FACTS =
+            org.fuin.porelo.app.base.ForgeFactsView.of(
+                    List.of(
+                            new org.fuin.porelo.wire.adapter.AdapterDescription(
+                                            "acme", List.of(), List.of("https://forge.example/"))
+                                    .withFacts(
+                                            new org.fuin.porelo.wire.adapter.ForgeFacts(
+                                                    List.of(),
+                                                    List.of(),
+                                                    null,
+                                                    null,
+                                                    List.of(
+                                                            new org.fuin.porelo.wire.adapter
+                                                                    .ForgeFacts.KnownHost(
+                                                                    "content.example",
+                                                                    "Forge content"))))));
 
     @Test
     void namesEachHostServiceAndItsPort() {
@@ -205,10 +223,12 @@ class EgressReportTest {
         final String report =
                 report(
                         project(SecurityClass.GUARDED, Egress.none()),
-                        Map.of("github.com", "set git-hosting"),
+                        Map.of("forge.example", "set git-hosting"),
                         Map.of());
 
-        assertThat(report).contains("github.com is reachable").contains("no credential for them");
+        assertThat(report)
+                .contains("forge.example is reachable")
+                .contains("no credential for them");
     }
 
     @Test
@@ -219,7 +239,7 @@ class EgressReportTest {
         assertThat(
                         report(
                                 project(SecurityClass.ONLINE, Egress.none()),
-                                Map.of("github.com", "set git-hosting"),
+                                Map.of("forge.example", "set git-hosting"),
                                 Map.of()))
                 .doesNotContain("no credential for them");
     }
@@ -230,9 +250,37 @@ class EgressReportTest {
         assertThat(
                         report(
                                 project(SecurityClass.GUARDED, Egress.none()),
-                                Map.of("raw.githubusercontent.com", "set git-hosting"),
+                                Map.of("raw.forge.example", "set git-hosting"),
                                 Map.of()))
-                .contains("raw.githubusercontent.com is reachable");
+                .contains("raw.forge.example is reachable");
+    }
+
+    @Test
+    void namesAKnownHostByTheLabelTheAdapterGivesIt() {
+
+        assertThat(
+                        report(
+                                project(SecurityClass.GUARDED, Egress.none()),
+                                Map.of("content.example", "set git-hosting"),
+                                Map.of()))
+                .contains("Forge content (content.example) is reachable");
+    }
+
+    @Test
+    void callsNoHostAForgeWhenNoAdapterDeclaresOne() {
+        final StringWriter written = new StringWriter();
+        final PrintWriter out = new PrintWriter(written);
+        EgressReport.reportReachable(
+                project(SecurityClass.GUARDED, Egress.none()),
+                Map.of("hosting.example", "set git-hosting", "forge.example", "project"),
+                Map.of(),
+                out);
+        out.flush();
+
+        assertThat(written.toString())
+                .contains("hosting.example")
+                .contains("forge.example")
+                .doesNotContain("no credential for them");
     }
 
     @Test
@@ -244,16 +292,16 @@ class EgressReportTest {
                         project(SecurityClass.GUARDED, Egress.none()),
                         new java.util.LinkedHashMap<>() {
                             {
-                                put("github.com", "set git-hosting");
-                                put("gitlab.com", "set git-hosting");
-                                put("codeberg.org", "set git-hosting");
+                                put("forge.example", "set git-hosting");
+                                put("a.forge.example", "set git-hosting");
+                                put("b.forge.example", "set git-hosting");
                             }
                         },
                         Map.of());
 
         assertThat(report)
-                .contains("github.com and 2 more forge hosts are reachable")
-                .doesNotContain("gitlab.com,");
+                .contains("forge.example and 2 more forge hosts are reachable")
+                .doesNotContain("a.forge.example,");
     }
 
     @Test

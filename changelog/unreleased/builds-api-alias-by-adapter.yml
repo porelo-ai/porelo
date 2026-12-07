@@ -1,0 +1,2 @@
+title: The builds API may answer at another host than the instance's only when an installed adapter declares that host for it; the project file no longer judges the API's host
+type: changed

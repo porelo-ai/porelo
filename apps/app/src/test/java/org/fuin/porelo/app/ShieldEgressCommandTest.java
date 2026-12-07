@@ -308,10 +308,17 @@ class ShieldEgressCommandTest {
         // not only at the top of the next run.
         installSets(dir);
         final String file = project(dir, "guarded", "");
+        final PoreloContext context = context(dir);
+        // The forge is the one an installed adapter names; Porelo names none.
+        ForgeKeyPageFixture.install(
+                context.paths().adapters().roots().getFirst(),
+                "example-forge",
+                "https://github.com/",
+                null);
 
         assertThat(
                         execute(
-                                context(dir),
+                                context,
                                 "shield",
                                 "egress",
                                 "-p",

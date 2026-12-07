@@ -13,9 +13,30 @@ import org.jspecify.annotations.Nullable;
  * @param credential The id of the credential that answers this service, where a person settled the
  *     choice; {@code null} lets the need choose it.
  * @param comments How this project reads review comments.
+ * @param ciPaths The repository paths of CI definitions the project names beyond those its forge's
+ *     adapter declares; empty when none. A directory ends in {@code /}, any other entry is a file
+ *     name matched in every directory.
  */
 public record ServiceInstance(
-        String adapter, String address, @Nullable String credential, Comments comments) {
+        String adapter,
+        String address,
+        @Nullable String credential,
+        Comments comments,
+        java.util.List<String> ciPaths) {
+
+    /** Copies the list. */
+    public ServiceInstance {
+        ciPaths = java.util.List.copyOf(ciPaths);
+    }
+
+    /** An instance naming no CI path. */
+    public ServiceInstance(
+            final String adapter,
+            final String address,
+            final @Nullable String credential,
+            final Comments comments) {
+        this(adapter, address, credential, comments, java.util.List.of());
+    }
 
     /** How comments from this project's review instance reach its tasks. */
     public enum Comments {

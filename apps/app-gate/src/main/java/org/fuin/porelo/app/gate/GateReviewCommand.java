@@ -4,6 +4,7 @@ import java.io.PrintWriter;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.stream.Collectors;
+import org.fuin.porelo.app.base.ForgeFactsView;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.app.base.ReviewText;
@@ -102,7 +103,14 @@ public class GateReviewCommand implements Callable<Integer>, PoreloFactory.Conte
                     against == null
                             ? gate.reviewBase(TaskBase.reviewAgainst(context, project, name, gate))
                             : against.isBlank() ? null : gate.namedBase(against);
-            final ReviewRanking.Review review = gate.rankedReview(waiting, base, ignoreLineEndings);
+            final ForgeFactsView facts = ForgeFactsView.of(context);
+            for (final String warning : facts.warnings()) {
+                err.println("porelo: warning: " + TerminalText.line(warning));
+            }
+            err.flush();
+            final ReviewRanking.Review review =
+                    gate.rankedReview(
+                            waiting, base, ignoreLineEndings, facts.ciPaths(project.reviews()));
             out.print(
                     ReviewText.render(
                             ReviewText.instruction(context.paths(), project.name(), name),

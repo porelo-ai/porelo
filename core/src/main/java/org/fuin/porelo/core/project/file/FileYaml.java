@@ -275,6 +275,7 @@ final class FileYaml {
         put(section, "credential", at.credential());
         put(section, "comments", at.comments());
         put(section, "scope", at.scope());
+        put(section, "ci_paths", at.ciPaths());
         top.put(key, section);
     }
 

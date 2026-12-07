@@ -77,23 +77,25 @@ public record Builds(
                             + api
                             + "'");
         }
-        final String elsewhere = apiElsewhere(address, api);
-        if (elsewhere != null) {
-            throw new ProjectException(elsewhere);
-        }
     }
 
     /**
      * Says why an API at another host than the instance's is refused: the token that reads the
-     * builds is the instance's, and no credential is sent to another host, named or not.
+     * builds is the instance's, and no credential is sent to another host, named or not. The one
+     * exception is an API host that an installed adapter declares to answer for the instance's
+     * host, as an exact pair.
      *
      * @param address The instance's address.
      * @param api The API's address, or empty.
+     * @param aliases Each pair of a web host and the API host that answers for it, as the installed
+     *     adapters declare them; empty when none does.
      * @return The refusal, or {@code null} when the API is acceptable.
      */
     public static @org.jspecify.annotations.Nullable String apiElsewhere(
-            final String address, final String api) {
-        if (api.isEmpty() || sameHostOrPublic(address, api)) {
+            final String address,
+            final String api,
+            final java.util.Collection<java.util.Map.Entry<String, String>> aliases) {
+        if (api.isEmpty() || sameHostOrAlias(address, api, aliases)) {
             return null;
         }
         return "'builds.api' is at another host than 'builds.address', and the token that reads the"
@@ -101,17 +103,20 @@ public record Builds(
                 + " the address's host (or leave it out)";
     }
 
-    /**
-     * Whether the API is at the instance's own host, or at the known API host of the public forge
-     * served at that address.
-     */
-    private static boolean sameHostOrPublic(final String address, final String api) {
+    private static boolean sameHostOrAlias(
+            final String address,
+            final String api,
+            final java.util.Collection<java.util.Map.Entry<String, String>> aliases) {
         final String instance = host(address);
         final String reached = host(api);
         return instance != null
                 && reached != null
                 && (instance.equals(reached)
-                        || ("github.com".equals(instance) && "api.github.com".equals(reached)));
+                        || aliases.stream()
+                                .anyMatch(
+                                        pair ->
+                                                pair.getKey().equals(instance)
+                                                        && pair.getValue().equals(reached)));
     }
 
     private static @org.jspecify.annotations.Nullable String host(final String address) {

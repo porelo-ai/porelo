@@ -87,9 +87,10 @@ class IdentityCreateCommandTest {
         final String said = registry.out.toString();
         assertThat(said).as("before anything happens").startsWith("This makes your card");
         assertThat(said)
-                .as("the public half, and where it goes")
+                .as("the public half, and where it goes, with no forge named")
                 .contains("key ssh-ed25519 ")
-                .contains("https://github.com/settings/ssh/new")
+                .contains("add this key to your forge's account")
+                .doesNotContain("github")
                 .doesNotContain("PRIVATE KEY");
     }
 

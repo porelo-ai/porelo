@@ -5,6 +5,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import org.fuin.porelo.app.base.EventLog;
+import org.fuin.porelo.app.base.ForgeFactsView;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TerminalText;
 import org.fuin.porelo.app.model.DefaultProject;
@@ -438,7 +439,13 @@ final class CheckoutApproval {
         out.println(GateReviewCommand.shown(gate.log(captured, base)).strip());
         out.println();
         final List<String> diff =
-                GateReviewCommand.shown(gate.rankedReview(captured, base, false).patch())
+                GateReviewCommand.shown(
+                                gate.rankedReview(
+                                                captured,
+                                                base,
+                                                false,
+                                                ForgeFactsView.shown(context).ciPaths())
+                                        .patch())
                         .lines()
                         .toList();
         diff.stream().limit(SHOWN_LINES).forEach(out::println);

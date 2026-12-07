@@ -67,6 +67,11 @@ class IdentityShowCommandTest {
         final TestOrganization organization = filed();
         IdentityRun.keep(registry, organization.card("alice"));
         registry.agent("alice");
+        ForgeKeyPageFixture.install(
+                registry.context().paths().adapters().roots().getFirst(),
+                "example-forge",
+                "https://forge.example.org/",
+                "user/settings/keys");
 
         assertThat(IdentityRun.identity(organization, "show", "--json")).isZero();
         final Map<?, ?> answer = registry.answer();
@@ -120,6 +125,19 @@ class IdentityShowCommandTest {
                 .isEqualTo("https://forge.example.org/user/settings/keys");
         assertThat((List<?>) answer.get("pending")).isEmpty();
         assertThat((List<?>) answer.get("sole_without_backup")).as("alice owns nothing").isEmpty();
+    }
+
+    @Test
+    void theForgesAccountPageIsNullWhenNoInstalledAdapterDeclaresOne() throws Exception {
+        final TestOrganization organization = filed();
+        IdentityRun.keep(registry, organization.card("alice"));
+        registry.agent("alice");
+
+        assertThat(IdentityRun.identity(organization, "show", "--json")).isZero();
+
+        final Map<?, ?> forge = (Map<?, ?>) registry.answer().get("forge");
+        assertThat(keys(forge)).containsExactly("login", "key_listed", "keys_url", "account_url");
+        assertThat(forge.get("account_url")).as("no adapter, no page, the field stays").isNull();
     }
 
     /** The one owner or admin without a backup key is told where, so the interface offers one. */

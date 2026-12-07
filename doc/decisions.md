@@ -494,10 +494,12 @@ bound what a request says rather than whom it goes to.
 
 ## What is dangerous by kind is a fixed list that ships with Porelo
 
-The review's list of files dangerous by kind - CI definitions, build scripts, dependency manifests and lockfiles,
-what runs on checkout, a file made executable, a symbolic link - is Porelo's and fixed. A list inside the repository
-could be edited by the very change it is meant to catch; a list per project outside it is one more file nobody
-maintains. **Not yet built:** changing the target of an existing symbolic link is not yet ranked as dangerous.
+The review's list of files dangerous by kind - build scripts, dependency manifests and lockfiles, what runs on
+checkout, a file made executable, a symbolic link - is Porelo's and fixed. A list inside the repository could be
+edited by the very change it is meant to catch; a list per project outside it is one more file nobody maintains.
+CI definitions are the exception, since a forge's CI names are the forge's to say: they are the union of what the
+installed forge adapters declare in their describe (`ciPaths`) and what the project file lists under
+`reviews.ci_paths`, and Porelo holds no CI name of its own. **Not yet built:** changing the target of an existing symbolic link is not yet ranked as dangerous.
 
 ## The instruction is shown, never compared
 

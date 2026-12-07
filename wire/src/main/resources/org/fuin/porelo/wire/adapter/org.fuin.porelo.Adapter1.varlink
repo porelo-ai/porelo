@@ -16,6 +16,24 @@ type Service (name: string, contract: string, version: int, functions: []string,
 # "/", as "https://github.com/" and "ssh://git@github.com/"; "<host>" stands for any instance's host.
 type Git (addresses: []string)
 
+# A web host and the API host that answers for it, both lower-case DNS names.
+type ApiAlias (web: string, api: string)
+
+# Where a person revokes a token this adapter's forge issued: a phrase chosen by the client id's prefix, and one
+# for any other client id. At least one of the two is given.
+type RevocationHints (byClientPrefix: ?[string]string, default: ?string)
+
+# A host of the forge beyond its git addresses (raw content, API) and the label Porelo shows for it.
+type KnownHost (host: string, label: string)
+
 # adapter is the adapter's name, as its executable is found; git is absent for an adapter whose instances host no
-# git.
-method Describe() -> (adapter: string, services: []Service, git: ?Git)
+# git. The forge facts are optional and static; an adapter leaving one out declares nothing for it.
+# ciPaths: where a repository holds CI definitions; an entry ending in "/" is a directory from the repository's
+# root, any other entry a file name matched in every directory.
+# apiAliases: web hosts whose API another host answers.
+# revocationHints: where a person revokes an authorized token.
+# keySettingsPage: the path below the forge's address where a person adds an SSH key ("user/settings/keys").
+# knownHosts: hosts Porelo labels as this forge's in its egress report.
+method Describe() -> (adapter: string, services: []Service, git: ?Git, ciPaths: ?[]string,
+    apiAliases: ?[]ApiAlias, revocationHints: ?RevocationHints, keySettingsPage: ?string,
+    knownHosts: ?[]KnownHost)

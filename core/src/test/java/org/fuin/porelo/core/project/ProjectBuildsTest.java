@@ -248,43 +248,40 @@ class ProjectBuildsTest {
     }
 
     @Test
-    void anApiAtAnotherHostIsRefusedWhateverTheCredential() {
-        final String api = "https://forge.example/api/v1";
-        assertThatThrownBy(
-                        () ->
-                                read(
+    void anApiAtAnotherHostIsRefusedUnlessAnAdapterDeclaresItsHostForTheAddress() {
+        final String address = "https://forge.example/";
+        final java.util.List<java.util.Map.Entry<String, String>> none = java.util.List.of();
+        final java.util.List<java.util.Map.Entry<String, String>> declared =
+                java.util.List.of(java.util.Map.entry("forge.example", "api.forge.example"));
+
+        assertThat(Builds.apiElsewhere(address, "https://api.forge.example/", none))
+                .as("with no adapter declaring it, no other host is accepted")
+                .contains("'builds.api' is at another host")
+                .contains("name the API at the address's host");
+        assertThat(Builds.apiElsewhere(address, "https://api.forge.example/", declared)).isNull();
+        assertThat(Builds.apiElsewhere(address, "https://other.example/", declared))
+                .as("only the exact pair is accepted")
+                .contains("another host");
+        assertThat(
+                        Builds.apiElsewhere(
+                                "https://other.example/", "https://api.forge.example/", declared))
+                .as("a pair holds for its own web host alone")
+                .contains("another host");
+        assertThat(Builds.apiElsewhere(address, "https://OTHER.example/api/v3", none))
+                .contains("another host");
+        assertThat(Builds.apiElsewhere(address, "https://FORGE.example/api/v3", none)).isNull();
+        assertThat(Builds.apiElsewhere(address, "", none)).isNull();
+    }
+
+    @Test
+    void theProjectFileDoesNotJudgeTheHostOfTheApi() {
+        assertThat(
+                        read(
                                         "online",
-                                        "builds:\n  adapter: github\n  address: https://github.com/\n  api: \""
-                                                + api
-                                                + "\"\n"))
-                .as("the instance's token, chosen by the address's host, is not lent to another")
-                .isInstanceOf(ProjectException.class)
-                .hasMessageContaining("'builds.api' is at another host")
-                .hasMessageNotContaining("vault entry")
-                .hasMessageContaining("name the API at the address's host");
-        assertThatThrownBy(
-                        () ->
-                                read(
-                                        "online",
-                                        "builds:\n  adapter: github\n  address: https://github.com/\n  api: \""
-                                                + api
-                                                + "\"\n  credential: gh\n"))
-                .as("naming a credential does not send a token to another host")
-                .isInstanceOf(ProjectException.class)
-                .hasMessageContaining("'builds.api' is at another host");
-        for (final String same :
-                new String[] {"https://api.github.com/", "https://GITHUB.com/api/v3"}) {
-            assertThat(
-                            read(
-                                            "online",
-                                            "builds:\n  adapter: github\n  address: https://github.com/\n  api: \""
-                                                    + same
-                                                    + "\"\n")
-                                    .builds()
-                                    .api())
-                    .as("the public forge's API host and the instance's own host are accepted")
-                    .isEqualTo(same);
-        }
+                                        "builds:\n  adapter: acme\n  address: https://forge.example/\n  api: \"https://api.forge.example/\"\n")
+                                .builds()
+                                .api())
+                .isEqualTo("https://api.forge.example/");
     }
 
     private static Project readBuildsApi(final String api) {

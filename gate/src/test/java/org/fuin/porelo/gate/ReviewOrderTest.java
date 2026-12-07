@@ -59,7 +59,8 @@ class ReviewOrderTest {
         final GitGate.Waiting head = gate.pendingWork("case");
 
         for (final boolean ignoreLineEndings : List.of(false, true)) {
-            final ReviewRanking.Review review = gate.rankedReview(head, base, ignoreLineEndings);
+            final ReviewRanking.Review review =
+                    gate.rankedReview(head, base, ignoreLineEndings, List.of(".github/workflows/"));
 
             final Path order = root.resolve("order.txt");
             final StringBuilder lines = new StringBuilder();

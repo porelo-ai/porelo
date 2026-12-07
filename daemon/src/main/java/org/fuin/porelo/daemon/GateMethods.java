@@ -105,12 +105,15 @@ final class GateMethods {
      * @param name The pending push's name.
      * @param head The commit waiting under it.
      * @param against The base, or {@code null} for the whole history.
+     * @param ciPaths Where CI definitions sit: what the installed forge adapters declare and what
+     *     the project file lists.
      */
     record Reading(
             GitGate gate,
             String name,
             GitGate.Waiting head,
-            @org.jspecify.annotations.Nullable String against) {
+            @org.jspecify.annotations.Nullable String against,
+            List<String> ciPaths) {
 
         /**
          * Returns the ranked files and the patch.
@@ -119,7 +122,7 @@ final class GateMethods {
          * @return The review.
          */
         org.fuin.porelo.gate.ReviewRanking.Review ranked(final Map<String, Object> parameters) {
-            return gate.rankedReview(head, against, flag(parameters, "ignoreLineEndings"));
+            return gate.rankedReview(head, against, flag(parameters, "ignoreLineEndings"), ciPaths);
         }
 
         /**
@@ -159,7 +162,14 @@ final class GateMethods {
                                         name,
                                         gate))
                         : gate.namedBase(text(parameters, "against"));
-        return new Reading(gate, name, head, against);
+        return new Reading(gate, name, head, against, ciPaths(parameters, context));
+    }
+
+    /** Where CI definitions sit for the project of a call: its adapters' and its own. */
+    private static List<String> ciPaths(
+            final Map<String, Object> parameters, final PoreloContext context) {
+        return org.fuin.porelo.app.base.ForgeFactsView.reused(context)
+                .ciPaths(GateSupport.project(projectFile(parameters, context)).reviews());
     }
 
     /** Takes pending work through a bundling and says its refusals as the interface's errors. */
@@ -753,7 +763,8 @@ final class GateMethods {
                         gate,
                         name,
                         gate.pendingWork(name),
-                        base.isEmpty() ? null : gate.namedBase(base));
+                        base.isEmpty() ? null : gate.namedBase(base),
+                        ciPaths(parameters, context));
         final String commit = text(parameters, "commit").strip();
         if (!reading.head().commit().equals(commit)) {
             // Every page is of the commit Review answered, as Approve forwards only it.
@@ -818,6 +829,12 @@ final class GateMethods {
                         head.commit());
         if (arrival != null) {
             reply.put("arrival", arrival);
+        }
+        // An adapter that gave no describe leaves its CI files unranked: said, never dropped.
+        final List<String> warnings =
+                org.fuin.porelo.app.base.ForgeFactsView.reused(context).warnings();
+        if (!warnings.isEmpty()) {
+            reply.put("warnings", warnings);
         }
         replies.last(
                 ReviewCut.fitted(

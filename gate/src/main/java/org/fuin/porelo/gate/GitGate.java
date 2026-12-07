@@ -563,6 +563,26 @@ public class GitGate {
     }
 
     /**
+     * Returns the ranked patch for one captured revision, with the paths a forge's adapter and the
+     * project file name as CI definitions ranked dangerous.
+     *
+     * @param waiting The captured commit.
+     * @param against The captured base, or {@code null} for the whole history to the commit.
+     * @param ignoreLineEndings Whether the patch ignores whitespace at line endings.
+     * @param ciPaths Where CI definitions sit: an entry ending in "/" is a directory from the
+     *     repository's root, any other entry a file name matched in every directory.
+     * @return The ranked files and patch from the same objects.
+     * @throws GateException If {@code against} names nothing in the mirror.
+     */
+    public ReviewRanking.Review rankedReview(
+            Waiting waiting,
+            @Nullable String against,
+            boolean ignoreLineEndings,
+            java.util.Collection<String> ciPaths) {
+        return reader.rankedReview(waiting, against, ignoreLineEndings, ciPaths);
+    }
+
+    /**
      * Who made a commit and what its message says of its help.
      *
      * <p>Every field is the agent's own bytes, so each is cut to a length a Pending reply can carry

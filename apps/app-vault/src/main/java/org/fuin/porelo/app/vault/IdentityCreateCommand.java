@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.regex.Pattern;
+import org.fuin.porelo.app.base.ForgeFactsView;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
 import org.fuin.porelo.organization.Organization;
@@ -403,7 +404,12 @@ public class IdentityCreateCommand implements Callable<Integer>, PoreloFactory.C
             answer.put("entry", made.entry());
         }
         answer.put(
-                "forge", IdentityFacts.forgeAnswer(organization, card.login(), card.fingerprint()));
+                "forge",
+                IdentityFacts.forgeAnswer(
+                        organization,
+                        card.login(),
+                        card.fingerprint(),
+                        ForgeFactsView.shown(machine)));
         answer.put("next", next(machine, organization));
         return answer;
     }
@@ -428,12 +434,15 @@ public class IdentityCreateCommand implements Callable<Integer>, PoreloFactory.C
     private static void publicKey(
             final PrintWriter out, final Map<String, @Nullable Object> answer) {
         out.println("key " + AnswerText.printable(String.valueOf(answer.get("key"))));
-        if (!(answer.get("forge") instanceof Map<?, ?> forge
-                && Boolean.TRUE.equals(forge.get("key_listed")))) {
+        final Object forge = answer.get("forge");
+        if (!(forge instanceof Map<?, ?> known && Boolean.TRUE.equals(known.get("key_listed")))) {
             out.println(
-                    "add this key to your forge's account: at GitHub,"
-                            + " https://github.com/settings/ssh/new, as an authentication and as a"
-                            + " signing key");
+                    "add this key to your forge's account, as an authentication and as a signing"
+                            + " key"
+                            + (forge instanceof Map<?, ?> page
+                                            && page.get("account_url") instanceof String url
+                                    ? ": " + AnswerText.printable(url)
+                                    : ""));
         }
     }
 

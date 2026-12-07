@@ -55,8 +55,8 @@ public class CredentialsDeclareCommand implements Callable<Integer>, PoreloFacto
             required = true,
             description =
                     "Where it is used: the adapter and the instance's address, with a path below"
-                            + " it for a part, such as github@https://github.com/ or"
-                            + " github@https://github.com/acme/. Porelo's own git is 'git'.")
+                            + " it for a part, such as forge@https://forge.example/ or"
+                            + " forge@https://forge.example/acme/. Porelo's own git is 'git'.")
     private String instance;
 
     @Option(

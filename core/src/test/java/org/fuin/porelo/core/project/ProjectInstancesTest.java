@@ -30,18 +30,34 @@ class ProjectInstancesTest {
                 read(
                         """
                         git:
-                          adapter: "forgejo"
+                          adapter: "acme"
                           address: "https://forge.example/"
                         reviews:
-                          adapter: "forgejo"
+                          adapter: "acme"
                           address: "https://forge.example/"
                           credential: "robin-forge"
                         """);
 
         assertThat(project.git())
-                .isEqualTo(new ServiceInstance("forgejo", "https://forge.example/", null));
+                .isEqualTo(new ServiceInstance("acme", "https://forge.example/", null));
         assertThat(project.reviews())
-                .isEqualTo(new ServiceInstance("forgejo", "https://forge.example/", "robin-forge"));
+                .isEqualTo(new ServiceInstance("acme", "https://forge.example/", "robin-forge"));
+    }
+
+    // Harm: a CI definition the project's forge adapter does not know is read as an ordinary file.
+    @Test
+    void namesTheCiPathsItsReviewsAreRankedDangerousBy() {
+        final Project project =
+                read(
+                        """
+                        reviews:
+                          adapter: "acme"
+                          address: "https://forge.example/"
+                          ci_paths: ["Jenkinsfile", ".ci/"]
+                        """);
+
+        assertThat(project.reviews().ciPaths()).containsExactly("Jenkinsfile", ".ci/");
+        assertThat(read("").reviews()).isNull();
     }
 
     // Harm: a start cannot read its order from a tracker the project does not name.
@@ -104,19 +120,19 @@ class ProjectInstancesTest {
         assertThatThrownBy(
                         () ->
                                 read(
-                                        "git:\n  adapter: \"forgejo\"\n  address: \"https://forge.example/example/uc\"\n"))
+                                        "git:\n  adapter: \"acme\"\n  address: \"https://forge.example/example/uc\"\n"))
                 .isInstanceOf(ProjectException.class)
                 .hasMessageContaining("'git.address' must be the instance's");
         assertThatThrownBy(
                         () ->
                                 read(
-                                        "reviews:\n  adapter: \"forgejo\"\n  address: \"http://forge.example/\"\n"))
+                                        "reviews:\n  adapter: \"acme\"\n  address: \"http://forge.example/\"\n"))
                 .isInstanceOf(ProjectException.class)
                 .hasMessageContaining("'reviews.address' must be the instance's");
         assertThatThrownBy(
                         () ->
                                 read(
-                                        "git:\n  adapter: \"forgejo\"\n  address: \"https://forge.example/\"\n  credential: \"x\"\n"))
+                                        "git:\n  adapter: \"acme\"\n  address: \"https://forge.example/\"\n  credential: \"x\"\n"))
                 .isInstanceOf(ProjectException.class)
                 .hasMessageContaining("git.credential");
         assertThatThrownBy(() -> read("reviews:\n  address: \"https://forge.example/\"\n"))
@@ -126,10 +142,8 @@ class ProjectInstancesTest {
 
     @Test
     void aLoopbackForgeIsAnInstanceOverHttp() {
-        assertThat(
-                        read("git:\n  adapter: \"forgejo\"\n  address: \"http://127.0.0.1:3000/\"\n")
-                                .git())
-                .isEqualTo(new ServiceInstance("forgejo", "http://127.0.0.1:3000/", null));
+        assertThat(read("git:\n  adapter: \"acme\"\n  address: \"http://127.0.0.1:3000/\"\n").git())
+                .isEqualTo(new ServiceInstance("acme", "http://127.0.0.1:3000/", null));
     }
 
     @Test
@@ -138,7 +152,7 @@ class ProjectInstancesTest {
                 PROJECT
                         + """
                         git:
-                          adapter: "forgejo"
+                          adapter: "acme"
                           address: "https://forge.example/"
                         reviews:
                           adapter: "github"

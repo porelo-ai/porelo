@@ -120,7 +120,10 @@ final class FileBinder {
                 b.text(s.get("address"), Binding.join(section, "address")),
                 b.word(s.get("credential"), Binding.join(section, "credential")),
                 b.word(s.get("comments"), Binding.join(section, "comments")),
-                b.text(s.get("scope"), Binding.join(section, "scope")));
+                b.text(s.get("scope"), Binding.join(section, "scope")),
+                java.util.Objects.requireNonNullElse(
+                        b.list(s.get("ci_paths"), Binding.join(section, "ci_paths")),
+                        java.util.List.of()));
     }
 
     private static @Nullable ProviderEntry provider(

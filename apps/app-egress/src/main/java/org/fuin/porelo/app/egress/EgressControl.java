@@ -409,10 +409,12 @@ public final class EgressControl {
 
         // Said at the moment it becomes true, and not again on a later change: a warning repeated
         // when nothing changed is one an operator learns to skip.
+        final org.fuin.porelo.app.base.ForgeFactsView facts =
+                org.fuin.porelo.app.base.ForgeFactsView.shown(context);
         final String cost =
-                EgressReport.forgeNote(after, now) != null
-                                && EgressReport.forgeNote(project, before) == null
-                        ? EgressReport.forgeNote(after, now)
+                EgressReport.forgeNote(after, now, facts) != null
+                                && EgressReport.forgeNote(project, before, facts) == null
+                        ? EgressReport.forgeNote(after, now, facts)
                         : null;
 
         if (opens.isEmpty() && closes.isEmpty()) {

@@ -441,7 +441,12 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
      *     value, which the task is told as it is.
      */
     private Target target() {
-        return BuildTarget.of(context, upstream, api, builds());
+        try {
+            return BuildTarget.of(context, upstream, api, builds());
+        } catch (org.fuin.porelo.core.project.ProjectException ex) {
+            throw new BuildWatch.NotNow(
+                    BuildWatch.NotNow.Reason.API_REFUSED, String.valueOf(ex.getMessage()));
+        }
     }
 
     /**

@@ -1,7 +1,9 @@
 package org.fuin.porelo.app.vault;
 
 import java.io.PrintWriter;
+import java.util.Optional;
 import java.util.concurrent.Callable;
+import org.fuin.porelo.app.base.ForgeFactsView;
 import org.fuin.porelo.app.base.Offer;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloFactory;
@@ -191,7 +193,8 @@ public class VaultRemoveCommand implements Callable<Integer>, PoreloFactory.Cont
      * @return 0 to go on removing, otherwise the exit code.
      */
     private int neverEnding(final PrintWriter out, final PrintWriter err) {
-        final String where = revokedWhere(context.credentials().get(name));
+        final String where =
+                revokedWhere(context.credentials().get(name), ForgeFactsView.shown(context));
         if (!withoutRevoking
                 && withoutRevokingAfterAll(
                         name,
@@ -342,28 +345,24 @@ public class VaultRemoveCommand implements Callable<Integer>, PoreloFactory.Cont
     }
 
     /**
-     * Says where a person revokes a token this machine cannot.
+     * Says where a person revokes a token this machine cannot: as the installed adapter of the
+     * token's service declares, else in the service's own settings.
      *
      * @param entry The entry naming the service, or {@code null}.
+     * @param facts What the installed adapters declare.
      * @return Where, as a phrase.
      */
-    public static String revokedWhere(@Nullable VaultEntry entry) {
+    public static String revokedWhere(@Nullable VaultEntry entry, ForgeFactsView facts) {
         final String url = entry == null ? null : entry.settings().get("token_url");
-        final String host = url == null ? null : java.net.URI.create(url).getHost();
-        if (host != null && (host.equals("github.com") || host.endsWith(".github.com"))) {
-            // GitHub lists the two kinds apart, and a client id says which it is: a GitHub App's
-            // begins
-            // with 'Iv', an OAuth App's with 'Ov'. Told the wrong list, a person finds nothing
-            // there.
+        final String host = url == null ? null : ForgeFactsView.hostOf(url);
+        if (host != null) {
             final String client =
                     entry == null ? "" : entry.settings().getOrDefault("client_id", "");
-            if (client.startsWith("Iv")) {
-                return "on GitHub under Settings → Applications → Authorized GitHub Apps";
+            final Optional<String> declared = facts.revocation(host, client);
+            if (declared.isPresent()) {
+                // The instance too: a person with several can tell which one this is.
+                return declared.get() + ", at " + host;
             }
-            if (client.startsWith("Ov")) {
-                return "on GitHub under Settings → Applications → Authorized OAuth Apps";
-            }
-            return "on GitHub under Settings → Applications → Authorized GitHub Apps, or Authorized OAuth Apps";
         }
         return "in the service's own settings for authorized applications"
                 + (host == null ? "" : ", at " + host);

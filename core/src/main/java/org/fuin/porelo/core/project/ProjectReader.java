@@ -320,7 +320,8 @@ public final class ProjectReader {
                 at.credential(),
                 "trusted".equals(at.comments())
                         ? ServiceInstance.Comments.TRUSTED
-                        : ServiceInstance.Comments.EXTENDED);
+                        : ServiceInstance.Comments.EXTENDED,
+                at.ciPaths());
     }
 
     private static List<ToolRepository> toolRepositories(final ProjectFile file) {

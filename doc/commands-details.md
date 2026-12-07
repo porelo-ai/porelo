@@ -1603,11 +1603,9 @@ An RSA `ssh_host_key` has at least 2048 bits.
 
 | Command |
 |---|
-| `porelo card make-host --host NAME --address ADDRESS --ssh-port PORT --ssh-host-key FILE --forge-web-port PORT\|none --forge-git-port PORT\|none --matrix-port PORT\|none (--key FILE \| --agent-key FINGERPRINT\|PUBFILE)` |
+| `porelo card make-host --host NAME --address ADDRESS --ssh-port PORT --ssh-host-key FILE [--service NAME=PORT:OPENS]... (--key FILE \| --agent-key FINGERPRINT\|PUBFILE)` |
 
-Writes a host card to standard output, signed with the host admin's key: run on their own machine, since nothing on the host holds it. `--ssh-port` is the host's own SSH port; the host serves the forge and the homeserver on sockets only, so `--forge-web-port`, `--forge-git-port` and `--matrix-port` are the local ends a person's tunnel forwards to them (3000, 3001 and 8448 by default in the interface), all three required, each a port or `none` for a service the host does not offer;
-
-a forge has both its ports or neither, and anything else is wrong use (64). `--ssh-host-key` is the host's `.pub` file, its comment dropped; `--key` an unencrypted Ed25519 OpenSSH private key file; `--agent-key` instead signs through the ssh-agent `SSH_AUTH_SOCK` names, with the Ed25519 key of that `SHA256:` fingerprint or of that `.pub` file, reading and writing no private key file.
+Writes a host card to standard output, signed with the host admin's key: run on their own machine, since nothing on the host holds it. `--ssh-port` is the host's own SSH port; the host serves its services on sockets only, so each `--service NAME=PORT:OPENS` (repeatable, at most 16) is one local end a person's tunnel forwards: `NAME` a lower-case word the host chooses, unique on the card (the name `porelo service connect` takes), `PORT` the local port, unique too, and `OPENS` what a person's machine does with it, one of `browser`, `git` or `messaging`. A card with none lists no service. A name, port or `OPENS` that is none is wrong use (64); `--ssh-host-key` is the host's `.pub` file, its comment dropped; `--key` an unencrypted Ed25519 OpenSSH private key file; `--agent-key` instead signs through the ssh-agent `SSH_AUTH_SOCK` names, with the Ed25519 key of that `SHA256:` fingerprint or of that `.pub` file, reading and writing no private key file.
 
 Either way the card is the same bytes. Each key file is read only as a regular file of at most 16 KiB, never through a symbolic link. Exit 0; 64 unless exactly one of `--key` and `--agent-key` is given; 65 naming why, and with `--agent-key` naming the key's fingerprint when no agent answers, it does not hold the key, the key is not Ed25519 or the agent does not sign; 66 when a file cannot be read.
 
@@ -1672,7 +1670,7 @@ Answers the card kept here and where it stands, public values only:
 | `revoked` | The key is in `$XDG_CONFIG_HOME/porelo/revoked.krl`, or the organization says it is revoked. |
 | `card_refused` | `null`, or why the card does not verify, as `card verify` says it. |
 | `organization` | None, or one `{address, filed, why, revision, stale, may_file, who_may}`. |
-| `forge` | `{login, key_listed, keys_url, account_url}`, or `null` with no organization. `key_listed` is asked of the forge, and is `null` when it could not be asked or the state is stale. |
+| `forge` | `{login, key_listed, keys_url, account_url}`, or `null` with no organization; `account_url` is the page where the forge adds an SSH key as an installed adapter for its host declares it, and `null` when none does. `key_listed` is asked of the forge, and is `null` when it could not be asked or the state is stale. |
 | `pending` | Each unfinished operation as `{id, action, fingerprint}`, naming the new key's fingerprint, except a lost key's card an owner accepted. Unreadable records are left out. |
 | `sole_without_backup` | Each place the person alone holds without a backup key, as `{role: organization-owner\|host-admin, scope: {kind: organization\|host, name}}`. |
 
@@ -1702,7 +1700,7 @@ Exit 0; 69 `agent-absent` when no agent answers; 66 for the kept card or the rev
 
 Proposes login, name, optional email and an Ed25519 signing key from Git, the agent and the forge, with each source, missing fields, ambiguities, notes and an `ssh_add` line when needed. Writes nothing and asks no question. SSH discovery checks only Porelo’s confirmed host keys, with strict checking and batch mode, on the organization’s configured SSH port (otherwise 22).
 
-An unknown or changed host key leaves the login missing and is explained in `notes`; only an unknown key gets a `credentials trust-host` instruction. `ready` means login, name and a unique key in the agent are found. The forge defaults to the organization’s forge, then `https://github.com`. Exit 0 even when the forge cannot answer; 64 for misuse.
+An unknown or changed host key leaves the login missing and is explained in `notes`; only an unknown key gets a `credentials trust-host` instruction. `ready` means login, name and a unique key in the agent are found. The forge is the one `--forge` names, else the organization’s; with neither, or with a bad option, the exit is 64. A noreply address that Git holds is replaced by the forge profile’s email when it has one. Exit 0 even when the forge cannot answer.
 
 ### identity create
 
@@ -1855,7 +1853,7 @@ Admin's work. A person holding more than one role may exercise each of them.
 | `porelo org person accept LOGIN [--json]`, `porelo org person decline LOGIN [--json]` | On a fresh read requires an organization admin (an owner while `organization-admins.yml` is absent) whose trusted, unrevoked key is in the agent. Accept judges again, refuses anything not ready, then pushes the person's commit unchanged to main as a fast-forward with `--force-with-lease` on the tip judged. Main moving meanwhile refuses the push. If the forge has not marked the pull request merged, it is closed with an acceptance comment. Decline closes with a comment. JSON is `{"state": "accepted" or "declined", "pullRequest": URL}`. |
 | `porelo org person revoke LOGIN`, `porelo org person replace LOGIN --card FILE` | Withdraws a card, by its person or an Organization Admin, which revokes its key so that coming back takes a new one; or puts a new card in place of a lost key's, by an Organization Admin. Before the list exists, an owner does that work. The only owner's card cannot be withdrawn: replace its key from a backup, or name another owner first. |
 | `porelo org host add HOST --admin LOGIN`, `porelo org host remove HOST` | An Organization Admin adds a host with its first Machine Admin. An Organization Admin or that host's Machine Admin removes it. Before the list exists, owners add and remove hosts. |
-| `porelo org host change HOST [--address A] [--ssh-port P] [--host-key K] [--forge-web-port P] [--forge-git-port P] [--matrix-port P]` | A Machine Admin files the host's card, signed through the agent; fields not named stay as they are. The Organization Admin role grants no right here. `none` as a service's port takes that service off the card. |
+| `porelo org host change HOST [--address A] [--ssh-port P] [--host-key K] [--service NAME=PORT:OPENS]... \| --no-services]` | A Machine Admin files the host's card, signed through the agent; fields not named stay as they are. The Organization Admin role grants no right here. The `--service` entries named replace the card's whole list, none named keeps it, and `--no-services` takes every service off the card (named together with `--service` it is wrong use). |
 | `porelo org host admin add HOST LOGIN`, `porelo org host admin remove HOST LOGIN` | Once the list exists, an Organization Admin adds or removes a host's admins; a Machine Admin cannot. Before it exists, a Machine Admin does this. The last admin stays. A removed admin's backup keys go with them. |
 
 ### org leave
@@ -2641,16 +2639,14 @@ named, both left as they are. A file that is no work record is named and not cop
 
 ## service
 
-`porelo service connect <role>`, run on a host over ssh once per connection, joins its standard input and output to
-the Unix socket the host serves that role on, so a window on another machine carries one service through one ssh
+`porelo service connect <name>`, run on a host over ssh once per connection, joins its standard input and output to
+the Unix socket the host serves that entry on, as its root-owned `/etc/porelo-host/host.json` names it, so a window on another machine carries one service through one ssh
 channel with no port of its own. It connects as the person, so the gate behind the socket takes the login from the
 peer's credentials as for a local client; it carries no credential, reads no card and resolves no name.
 
-| Role | Socket |
-|---|---|
-| `forge-web` | `/run/porelo-forge/web.sock` |
-| `forge-git` | `/run/porelo-forge/git.sock` |
-| `homeserver` | `/run/porelo-matrix/client.sock` |
+The names are the `name` of the entries of that file's `services` list (`forge-web`, `forge-git` and `transport`
+on a host that serves them); each entry's `socket` is the path it is served on. An entry with no `socket` is not
+served here.
 
 ### Socket trust and connection exits
 
@@ -2659,7 +2655,7 @@ root's and written by root alone, since the socket's own owner is the service's 
 service's bytes and nothing else; the end of standard input half-closes the socket, and the service's end ends the
 command.
 
-Exit 0 when the service ends; 64 for an unknown role; 69 naming the role when the host serves none (no
+Exit 0 when the service ends; 64 for a name the file does not list; 69 naming the name when the host serves none (no
 socket), when its socket refuses, or when the socket or a directory above it is refused; 70 when the connection fails
 while carrying.
 

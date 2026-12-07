@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.fuin.porelo.app.base.ForgeFactsView;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.Revocations;
 import org.fuin.porelo.core.process.Command;
@@ -338,13 +339,16 @@ final class IdentityFacts {
      * @param organization What the organization says, or {@code null} when this machine has none.
      * @param login The person's login.
      * @param fingerprint Their key.
-     * @return {@code login}, {@code key_listed}, {@code keys_url} and {@code account_url}; {@code
+     * @param facts What the installed adapters declare.
+     * @return {@code login}, {@code key_listed}, {@code keys_url} and, where the forge's adapter
+     *     declares a page for it, {@code account_url}, which is {@code null} when none does; {@code
      *     null} when no forge is known.
      */
     static @Nullable Map<String, @Nullable Object> forgeAnswer(
             final IdentityOrganization.@Nullable Reading organization,
             final String login,
-            final String fingerprint) {
+            final String fingerprint,
+            final ForgeFactsView facts) {
         final URI forge = organization == null ? null : organization.opened().forge();
         if (forge == null) {
             return null;
@@ -354,11 +358,9 @@ final class IdentityFacts {
         answer.put("login", login);
         answer.put("key_listed", listed(keys(organization, login, fingerprint), fingerprint));
         answer.put("keys_url", base + "/" + login + ".keys");
-        answer.put(
-                "account_url",
-                "github.com".equalsIgnoreCase(forge.getHost())
-                        ? "https://github.com/settings/keys"
-                        : base + "/user/settings/keys");
+        // Only a forge whose adapter declares a page for it has one; the field stays, null, so
+        // an interface reads the same fields whether or not such an adapter is installed.
+        answer.put("account_url", facts.keyPage(base).orElse(null));
         return answer;
     }
 

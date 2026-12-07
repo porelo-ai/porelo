@@ -1,0 +1,2 @@
+title: "A review, at the command line and in the daemon's `Review` answer (`warnings`), says which forge adapter gave no usable description, so its CI files are known to be unranked; the build watch reads the adapters' facts once per half minute instead of once per poll"
+type: fixed

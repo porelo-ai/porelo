@@ -39,7 +39,7 @@ public class CredentialsTrustHostCommand implements Callable<Integer>, PoreloFac
             index = "0",
             paramLabel = "<host>[:<port>]",
             description =
-                    "The host, as it appears in the address - 'github.com', or 'forge.example.org:7999'"
+                    "The host, as it appears in the address - 'forge.example.com', or 'forge.example.org:7999'"
                             + " for one whose ssh is on a port other than 22.")
     private String host;
 

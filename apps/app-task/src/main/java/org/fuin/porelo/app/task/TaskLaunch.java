@@ -4096,6 +4096,7 @@ public final class TaskLaunch {
                     ReviewerStart.started(launchState.startParts.parts(), project)
                             .egress()
                             .hostServices(),
+                    org.fuin.porelo.app.base.ForgeFactsView.shown(context),
                     reporter.out());
         } catch (org.fuin.porelo.agent.api.AgentException ex) {
             return java.util.Optional.of(
@@ -5319,7 +5320,12 @@ public final class TaskLaunch {
         final org.fuin.porelo.core.project.Project started =
                 ReviewerStart.started(launchState.startParts.parts(), project);
         EgressReport.reportReachable(
-                project, at.origins(), refusals, started.egress().hostServices(), reporter.out());
+                project,
+                at.origins(),
+                refusals,
+                started.egress().hostServices(),
+                org.fuin.porelo.app.base.ForgeFactsView.shown(context),
+                reporter.out());
         runner.refusing(java.util.List.copyOf(refusals.keySet()));
 
         // What only this start knows: which agent, how somebody is meant to be involved, what

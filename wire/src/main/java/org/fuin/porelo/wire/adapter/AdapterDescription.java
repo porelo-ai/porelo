@@ -13,14 +13,15 @@ import org.jspecify.annotations.Nullable;
 /**
  * What an adapter answers {@code org.fuin.porelo.Adapter1.Describe}: its name, the services it
  * offers with the functions it serves and the credential kinds each takes, and the address forms
- * under which its instances host git.
+ * under which its instances host git, and the forge facts it declares.
  *
  * @param adapter The adapter's name.
  * @param services Its services, in the order it names them.
  * @param gitAddresses The address forms under which its instances host git; empty when none do.
+ * @param facts What it declares of its forge; {@link ForgeFacts#NONE} for nothing.
  */
 public record AdapterDescription(
-        String adapter, List<Service> services, List<String> gitAddresses) {
+        String adapter, List<Service> services, List<String> gitAddresses, ForgeFacts facts) {
 
     /**
      * Copies the lists.
@@ -28,11 +29,35 @@ public record AdapterDescription(
      * @param adapter The name.
      * @param services The services.
      * @param gitAddresses The git address forms.
+     * @param facts The forge facts.
      */
     public AdapterDescription {
         Objects.requireNonNull(adapter, "adapter");
+        Objects.requireNonNull(facts, "facts");
         services = List.copyOf(services);
         gitAddresses = List.copyOf(gitAddresses);
+    }
+
+    /**
+     * Describes an adapter declaring no forge facts.
+     *
+     * @param adapter The adapter's name.
+     * @param services Its services.
+     * @param gitAddresses The git address forms; empty when none.
+     */
+    public AdapterDescription(
+            final String adapter, final List<Service> services, final List<String> gitAddresses) {
+        this(adapter, services, gitAddresses, ForgeFacts.NONE);
+    }
+
+    /**
+     * Returns this description with other forge facts.
+     *
+     * @param other The facts.
+     * @return The description with them.
+     */
+    public AdapterDescription withFacts(final ForgeFacts other) {
+        return new AdapterDescription(adapter, services, gitAddresses, other);
     }
 
     /**
@@ -46,7 +71,7 @@ public record AdapterDescription(
      */
     public static AdapterDescription of(
             final String adapter, final List<String> gitAddresses, final Service... services) {
-        return new AdapterDescription(adapter, List.of(services), gitAddresses);
+        return new AdapterDescription(adapter, List.of(services), gitAddresses, ForgeFacts.NONE);
     }
 
     /**
@@ -194,6 +219,7 @@ public record AdapterDescription(
                 throw malformed("names the git address " + address + ", which is not one");
             }
         }
+        facts.checked(adapter);
         return this;
     }
 
@@ -213,6 +239,7 @@ public record AdapterDescription(
         if (!gitAddresses.isEmpty()) {
             answer.put("git", Map.of("addresses", gitAddresses));
         }
+        answer.putAll(facts.asMap());
         return answer;
     }
 
@@ -278,7 +305,7 @@ public record AdapterDescription(
                 git.add(address);
             }
         }
-        return new AdapterDescription(adapter, services, git);
+        return new AdapterDescription(adapter, services, git, ForgeFacts.parse(answer, adapter));
     }
 
     /** A name an adapter gives: 1 to 64 of letters, digits, dot, underscore and hyphen. */

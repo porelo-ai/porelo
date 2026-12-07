@@ -128,7 +128,7 @@ final class Sections {
         keys.put("mail.rules", List.of("project", "room", "others"));
         keys.put("builds", List.of("adapter", "address", "api", "logs", "credential"));
         keys.put("git", List.of("adapter", "address"));
-        keys.put("reviews", List.of("adapter", "address", "credential", "comments"));
+        keys.put("reviews", List.of("adapter", "address", "credential", "comments", "ci_paths"));
         keys.put("issues", List.of("adapter", "address", "credential", "scope"));
         keys.put(
                 "parameters.<name>",

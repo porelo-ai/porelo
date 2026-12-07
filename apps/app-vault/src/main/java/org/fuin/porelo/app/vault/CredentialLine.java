@@ -18,7 +18,7 @@ final class CredentialLine {
     }
 
     /**
-     * Returns the line, such as {@code robin at github https://github.com/ (token)}.
+     * Returns the line, such as {@code robin at forge https://forge.example/ (token)}.
      *
      * @param record The credential.
      * @return The line, naming the record's id when it names no account.

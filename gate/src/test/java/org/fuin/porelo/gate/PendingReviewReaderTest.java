@@ -260,7 +260,12 @@ class PendingReviewReaderTest extends GitGateFixture {
             git(work, "push", url(server), "HEAD:" + GitGate.INCOMING + "task-1");
         }
 
-        final ReviewRanking.Review review = gate.rankedReview("task-1", before);
+        final ReviewRanking.Review review =
+                gate.rankedReview(
+                        gate.pendingWork("task-1"),
+                        gate.reviewBase(before),
+                        false,
+                        List.of(".github/workflows/"));
 
         assertThat(review.files())
                 .as("against the commit before the change, the reformat is a reformat")
@@ -528,7 +533,13 @@ class PendingReviewReaderTest extends GitGateFixture {
         git(work, "commit", "-m", "workflows");
         git(work, "push", mirror.toString(), "HEAD:" + GitGate.INCOMING + "task-1");
 
-        assertThat(gate.rankedReview("task-1", null).files())
+        assertThat(
+                        gate.rankedReview(
+                                        gate.pendingWork("task-1"),
+                                        gate.reviewBase(null),
+                                        false,
+                                        List.of(".github/workflows/"))
+                                .files())
                 .extracting(ReviewRanking.File::path, ReviewRanking.File::rank)
                 .containsExactlyInAnyOrder(
                         org.assertj.core.groups.Tuple.tuple(

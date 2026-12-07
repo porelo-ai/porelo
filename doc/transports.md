@@ -39,7 +39,7 @@ is done.
 ### Describe
 
 `describe` reads nothing and prints one JSON object. Its common members are the answer of
-`org.fuin.porelo.Adapter1.Describe`: `adapter`, `services`, and optional `git`. A transport names one service,
+`org.fuin.porelo.Adapter1.Describe`: `adapter`, `services`, and optional `git` and forge facts (`ciPaths`, `apiAliases`, `revocationHints`, `keySettingsPage`, `knownHosts`), which a transport leaves out. A transport names one service,
 `transport`, using contract `Transport` at version `1`. It runs as an executable with the verbs below; there is no
 transport kit or varlink service to implement.
 

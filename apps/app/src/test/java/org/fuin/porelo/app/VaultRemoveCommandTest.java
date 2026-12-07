@@ -314,24 +314,43 @@ class VaultRemoveCommandTest {
     }
 
     @Test
-    void namesTheListGitHubShowsTheAppIn() {
+    void namesWhereTheForgesAdapterSaysATokenIsRevoked() {
+        final String tokenUrl = "https://forge.example/login/token";
+        final org.fuin.porelo.app.base.ForgeFactsView facts =
+                org.fuin.porelo.app.base.ForgeFactsView.of(
+                        java.util.List.of(
+                                new org.fuin.porelo.wire.adapter.AdapterDescription(
+                                                "acme",
+                                                java.util.List.of(),
+                                                java.util.List.of("https://forge.example/"))
+                                        .withFacts(
+                                                new org.fuin.porelo.wire.adapter.ForgeFacts(
+                                                        java.util.List.of(),
+                                                        java.util.List.of(),
+                                                        new org.fuin.porelo.wire.adapter.ForgeFacts
+                                                                .RevocationHints(
+                                                                Map.of("Iv", "under Apps"),
+                                                                "under Apps or Clients"),
+                                                        null,
+                                                        java.util.List.of()))));
 
-        // Measured on 2026-10-19: Pi's app, Iv1.b507a08c87ecfe98, is a GitHub App, shown under
-        // "Authorized
-        // GitHub Apps"; the message sent the person to "Authorized OAuth Apps", where it is not.
-        final String tokenUrl = "https://github.com/login/oauth/access_token";
+        assertThat(VaultRemoveCommand.revokedWhere(entry("Iv1.abc", tokenUrl), facts))
+                .isEqualTo("under Apps, at forge.example");
+        assertThat(VaultRemoveCommand.revokedWhere(entry("unknown", tokenUrl), facts))
+                .isEqualTo("under Apps or Clients, at forge.example");
+    }
 
-        assertThat(VaultRemoveCommand.revokedWhere(entry("Iv1.b507a08c87ecfe98", tokenUrl)))
-                .as("a GitHub App")
-                .contains("Authorized GitHub Apps")
-                .doesNotContain("OAuth");
-        assertThat(VaultRemoveCommand.revokedWhere(entry("Ov23li8tweQw6odWQebz", tokenUrl)))
-                .as("an OAuth App")
-                .contains("Authorized OAuth Apps");
-        assertThat(VaultRemoveCommand.revokedWhere(entry("unknown", tokenUrl)))
-                .as("a client id of neither kind names both")
-                .contains("Authorized GitHub Apps")
-                .contains("Authorized OAuth Apps");
+    @Test
+    void namesTheNeutralPhraseAndTheHostWhenNoAdapterDeclaresIt() {
+        final String tokenUrl = "https://forge.example/login/token";
+
+        assertThat(
+                        VaultRemoveCommand.revokedWhere(
+                                entry("Iv1.abc", tokenUrl),
+                                org.fuin.porelo.app.base.ForgeFactsView.NONE))
+                .isEqualTo(
+                        "in the service's own settings for authorized applications, at"
+                                + " forge.example");
     }
 
     private static VaultEntry entry(final String clientId, final String tokenUrl) {
@@ -360,27 +379,30 @@ class VaultRemoveCommandTest {
                                                     "client_id",
                                                     "Ov23li",
                                                     "device_authorization_url",
-                                                    "https://github.com/login/device/code",
+                                                    "https://forge.example/login/device/code",
                                                     "token_url",
-                                                    "https://github.com/login/oauth/access_token")),
+                                                    "https://forge.example/login/oauth/access_token")),
                                     TaskSecrets.GRANT_PREFIX + "copilot",
                                     new VaultEntry("gho_1", CredentialLifetime.HELD, Map.of())),
                             PASSPHRASE);
             keyring.store(PASSPHRASE);
 
-            // Only the application's owner can revoke it at GitHub; forgetting it here would leave
+            // Only the application's owner can revoke it at the forge; forgetting it here would
+            // leave
             // it working there.
             assertThat(execute(context, "vault", "remove", "copilot")).isEqualTo(1);
             assertThat(err.toString())
                     .contains("only the application's owner can")
-                    .contains("Settings → Applications → Authorized OAuth Apps")
+                    .contains(
+                            "in the service's own settings for authorized applications, at"
+                                    + " forge.example")
                     .doesNotContain("gho_1");
             assertThat(context.vault().read(PASSPHRASE))
                     .containsKey(TaskSecrets.GRANT_PREFIX + "copilot");
 
             assertThat(execute(context, "vault", "remove", "copilot", "--without-revoking"))
                     .isZero();
-            assertThat(out.toString()).contains("works there until it is revoked on GitHub");
+            assertThat(out.toString()).contains("works there until it is revoked in the service");
             assertThat(context.vault().read(PASSPHRASE)).isEmpty();
         } finally {
             keyring.forget();

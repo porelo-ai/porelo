@@ -1,5 +1,6 @@
 package org.fuin.porelo.app.task;
 
+import org.fuin.porelo.app.base.ForgeFactsView;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskIdentities;
 import org.fuin.porelo.app.model.BuildsNeed;
@@ -130,6 +131,8 @@ final class BuildTarget {
      * @param attributes Where the host's forge settings' ownership is read from.
      * @throws BuildWatch.NotNow When no credential answers, the vault is shut, or the value is not
      *     held, each told as the person fixes it.
+     * @throws ProjectException When the API is at another host than the instance's and no installed
+     *     adapter declares it for the instance's host.
      */
     static Target of(
             final PoreloContext context,
@@ -137,6 +140,14 @@ final class BuildTarget {
             final String api,
             final Builds builds,
             final org.fuin.porelo.wire.RootOwnedFile.Attributes attributes) {
+        // The instance's token goes to its own host, or to the API host an installed adapter
+        // declares for it; asked before any credential is read.
+        final String elsewhere =
+                ForgeFactsView.reused(context)
+                        .apiElsewhere(builds.address(), api, builds.adapter());
+        if (elsewhere != null) {
+            throw new ProjectException(elsewhere);
+        }
         final NeedCredentials needs = new NeedCredentials(context);
         final Credential found;
         try {

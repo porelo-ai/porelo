@@ -233,6 +233,15 @@ final class PendingReviewReader {
     /** Returns the ranked patch for one captured revision. */
     ReviewRanking.Review rankedReview(
             Waiting waiting, @Nullable String against, boolean ignoreLineEndings) {
+        return rankedReview(waiting, against, ignoreLineEndings, List.of());
+    }
+
+    /** Returns the ranked patch for one captured revision, the given paths being CI definitions. */
+    ReviewRanking.Review rankedReview(
+            Waiting waiting,
+            @Nullable String against,
+            boolean ignoreLineEndings,
+            java.util.Collection<String> ciPaths) {
         final List<String> verb = List.of("diff", "--no-renames");
         // Pinned once: the ranking, the counts and the patch are read from the same objects, so a
         // push that moves meanwhile cannot rank one change and show another, and whatever part of
@@ -309,7 +318,7 @@ final class PendingReviewReader {
                             whitespaceOnly,
                             head));
         }
-        final List<ReviewRanking.File> files = ReviewRanking.rank(changes);
+        final List<ReviewRanking.File> files = ReviewRanking.rank(changes, ciPaths);
         // Read in git's own order and put in the ranking's here: git's -O matches every path
         // against every line of an order file, which took seconds for a push of many files.
         final List<String> options =

@@ -250,6 +250,16 @@ final class ProjectSchema {
                             false),
                     key(
                             "reviews",
+                            "ci_paths",
+                            "Repository paths of CI definitions beyond those the forge's adapter"
+                                    + " declares, ranked dangerous at review: a directory ends in"
+                                    + " '/', any other entry is a file name matched in every"
+                                    + " directory.",
+                            "list",
+                            "[]",
+                            false),
+                    key(
+                            "reviews",
                             "comments",
                             "How this project's review comments are read: trusted or extended.",
                             "string",

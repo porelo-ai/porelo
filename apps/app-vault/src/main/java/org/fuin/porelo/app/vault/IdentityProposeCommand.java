@@ -42,7 +42,7 @@ import picocli.CommandLine.Spec;
 public class IdentityProposeCommand implements Callable<Integer>, PoreloFactory.ContextAware {
     @Option(
             names = "--forge",
-            description = "The forge to ask; defaults to your organization's forge or GitHub.")
+            description = "The forge to ask; defaults to your organization's forge.")
     private @Nullable URI forge;
 
     @Option(names = "--json", description = "Answers the proposal as JSON.")
@@ -106,7 +106,8 @@ public class IdentityProposeCommand implements Callable<Integer>, PoreloFactory.
             }
         }
         if (address == null) {
-            address = URI.create("https://github.com");
+            // No forge of Porelo's own to fall back on: the person names one.
+            throw new IllegalArgumentException("no forge is named and the organization has none");
         }
         final ForgeAddress origin =
                 configuredOrigin != null
@@ -265,7 +266,7 @@ public class IdentityProposeCommand implements Callable<Integer>, PoreloFactory.
     }
 
     private static boolean noreply(final String email) {
-        return email.endsWith("@users.noreply.github.com");
+        return email.toLowerCase(java.util.Locale.ROOT).contains("noreply");
     }
 
     private static @Nullable String config(final PoreloContext machine, final String field) {

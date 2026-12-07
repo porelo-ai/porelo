@@ -1,0 +1,2 @@
+title: "`porelo vault remove` names the instance's host after an adapter's own revocation phrase, so a person with several instances can tell which one"
+type: fixed

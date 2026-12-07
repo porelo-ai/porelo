@@ -148,7 +148,7 @@ An `online` project's `builds` section names where the forge builds what a task 
 |---|---|
 | `adapter` | The build reader, by the name `porelo forge list` shows; required. |
 | `address` | The forge instance's `https://host[:port]/` address, ending in `/`; `http://` only on this machine's loopback, with no user information, path, query or fragment; required. |
-| `api` | The forge API's address; unset is the forge's own public one. An `api` at another host than the `address` is refused whatever the `credential` (the token that reads the builds is the instance's own and is sent to no other host), except `api.github.com` for `https://github.com/`; name the API at the address's host. |
+| `api` | The forge API's address; unset is the forge's own public one. An `api` at another host than the `address` is refused, whatever the `credential`, when a build is asked (the token that reads the builds is the instance's own and is sent to no other host), except for an API host that an installed adapter declares for exactly that address's host (its `apiAliases`); name the API at the address's host. |
 | `logs` | `failure` (default), each failed job's log, or `all`. |
 | `credential` | The id of a credential, `[a-z][a-z0-9-]{0,62}`, as `porelo credentials list` shows it, set only where a person settled which token reads the builds. Unset, the person's credential at the `address`'s instance that answers the need `build: read-status` and `build: read-log` reads them, and an organization that reads builds with a token of its own stores it as a person-held exception for the service `build`, which is chosen over the person's credential for the whole instance. A named credential must fit that need and is refused when it does not. |
 
@@ -166,6 +166,7 @@ credential: on a host the person's token at the host's own forge is a credential
 | `address` | `https://host[:port]/`, or `http://` on loopback; no user, repository path, query or fragment; required. |
 | `reviews.credential` | A credential id chosen ahead by the person. The credential must fit the service, operation, holder, account and path of the need. |
 | `reviews.comments` | `extended` (default), screening inbound comments, or `trusted`, checking their format and size. |
+| `reviews.ci_paths` | A list of repository paths of CI definitions that the review ranks as dangerous, beyond those the forge's adapter declares: a directory ends in `/` and is read from the repository's root, any other entry is a file name matched in every directory; relative, no `.` or `..` segment, at most 64. Porelo holds no CI name of its own, so a project whose CI the adapter does not declare lists it here. |
 
 A pull request uses the matching project's `reviews` instance first, then an instance named by credential
 metadata at its exact origin, then an installed adapter whose git addresses cover it and which serves review.
