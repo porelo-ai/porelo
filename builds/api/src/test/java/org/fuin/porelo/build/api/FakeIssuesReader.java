@@ -35,7 +35,16 @@ public class FakeIssuesReader implements BuildReader, IssuesReader {
 
     /** Every function of the issues service. */
     static final List<String> EVERY =
-            List.of("read", "create", "edit", "comment", "board", "labels", "account", "sign-in");
+            List.of(
+                    "read",
+                    "create",
+                    "edit",
+                    "comment",
+                    "board",
+                    "labels",
+                    "label-edit",
+                    "account",
+                    "sign-in");
 
     /** The issue every read answers, each member given. */
     static final TrackerIssue ISSUE =
@@ -283,6 +292,41 @@ public class FakeIssuesReader implements BuildReader, IssuesReader {
         log("addLabel " + scope + " " + label);
         refuse(access, scope);
         return !label.name().equals("bug");
+    }
+
+    @Override
+    public boolean deleteLabel(final ForgeAccess access, final String scope, final String name) {
+        log("deleteLabel " + scope + " " + name);
+        refuse(access, scope);
+        return LABELS.stream().anyMatch(each -> each.name().equals(name));
+    }
+
+    @Override
+    public @Nullable IssueLabel updateLabel(
+            final ForgeAccess access,
+            final String scope,
+            final String name,
+            final LabelChanges changes) {
+        log("updateLabel " + scope + " " + name + " " + changes);
+        refuse(access, scope);
+        final IssueLabel was =
+                LABELS.stream().filter(each -> each.name().equals(name)).findFirst().orElse(null);
+        if (was == null) {
+            return null;
+        }
+        final String renamed = changes.name();
+        if (renamed != null
+                && !renamed.equals(name)
+                && LABELS.stream().anyMatch(each -> each.name().equals(renamed))) {
+            throw ForgeIssuesRefused.refused("name", null);
+        }
+        final String description = changes.description();
+        return new IssueLabel(
+                renamed == null ? was.name() : renamed,
+                changes.color() == null ? was.color() : changes.color(),
+                description == null
+                        ? was.description()
+                        : description.isEmpty() ? null : description);
     }
 
     @Override

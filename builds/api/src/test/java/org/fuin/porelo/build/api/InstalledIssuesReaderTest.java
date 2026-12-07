@@ -203,8 +203,63 @@ class InstalledIssuesReaderTest {
             assertThatThrownBy(() -> reader.create(ACCESS, "o/r", minimal()))
                     .isInstanceOf(FunctionNotSupported.class);
             assertThat(reader.issue(ACCESS, "T-1")).isEqualTo(FakeIssuesReader.ISSUE);
+            assertThat(reader.serves("label-edit")).isFalse();
+            assertThatThrownBy(() -> reader.deleteLabel(ACCESS, "o/r", "bug"))
+                    .isInstanceOfSatisfying(
+                            FunctionNotSupported.class,
+                            refused -> assertThat(refused.function()).isEqualTo("label-edit"));
+            assertThatThrownBy(
+                            () ->
+                                    reader.updateLabel(
+                                            ACCESS,
+                                            "o/r",
+                                            "bug",
+                                            new LabelChanges("defect", null, null)))
+                    .isInstanceOfSatisfying(
+                            FunctionNotSupported.class,
+                            refused -> assertThat(refused.function()).isEqualTo("label-edit"));
         }
         assertThat(Files.readAllLines(log)).containsExactly("issue T-1");
+    }
+
+    @Test
+    void aLabelIsDeletedOrUpdatedAndTheTrackerGetsWhatWasSent() throws IOException {
+        final Path log = directory.resolve("calls.log");
+        final LabelChanges recolor = new LabelChanges(null, "00ff00", "");
+        final LabelChanges rename = new LabelChanges("defect", null, null);
+        final LabelChanges taken = new LabelChanges("plain", null, null);
+        try (InstalledIssuesReader reader = reader(FakeIssuesReader.class, log)) {
+            assertThat(reader.serves("label-edit")).isTrue();
+            assertThat(reader.deleteLabel(ACCESS, "o/r", "bug")).isTrue();
+            assertThat(reader.deleteLabel(ACCESS, "o/r", "missing")).isFalse();
+            assertThat(reader.updateLabel(ACCESS, "o/r", "bug", recolor))
+                    .isEqualTo(new IssueLabel("bug", "00ff00", null));
+            assertThat(reader.updateLabel(ACCESS, "o/r", "bug", rename))
+                    .isEqualTo(new IssueLabel("defect", "d73a4a", "Something is wrong"));
+            assertThat(reader.updateLabel(ACCESS, "o/r", "missing", rename)).isNull();
+            assertRefused(
+                    () -> reader.updateLabel(ACCESS, "o/r", "bug", taken),
+                    refused -> {
+                        assertThat(refused.reason()).isEqualTo(ForgeIssuesRefused.Reason.REFUSED);
+                        assertThat(refused.field()).isEqualTo("name");
+                        assertThat(refused.reference()).isNull();
+                    });
+            assertRefused(
+                    () -> reader.deleteLabel(ACCESS, "lost", "bug"),
+                    refused ->
+                            assertThat(refused.reason())
+                                    .isEqualTo(ForgeIssuesRefused.Reason.WRITE_OUTCOME_UNKNOWN));
+        }
+        assertThat(Files.readAllLines(log))
+                .as("what reached the tracker, each record as it was sent")
+                .containsExactly(
+                        "deleteLabel o/r bug",
+                        "deleteLabel o/r missing",
+                        "updateLabel o/r bug " + recolor,
+                        "updateLabel o/r bug " + rename,
+                        "updateLabel o/r missing " + rename,
+                        "updateLabel o/r bug " + taken,
+                        "deleteLabel lost bug");
     }
 
     @Test

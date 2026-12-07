@@ -83,6 +83,7 @@ public final class ForgeContracts {
                             Function.optional("comment", "Comment", "Comments"),
                             Function.optional("board", "Board", "BoardWrite"),
                             Function.optional("labels", "Labels", "AddLabel"),
+                            Function.optional("label-edit", "DeleteLabel", "UpdateLabel"),
                             Function.optional("account", "Account"),
                             Function.optional("sign-in", "SignIn")));
 

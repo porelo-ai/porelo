@@ -336,6 +336,61 @@ public final class InstalledIssuesReader extends InstalledForgeService {
     }
 
     /**
+     * Deletes the scope's label of that name, which every issue carrying it loses; sent once.
+     * Function {@code label-edit}.
+     *
+     * @param access The tracker's API and the token, lent for this call.
+     * @param scope The scope.
+     * @param name The label's name.
+     * @return Whether this call deleted it; {@code false} when the scope has no label of that name.
+     * @throws FunctionNotSupported When the adapter does not serve {@code label-edit}.
+     * @throws ForgeIssuesRefused When the tracker would not delete it, or its outcome is unknown.
+     */
+    public boolean deleteLabel(final ForgeAccess access, final String scope, final String name) {
+        requireServes("label-edit");
+        final Map<String, Object> parameters = parameters(access.api(), access.token());
+        parameters.put("scope", scope);
+        parameters.put("name", name);
+        final Map<String, Object> answer =
+                call(IssuesProtocol.DELETE_LABEL, parameters, access.token(), true);
+        if (!(answer.get("deleted") instanceof Boolean deleted)) {
+            throw new BuildReaderException(forge() + " answered no deleted label");
+        }
+        return deleted.booleanValue();
+    }
+
+    /**
+     * Updates the scope's label of that name, which every issue carrying it keeps; sent once.
+     * Function {@code label-edit}.
+     *
+     * @param access The tracker's API and the token, lent for this call.
+     * @param scope The scope.
+     * @param name The label's name.
+     * @param changes The members to set.
+     * @return The label as the tracker holds it after the write; {@code null} when the scope has no
+     *     label of that name.
+     * @throws FunctionNotSupported When the adapter does not serve {@code label-edit}.
+     * @throws ForgeIssuesRefused When the tracker would not update it, or its outcome is unknown; a
+     *     new name the scope already has is {@link ForgeIssuesRefused.Reason#REFUSED} for the field
+     *     {@code name}.
+     */
+    public @Nullable IssueLabel updateLabel(
+            final ForgeAccess access,
+            final String scope,
+            final String name,
+            final LabelChanges changes) {
+        requireServes("label-edit");
+        final Map<String, Object> parameters = parameters(access.api(), access.token());
+        parameters.put("scope", scope);
+        parameters.put("name", name);
+        parameters.put("changes", IssuesWire.labelChanges(changes));
+        final Map<String, Object> answer =
+                call(IssuesProtocol.UPDATE_LABEL, parameters, access.token(), true);
+        final Object label = answer.get("label");
+        return label == null ? null : answered("a label", () -> IssuesWire.label(label));
+    }
+
+    /**
      * Reads the account the lent token stands for; function {@code account}.
      *
      * @param access The tracker's API and the token, lent for this call.

@@ -174,8 +174,9 @@ labels, the account a token stands for and how the tracker grants a token. An ad
   or `build`. An adapter must describe at least one service, and each service it describes must be one it
   implements: one that names `issues` without implementing `IssuesReader` is refused when it starts.
 - **Functions:** `read` (mandatory: `Issue`), `create` (`Create`), `edit` (`Edit`), `comment` (`Comment`,
-  `Comments`), `board` (`Board`, `BoardWrite`), `labels` (`Labels`, `AddLabel`), `account` (`Account`) and `sign-in`
-  (`SignIn`, of the review contract's shape, since a tracker that serves no review has none to carry it). As for the
+  `Comments`), `board` (`Board`, `BoardWrite`), `labels` (`Labels`, `AddLabel`), `label-edit` (`DeleteLabel`,
+  `UpdateLabel`), `account` (`Account`) and `sign-in` (`SignIn`, of the review contract's shape, since a tracker that
+  serves no review has none to carry it). As for the
   other services, a call to a function the describe leaves out is answered `NotSupported` without calling the
   adapter, and the service must take credentials of kind `token`.
 - **Shapes:** A reference is the tracker's own text for one issue, 1 to 64 letters, digits and `-_./#:`, never parsed

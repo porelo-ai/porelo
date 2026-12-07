@@ -12,8 +12,8 @@
 # WriteOutcomeUnknown, and the caller reads before it sends again. An adapter names this service, its version and the
 # functions it serves in org.fuin.porelo.Adapter1's Describe; this interface has no Describe of its own, and an
 # adapter may serve it alone, with no build service beside it. Functions: read (Issue; mandatory), create (Create),
-# edit (Edit), comment (Comment, Comments), board (Board, BoardWrite), labels (Labels, AddLabel), account (Account)
-# and sign-in (SignIn), each but read optional. A call needing a function the adapter does not serve answers NotSupported, before any request to the
+# edit (Edit), comment (Comment, Comments), board (Board, BoardWrite), labels (Labels, AddLabel), label-edit
+# (DeleteLabel, UpdateLabel), account (Account) and sign-in (SignIn), each but read optional. A call needing a function the adapter does not serve answers NotSupported, before any request to the
 # tracker.
 interface org.fuin.porelo.Issues1
 
@@ -164,6 +164,19 @@ method Labels(api: string, token: string, scope: string) -> (labels: []IssueLabe
 method AddLabel(api: string, token: string, scope: string, label: IssueLabel) -> (added: bool)
 
 type IssueLabel (name: string, color: ?string, description: ?string)
+
+# Deletes the scope's label of that name, which every issue carrying it loses; deleted false when the scope has no
+# label of that name. Optional function label-edit. Sent once: no answer is WriteOutcomeUnknown.
+method DeleteLabel(api: string, token: string, scope: string, name: string) -> (deleted: bool)
+
+# Updates the scope's label of that name, and every issue carrying it keeps it: each field of changes that is not
+# null replaces the label's, a description of "" clears it; color is six hexadecimal digits without #. Answers the
+# label as the tracker holds it after the write, or null when the scope has no label of that name. A new name the
+# scope already has is Refused(field: "name", reference: null). Optional function label-edit.
+method UpdateLabel(api: string, token: string, scope: string, name: string, changes: LabelChanges)
+    -> (label: ?IssueLabel)
+
+type LabelChanges (name: ?string, color: ?string, description: ?string)
 
 # The tracker limits how often it is asked; retryAfter is in seconds, 0 when it did not say.
 error RateLimited(retryAfter: int)

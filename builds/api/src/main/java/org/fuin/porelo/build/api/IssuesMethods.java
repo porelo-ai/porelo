@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Supplier;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
@@ -281,6 +282,47 @@ final class IssuesMethods {
                                     true,
                                     () -> Boolean.valueOf(reader.addLabel(access, scope, label)));
                     replies.last(Map.of("added", added));
+                });
+
+        server.method(
+                IFACE,
+                "DeleteLabel",
+                (parameters, replies) -> {
+                    serving(description, "label-edit");
+                    final ForgeAccess access = accessAt(parameters);
+                    final String scope = required(parameters, "scope");
+                    final String name = required(parameters, "name");
+                    final Boolean deleted =
+                            answering(
+                                    access.token(),
+                                    true,
+                                    () -> Boolean.valueOf(reader.deleteLabel(access, scope, name)));
+                    replies.last(Map.of("deleted", deleted));
+                });
+
+        server.method(
+                IFACE,
+                "UpdateLabel",
+                (parameters, replies) -> {
+                    serving(description, "label-edit");
+                    final ForgeAccess access = accessAt(parameters);
+                    final String scope = required(parameters, "scope");
+                    final String name = required(parameters, "name");
+                    final LabelChanges changes =
+                            shaped(
+                                    "changes",
+                                    () -> IssuesWire.labelChanges(parameters.get("changes")));
+                    final Optional<IssueLabel> updated =
+                            answering(
+                                    access.token(),
+                                    true,
+                                    () ->
+                                            Optional.ofNullable(
+                                                    reader.updateLabel(
+                                                            access, scope, name, changes)));
+                    final Map<String, Object> answer = new LinkedHashMap<>();
+                    updated.ifPresent(label -> answer.put("label", IssuesWire.label(label)));
+                    replies.last(answer);
                 });
     }
 

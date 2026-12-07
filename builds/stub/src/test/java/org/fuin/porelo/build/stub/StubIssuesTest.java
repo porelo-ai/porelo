@@ -22,6 +22,7 @@ import org.fuin.porelo.build.api.IssueChanges;
 import org.fuin.porelo.build.api.IssueComment;
 import org.fuin.porelo.build.api.IssueLabel;
 import org.fuin.porelo.build.api.IssuePage;
+import org.fuin.porelo.build.api.LabelChanges;
 import org.fuin.porelo.build.api.NewIssue;
 import org.fuin.porelo.build.api.TrackerComment;
 import org.fuin.porelo.build.api.TrackerIssue;
@@ -369,6 +370,74 @@ class StubIssuesTest {
                     ForgeIssuesRefused.Reason.NO_SUCH_SCOPE);
         }
         assertThat(Files.readAllLines(directory.resolve(StubIssues.WRITES))).hasSize(1);
+    }
+
+    @Test
+    void anUpdatedLabelStaysOnItsIssuesAndADeletedOneLeavesThem() throws IOException {
+        try (InstalledIssuesReader reader = reader(answers(""))) {
+            assertThat(reader.serves("label-edit")).isTrue();
+            final String made =
+                    reader.create(
+                                    ACCESS,
+                                    REPOSITORY,
+                                    new NewIssue(
+                                            "New",
+                                            "",
+                                            null,
+                                            List.of("bug", "core"),
+                                            List.of(),
+                                            Map.of(),
+                                            null,
+                                            List.of(),
+                                            null))
+                            .reference();
+            assertThat(reader.addLabel(ACCESS, REPOSITORY, new IssueLabel("fresh", null, null)))
+                    .isTrue();
+            assertRefusedField(
+                    () ->
+                            reader.updateLabel(
+                                    ACCESS,
+                                    REPOSITORY,
+                                    "bug",
+                                    new LabelChanges("fresh", null, null)),
+                    "name");
+            assertThat(
+                            reader.updateLabel(
+                                    ACCESS,
+                                    REPOSITORY,
+                                    "missing",
+                                    new LabelChanges("other", null, null)))
+                    .isNull();
+            assertThat(
+                            reader.updateLabel(
+                                    ACCESS,
+                                    REPOSITORY,
+                                    "bug",
+                                    new LabelChanges("defect", "00ff00", "")))
+                    .isEqualTo(new IssueLabel("defect", "00ff00", null));
+            assertThat(reader.labels(ACCESS, REPOSITORY))
+                    .containsExactly(
+                            new IssueLabel("defect", "00ff00", null),
+                            new IssueLabel("fresh", null, null));
+            assertThat(reader.issue(ACCESS, made).labels()).containsExactly("defect", "core");
+            assertThat(reader.deleteLabel(ACCESS, REPOSITORY, "defect")).isTrue();
+            assertThat(reader.deleteLabel(ACCESS, REPOSITORY, "defect")).isFalse();
+            assertThat(reader.labels(ACCESS, REPOSITORY))
+                    .containsExactly(new IssueLabel("fresh", null, null));
+            assertThat(reader.issue(ACCESS, made).labels()).containsExactly("core");
+            assertThat(reader.issue(ACCESS, "T-1").labels())
+                    .as("an issue without the label keeps its own")
+                    .containsExactly("core");
+            assertThat(reader.addLabel(ACCESS, REPOSITORY, new IssueLabel("defect", null, null)))
+                    .as("a deleted label can be added again")
+                    .isTrue();
+            assertRefused(
+                    () -> reader.deleteLabel(ACCESS, "https://forge.example/nowhere", "bug"),
+                    ForgeIssuesRefused.Reason.NO_SUCH_SCOPE);
+        }
+        assertThat(Files.readAllLines(directory.resolve(StubIssues.WRITES)))
+                .as("create, two labels added, one updated, one deleted; nothing for a miss")
+                .hasSize(5);
     }
 
     @Test

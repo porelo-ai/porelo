@@ -160,6 +160,41 @@ public interface IssuesReader {
     }
 
     /**
+     * Deletes the scope's label of that name, which every issue carrying it loses; function {@code
+     * label-edit}.
+     *
+     * @param access The tracker's API and the token lent for this call.
+     * @param scope The tracker's container of issues.
+     * @param name The label's name.
+     * @return Whether this call deleted it; {@code false} when the scope has no label of that name.
+     * @throws ForgeIssuesRefused When the tracker would not delete it.
+     */
+    default boolean deleteLabel(final ForgeAccess access, final String scope, final String name) {
+        throw new FunctionNotSupported("label-edit");
+    }
+
+    /**
+     * Updates the scope's label of that name, which every issue carrying it keeps; function {@code
+     * label-edit}.
+     *
+     * @param access The tracker's API and the token lent for this call.
+     * @param scope The tracker's container of issues.
+     * @param name The label's name.
+     * @param changes The members to set.
+     * @return The label as the tracker holds it after the write; {@code null} when the scope has no
+     *     label of that name.
+     * @throws ForgeIssuesRefused When the tracker would not update it; a new name the scope already
+     *     has is {@link ForgeIssuesRefused.Reason#REFUSED} for the field {@code name}.
+     */
+    default @Nullable IssueLabel updateLabel(
+            final ForgeAccess access,
+            final String scope,
+            final String name,
+            final LabelChanges changes) {
+        throw new FunctionNotSupported("label-edit");
+    }
+
+    /**
      * Returns the account the lent token stands for; function {@code account}.
      *
      * @param access The tracker's API and the token lent for this call.

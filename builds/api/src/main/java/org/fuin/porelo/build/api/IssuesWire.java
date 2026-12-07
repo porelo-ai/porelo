@@ -214,6 +214,22 @@ final class IssuesWire {
                 text(in, "name"), optionalText(in, "color"), optionalText(in, "description"));
     }
 
+    static Map<String, Object> labelChanges(final LabelChanges changes) {
+        final Map<String, Object> out = new LinkedHashMap<>();
+        put(out, "name", changes.name());
+        put(out, "color", changes.color());
+        put(out, "description", changes.description());
+        return out;
+    }
+
+    static LabelChanges labelChanges(final @Nullable Object value) {
+        final Map<String, Object> in = object(value, "changes");
+        return new LabelChanges(
+                optionalText(in, "name"),
+                optionalText(in, "color"),
+                optionalText(in, "description"));
+    }
+
     /** A list member read element by element; a missing member is refused. */
     static <T> List<T> each(
             final Map<String, Object> in,

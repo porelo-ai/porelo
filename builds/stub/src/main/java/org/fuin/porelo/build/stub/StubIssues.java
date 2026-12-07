@@ -24,6 +24,7 @@ import org.fuin.porelo.build.api.IssueChanges;
 import org.fuin.porelo.build.api.IssueComment;
 import org.fuin.porelo.build.api.IssueLabel;
 import org.fuin.porelo.build.api.IssuePage;
+import org.fuin.porelo.build.api.LabelChanges;
 import org.fuin.porelo.build.api.NewIssue;
 import org.fuin.porelo.build.api.TrackerComment;
 import org.fuin.porelo.build.api.TrackerIssue;
@@ -60,13 +61,17 @@ import org.jspecify.annotations.Nullable;
  * the one it has, and a member or field {@code issuesRefuseMembers} names, or a state that is none
  * of the issue's transitions, {@code Refused} naming it; neither writes anything. Otherwise it
  * writes the issue as changed, with a new version. Comment, a board write and a label added write a
- * line each; a label already there by its name is answered as not added and writes nothing. Board
- * pages hold 100 issues each, the cursor the next page's offset; a read's last page answers the
- * change token {@code stub-<n>}, {@code n} the lines written so far, and a first page asked with
- * that token since nothing was written answers unchanged. A board change for an issue the stub does
- * not hold is {@code noSuchIssue}, one setting a field {@code issuesRefuseMembers} names is {@code
- * refused}; the fields a change done sets show on the issue afterwards, with a new version, and a
- * board write with no change done writes no line.
+ * line each; a label already there by its name is answered as not added and writes nothing. A label
+ * deleted leaves every issue of its scope that carried it, and one updated stays on them under its
+ * new name, each writing a line and leaving the issues' versions as they were; a label the scope
+ * does not hold is answered not deleted or {@code null} and writes nothing, and a new name the
+ * scope already holds is {@code Refused} naming {@code name}. Board pages hold 100 issues each, the
+ * cursor the next page's offset; a read's last page answers the change token {@code stub-<n>},
+ * {@code n} the lines written so far, and a first page asked with that token since nothing was
+ * written answers unchanged. A board change for an issue the stub does not hold is {@code
+ * noSuchIssue}, one setting a field {@code issuesRefuseMembers} names is {@code refused}; the
+ * fields a change done sets show on the issue afterwards, with a new version, and a board write
+ * with no change done writes no line.
  */
 final class StubIssues {
 
@@ -75,7 +80,16 @@ final class StubIssues {
 
     /** The issues functions the stub serves unless its answers leave some out. */
     static final List<String> FUNCTIONS =
-            List.of("read", "create", "edit", "comment", "board", "labels", "account", "sign-in");
+            List.of(
+                    "read",
+                    "create",
+                    "edit",
+                    "comment",
+                    "board",
+                    "labels",
+                    "label-edit",
+                    "account",
+                    "sign-in");
 
     private static final int PAGE = IssuePage.MAX_ISSUES;
 
@@ -380,9 +394,29 @@ final class StubIssues {
             }
         }
         for (final Map<?, ?> write : writes()) {
-            if ("label".equals(write.get("op")) && scope.equals(write.get("scope"))) {
+            if (!scope.equals(write.get("scope"))) {
+                continue;
+            }
+            final Object op = write.get("op");
+            if ("label".equals(op)) {
                 final IssueLabel label = label(map(write.get("label")));
                 labels.putIfAbsent(label.name(), label);
+            } else if ("labelDelete".equals(op)) {
+                labels.remove(text(write.get("name")));
+            } else if ("labelUpdate".equals(op)) {
+                final String name = text(write.get("name"));
+                final IssueLabel label = label(map(write.get("label")));
+                final Map<String, IssueLabel> kept = new LinkedHashMap<>();
+                labels.forEach(
+                        (each, was) -> {
+                            if (each.equals(name)) {
+                                kept.put(label.name(), label);
+                            } else {
+                                kept.put(each, was);
+                            }
+                        });
+                labels.clear();
+                labels.putAll(kept);
             }
         }
         return List.copyOf(labels.values());
@@ -395,6 +429,54 @@ final class StubIssues {
             }
         }
         final Map<String, Object> line = line("label", scope);
+        line.put("label", written(label));
+        write(line);
+        return true;
+    }
+
+    boolean deleteLabel(final ForgeAccess access, final String scope, final String name) {
+        if (labels(access, scope).stream().noneMatch(each -> each.name().equals(name))) {
+            return false;
+        }
+        final Map<String, Object> line = line("labelDelete", scope);
+        line.put("name", name);
+        write(line);
+        return true;
+    }
+
+    @Nullable IssueLabel updateLabel(
+            final ForgeAccess access,
+            final String scope,
+            final String name,
+            final LabelChanges changes) {
+        final List<IssueLabel> labels = labels(access, scope);
+        final IssueLabel was =
+                labels.stream().filter(each -> each.name().equals(name)).findFirst().orElse(null);
+        if (was == null) {
+            return null;
+        }
+        final String asked = changes.name();
+        final String renamed = asked == null ? name : asked;
+        if (!renamed.equals(name) && labels.stream().anyMatch(l -> l.name().equals(renamed))) {
+            throw ForgeIssuesRefused.refused("name", null);
+        }
+        final String color = changes.color();
+        final String description = changes.description();
+        final IssueLabel updated =
+                new IssueLabel(
+                        renamed,
+                        color == null ? was.color() : color,
+                        description == null
+                                ? was.description()
+                                : description.isEmpty() ? null : description);
+        final Map<String, Object> line = line("labelUpdate", scope);
+        line.put("name", name);
+        line.put("label", written(updated));
+        write(line);
+        return updated;
+    }
+
+    private static Map<String, Object> written(final IssueLabel label) {
         final Map<String, Object> written = new LinkedHashMap<>();
         written.put("name", label.name());
         if (label.color() != null) {
@@ -403,9 +485,7 @@ final class StubIssues {
         if (label.description() != null) {
             written.put("description", label.description());
         }
-        line.put("label", written);
-        write(line);
-        return true;
+        return written;
     }
 
     /** The answers' issues, each one created or edited since as it was last written. */
@@ -420,6 +500,19 @@ final class StubIssues {
             if (write.get("issue") != null) {
                 issues.put(text(write.get("reference")), parsed(write.get("issue")));
             }
+            if ("labelDelete".equals(write.get("op")) || "labelUpdate".equals(write.get("op"))) {
+                final String scope = text(write.get("scope"));
+                final String name = text(write.get("name"));
+                final @Nullable String renamed =
+                        write.get("label") == null
+                                ? null
+                                : text(map(write.get("label")).get("name"));
+                for (final TrackerIssue was : List.copyOf(issues.values())) {
+                    if (was.scope().equals(scope) && was.labels().contains(name)) {
+                        issues.put(was.reference(), withLabels(was, name, renamed));
+                    }
+                }
+            }
             if ("board".equals(write.get("op"))) {
                 for (final Object each : list(write.get("done"))) {
                     final Map<?, ?> done = map(each);
@@ -432,6 +525,45 @@ final class StubIssues {
             }
         }
         return issues;
+    }
+
+    /**
+     * An issue with its label of that name renamed, keeping its place, or dropped where renamed is
+     * {@code null}; its version stays, since the issue itself was not written.
+     */
+    private static TrackerIssue withLabels(
+            final TrackerIssue was, final String name, final @Nullable String renamed) {
+        final Set<String> labels = new LinkedHashSet<>();
+        for (final String each : was.labels()) {
+            if (!each.equals(name)) {
+                labels.add(each);
+            } else if (renamed != null) {
+                labels.add(renamed);
+            }
+        }
+        return new TrackerIssue(
+                was.reference(),
+                was.url(),
+                was.title(),
+                was.body(),
+                was.state(),
+                was.transitions(),
+                was.type(),
+                List.copyOf(labels),
+                was.assignees(),
+                was.fields(),
+                was.parent(),
+                was.children(),
+                was.blockedBy(),
+                was.version(),
+                was.updated(),
+                was.author(),
+                was.authorStanding(),
+                was.archived(),
+                was.closed(),
+                was.fieldsSet(),
+                was.scope(),
+                was.number());
     }
 
     /** An issue with a board write's fields set or cleared, as the write at that line left it. */

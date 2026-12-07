@@ -137,6 +137,8 @@ class IssuesServerTest {
         functions.put(IssuesProtocol.BOARD_WRITE, "board");
         functions.put(IssuesProtocol.LABELS, "labels");
         functions.put(IssuesProtocol.ADD_LABEL, "labels");
+        functions.put(IssuesProtocol.DELETE_LABEL, "label-edit");
+        functions.put(IssuesProtocol.UPDATE_LABEL, "label-edit");
         functions.put(IssuesProtocol.ACCOUNT, "account");
         functions.put(IssuesProtocol.SIGN_IN, "sign-in");
         serve(
@@ -575,6 +577,10 @@ class IssuesServerTest {
         calls.put(
                 IssuesProtocol.ADD_LABEL,
                 lent(Map.of("scope", "o/r", "label", Map.of("name", "new"))));
+        calls.put(IssuesProtocol.DELETE_LABEL, lent(Map.of("scope", "o/r", "name", "bug")));
+        calls.put(
+                IssuesProtocol.UPDATE_LABEL,
+                lent(Map.of("scope", "o/r", "name", "bug", "changes", Map.of("color", "00ff00"))));
         calls.put(IssuesProtocol.ACCOUNT, lent(Map.of()));
         calls.put(IssuesProtocol.SIGN_IN, Map.of("api", API));
         return calls;

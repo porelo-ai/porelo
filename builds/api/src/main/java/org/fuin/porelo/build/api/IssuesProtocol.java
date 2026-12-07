@@ -47,6 +47,12 @@ public final class IssuesProtocol {
     /** Adds a label to a scope. */
     public static final String ADD_LABEL = INTERFACE + ".AddLabel";
 
+    /** Deletes a scope's label. */
+    public static final String DELETE_LABEL = INTERFACE + ".DeleteLabel";
+
+    /** Updates a scope's label. */
+    public static final String UPDATE_LABEL = INTERFACE + ".UpdateLabel";
+
     /** Reads one page of a scope's board. */
     public static final String BOARD = INTERFACE + ".Board";
 
