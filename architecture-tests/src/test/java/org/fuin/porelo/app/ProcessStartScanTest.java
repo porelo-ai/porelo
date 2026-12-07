@@ -72,7 +72,7 @@ class ProcessStartScanTest {
             Pattern.compile("(?:^|[\\s;&|(`])" + FOLDERS + NAMES + "(?=[\\s;&|)`]|$)");
 
     /** Today's size of the frozen list, which it may only fall below. */
-    private static final int FROZEN_BOUND = 29;
+    private static final int FROZEN_BOUND = 22;
 
     /** Today's size of the named list, which it may only fall below. */
     private static final int NAMED_BOUND = 15;
@@ -142,6 +142,22 @@ class ProcessStartScanTest {
 
     private static final String SCANNER_READ = "git only reads a scanner target's pinned tree";
 
+    private static final String KEY_COPY =
+            "ssh-keygen only reads or converts a copy of a key in a folder of the account's own,"
+                    + " removed at once";
+
+    private static final String HOST_KEY_READ =
+            "ssh-keyscan reads the offered host key, checked against a pinned fingerprint; the share"
+                    + " goes over PinnedHostSsh's one argv to the remote porelo vault";
+
+    private static final String LOGIN_PROBE =
+            "ssh only asks the forge which login a key has, with the host key pinned and a time"
+                    + " limit, and git's user config is read";
+
+    private static final String OWN_KEY =
+            "ssh-keygen makes the person's own backup key at their terminal: it asks the passphrase"
+                    + " itself and writes the file the person named";
+
     /** The files that may start one of the programs, each with its reason. */
     private static final Map<String, String> DESIGNATED =
             Map.ofEntries(
@@ -183,6 +199,13 @@ class ProcessStartScanTest {
                     Map.entry(app("gate", "ScannerTargets"), SCANNER_READ),
                     Map.entry(app("gate", "HostArrivals"), ARRIVAL_READ),
                     Map.entry(app("gate", "HostPush"), HOST_PUSH),
+                    Map.entry(app("vault", "CardVerifyCommand"), SIGNATURES),
+                    Map.entry(app("vault", "HostIdentity"), KEY_COPY),
+                    Map.entry(app("vault", "IdentityFacts"), SIGNATURES),
+                    Map.entry(app("vault", "HostUnlockCommand"), HOST_KEY_READ),
+                    Map.entry(app("vault", "IdentityProposeCommand"), LOGIN_PROBE),
+                    Map.entry(app("vault", "VaultPutting"), KEY_COPY),
+                    Map.entry(app("vault", "IdentityBackupKeyCommand"), OWN_KEY),
                     host("FollowPeople"),
                     host("HostIdentity"),
                     host("HostTaskCheck"),
@@ -220,16 +243,7 @@ class ProcessStartScanTest {
                                     "ReviewerPin",
                                     "TaskCertifying",
                                     "TaskCheckCertificateCommand",
-                                    "TaskSignatureCheck"),
-                            apps(
-                                    "vault",
-                                    "CardVerifyCommand",
-                                    "HostIdentity",
-                                    "HostUnlockCommand",
-                                    "IdentityBackupKeyCommand",
-                                    "IdentityFacts",
-                                    "IdentityProposeCommand",
-                                    "VaultPutting"))
+                                    "TaskSignatureCheck"))
                     .flatMap(Set::stream)
                     .collect(Collectors.toUnmodifiableSet());
 
