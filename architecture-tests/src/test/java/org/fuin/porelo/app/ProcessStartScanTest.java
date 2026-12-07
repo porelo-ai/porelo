@@ -72,7 +72,7 @@ class ProcessStartScanTest {
             Pattern.compile("(?:^|[\\s;&|(`])" + FOLDERS + NAMES + "(?=[\\s;&|)`]|$)");
 
     /** Today's size of the frozen list, which it may only fall below. */
-    private static final int FROZEN_BOUND = 43;
+    private static final int FROZEN_BOUND = 37;
 
     /** Today's size of the named list, which it may only fall below. */
     private static final int NAMED_BOUND = 15;
@@ -103,6 +103,21 @@ class ProcessStartScanTest {
     private static final String HOST =
             "the host program runs git and ssh-keygen as the project's and the person's accounts";
 
+    private static final String SIGNATURES =
+            "ssh-keygen only reads: an allowed-signers file, a revocation list, whether it names a key";
+
+    private static final String AGENT_KEYS =
+            "a read of the account's ssh agent: ssh-add lists its public keys";
+
+    private static final String VERSION =
+            "a read of an installed program's version, which the readiness report asks";
+
+    private static final String COMMIT_OBJECT =
+            "a read of one commit object: git cat-file, for the key it was signed with";
+
+    private static final String PINNED =
+            "the one argv of an ssh connection that trusts only a pinned host key";
+
     /** The files that may start one of the programs, each with its reason. */
     private static final Map<String, String> DESIGNATED =
             Map.ofEntries(
@@ -128,6 +143,12 @@ class ProcessStartScanTest {
                                     + "org/fuin/porelo/organization/gittree/TreeRepository.java",
                             ORGANIZATION),
                     Map.entry(app("organization", "OrgFetchCommand"), ORGANIZATION),
+                    Map.entry(app("base", "AgentPublicKeys"), AGENT_KEYS),
+                    Map.entry(app("base", "AllowedSigner"), SIGNATURES),
+                    Map.entry(app("base", "OpenSshFloor"), VERSION),
+                    Map.entry(app("base", "PinnedHostSsh"), PINNED),
+                    Map.entry(app("base", "Revocations"), SIGNATURES),
+                    Map.entry(app("base", "SignedBy"), COMMIT_OBJECT),
                     host("FollowPeople"),
                     host("HostIdentity"),
                     host("HostTaskCheck"),
@@ -140,14 +161,6 @@ class ProcessStartScanTest {
     /** The files that start one of the programs today and are not designated: they only go. */
     private static final Set<String> FROZEN =
             Stream.of(
-                            apps(
-                                    "base",
-                                    "AgentPublicKeys",
-                                    "AllowedSigner",
-                                    "OpenSshFloor",
-                                    "PinnedHostSsh",
-                                    "Revocations",
-                                    "SignedBy"),
                             apps(
                                     "gate",
                                     "CheckoutApproval",
