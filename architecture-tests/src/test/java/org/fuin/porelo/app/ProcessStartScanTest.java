@@ -72,7 +72,7 @@ class ProcessStartScanTest {
             Pattern.compile("(?:^|[\\s;&|(`])" + FOLDERS + NAMES + "(?=[\\s;&|)`]|$)");
 
     /** Today's size of the frozen list, which it may only fall below. */
-    private static final int FROZEN_BOUND = 35;
+    private static final int FROZEN_BOUND = 29;
 
     /** Today's size of the named list, which it may only fall below. */
     private static final int NAMED_BOUND = 15;
@@ -122,6 +122,26 @@ class ProcessStartScanTest {
             "the person's gathered push and pull: resolves the system git, which HostGatherFlow runs"
                     + " against the central forge with the person's token";
 
+    private static final String CHECKOUT_READ =
+            "git only reads a person's checkout and changes nothing in it";
+
+    private static final String ARRIVAL_READ =
+            "reads the arrived objects with git and verifies signatures with ssh-keygen, changing nothing";
+
+    private static final String HOST_PUSH =
+            "a task's gate passes its branch to the host's forge: sets and restores the mirror's"
+                    + " porelo/<task> with git, and pushes over HostGitTransport's one argv";
+
+    private static final String APPROVAL_READ =
+            "its git starts only read the checkout and the gate's mirror; the work moves through"
+                    + " the gate";
+
+    private static final String HOOK_READ =
+            "git only reads the checkout's git directory and core.hooksPath; the hook is written"
+                    + " by Java";
+
+    private static final String SCANNER_READ = "git only reads a scanner target's pinned tree";
+
     /** The files that may start one of the programs, each with its reason. */
     private static final Map<String, String> DESIGNATED =
             Map.ofEntries(
@@ -157,6 +177,12 @@ class ProcessStartScanTest {
                     Map.entry(
                             "apps/app" + MAIN + "org/fuin/porelo/app/MachineReadiness.java",
                             VERSION),
+                    Map.entry(app("gate", "CheckoutApproval"), APPROVAL_READ),
+                    Map.entry(app("gate", "GateCheckCommand"), CHECKOUT_READ),
+                    Map.entry(app("gate", "GateProtectCommand"), HOOK_READ),
+                    Map.entry(app("gate", "ScannerTargets"), SCANNER_READ),
+                    Map.entry(app("gate", "HostArrivals"), ARRIVAL_READ),
+                    Map.entry(app("gate", "HostPush"), HOST_PUSH),
                     host("FollowPeople"),
                     host("HostIdentity"),
                     host("HostTaskCheck"),
@@ -169,14 +195,6 @@ class ProcessStartScanTest {
     /** The files that start one of the programs today and are not designated: they only go. */
     private static final Set<String> FROZEN =
             Stream.of(
-                            apps(
-                                    "gate",
-                                    "CheckoutApproval",
-                                    "GateCheckCommand",
-                                    "GateProtectCommand",
-                                    "HostArrivals",
-                                    "HostPush",
-                                    "ScannerTargets"),
                             apps(
                                     "model",
                                     "CredentialDeclarations",
