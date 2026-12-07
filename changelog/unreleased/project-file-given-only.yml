@@ -1,0 +1,2 @@
+title: "A task's extra input is given with `--prompt` and `--given <name>=<file>` alone: `porelo task run` has no `--issue`, and the project file has no `issues` section and no `repositories.<name>.issues`, each refused as an unknown key"
+type: removed

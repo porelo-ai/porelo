@@ -51,9 +51,6 @@ public final class ProjectFileCheck {
     /** What a varlink method's name looks like, without its interface. */
     private static final Pattern METHOD = Pattern.compile("[A-Z][A-Za-z0-9]*");
 
-    /** What an issue prefix looks like. */
-    private static final String ISSUES = "[A-Z]+";
-
     /** A merge needs another person's approval, or the author may merge their own. */
     private static final List<String> REVIEWS = List.of("required", "optional");
 
@@ -218,21 +215,6 @@ public final class ProjectFileCheck {
         }
         if (file.reviews() != null) {
             serviceAt(file.reviews(), "reviews");
-        }
-        if (file.issues() != null) {
-            serviceAt(file.issues(), "issues");
-            final String scope = file.issues().scope();
-            if (scope == null
-                    || scope.isBlank()
-                    || scope.length() > 256
-                    || scope.chars().anyMatch(Character::isISOControl)) {
-                fault(
-                        "issues.scope",
-                        "'issues.scope' names the tracker's container of issues (a repository's or"
-                                + " a project's address, a project key), not '"
-                                + shown(Objects.requireNonNullElse(scope, ""))
-                                + "'");
-            }
         }
         parameters(file.parameters());
         if (file.branch() != null) {
@@ -1114,7 +1096,7 @@ public final class ProjectFileCheck {
                             + " build");
         }
         serviceAt(
-                new ServiceAt(builds.adapter(), builds.address(), builds.credential(), null, null),
+                new ServiceAt(builds.adapter(), builds.address(), builds.credential(), null),
                 "builds");
         word(builds.logs(), List.of("failure", "all"), "builds.logs");
         final String api = builds.api();
@@ -1318,7 +1300,6 @@ public final class ProjectFileCheck {
             final ProjectFile file,
             final String label,
             final @Nullable SecurityClass securityClass) {
-        final Map<String, String> owner = new LinkedHashMap<>();
         final Map<String, String> goesBy = new LinkedHashMap<>();
         final ProjectInfo info = file.project();
         if (info != null && info.name() != null) {
@@ -1329,24 +1310,6 @@ public final class ProjectFileCheck {
                         (name, entry) -> {
                             final String path = Binding.join("repositories", name);
                             repository(name, entry, path, label, securityClass);
-                            for (final String prefix : entry.issues()) {
-                                // A prefix tells whose an issue is only while one repository
-                                // owns it.
-                                final String other = owner.putIfAbsent(prefix, name);
-                                if (other != null) {
-                                    fault(
-                                            path + ".issues",
-                                            "The issue prefix '"
-                                                    + shown(prefix)
-                                                    + "' in '"
-                                                    + path
-                                                    + ".issues' is named by both '"
-                                                    + other
-                                                    + "' and '"
-                                                    + name
-                                                    + "'; a prefix belongs to one repository");
-                                }
-                            }
                             final String goes = Repository.goesBy(entry.nickname(), name);
                             goesBy.forEach((other, its) -> apart(path, other, its, name, goes));
                             goesBy.putIfAbsent(name, goes);
@@ -1469,18 +1432,6 @@ public final class ProjectFileCheck {
                             + " letters, digits and hyphens");
         }
         nickname(entry.nickname(), path + ".nickname");
-        for (final String prefix : entry.issues()) {
-            if (!prefix.matches(ISSUES)) {
-                fault(
-                        path + ".issues",
-                        "'"
-                                + path
-                                + ".issues' holds '"
-                                + shown(prefix)
-                                + "'; an issue prefix is one or more capital letters, such as"
-                                + " 'B' or 'PI'");
-            }
-        }
         if (entry.maturity() != null && !MATURITIES.contains(entry.maturity())) {
             fault(
                     path + ".maturity",

@@ -105,8 +105,7 @@ final class FileBinder {
                 toolRepositories,
                 extensions,
                 serviceAt(b, top.get("git"), "git"),
-                serviceAt(b, top.get("reviews"), "reviews"),
-                serviceAt(b, top.get("issues"), "issues"));
+                serviceAt(b, top.get("reviews"), "reviews"));
     }
 
     private static @Nullable ServiceAt serviceAt(
@@ -120,7 +119,6 @@ final class FileBinder {
                 b.text(s.get("address"), Binding.join(section, "address")),
                 b.word(s.get("credential"), Binding.join(section, "credential")),
                 b.word(s.get("comments"), Binding.join(section, "comments")),
-                b.text(s.get("scope"), Binding.join(section, "scope")),
                 java.util.Objects.requireNonNullElse(
                         b.list(s.get("ci_paths"), Binding.join(section, "ci_paths")),
                         java.util.List.of()));
@@ -186,7 +184,6 @@ final class FileBinder {
         if (s == null) {
             return null;
         }
-        final List<String> issues = b.list(s.get("issues"), path + ".issues");
         final String central = b.text(s.get("central"), path + ".central");
         final String upstream = b.text(s.get("upstream"), path + ".upstream");
         // A row naming 'central' alone sends work there. A file not yet renamed keeps what it said:
@@ -197,7 +194,6 @@ final class FileBinder {
                 central,
                 b.text(s.get("review"), path + ".review"),
                 b.text(s.get("description"), path + ".description"),
-                issues == null ? List.of() : issues,
                 b.word(s.get("agent"), path + ".agent"),
                 b.word(s.get("nickname"), path + ".nickname"),
                 b.text(s.get("maturity"), path + ".maturity"),

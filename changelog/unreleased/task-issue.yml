@@ -1,2 +1,0 @@
-title: A start reads its order from the project's issue tracker with 'porelo task run --issue <reference>', named by the project file's new issues section, with the person's credential found by the need, and gives the task the issue's text as /run/porelo/given/issue.md, screened as a review comment is; the token never enters the task
-type: added

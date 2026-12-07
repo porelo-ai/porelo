@@ -11,7 +11,6 @@ import org.fuin.porelo.app.base.ForgeAdapters;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.build.api.BuildReaderException;
 import org.fuin.porelo.build.api.InstalledAdminWriter;
-import org.fuin.porelo.build.api.InstalledBuildReader;
 import org.fuin.porelo.build.api.InstalledDirectoryReader;
 import org.fuin.porelo.build.api.InstalledReviewReader;
 import org.fuin.porelo.core.project.AddressInstance;
@@ -191,13 +190,12 @@ public final class ForgeServices {
             return Optional.empty();
         }
         try {
-            final Path executable = InstalledBuildReader.find(name, adapters.directories());
             final Path sockets = context.paths().xdg().runtime().resolve("porelo");
             Directories.create(sockets);
             return Optional.of(
                     new Covering(
                             new InstalledForgeAdapter(
-                                    executable,
+                                    adapters.catalog(),
                                     name,
                                     sockets,
                                     context.limits(),

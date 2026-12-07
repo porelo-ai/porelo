@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.function.Supplier;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
+import org.fuin.porelo.wire.adapter.ServiceContract;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.jspecify.annotations.Nullable;
@@ -18,7 +19,7 @@ import org.jspecify.annotations.Nullable;
 /** The adapter's side of {@link DirectoryProtocol#INTERFACE}, served beside the build contract. */
 final class DirectoryMethods {
 
-    private static final String SERVICE = ForgeContracts.DIRECTORY.name();
+    private static final ServiceContract SERVICE = ForgeContracts.DIRECTORY;
 
     private static final String IFACE = DirectoryProtocol.INTERFACE;
 

@@ -511,9 +511,6 @@
       "glob": "org/fuin/porelo/build/api/org.fuin.porelo.Directory1.varlink"
     },
     {
-      "glob": "org/fuin/porelo/build/api/org.fuin.porelo.Issues1.varlink"
-    },
-    {
       "glob": "org/fuin/porelo/build/api/org.fuin.porelo.Review2.varlink"
     },
     {

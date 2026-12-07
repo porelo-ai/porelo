@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
+import org.fuin.porelo.build.api.Catalogs;
 import org.fuin.porelo.build.api.DeployKey;
 import org.fuin.porelo.build.api.DeployKeyAdded;
 import org.fuin.porelo.build.api.DirectoryReader;
@@ -54,7 +55,9 @@ class StubForgeTest {
         final Path answers = answers("");
         try (InstalledDirectoryReader reader =
                 new InstalledDirectoryReader(
-                        stub(answers), StubReader.FORGE, directory.resolve("d.sock"))) {
+                        StubReader.FORGE,
+                        Catalogs.of(stub(answers), StubReader.FORGE),
+                        directory.resolve("d.sock"))) {
             assertThat(reader.profile(new OptionalAccess(API, null), "alice").name())
                     .isEqualTo("Alice");
             assertThat(
@@ -108,7 +111,9 @@ class StubForgeTest {
         final Path answers = answers("");
         try (InstalledAdminWriter writer =
                 new InstalledAdminWriter(
-                        stub(answers), StubReader.FORGE, directory.resolve("a.sock"))) {
+                        StubReader.FORGE,
+                        Catalogs.of(stub(answers), StubReader.FORGE),
+                        directory.resolve("a.sock"))) {
             assertThat(writer.deployKeys(ACCESS, REPOSITORY))
                     .containsExactly(new DeployKey("7", "t", "ssh-ed25519 AAAAold", true));
             final DeployKeyAdded added =
@@ -132,7 +137,9 @@ class StubForgeTest {
             Files.deleteIfExists(directory.resolve(StubForge.WRITES));
             try (InstalledAdminWriter writer =
                     new InstalledAdminWriter(
-                            stub(answers), StubReader.FORGE, directory.resolve(how + ".sock"))) {
+                            StubReader.FORGE,
+                            Catalogs.of(stub(answers), StubReader.FORGE),
+                            directory.resolve(how + ".sock"))) {
                 assertThatThrownBy(
                                 () ->
                                         writer.addDeployKey(

@@ -60,52 +60,6 @@ class ProjectInstancesTest {
         assertThat(read("").reviews()).isNull();
     }
 
-    // Harm: a start cannot read its order from a tracker the project does not name.
-    @Test
-    void namesTheIssueTrackerItsTasksReadTheirOrderFrom() {
-        final Project project =
-                read(
-                        """
-                        issues:
-                          adapter: "jira"
-                          address: "https://tracker.example/"
-                          credential: "robin-tracker"
-                          scope: "PROJ"
-                        """);
-
-        assertThat(project.issues())
-                .isEqualTo(
-                        new IssuesInstance(
-                                "jira", "https://tracker.example/", "robin-tracker", "PROJ"));
-        assertThat(read("").issues()).isNull();
-    }
-
-    @Test
-    void refusesAnIssueTrackerWithoutItsAdapterAddressOrScopeByName() {
-        assertThatThrownBy(
-                        () -> read("issues:\n  address: \"https://t.example/\"\n  scope: \"P\"\n"))
-                .isInstanceOf(ProjectException.class)
-                .hasMessageContaining("'issues.adapter' must name an adapter");
-        assertThatThrownBy(
-                        () ->
-                                read(
-                                        "issues:\n  adapter: \"jira\"\n  address: \"https://t.example/x\"\n  scope: \"P\"\n"))
-                .isInstanceOf(ProjectException.class)
-                .hasMessageContaining("'issues.address' must be the instance's");
-        assertThatThrownBy(
-                        () ->
-                                read(
-                                        "issues:\n  adapter: \"jira\"\n  address: \"https://t.example/\"\n"))
-                .isInstanceOf(ProjectException.class)
-                .hasMessageContaining("'issues.scope' names the tracker's container");
-        assertThatThrownBy(
-                        () ->
-                                read(
-                                        "issues:\n  adapter: \"jira\"\n  address: \"https://t.example/\"\n  scope: \"P\"\n  comments: \"trusted\"\n"))
-                .isInstanceOf(ProjectException.class)
-                .hasMessageContaining("issues.comments");
-    }
-
     @Test
     void aProjectNamingNeitherLeavesThemToItsUpstream() {
         final Project project = read("");

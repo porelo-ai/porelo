@@ -2,6 +2,7 @@ package org.fuin.porelo.build.api;
 
 import java.io.PrintStream;
 import java.nio.file.Path;
+import java.util.List;
 
 /**
  * The whole main method of a build reader: {@code describe} prints what it is, {@code serve
@@ -20,7 +21,19 @@ public final class BuildMain {
      * @param arguments Command line arguments.
      */
     public static void run(final BuildReader reader, final String[] arguments) {
-        System.exit(execute(reader, arguments, System.out, System.err));
+        run(reader, arguments, List.of());
+    }
+
+    /**
+     * Runs a reader that also serves services beyond Porelo's own, and exits with its code.
+     *
+     * @param reader The reader this executable serves.
+     * @param arguments Command line arguments.
+     * @param extra The services served beyond Porelo's own; empty for none.
+     */
+    public static void run(
+            final BuildReader reader, final String[] arguments, final List<ExtraService> extra) {
+        System.exit(execute(reader, arguments, System.out, System.err, extra));
     }
 
     /**
@@ -37,6 +50,26 @@ public final class BuildMain {
             final String[] arguments,
             final PrintStream out,
             final PrintStream err) {
+        return execute(given, arguments, out, err, List.of());
+    }
+
+    /**
+     * Runs a reader that also serves services beyond Porelo's own and returns the exit code; the
+     * describe and the server are held to Porelo's contracts and the extra ones.
+     *
+     * @param given The reader, before it is given its time factors.
+     * @param arguments Command line arguments.
+     * @param out Standard output.
+     * @param err Standard error.
+     * @param extra The services served beyond Porelo's own; empty for none.
+     * @return 0, 2 for a wrong command line, 70 when it failed.
+     */
+    public static int execute(
+            final BuildReader given,
+            final String[] arguments,
+            final PrintStream out,
+            final PrintStream err,
+            final List<ExtraService> extra) {
 
         // Porelo names the time factors before the mode: <program> --limits <line> serve <socket>.
         final org.fuin.porelo.wire.LimitFactors.Leading leading;
@@ -63,7 +96,9 @@ public final class BuildMain {
                 case "describe" -> {
                     out.println(
                             org.fuin.porelo.wire.Json.write(
-                                    reader.describe().checked(ForgeContracts.KNOWN).asMap()));
+                                    reader.describe()
+                                            .checked(BuildServer.contracts(extra))
+                                            .asMap()));
                     return 0;
                 }
                 case "serve" -> {
@@ -75,7 +110,7 @@ public final class BuildMain {
                         return 2;
                     }
                     try (BuildServer server =
-                            new BuildServer(reader, Path.of(arguments[first + 1]))) {
+                            new BuildServer(reader, Path.of(arguments[first + 1]), extra)) {
                         // What Porelo waits for: the socket file appears before bind() returns, so
                         // waiting for the file could connect to a socket nobody listens on.
                         out.println("ready " + server.socketPath());

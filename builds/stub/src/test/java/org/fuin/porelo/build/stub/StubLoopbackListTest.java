@@ -13,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.build.api.BuildReaderException;
+import org.fuin.porelo.build.api.Catalogs;
 import org.fuin.porelo.build.api.ForgeAccess;
 import org.fuin.porelo.build.api.InstalledReviewReader;
 import org.fuin.porelo.build.api.PullRequestPage;
@@ -242,6 +243,7 @@ class StubLoopbackListTest {
                         + StubReader.class.getName()
                         + "' \"$@\"\n");
         Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwx------"));
-        return new InstalledReviewReader(file, StubReader.FORGE, directory.resolve("r.sock"));
+        return new InstalledReviewReader(
+                StubReader.FORGE, Catalogs.of(file, StubReader.FORGE), directory.resolve("r.sock"));
     }
 }

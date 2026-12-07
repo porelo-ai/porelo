@@ -288,15 +288,7 @@ class WorkspaceSetupTest {
     private static Repository central(String name) {
         final String central = "git@central.example:acme/" + name + ".git";
         return new Repository(
-                name,
-                central,
-                "",
-                List.of(),
-                null,
-                null,
-                null,
-                Repository.REVIEW_REQUIRED,
-                central);
+                name, central, "", null, null, null, Repository.REVIEW_REQUIRED, central);
     }
 
     @Test

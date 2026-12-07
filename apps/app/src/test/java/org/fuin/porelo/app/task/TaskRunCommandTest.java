@@ -580,10 +580,6 @@ public class TaskRunCommandTest {
     /** Why the start of each command refused itself, in order, as a value. */
     private final List<org.fuin.porelo.app.task.StartRefusal> refusedWith = new ArrayList<>();
 
-    /** How the start reads the issue --issue names, where a test sets it. */
-    private java.util.function.@org.jspecify.annotations.Nullable Consumer<TaskRunCommand>
-            issuesReadBy;
-
     private final StringWriter err = new StringWriter();
 
     /** What a test does to the machine before each command the start runs; nothing by default. */
@@ -1926,15 +1922,6 @@ public class TaskRunCommandTest {
         ((TaskRunCommand)
                         cmd.getSubcommands().get("task").getSubcommands().get("start").getCommand())
                 .refusingTo(refusedWith::add);
-        if (issuesReadBy != null) {
-            issuesReadBy.accept(
-                    (TaskRunCommand)
-                            cmd.getSubcommands()
-                                    .get("task")
-                                    .getSubcommands()
-                                    .get("start")
-                                    .getCommand());
-        }
         final RunPlace checked = checkedPlace;
         if (checked != null) {
             // The forge's reading of a place is measured by the check's own tests.
@@ -2116,9 +2103,9 @@ public class TaskRunCommandTest {
         assertThat(checkout.resolve("porelo.yml")).as("no file written").doesNotExist();
     }
 
-    // Harm: a refused issue leaves a first-start choice or a written file behind.
+    // Harm: an option Porelo no longer has is taken as input, or starts a task.
     @Test
-    void anIssueIsRefusedBeforeAnyQuestionAndWritesNothing(@TempDir Path dir) throws IOException {
+    void anIssueOptionIsAUsageErrorNamingTheUnknownOption(@TempDir Path dir) throws IOException {
         final Path checkout = Files.createDirectories(dir.resolve("shop")).toRealPath();
         Files.writeString(checkout.resolve("project.yml"), APPROVED);
 
@@ -2135,7 +2122,7 @@ public class TaskRunCommandTest {
                         "--detach");
 
         assertThat(code).as("said: %s", err).isEqualTo(64);
-        assertThat(err.toString()).contains("--issue takes --project");
+        assertThat(err.toString()).contains("'--issue' is not an option of");
         assertThat(firstStartAsked).as("nothing is asked").isEmpty();
         assertThat(checkout.resolve("porelo.yml")).as("no file written").doesNotExist();
     }
@@ -12613,320 +12600,6 @@ public class TaskRunCommandTest {
         assertThat(runner.lines()).noneMatch(line -> line.contains(" create "));
     }
 
-    private static final String TRACKER_TOKEN = "tracker-token-marker";
-
-    private static final String WITH_TRACKER =
-            WITH_BACKEND
-                    + """
-                    issues:
-                      adapter: "tracker"
-                      address: "https://tracker.example/"
-                      scope: "PROJ"
-                    """;
-
-    /** How often the stand-in tracker's adapter was started. */
-    private int trackerOpened;
-
-    /** Reads issues through a stand-in tracker, with a token file credential or none. */
-    private void readsIssues(final Path dir, final boolean credential) throws IOException {
-        final Path tokenFile = dir.resolve("tracker-token");
-        Files.writeString(tokenFile, TRACKER_TOKEN);
-        final List<org.fuin.porelo.core.credential.Credential> credentials =
-                credential
-                        ? List.of(
-                                new org.fuin.porelo.core.credential.Credential(
-                                        "robin-tracker",
-                                        new org.fuin.porelo.core.credential.Credential.Instance(
-                                                "tracker", "https://tracker.example/", null),
-                                        null,
-                                        org.fuin.porelo.app.model.NeedCredentials.PERSON,
-                                        null,
-                                        "token",
-                                        java.util.Map.of(),
-                                        java.util.Map.of(),
-                                        org.fuin.porelo.core.credential.Credential.Source.FILE,
-                                        tokenFile.toString(),
-                                        null,
-                                        false))
-                        : List.of();
-        final org.fuin.porelo.app.base.ForgeAdapters.Described tracker =
-                new org.fuin.porelo.app.base.ForgeAdapters.Described(
-                        "tracker",
-                        false,
-                        org.fuin.porelo.wire.adapter.AdapterDescription.of(
-                                "tracker",
-                                List.of("https://<host>/"),
-                                org.fuin.porelo.wire.adapter.AdapterDescription.Service.of(
-                                        org.fuin.porelo.build.api.ForgeContracts.ISSUES,
-                                        List.of("token"),
-                                        "read")),
-                        null);
-        issuesReadBy =
-                command ->
-                        command.readingIssuesBy(
-                                (context, adapter, socket) -> {
-                                    trackerOpened++;
-                                    return new IssueOrder.Tracker() {
-                                        @Override
-                                        public boolean reads() {
-                                            return true;
-                                        }
-
-                                        @Override
-                                        public org.fuin.porelo.build.api.TrackerIssue issue(
-                                                final org.fuin.porelo.build.api.ForgeAccess access,
-                                                final String reference) {
-                                            return new org.fuin.porelo.build.api.TrackerIssue(
-                                                    reference,
-                                                    "https://tracker.example/" + reference,
-                                                    "Read the order",
-                                                    "echo marker with " + access.token() + "\n",
-                                                    "open",
-                                                    List.of(),
-                                                    null,
-                                                    List.of(),
-                                                    List.of(),
-                                                    java.util.Map.of(),
-                                                    null,
-                                                    List.of(),
-                                                    List.of(),
-                                                    "v1",
-                                                    "2026-01-01T00:00:00Z",
-                                                    null,
-                                                    null,
-                                                    null,
-                                                    null,
-                                                    java.util.Map.of(),
-                                                    "PROJ",
-                                                    7L);
-                                        }
-
-                                        @Override
-                                        public void close() {}
-                                    };
-                                },
-                                (peer, text) -> java.util.Optional.empty(),
-                                context ->
-                                        new org.fuin.porelo.app.model.NeedCredentials(
-                                                context,
-                                                () ->
-                                                        new org.fuin.porelo.core.credential
-                                                                .CredentialRegistry(credentials),
-                                                () -> List.of(tracker)));
-    }
-
-    // Harm: a task is started without the order its tracker holds, or with the token in it.
-    @Test
-    void anIssueIsReadHereAndGivenToTheTaskWithoutItsToken(@TempDir Path dir) throws Exception {
-        final PoreloContext context = context(dir, true);
-        final String project = projectFile(dir, WITH_TRACKER);
-        backendMain(context, dir);
-        readsIssues(dir, true);
-        runner.answering("{{.State.Pid}}", "4711\n");
-        runner.answering("container inspect", "c0ffee\n");
-        runner.answering("exec", "1 2\n");
-
-        final int code =
-                execute(
-                        context,
-                        "task",
-                        "start",
-                        "analysis",
-                        "--read-only",
-                        "--repository",
-                        "backend",
-                        "--issue",
-                        "PROJ-7",
-                        "--attach",
-                        "shell",
-                        "-p",
-                        project);
-
-        final String container = "porelo-uc_analysis";
-        assertThat(code).as("said: %s / %s", err, out).isZero();
-        final TaskGiven given = new TaskGiven(context.paths());
-        assertThat(given.files(container).resolve(IssueOrder.FILE))
-                .content()
-                .startsWith("# Read the order\n")
-                .contains("PROJ-7", "echo marker with [token]")
-                .doesNotContain(TRACKER_TOKEN);
-        assertThat(runner.lines())
-                .anyMatch(line -> line.contains(given.files(container) + ":/run/porelo/given:ro"))
-                .noneMatch(line -> line.contains(TRACKER_TOKEN));
-        assertThat(out.toString() + err).doesNotContain(TRACKER_TOKEN);
-    }
-
-    // Harm: a start for the default project writes its file only to refuse the issue.
-    @Test
-    void anIssueForTheDefaultProjectIsRefusedBeforeItsFileIsWritten(@TempDir Path dir)
-            throws Exception {
-        final PoreloContext context = context(dir, true);
-        readsIssues(dir, true);
-
-        final int code =
-                execute(
-                        context,
-                        "task",
-                        "start",
-                        "analysis",
-                        "--issue",
-                        "PROJ-7",
-                        "--dry-run",
-                        "-p",
-                        "default");
-
-        assertThat(code).as("said: %s", err).isEqualTo(69);
-        assertThat(err.toString()).contains("names no issue tracker and can name none");
-        assertThat(context.paths().xdg().state().resolve("default"))
-                .as("the default project's file is not written")
-                .doesNotExist();
-        assertThat(trackerOpened).isZero();
-    }
-
-    // Harm: the issue makes the given files more than a task takes, found only after questions.
-    @Test
-    void theGivenFilesWithTheIssueAreCheckedWholeBeforeAnyQuestion(@TempDir Path dir)
-            throws Exception {
-        final PoreloContext context = context(dir, true);
-        final String project = projectFile(dir, WITH_TRACKER);
-        readsIssues(dir, true);
-        final List<String> arguments =
-                new ArrayList<>(List.of("task", "start", "analysis", "--read-only"));
-        for (int i = 0; i < TaskGiven.MOST_FILES; i++) {
-            final Path file = Files.writeString(dir.resolve("f" + i + ".txt"), "text\n");
-            arguments.addAll(List.of("--given", "f" + i + ".txt=" + file));
-        }
-        arguments.addAll(
-                List.of("--issue", "PROJ-7", "--attach", "shell", "--detach", "-p", project));
-
-        final int code = execute(context, arguments.toArray(String[]::new));
-
-        assertThat(code).as("said: %s", err).isEqualTo(64);
-        assertThat(err.toString()).contains("--given: a task is given at most 16 files, not 17");
-        assertThat(runner.lines()).noneMatch(line -> line.contains(" create "));
-    }
-
-    // Harm: a task brought back with --issue is told to leave out --given, and the token is lent.
-    @Test
-    void anExistingTaskBroughtBackWithAnIssueIsRefusedNamingIssue(@TempDir Path dir)
-            throws Exception {
-        final PoreloContext context = context(dir, true);
-        final String project = projectFile(dir, WITH_TRACKER);
-        readsIssues(dir, true);
-        Files.createDirectories(
-                context.paths()
-                        .tasks()
-                        .containerState(
-                                context.tasks()
-                                        .containerName(
-                                                org.fuin.porelo.core.project.ProjectReader.read(
-                                                        dir.resolve("project.yml")),
-                                                "analysis")));
-
-        final int code =
-                execute(
-                        context,
-                        "task",
-                        "start",
-                        "analysis",
-                        "--issue",
-                        "PROJ-7",
-                        "--attach",
-                        "shell",
-                        "-p",
-                        project);
-
-        assertThat(code).as("said: %s", err).isEqualTo(64);
-        assertThat(err.toString()).contains("start it again without --issue");
-        assertThat(trackerOpened).as("no token lent").isZero();
-    }
-
-    // Harm: a dry run, which promises to touch nothing, lends the token to the tracker.
-    @Test
-    void aDryRunSaysWhichIssueItWouldReadAndReadsNone(@TempDir Path dir) throws Exception {
-        final PoreloContext context = context(dir, true);
-        final String project = projectFile(dir, WITH_TRACKER);
-        readsIssues(dir, true);
-
-        final int code =
-                execute(
-                        context,
-                        "task",
-                        "start",
-                        "analysis",
-                        "--read-only",
-                        "--repository",
-                        "backend",
-                        "--issue",
-                        "PROJ-7",
-                        "--dry-run",
-                        "-p",
-                        project);
-
-        assertThat(code).as("said: %s / %s", err, out).isZero();
-        assertThat(out.toString())
-                .contains(
-                        "would read     issue PROJ-7 from tracker@https://tracker.example/ with the"
-                                + " credential 'robin-tracker'");
-        assertThat(trackerOpened).as("no adapter started, no token lent").isZero();
-    }
-
-    // Harm: a start without a credential for the tracker makes a task that lacks its order.
-    @Test
-    void anIssueWithoutACredentialRefusesTheStartBeforeAnythingIsMade(@TempDir Path dir)
-            throws Exception {
-        final PoreloContext context = context(dir, true);
-        final String project = projectFile(dir, WITH_TRACKER);
-        backendMain(context, dir);
-        readsIssues(dir, false);
-
-        final int code =
-                execute(
-                        context,
-                        "task",
-                        "start",
-                        "analysis",
-                        "--read-only",
-                        "--repository",
-                        "backend",
-                        "--issue",
-                        "PROJ-7",
-                        "--attach",
-                        "shell",
-                        "-p",
-                        project);
-
-        assertThat(code).as("said: %s", err).isEqualTo(69);
-        assertThat(refusedWith).containsExactly(StartRefusal.CREDENTIAL_REFUSED);
-        assertThat(err.toString())
-                .contains("no credential reads the issues at tracker@https://tracker.example/");
-        assertThat(runner.lines()).noneMatch(line -> line.contains(" create "));
-        assertThat(context.paths().tasks().given("porelo-uc_analysis")).doesNotExist();
-    }
-
-    @Test
-    void anIssueAndAGivenFileOfItsNameAreRefusedAsAUsageError(@TempDir Path dir) throws Exception {
-        final Path file = Files.writeString(dir.resolve(IssueOrder.FILE), "text\n");
-
-        final int code =
-                execute(
-                        context(dir, true),
-                        "task",
-                        "start",
-                        "--read-only",
-                        "--issue",
-                        "PROJ-7",
-                        "--given",
-                        "issue.md=" + file,
-                        "--attach",
-                        "shell",
-                        "-p",
-                        projectFile(dir, WITH_TRACKER));
-
-        assertThat(code).as("a usage error: %s", err).isEqualTo(64);
-        assertThat(err.toString()).contains("--given names 'issue.md', which --issue gives");
-    }
-
     @Test
     void aStartOnAHostTakesNoGivenFile(@TempDir Path dir) throws Exception {
         final Path file = Files.writeString(dir.resolve("issue.md"), "text\n");
@@ -13538,38 +13211,6 @@ public class TaskRunCommandTest {
                                 line.contains("create")
                                         && line.contains(
                                                 "--label org.fuin.porelo.repository=backend"));
-    }
-
-    @Test
-    void aTaskIsNotToldTheIssuePrefixesItsRepositoryOwns(@TempDir Path dir) throws IOException {
-
-        // How issues are named is the shared rule in each repository's AGENTS.md; the prefixes stay
-        // in the project file for the index and the checks, never in a task's environment.
-        execute(
-                context(dir, true),
-                "task",
-                "start",
-                "--attach",
-                "shell",
-                "--detach",
-                "-p",
-                projectFile(
-                        dir,
-                        MINIMAL
-                                + """
-                        repositories:
-                          backend:
-                            issues: ["B", "P"]
-                        """),
-                "--repository",
-                "backend");
-
-        assertThat(runner.only("create").environment())
-                .as("the environment podman copies from")
-                .doesNotContainKey("PORELO_ISSUE_PREFIXES");
-        assertThat(runner.lines())
-                .as("the command line")
-                .noneMatch(line -> line.contains("PORELO_ISSUE_PREFIXES"));
     }
 
     @Test

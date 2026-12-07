@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.function.Supplier;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
+import org.fuin.porelo.wire.adapter.ServiceContract;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 import org.jspecify.annotations.Nullable;
@@ -287,7 +288,7 @@ final class ReviewMethods {
                 });
     }
 
-    private static final String SERVICE = ForgeContracts.REVIEW.name();
+    private static final ServiceContract SERVICE = ForgeContracts.REVIEW;
 
     /**
      * The repository a call names, refused as {@code Failed} before the reader is asked when it

@@ -67,19 +67,21 @@ class ForgeAdaptersTest {
                 .isFalse();
     }
 
-    // Harm: an adapter that serves issues alone is missing from the listing, and no credential
-    // is found for it, since its kinds are read from its describe.
+    // Harm: an adapter that serves a service Porelo does not know is missing from the listing, and
+    // no credential is found for it, since its kinds are read from its describe.
     @Test
-    void anAdapterThatServesIssuesAloneIsListedWithItsService() throws IOException {
+    void anAdapterThatServesAServicePoreloDoesNotKnowIsListedWithItsService() throws IOException {
         final String describe =
                 org.fuin.porelo.wire.Json.write(
                         org.fuin.porelo.wire.adapter.AdapterDescription.of(
                                         "tracker",
                                         List.of(),
-                                        org.fuin.porelo.wire.adapter.AdapterDescription.Service.of(
-                                                org.fuin.porelo.build.api.ForgeContracts.ISSUES,
-                                                List.of("token"),
-                                                "read"))
+                                        new org.fuin.porelo.wire.adapter.AdapterDescription.Service(
+                                                "ledger",
+                                                "Ledger",
+                                                1,
+                                                List.of("tally"),
+                                                List.of("token")))
                                 .asMap());
         script("tracker", "cat <<'EOF'\n" + describe + "\nEOF");
 
@@ -92,7 +94,7 @@ class ForgeAdaptersTest {
                             assertThat(row.description()).isNotNull();
                             assertThat(
                                             java.util.Objects.requireNonNull(row.description())
-                                                    .service("issues"))
+                                                    .service("ledger"))
                                     .isPresent();
                         });
     }
@@ -116,7 +118,7 @@ class ForgeAdaptersTest {
                                                 "deploy-keys"))
                                 .asMap());
         script("people", "cat <<'EOF'\n" + describe + "\nEOF");
-        script("tracker", "cat <<'EOF'\n" + issuesOnly() + "\nEOF");
+        script("tracker", "cat <<'EOF'\n" + unknownOnly() + "\nEOF");
 
         final List<ForgeAdapters.Described> described = adapters().described(WAIT);
 
@@ -137,10 +139,8 @@ class ForgeAdaptersTest {
         assertThat(described)
                 .filteredOn(ForgeAdapters.Described::servesForge)
                 .extracting(ForgeAdapters.Described::name)
-                .containsExactly("git", "packages", "tracker");
-        assertThat(adapters().names())
-                .as("the names of the forge adapters only")
-                .containsExactly("tracker");
+                .containsExactly("git", "packages");
+        assertThat(adapters().names()).as("the names of the forge adapters only").isEmpty();
     }
 
     // Harm: an adapter whose describe cannot be read is left out of the listing, so the person
@@ -162,15 +162,13 @@ class ForgeAdaptersTest {
                         });
     }
 
-    private static String issuesOnly() {
+    private static String unknownOnly() {
         return org.fuin.porelo.wire.Json.write(
                 org.fuin.porelo.wire.adapter.AdapterDescription.of(
                                 "tracker",
                                 List.of(),
-                                org.fuin.porelo.wire.adapter.AdapterDescription.Service.of(
-                                        org.fuin.porelo.build.api.ForgeContracts.ISSUES,
-                                        List.of("token"),
-                                        "read"))
+                                new org.fuin.porelo.wire.adapter.AdapterDescription.Service(
+                                        "ledger", "Ledger", 1, List.of("tally"), List.of("token")))
                         .asMap());
     }
 

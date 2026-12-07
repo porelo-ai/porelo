@@ -63,11 +63,6 @@ class ForgeContractsDescriptionTest {
                 java.util.Arrays.stream(ForgeAdminRefused.Reason.values())
                         .map(ForgeAdminRefused.Reason::wire)
                         .toList());
-        assertDeclared(
-                ForgeContracts.ISSUES,
-                java.util.Arrays.stream(ForgeIssuesRefused.Reason.values())
-                        .map(ForgeIssuesRefused.Reason::wire)
-                        .toList());
     }
 
     private static void assertDeclared(final ServiceContract contract, final List<String> names) {

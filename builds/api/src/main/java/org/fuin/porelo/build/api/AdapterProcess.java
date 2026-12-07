@@ -7,7 +7,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -320,26 +319,5 @@ final class AdapterProcess implements AutoCloseable {
                 // Closing a connection to an adapter that is being ended.
             }
         }
-    }
-
-    /**
-     * Returns the interfaces of one family an adapter serves, for a refusal that names them.
-     *
-     * @param client The connection to it.
-     * @param prefix Such as {@code org.fuin.porelo.Build}.
-     * @param limit How long asking may take.
-     * @return Their names; empty when it names none.
-     */
-    static List<String> interfaces(
-            final VarlinkClient client, final String prefix, final Duration limit) {
-        final Object interfaces =
-                client.call("org.varlink.service.GetInfo", Map.of(), limit).get("interfaces");
-        return interfaces instanceof List<?> listed
-                ? listed.stream()
-                        .filter(String.class::isInstance)
-                        .map(String.class::cast)
-                        .filter(name -> name.startsWith(prefix))
-                        .toList()
-                : List.of();
     }
 }

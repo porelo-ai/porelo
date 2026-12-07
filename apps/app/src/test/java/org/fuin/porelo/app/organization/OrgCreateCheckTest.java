@@ -484,7 +484,9 @@ class OrgCreateCheckTest {
                         List.of(Map.of("parameters", Map.of("reach", entries))));
         return new AdapterForgeDirectory(
                         new InstalledForgeAdapter(
-                                RawForgeAdapter.install(folder, answers),
+                                org.fuin.porelo.testing.Adapters.catalogOf(
+                                        RawForgeAdapter.install(folder, answers),
+                                        RawForgeAdapter.NAME),
                                 RawForgeAdapter.NAME,
                                 Files.createDirectories(folder.resolve("sockets")),
                                 LimitFactors.DEFAULT),

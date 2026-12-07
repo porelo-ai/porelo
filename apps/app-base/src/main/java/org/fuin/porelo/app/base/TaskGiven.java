@@ -20,8 +20,8 @@ import org.fuin.porelo.wire.varlink.VarlinkConnection;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The files a task is given to read at its start, such as an issue as its planner holds it now:
- * kept by the host where only its account reads them, and mounted read only at {@link #MOUNT}.
+ * The files a task is given to read at its start, such as the text of what the task works on: kept
+ * by the host where only its account reads them, and mounted read only at {@link #MOUNT}.
  *
  * <p>Porelo never reads what they hold: it checks their names, their number and their size, and
  * writes them as they came. A task brought back keeps them; a new task of the name has only its

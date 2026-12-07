@@ -1,0 +1,113 @@
+package org.fuin.porelo.build.api;
+
+import java.util.List;
+import java.util.Map;
+import org.fuin.porelo.wire.adapter.AdapterDescription;
+import org.fuin.porelo.wire.adapter.ServiceContract;
+import org.fuin.porelo.wire.varlink.VarlinkException;
+import org.fuin.porelo.wire.varlink.VarlinkServer;
+
+/**
+ * An adapter the tests start as an executable that offers one service Porelo does not know, {@code
+ * ledger}, through {@link ExtraService}. Its name comes from {@value #NAME}, the credential kinds
+ * of its service from {@value #KINDS} (empty for none), its version from {@value #VERSION}.
+ *
+ * <p>{@code Tally} answers whether it was lent a token; {@code Leak} fails with the lent token in
+ * its text.
+ */
+public final class FakeLedgerAdapter implements BuildReader {
+
+    /** The environment variable naming the adapter. */
+    static final String NAME = "FAKE_LEDGER_NAME";
+
+    /** The environment variable listing the credential kinds, separated by commas. */
+    static final String KINDS = "FAKE_LEDGER_KINDS";
+
+    /** The environment variable giving the contract's version. */
+    static final String VERSION = "FAKE_LEDGER_VERSION";
+
+    /** The ledger contract at version 1. */
+    static final ServiceContract LEDGER =
+            new ServiceContract(
+                    "ledger",
+                    "Ledger",
+                    1,
+                    List.of(
+                            ServiceContract.Function.mandatory("tally", "Tally"),
+                            ServiceContract.Function.optional("leak", "Leak")));
+
+    private static final String IDL =
+            "interface org.fuin.porelo.Ledger1\n"
+                    + "method Tally(api: string, token: ?string) -> (lent: bool)\n"
+                    + "method Leak(api: string, token: ?string) -> ()\n"
+                    + "error Broken(detail: string)\n";
+
+    /** The service as an adapter's kit would register it. */
+    static final ExtraService SERVICE =
+            new ExtraService() {
+                @Override
+                public ServiceContract contract() {
+                    return LEDGER;
+                }
+
+                @Override
+                public String idl() {
+                    return IDL;
+                }
+
+                @Override
+                public void register(
+                        final VarlinkServer server, final AdapterDescription description) {
+                    server.method(
+                            LEDGER.varlinkInterface(),
+                            "Tally",
+                            (parameters, replies) -> {
+                                BuildServer.serving(description, LEDGER, "tally");
+                                replies.last(Map.of("lent", parameters.get("token") != null));
+                            });
+                    server.method(
+                            LEDGER.varlinkInterface(),
+                            "Leak",
+                            (parameters, replies) -> {
+                                BuildServer.serving(description, LEDGER, "leak");
+                                throw new VarlinkException(
+                                        LEDGER.method("Broken"),
+                                        Map.of("detail", "said " + parameters.get("token")));
+                            });
+                }
+            };
+
+    /**
+     * Runs the fake as an adapter executable.
+     *
+     * @param arguments As every adapter takes them.
+     */
+    public static void main(final String[] arguments) {
+        BuildMain.run(new FakeLedgerAdapter(), arguments, List.of(SERVICE));
+    }
+
+    @Override
+    public AdapterDescription describe() {
+        final String kinds = System.getenv().getOrDefault(KINDS, "token");
+        final String version = System.getenv().getOrDefault(VERSION, "1");
+        return AdapterDescription.of(
+                System.getenv().getOrDefault(NAME, "ledger-one"),
+                List.of(),
+                new AdapterDescription.Service(
+                        "ledger",
+                        "Ledger",
+                        Integer.parseInt(version),
+                        List.of("tally", "leak"),
+                        kinds.isEmpty() ? List.of() : List.of(kinds.split(","))));
+    }
+
+    @Override
+    public String head(final Target target, final String branch) {
+        throw new UnsupportedOperationException("no build service");
+    }
+
+    @Override
+    public Build build(final Target target, final String commit, final Build.Logs logs) {
+        throw new UnsupportedOperationException("no build service");
+    }
+}

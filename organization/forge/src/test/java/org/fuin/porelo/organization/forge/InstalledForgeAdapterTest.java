@@ -25,7 +25,8 @@ class InstalledForgeAdapterTest {
             final java.util.function.Predicate<AdapterDescription> covering) throws IOException {
         new StubForgeFixture(directory).adapter("");
         return new InstalledForgeAdapter(
-                directory.resolve(StubReader.FORGE),
+                org.fuin.porelo.testing.Adapters.catalogOf(
+                        directory.resolve(StubReader.FORGE), StubReader.FORGE),
                 StubReader.FORGE,
                 Files.createDirectories(directory.resolve("sockets")),
                 LimitFactors.DEFAULT,

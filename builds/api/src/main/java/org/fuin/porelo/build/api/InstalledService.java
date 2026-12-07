@@ -1,0 +1,434 @@
+package org.fuin.porelo.build.api;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
+import org.fuin.porelo.wire.LimitFactors;
+import org.fuin.porelo.wire.adapter.AdapterDescription;
+import org.fuin.porelo.wire.adapter.AdapterDirectory;
+import org.fuin.porelo.wire.adapter.AdapterRefused;
+import org.fuin.porelo.wire.adapter.FunctionNotSupported;
+import org.fuin.porelo.wire.varlink.VarlinkException;
+import org.fuin.porelo.wire.varlink.VarlinkTimeoutException;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * One installed adapter, started for one service: found in Porelo's catalog of installed adapters
+ * by the service it offers, started on an owner-only socket, checked only for naming that service,
+ * asked, and started again at the next question once its process has ended. One caller at a time.
+ *
+ * <p>Lookup: of the usable adapters in the catalog whose describe names the service, the one named
+ * by {@code implementation} is taken; with none named, the only one is taken. Refused, before
+ * anything starts, with a {@link BuildReaderException}: no usable adapter offers the service (the
+ * message names the service and any refused adapter with its refusal); several offer it and none is
+ * named (the message lists them, sorted by name, and says to name one); the named one is not
+ * installed, is refused, or does not offer the service.
+ *
+ * <p>Check: the describe passes the catalog's check ({@link AdapterDescription#checkedFor}) and
+ * names the service. Nothing else: whether the adapter serves the caller's forge, instance or
+ * contract version is the subclass's check, made on {@link #description()} in its constructor; a
+ * subclass that refuses there calls {@link #close()} first.
+ *
+ * <p>The token: never held. Each call lends it in that call's parameters ({@link #parameters});
+ * every message this class or its subclass builds from an adapter's answer has it scrubbed. A call
+ * lending a token to a service whose describe names no credential kind {@code token} is refused
+ * before it is sent.
+ */
+public abstract class InstalledService implements AutoCloseable {
+
+    private final String service;
+
+    private final String implementation;
+
+    private final Path executable;
+
+    private final AdapterProcess process;
+
+    private final @Nullable Path ownDirectory;
+
+    private volatile @Nullable AdapterDescription description;
+
+    /**
+     * Finds, starts and checks the adapter in the given catalog.
+     *
+     * @param service The service's name, as describes give it ("directory", "transport").
+     * @param implementation The adapter's name, or {@code null} to take the only one offering the
+     *     service.
+     * @param catalog Where the installed adapters are found.
+     * @param socket Where the adapter creates its socket; in an owner-only directory.
+     * @param limits The factors the start, call and end limits follow.
+     * @throws BuildReaderException When the lookup refuses, the adapter does not start, or its
+     *     describe does not name the service.
+     */
+    protected InstalledService(
+            final String service,
+            final @Nullable String implementation,
+            final AdapterDirectory catalog,
+            final Path socket,
+            final LimitFactors limits) {
+        this(service, implementation, catalog, socket, limits, null);
+    }
+
+    /**
+     * Finds, starts and checks the adapter in the running account's catalog ({@link
+     * AdapterDirectory#account()}), on a socket in a fresh owner-only directory removed at {@link
+     * #close()}.
+     *
+     * @param service The service's name.
+     * @param implementation The adapter's name, or {@code null}.
+     * @param limits The factors its limits follow.
+     * @throws BuildReaderException As the full constructor.
+     */
+    protected InstalledService(
+            final String service,
+            final @Nullable String implementation,
+            final LimitFactors limits) {
+        this(service, implementation, AdapterDirectory.account(), limits, privateDirectory());
+    }
+
+    private InstalledService(
+            final String service,
+            final @Nullable String implementation,
+            final AdapterDirectory catalog,
+            final LimitFactors limits,
+            final Path directory) {
+        this(
+                service,
+                implementation,
+                catalog,
+                directory.resolve("adapter.sock"),
+                limits,
+                directory);
+    }
+
+    private InstalledService(
+            final String service,
+            final @Nullable String implementation,
+            final AdapterDirectory catalog,
+            final Path socket,
+            final LimitFactors limits,
+            final @Nullable Path ownDirectory) {
+        this.service = Objects.requireNonNull(service, "service");
+        this.ownDirectory = ownDirectory;
+        try {
+            final AdapterDirectory.Found taken =
+                    lookup(
+                            service,
+                            implementation,
+                            catalog,
+                            InstalledBuildReader.readyLimit(limits));
+            this.implementation = taken.name();
+            this.executable = taken.executable();
+            final Duration ready = InstalledBuildReader.readyLimit(limits);
+            this.process =
+                    new AdapterProcess(
+                            taken.executable(),
+                            socket,
+                            limits,
+                            client ->
+                                    this.description =
+                                            AdapterHandshake.named(
+                                                    client,
+                                                    taken.executable(),
+                                                    taken.name(),
+                                                    service,
+                                                    ready));
+        } catch (RuntimeException ex) {
+            remove(ownDirectory);
+            throw ex;
+        }
+    }
+
+    /**
+     * Returns the adapters of a catalog that offer a service, usable or refused, without starting
+     * any: what the lookup chooses from, for a caller that lists them.
+     *
+     * @param service The service's name.
+     * @param catalog The catalog.
+     * @param wait How long one adapter may take to describe itself.
+     * @return The adapters sorted by name; a refused one carries its refusal.
+     */
+    public static List<AdapterDirectory.Found> offering(
+            final String service, final AdapterDirectory catalog, final Duration wait) {
+        return AdapterDirectory.serving(catalog.all(wait), service, ForgeContracts.HELD);
+    }
+
+    /**
+     * Returns the adapter's executable, for a message that names it.
+     *
+     * @return The path found in the catalog.
+     */
+    final Path executable() {
+        return executable;
+    }
+
+    /**
+     * Returns the service's name.
+     *
+     * @return The name, as asked.
+     */
+    public final String service() {
+        return service;
+    }
+
+    /**
+     * Returns the name of the adapter taken.
+     *
+     * @return The adapter's name.
+     */
+    public final String implementation() {
+        return implementation;
+    }
+
+    /**
+     * Returns the adapter's describe.
+     *
+     * @return The describe as it answered at its last start, checked as {@link
+     *     AdapterDescription#checkedFor} says.
+     */
+    public final AdapterDescription description() {
+        return Objects.requireNonNull(description, "described at its start");
+    }
+
+    /**
+     * Tells whether the adapter serves a function of the service.
+     *
+     * @param function The function, as the service's contract spells it.
+     * @return Whether the describe names it for this service.
+     */
+    public final boolean serves(final String function) {
+        return description().serves(service, function);
+    }
+
+    /** Ends the adapter's process and removes its socket. */
+    @Override
+    public final void close() {
+        process.close();
+        remove(ownDirectory);
+    }
+
+    /**
+     * Returns the parameters a call that may lend a token starts with.
+     *
+     * @param api The instance's API address the call is about.
+     * @param token The lent token, or {@code null} for none.
+     * @return {@code api}, and {@code token} when one is lent; a mutable map the caller adds to.
+     */
+    protected static Map<String, Object> parameters(
+            final String api, final @Nullable String token) {
+        final Map<String, Object> parameters = new LinkedHashMap<>();
+        parameters.put("api", api);
+        if (token != null) {
+            parameters.put("token", token);
+        }
+        return parameters;
+    }
+
+    /**
+     * Refuses a function the describe does not name, before anything is sent.
+     *
+     * @param function The function.
+     * @throws FunctionNotSupported When it is not named.
+     */
+    protected final void requireServes(final String function) {
+        description().requireServes(service, function);
+    }
+
+    /**
+     * Asks once, starting the adapter again first when its process has ended. A write is sent once:
+     * a call cut off, or a connection broken with the request out, is {@link #outcomeUnknown()} to
+     * the caller.
+     *
+     * @param method The fully qualified method.
+     * @param parameters Its parameters, the lent token among them when there is one.
+     * @param token The lent token, so that it is scrubbed from every message, or {@code null}.
+     * @param write Whether the call changes something outside.
+     * @return The answer's parameters.
+     * @throws AdapterRefused {@code CREDENTIAL_KIND_REFUSED} when a token is lent to a service that
+     *     takes no credential kind {@code token}; nothing is sent.
+     * @throws FunctionNotSupported When the adapter answers its contract's {@code NotSupported}.
+     * @throws BuildReaderException When it does not answer in time, fails, or answers out of its
+     *     shape; the message names the adapter's executable, never the token.
+     */
+    protected final Map<String, Object> call(
+            final String method,
+            final Map<String, Object> parameters,
+            final @Nullable String token,
+            final boolean write) {
+        if (token != null) {
+            description().requireTakes(service, "token");
+        }
+        try {
+            return process.call(method, parameters);
+        } catch (VarlinkTimeoutException ex) {
+            if (write) {
+                throw outcomeUnknown();
+            }
+            throw new BuildReaderException(
+                    executable
+                            + " did not answer within "
+                            + AdapterProcess.seconds(process.callLimit()),
+                    ex);
+        } catch (VarlinkException ex) {
+            if (write && ex.getErrorName() == null) {
+                throw outcomeUnknown();
+            }
+            throw refusal(ex, token);
+        }
+    }
+
+    /**
+     * Returns what a write whose answer never came is thrown as.
+     *
+     * @return The exception.
+     */
+    protected abstract RuntimeException outcomeUnknown();
+
+    /**
+     * Returns the contract's refusal for an error the adapter answered, or {@code null} when the
+     * error is none of the contract's; any text it carries on is passed through {@link
+     * AdapterText#shown(Object, String)} first.
+     *
+     * @param errorName The error's fully qualified name.
+     * @param said Its parameters.
+     * @param token The token lent for the call, or {@code null}.
+     * @return The refusal, or {@code null}.
+     * @throws BuildReaderException For an error of the contract out of its shape.
+     */
+    protected abstract @Nullable RuntimeException contractRefusal(
+            String errorName, Map<String, Object> said, @Nullable String token);
+
+    private RuntimeException refusal(final VarlinkException ex, final @Nullable String token) {
+        final Map<String, Object> said = ex.getParameters() == null ? Map.of() : ex.getParameters();
+        final String name = ex.getErrorName();
+        if (name != null) {
+            if (name.endsWith("." + FunctionNotSupported.ERROR)) {
+                return new FunctionNotSupported(
+                        implementation, service, AdapterText.shown(said.get("function"), token));
+            }
+            try {
+                final RuntimeException refused = contractRefusal(name, said, token);
+                if (refused != null) {
+                    return refused;
+                }
+            } catch (BuildReaderException malformed) {
+                return new BuildReaderException(
+                        executable
+                                + " answered "
+                                + name
+                                + " out of its shape: "
+                                + malformed.getMessage());
+            }
+        }
+        return new BuildReaderException(
+                executable
+                        + " failed: "
+                        + AdapterText.shown(
+                                name == null ? ex.getMessage() : name + " " + said, token));
+    }
+
+    private static AdapterDirectory.Found lookup(
+            final String service,
+            final @Nullable String implementation,
+            final AdapterDirectory catalog,
+            final Duration wait) {
+        if (implementation != null) {
+            // Only the named adapter is asked; the others in the catalog are not started.
+            return named(service, implementation, catalog, wait);
+        }
+        final List<AdapterDirectory.Found> offering = offering(service, catalog, wait);
+        final List<AdapterDirectory.Found> usable = new ArrayList<>();
+        final List<AdapterDirectory.Found> refused = new ArrayList<>();
+        for (final AdapterDirectory.Found each : offering) {
+            (each.usable() ? usable : refused).add(each);
+        }
+        if (usable.size() == 1) {
+            return usable.get(0);
+        }
+        if (usable.isEmpty()) {
+            throw new BuildReaderException(
+                    "No installed adapter offers the " + service + " service" + refusals(refused));
+        }
+        throw new BuildReaderException(
+                "Several installed adapters offer the "
+                        + service
+                        + " service: "
+                        + usable.stream()
+                                .map(AdapterDirectory.Found::name)
+                                .collect(Collectors.joining(", "))
+                        + ". Name the one to use.");
+    }
+
+    private static AdapterDirectory.Found named(
+            final String service,
+            final String implementation,
+            final AdapterDirectory catalog,
+            final Duration wait) {
+        final java.util.Optional<Path> executable = catalog.executable(implementation);
+        if (executable.isEmpty()) {
+            throw new BuildReaderException(
+                    "The adapter " + implementation + " is not installed or is refused");
+        }
+        for (final AdapterDirectory.Found each : catalog.one(implementation, wait)) {
+            final List<AdapterDirectory.Found> offering =
+                    AdapterDirectory.serving(List.of(each), service, ForgeContracts.HELD);
+            if (offering.isEmpty()) {
+                throw new BuildReaderException(
+                        "The adapter " + implementation + " offers no " + service + " service");
+            }
+            if (!offering.get(0).usable()) {
+                throw new BuildReaderException(
+                        "The adapter "
+                                + implementation
+                                + " is refused: "
+                                + offering.get(0).refusal());
+            }
+            return offering.get(0);
+        }
+        throw new BuildReaderException(
+                "The adapter " + implementation + " is not installed or is refused");
+    }
+
+    private static String refusals(final List<AdapterDirectory.Found> refused) {
+        return refused.isEmpty()
+                ? ""
+                : ", and refused: "
+                        + refused.stream()
+                                .map(each -> each.name() + " (" + each.refusal() + ")")
+                                .collect(Collectors.joining("; "));
+    }
+
+    private static Path privateDirectory() {
+        try {
+            return Files.createTempDirectory(
+                    "porelo-service-",
+                    java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
+                            PosixFilePermissions.fromString("rwx------")));
+        } catch (IOException ex) {
+            throw new UncheckedIOException("Cannot create a private directory", ex);
+        }
+    }
+
+    private static void remove(final @Nullable Path directory) {
+        if (directory == null) {
+            return;
+        }
+        try (java.util.stream.Stream<Path> entries = Files.list(directory)) {
+            for (final Path each : (Iterable<Path>) entries::iterator) {
+                Files.deleteIfExists(each);
+            }
+            Files.deleteIfExists(directory);
+        } catch (IOException ex) {
+            // The directory is this adapter's alone and holds nothing but its socket.
+        }
+    }
+}

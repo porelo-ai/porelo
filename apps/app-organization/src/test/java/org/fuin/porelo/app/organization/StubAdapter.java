@@ -80,7 +80,9 @@ final class StubAdapter {
     Supplier<InstalledReviewReader> reviews() {
         return () ->
                 new InstalledReviewReader(
-                        executable, StubReader.FORGE, directory.resolve("r" + sockets++ + ".sock"));
+                        StubReader.FORGE,
+                        org.fuin.porelo.testing.Adapters.catalogOf(executable, StubReader.FORGE),
+                        directory.resolve("r" + sockets++ + ".sock"));
     }
 
     /**
@@ -91,8 +93,8 @@ final class StubAdapter {
     Supplier<InstalledAdminWriter> admin() {
         return () ->
                 new InstalledAdminWriter(
-                        executable,
                         StubReader.FORGE,
+                        org.fuin.porelo.testing.Adapters.catalogOf(executable, StubReader.FORGE),
                         directory.resolve("a" + sockets++ + ".sock"),
                         LimitFactors.DEFAULT);
     }

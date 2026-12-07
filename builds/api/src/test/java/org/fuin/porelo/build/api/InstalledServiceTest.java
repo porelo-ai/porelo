@@ -1,0 +1,253 @@
+package org.fuin.porelo.build.api;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.io.IOException;
+import java.lang.reflect.Modifier;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import org.fuin.porelo.wire.LimitFactors;
+import org.fuin.porelo.wire.adapter.AdapterDirectory;
+import org.fuin.porelo.wire.adapter.AdapterRefused;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** The public base of every installed adapter's client, against adapters started as executables. */
+class InstalledServiceTest {
+
+    private static final String API = "https://forge.example/";
+
+    @TempDir Path directory;
+
+    /** A subclass as another repository writes one: it names the service and asks. */
+    private static final class Ledger extends InstalledService {
+
+        Ledger(
+                final @Nullable String implementation,
+                final AdapterDirectory catalog,
+                final Path socket) {
+            super("ledger", implementation, catalog, socket, LimitFactors.DEFAULT);
+        }
+
+        Map<String, Object> tally(final @Nullable String token) {
+            requireServes("tally");
+            return call("org.fuin.porelo.Ledger1.Tally", parameters(API, token), token, false);
+        }
+
+        Map<String, Object> leak(final String token) {
+            return call("org.fuin.porelo.Ledger1.Leak", parameters(API, token), token, false);
+        }
+
+        @Override
+        protected RuntimeException outcomeUnknown() {
+            return new IllegalStateException("unknown");
+        }
+
+        @Override
+        protected @Nullable RuntimeException contractRefusal(
+                final String errorName,
+                final Map<String, Object> said,
+                final @Nullable String token) {
+            return null;
+        }
+    }
+
+    @Test
+    void theOnlyAdapterOfferingTheServiceIsTakenAndHandsBackItsDescribe() throws IOException {
+        install("alpha", "token", "1");
+        try (Ledger ledger = new Ledger(null, catalog(), directory.resolve("s.sock"))) {
+            assertThat(ledger.service()).isEqualTo("ledger");
+            assertThat(ledger.implementation()).isEqualTo("alpha");
+            assertThat(ledger.description().adapter()).isEqualTo("alpha");
+            assertThat(ledger.serves("tally")).isTrue();
+            assertThat(ledger.serves("other")).isFalse();
+            assertThat(ledger.tally(null)).containsEntry("lent", false);
+        }
+    }
+
+    @Test
+    void twoOfferingAdaptersAndNoneNamedAreRefusedListingBothSortedByName() throws IOException {
+        install("beta", "token", "1");
+        install("alpha", "token", "1");
+        assertThatThrownBy(() -> new Ledger(null, catalog(), directory.resolve("s.sock")))
+                .isInstanceOf(BuildReaderException.class)
+                .hasMessageContaining("ledger")
+                .hasMessageContaining("alpha, beta")
+                .hasMessageContaining("Name the one");
+    }
+
+    @Test
+    void theNamedImplementationIsTakenAmongSeveral() throws IOException {
+        install("alpha", "token", "1");
+        install("beta", "token", "1");
+        try (Ledger ledger = new Ledger("beta", catalog(), directory.resolve("s.sock"))) {
+            assertThat(ledger.implementation()).isEqualTo("beta");
+            assertThat(ledger.description().adapter()).isEqualTo("beta");
+        }
+    }
+
+    @Test
+    void anEmptyCatalogIsRefusedNamingTheService() {
+        assertThatThrownBy(() -> new Ledger(null, catalog(), directory.resolve("s.sock")))
+                .isInstanceOf(BuildReaderException.class)
+                .hasMessageContaining("No installed adapter offers the ledger service");
+    }
+
+    @Test
+    void aNamedAdapterThatIsNotInstalledIsRefused() throws IOException {
+        install("alpha", "token", "1");
+        assertThatThrownBy(() -> new Ledger("gamma", catalog(), directory.resolve("s.sock")))
+                .isInstanceOf(BuildReaderException.class)
+                .hasMessageContaining("gamma")
+                .hasMessageContaining("not installed");
+    }
+
+    @Test
+    void aServiceNoPorelosContractHoldsIsListedUsableWhateverItsVersion() throws IOException {
+        // Porelo does not know the ledger contract: its version is its kit's to hold.
+        final Path home = directory.resolve("adapters").resolve("odd");
+        Files.createDirectories(home);
+        final Path file = home.resolve(AdapterDirectory.EXECUTABLE);
+        Files.writeString(
+                file,
+                "#!/bin/sh\ncat <<'EOF'\n"
+                        + "{\"adapter\":\"odd\",\"services\":[{\"name\":\"ledger\",\"contract\":\"Anything\","
+                        + "\"version\":7,\"functions\":[\"whatever\"],\"credentialKinds\":[]}]}\n"
+                        + "EOF\n");
+        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwx------"));
+
+        assertThat(InstalledService.offering("ledger", catalog(), Duration.ofSeconds(30)))
+                .singleElement()
+                .satisfies(found -> assertThat(found.usable()).isTrue());
+    }
+
+    @Test
+    void aTokenLentToAServiceThatNamesNoCredentialKindIsRefusedBeforeItIsSent() throws IOException {
+        install("alpha", "", "1");
+        try (Ledger ledger = new Ledger(null, catalog(), directory.resolve("s.sock"))) {
+            assertThat(ledger.tally(null)).containsEntry("lent", false);
+            assertThatThrownBy(() -> ledger.tally("marker"))
+                    .isInstanceOfSatisfying(
+                            AdapterRefused.class,
+                            refused ->
+                                    assertThat(refused.reason())
+                                            .isEqualTo(
+                                                    AdapterRefused.Reason.CREDENTIAL_KIND_REFUSED));
+        }
+    }
+
+    @Test
+    void aTokenIsLentToAServiceThatTakesOneAndIsInNoMessage() throws IOException {
+        install("alpha", "token", "1");
+        try (Ledger ledger = new Ledger(null, catalog(), directory.resolve("s.sock"))) {
+            assertThat(ledger.tally("marker")).containsEntry("lent", true);
+            assertThatThrownBy(() -> ledger.leak("marker"))
+                    .isInstanceOf(BuildReaderException.class)
+                    .satisfies(
+                            ex ->
+                                    assertThat(String.valueOf(ex.getMessage()))
+                                            .contains("said [token]")
+                                            .doesNotContain("marker"));
+        }
+    }
+
+    @Test
+    void offeringListsEveryAdapterOfTheServiceWithoutStartingAny() throws IOException {
+        install("beta", "token", "1");
+        install("alpha", "token", "1");
+        assertThat(InstalledService.offering("ledger", catalog(), Duration.ofSeconds(30)))
+                .extracting(AdapterDirectory.Found::name)
+                .containsExactly("alpha", "beta");
+        assertThat(InstalledService.offering("unrelated", catalog(), Duration.ofSeconds(30)))
+                .isEmpty();
+    }
+
+    @Test
+    void theAccountsCatalogLooksUnderThePorelosDataDirectoryThenThePackagedOne() {
+        assertThat(AdapterDirectory.account().roots())
+                .hasSize(2)
+                .element(0)
+                .satisfies(
+                        root -> {
+                            assertThat(root.getFileName()).hasToString("adapters");
+                            assertThat(root.getParent().getFileName()).hasToString("porelo");
+                        });
+        assertThat(AdapterDirectory.account().roots().get(1)).isEqualTo(AdapterDirectory.PACKAGED);
+    }
+
+    @Test
+    void theShapeOtherRepositoriesCompileAgainstIsPublic() throws NoSuchMethodException {
+        assertThat(Modifier.isPublic(InstalledService.class.getModifiers())).isTrue();
+        assertThat(Modifier.isAbstract(InstalledService.class.getModifiers())).isTrue();
+        assertThat(Modifier.isPublic(AdapterText.class.getModifiers())).isTrue();
+        assertThat(
+                        Modifier.isPublic(
+                                AdapterText.class
+                                        .getDeclaredMethod("shown", Object.class, String.class)
+                                        .getModifiers()))
+                .isTrue();
+        assertThat(AdapterText.shown("a marker b", "marker")).isEqualTo("a [token] b");
+    }
+
+    @Test
+    void aFilterThatLeavesOutAMandatoryFunctionIsListedRefused() throws IOException {
+        final Path home = directory.resolve("adapters").resolve("sieve");
+        Files.createDirectories(home);
+        final Path file = home.resolve(AdapterDirectory.EXECUTABLE);
+        Files.writeString(
+                file,
+                "#!/bin/sh\ncat <<'EOF'\n"
+                        + "{\"adapter\":\"sieve\",\"services\":[{\"name\":\"filter\",\"contract\":\"Filter\","
+                        + "\"version\":1,\"functions\":[\"mailbox\",\"inbound\"],\"credentialKinds\":[]}]}\n"
+                        + "EOF\n");
+        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwx------"));
+
+        assertThat(InstalledService.offering("filter", catalog(), Duration.ofSeconds(30)))
+                .singleElement()
+                .satisfies(
+                        found -> {
+                            assertThat(found.usable()).isFalse();
+                            assertThat(found.refusal()).contains("screen");
+                        });
+    }
+
+    private AdapterDirectory catalog() {
+        return new AdapterDirectory(List.of(directory.resolve("adapters")));
+    }
+
+    private void install(final String name, final String kinds, final String version)
+            throws IOException {
+        final Path home = directory.resolve("adapters").resolve(name);
+        Files.createDirectories(home);
+        final Path file = home.resolve(AdapterDirectory.EXECUTABLE);
+        Files.writeString(
+                file,
+                "#!/bin/sh\n"
+                        + FakeLedgerAdapter.NAME
+                        + "='"
+                        + name
+                        + "' "
+                        + FakeLedgerAdapter.KINDS
+                        + "='"
+                        + kinds
+                        + "' "
+                        + FakeLedgerAdapter.VERSION
+                        + "='"
+                        + version
+                        + "' "
+                        + "exec '"
+                        + Path.of(System.getProperty("java.home"), "bin", "java")
+                        + "' -cp '"
+                        + System.getProperty("java.class.path")
+                        + "' '"
+                        + FakeLedgerAdapter.class.getName()
+                        + "' \"$@\"\n");
+        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwx------"));
+    }
+}

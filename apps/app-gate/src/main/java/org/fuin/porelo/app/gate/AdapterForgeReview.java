@@ -317,8 +317,8 @@ public final class AdapterForgeReview implements ForgeReview {
     }
 
     private static Session installed(final PoreloContext context, final String adapter) {
-        final Path executable =
-                InstalledBuildReader.find(adapter, ForgeAdapters.of(context).directories());
+        final ForgeAdapters adapters = ForgeAdapters.of(context);
+        InstalledBuildReader.find(adapter, adapters.directories());
         final Path directory;
         try {
             final Path root = context.paths().tasks().buildQueries();
@@ -339,8 +339,8 @@ public final class AdapterForgeReview implements ForgeReview {
         try {
             reader =
                     new InstalledReviewReader(
-                            executable,
                             adapter,
+                            adapters.catalog(),
                             directory.resolve("review.sock"),
                             context.limits());
         } catch (RuntimeException ex) {

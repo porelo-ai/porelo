@@ -175,47 +175,27 @@ adapter's fault:
   call restarts it. During a post or resolve, either becomes `WriteOutcomeUnknown`; a post refused before sending
   (a submission over 1 MiB, or an adapter that will not start again) is safe to send again.
 
-## Serving an issue tracker
+## Serving a service Porelo does not know
 
-The issues service, `org.fuin.porelo.Issues1` at version 1 (`ForgeContracts.ISSUES`), answers about one issue
-tracker's issues: one read, created, edited or commented on, a scope's board read one page at a time and written, its
-labels, the account a token stands for and how the tracker grants a token. An adapter serves it by implementing
-`IssuesReader` beside `BuildReader` and naming the service `issues` in its describe.
+An adapter built on `porelo-build-api` may serve a service beyond Porelo's own. It names the service in its describe
+with its contract, its version and its functions, and hands `BuildServer` and `BuildMain` an `ExtraService`: the
+contract, the interface's IDL text and the registration of its methods. The server checks the describe against
+Porelo's contracts and the extra ones, serves the interface when the describe names the service, and lets the
+registration add its methods. An extra contract may not take the name of one of Porelo's own services or of another
+extra one.
 
-- **Alone:** An adapter may describe the issues service and no build service, as a tracker without builds does
-  (Jira). `BuildServer` then serves `Adapter1` and `Issues1` without `Build3`, and never calls the reader's `head`
-  or `build`. An adapter must describe at least one service, and each service it describes must be one it
-  implements: one that names `issues` without implementing `IssuesReader` is refused when it starts.
-- **Functions:** `read` (mandatory: `Issue`), `create` (`Create`), `edit` (`Edit`), `comment` (`Comment`,
-  `Comments`), `board` (`Board`, `BoardWrite`), `labels` (`Labels`, `AddLabel`), `label-edit` (`DeleteLabel`,
-  `UpdateLabel`), `account` (`Account`) and `sign-in` (`SignIn`, of the review contract's shape, since a tracker that
-  serves no review has none to carry it). As for the
-  other services, a call to a function the describe leaves out is answered `NotSupported` without calling the
-  adapter, and the service must take credentials of kind `token`.
-- **Shapes:** A reference is the tracker's own text for one issue, 1 to 64 letters, digits and `-_./#:`, never parsed
-  by Porelo; a scope is the tracker's container (a repository's or a project's address, a Jira project key). An
-  issue carries its title, Markdown body, the tracker's own state name and the transitions open from it, type,
-  labels, assignees, its other fields by name as text, parent, children, blockedBy, an opaque `version` that changes
-  with every change, and when it last changed.
-- **Writes:** Every write is sent once. `Edit` replaces each member given at the version read: an issue changed
-  since then is `Conflict` with its version now, and a member the tracker cannot hold is `Refused` naming it; neither
-  writes anything. `Create` places the issue in its scope and on its board with its fields in one call; a step that
-  fails after the issue exists is `Refused` naming the step and the reference made, so the caller finishes it with
-  `Edit` or `BoardWrite`. A write sent with no answer saying whether it was made is `WriteOutcomeUnknown`, and the
-  caller reads before it sends it again; a read never answers it, and one that does is the adapter's failure.
-- **Bounds:** A page holds at most 100 issues or comments and 1 MiB of text, an issue's title and body at most 1 MiB,
-  a cursor or change token plain text of 1 to 256 characters, and a board write at most 100 changes; every reference
-  a call or an answer names is one. The server answers a call beyond them `InvalidParameter` without calling the
-  adapter, and an adapter's answer beyond them `Failed`; Porelo never sends one and refuses an answer beyond them as
-  the adapter's fault.
-- **Refused text:** A `Conflict`'s version is plain text of at most 256 characters, a `Refused` field of at most 128,
-  and the reference a `Refused` names one; each crosses without the lent token, and one that is not is the adapter's
-  failure.
-- **Refusals:** `RateLimited(retryAfter)`, `CredentialRefused`, `NoAccount`, `NoSuchIssue`, `NoSuchScope`,
-  `Unreachable`, `Conflict(version)`, `Refused(field, reference)`, `WriteOutcomeUnknown` and `NotSupported(function)`;
-  anything else an adapter throws is `Failed`, its message without the lent token.
-- **Calling it:** `InstalledIssuesReader` starts the adapter, checks its describe for the issues service, lends the
-  token for one call at a time and ends the process when closed.
+- **Describe:** Porelo holds a service to a contract only when it knows its name. A service it does not know is
+  checked for its shape alone (names, a whole-number version, no function or credential kind named twice) and is
+  listed by `porelo forge list` as described; a known service at another contract or version is still refused. A
+  service may name no credential kind, and Porelo then lends it none.
+- **Calling it:** A client of such a service extends `InstalledService`: it names the service and, optionally, the
+  implementation, and Porelo takes the one installed adapter that offers it, refuses and lists them when several do
+  and none is named, and refuses naming the service when none does. The adapter is started on an owner-only socket,
+  checked only for naming the service, and its describe is handed back; whether it serves the caller's forge or
+  instance is the caller's check. The token is lent to each call and never held; a message built from an adapter's
+  answer is passed through `AdapterText.shown`, which replaces the token with `[token]`.
+- **Unserved functions:** A call to a function the describe leaves out is answered `NotSupported`, through
+  `BuildServer.serving` and `BuildServer.notSupported`, without calling the adapter's code.
 
 ## The verdict, the jobs and their logs
 

@@ -42,7 +42,6 @@ class FileRoundTripTest {
                         "git@github.com:acme/backend.git",
                         "optional",
                         "The payments side",
-                        List.of("B", "P"),
                         "helper",
                         "Payments",
                         "early-bird",
@@ -54,7 +53,6 @@ class FileRoundTripTest {
                         null,
                         null,
                         null,
-                        List.of(),
                         null,
                         null,
                         null,
@@ -130,37 +128,11 @@ class FileRoundTripTest {
                         Map.of(),
                         new BranchScheme(null, "^porelo/.+$"),
                         Map.of(),
-                        Map.of()),
-                // The issue tracker a task's order is read from.
-                new ProjectFile(
-                        new ProjectInfo("tracked", null, "guarded", null, null, null),
-                        new Image("ubuntu:24.04", Map.of(), null, null),
-                        null,
-                        null,
-                        null,
-                        null,
-                        null,
-                        Map.of(),
-                        null,
-                        Map.of(),
-                        Map.of(),
-                        null,
-                        null,
-                        Map.of(),
-                        List.of(),
-                        Map.of(),
-                        null,
-                        null,
-                        new ServiceAt(
-                                "jira",
-                                "https://tracker.example/",
-                                "robin-tracker",
-                                null,
-                                "PROJ")));
+                        Map.of()));
     }
 
     private static RepositoryEntry emptyEntry() {
-        return new RepositoryEntry(null, null, null, null, List.of(), null, null, null, null);
+        return new RepositoryEntry(null, null, null, null, null, null, null, null);
     }
 
     @Test

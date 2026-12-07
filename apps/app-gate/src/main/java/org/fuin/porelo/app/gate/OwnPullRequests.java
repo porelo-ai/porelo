@@ -22,6 +22,7 @@ import org.fuin.porelo.gate.review.PlaceUnreadable;
 import org.fuin.porelo.gate.review.PullRequestRef;
 import org.fuin.porelo.gate.review.ReviewNeed;
 import org.fuin.porelo.wire.Directories;
+import org.fuin.porelo.wire.adapter.AdapterDirectory;
 
 /**
  * Finds an author's own pull request: the one open from its branch, asked of the forge's adapter at
@@ -86,10 +87,10 @@ public final class OwnPullRequests {
          */
         static Adapter of(final PoreloContext context) {
             return (name, api, credential, upstream, branch) -> {
-                final Path executable;
+                final AdapterDirectory catalog =
+                        new AdapterDirectory(context.paths().adapters().roots());
                 try {
-                    executable =
-                            InstalledBuildReader.find(name, context.paths().adapters().roots());
+                    InstalledBuildReader.find(name, context.paths().adapters().roots());
                 } catch (BuildReaderException ex) {
                     throw new PlaceUnreadable(
                             PlaceUnreadable.Reason.FORGE_ADAPTER_MISSING,
@@ -98,8 +99,8 @@ public final class OwnPullRequests {
                 final Path directory = directory(context);
                 try (InstalledReviewReader reader =
                         new InstalledReviewReader(
-                                executable,
                                 name,
+                                catalog,
                                 directory.resolve("review.sock"),
                                 context.limits())) {
                     return Optional.ofNullable(

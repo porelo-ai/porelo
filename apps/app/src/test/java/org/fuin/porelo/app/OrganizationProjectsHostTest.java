@@ -300,7 +300,6 @@ class OrganizationProjectsHostTest {
                 name,
                 "git@upstream.example:acme/" + name + ".git",
                 "",
-                List.of(),
                 null,
                 null,
                 null,

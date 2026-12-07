@@ -59,7 +59,6 @@ class GateSupportRepositoryTest {
                         "sluice",
                         "https://host.example.org/local/mirror.git",
                         "",
-                        List.of(),
                         null,
                         null,
                         null,

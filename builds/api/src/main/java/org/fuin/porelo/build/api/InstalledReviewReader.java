@@ -5,21 +5,18 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.wire.LimitFactors;
-import org.fuin.porelo.wire.adapter.AdapterDescription;
+import org.fuin.porelo.wire.adapter.AdapterDirectory;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkTimeoutException;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Porelo's side of {@link ReviewProtocol#INTERFACE}: one forge adapter executable, found as {@link
- * InstalledBuildReader#find} finds it, started on an owner-only socket, handshaken, and asked.
+ * Porelo's side of {@link ReviewProtocol#INTERFACE}: one installed forge adapter, found in the
+ * catalog by the service it offers, started on an owner-only socket, handshaken, and asked.
  *
  * <p>An adapter that will not start, serves no review, speaks another review version, or reads
  * another forge than the one asked for is refused here, with its own name in the message, before
@@ -28,91 +25,82 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>One caller at a time: a question and its answer share one connection.
  */
-public final class InstalledReviewReader implements AutoCloseable {
-
-    private final Path executable;
-
-    private final String forge;
-
-    private final AdapterProcess process;
-
-    private volatile @Nullable AdapterDescription description;
+public final class InstalledReviewReader extends InstalledService {
 
     private static final String SERVICE = ForgeContracts.REVIEW.name();
 
     /**
-     * Starts an adapter and completes its handshake, every time limit at its default.
+     * Finds, starts and checks the installed adapter of a forge in the running account's catalog,
+     * on a socket in a fresh owner-only directory removed at {@link #close()}.
      *
-     * @param executable The adapter.
-     * @param forge The forge it must read.
-     * @param socket Where it creates its socket; owner-only, since every call carries the token.
-     * @throws BuildReaderException When it does not start, serves no review, speaks another review
-     *     version, or reads another forge.
+     * @param forge The adapter that must serve the forge, by name.
+     * @param limits The factors its time limits follow.
+     * @throws BuildReaderException When that adapter is not installed, is refused, serves no review
+     *     service or does not start.
      */
-    public InstalledReviewReader(final Path executable, final String forge, final Path socket) {
-        this(executable, forge, socket, LimitFactors.DEFAULT);
+    public InstalledReviewReader(final String forge, final LimitFactors limits) {
+        super(SERVICE, forge, limits);
     }
 
     /**
-     * Starts an adapter and completes its handshake.
+     * Finds, starts and checks the installed adapter of a forge in the running account's catalog,
+     * on a socket of the caller's.
      *
-     * @param executable The adapter.
-     * @param forge The forge it must read.
+     * @param forge The adapter that must serve the forge, by name.
      * @param socket Where it creates its socket; owner-only, since every call carries the token.
      * @param limits The factors its time limits follow.
-     * @throws BuildReaderException When it does not start, serves no review, speaks another review
-     *     version, or reads another forge.
+     * @throws BuildReaderException When that adapter is not installed, is refused, serves no review
+     *     service or does not start.
+     */
+    public InstalledReviewReader(final String forge, final Path socket, final LimitFactors limits) {
+        super(SERVICE, forge, AdapterDirectory.account(), socket, limits);
+    }
+
+    /**
+     * Finds, starts and checks the installed adapter of a forge in a catalog, every time limit at
+     * its default.
+     *
+     * @param forge The adapter that must serve the forge, by name.
+     * @param catalog Where the installed adapters are found.
+     * @param socket Where it creates its socket; owner-only, since every call carries the token.
+     * @throws BuildReaderException As {@link #InstalledReviewReader(String, AdapterDirectory, Path,
+     *     LimitFactors)}.
      */
     public InstalledReviewReader(
-            final Path executable,
+            final String forge, final AdapterDirectory catalog, final Path socket) {
+        this(forge, catalog, socket, LimitFactors.DEFAULT);
+    }
+
+    /**
+     * Finds, starts and checks the installed adapter of a forge in a catalog.
+     *
+     * @param forge The adapter that must serve the forge, by name.
+     * @param catalog Where the installed adapters are found.
+     * @param socket Where it creates its socket; owner-only, since every call carries the token.
+     * @param limits The factors its time limits follow.
+     * @throws BuildReaderException When that adapter is not installed, is refused, serves no review
+     *     service or does not start.
+     */
+    public InstalledReviewReader(
             final String forge,
+            final AdapterDirectory catalog,
             final Path socket,
             final LimitFactors limits) {
-        this.executable = executable;
-        this.forge = forge;
-        final Duration ready = InstalledBuildReader.readyLimit(limits);
-        this.process =
-                new AdapterProcess(
-                        executable,
-                        socket,
-                        limits,
-                        client ->
-                                this.description =
-                                        AdapterHandshake.describe(
-                                                client, executable, forge, SERVICE, ready));
-    }
-
-    /**
-     * Returns the adapter's describe, as it answered at its last start.
-     *
-     * @return The checked describe.
-     */
-    public AdapterDescription description() {
-        return java.util.Objects.requireNonNull(description, "described at its start");
-    }
-
-    /**
-     * Tells whether the adapter serves a function of its review service.
-     *
-     * @param function The function, as the contract spells it.
-     * @return Whether its describe names it.
-     */
-    public boolean serves(final String function) {
-        return description().serves(SERVICE, function);
+        super(SERVICE, forge, catalog, socket, limits);
     }
 
     /**
      * Asks whose account the lent token belongs to; an omitted account function is never called.
      */
     public ReviewAccount account(final ForgeAccess access) {
-        description().requireServes(SERVICE, "account");
-        final Map<String, Object> answer = call(access, ReviewProtocol.ACCOUNT, parameters(access));
+        requireServes("account");
+        final Map<String, Object> answer = read(access, ReviewProtocol.ACCOUNT, parameters(access));
         try {
             return new ReviewAccount(
                     String.valueOf(answer.getOrDefault("id", "")),
                     String.valueOf(answer.getOrDefault("login", "")));
         } catch (IllegalArgumentException ex) {
-            throw new BuildReaderException(executable + " answered no account", ex);
+            throw new BuildReaderException(executable() + " answered no account", ex);
         }
     }
 
@@ -128,29 +116,18 @@ public final class InstalledReviewReader implements AutoCloseable {
      * @throws BuildReaderException When the adapter failed, or answered something that is no grant.
      */
     public SignInGrant signIn(final String api, final @Nullable String clientId) {
-        description().requireServes(SERVICE, "sign-in");
+        requireServes("sign-in");
         final Map<String, Object> parameters = new LinkedHashMap<>();
         parameters.put("api", api);
         if (clientId != null) {
             parameters.put("clientId", clientId);
         }
-        final Map<String, Object> answer;
-        try {
-            answer = process.call(ReviewProtocol.SIGN_IN, parameters);
-        } catch (VarlinkTimeoutException ex) {
-            throw new BuildReaderException(
-                    executable
-                            + " did not answer within "
-                            + AdapterProcess.seconds(process.callLimit()),
-                    ex);
-        } catch (VarlinkException ex) {
-            throw refusal(ex, null);
-        }
+        final Map<String, Object> answer = call(ReviewProtocol.SIGN_IN, parameters, null, false);
         try {
             return SignInGrant.of(answer);
         } catch (IllegalArgumentException ex) {
             throw new BuildReaderException(
-                    executable
+                    executable()
                             + " answered something that is no sign-in: "
                             + AdapterText.shown(ex.getMessage(), clientId));
         }
@@ -182,7 +159,7 @@ public final class InstalledReviewReader implements AutoCloseable {
             final @Nullable String from,
             final @Nullable String body) {
         writable(body, "body");
-        description().requireServes(SERVICE, "open");
+        requireServes("open");
         final Map<String, Object> parameters = parameters(access);
         parameters.put("upstream", upstream);
         parameters.put("branch", branch);
@@ -196,14 +173,14 @@ public final class InstalledReviewReader implements AutoCloseable {
             parameters.put("body", body);
         }
         final Map<String, Object> answer =
-                call(access, ReviewProtocol.OPEN_PULL_REQUEST, parameters);
+                read(access, ReviewProtocol.OPEN_PULL_REQUEST, parameters);
         try {
             return new PullRequest(
                     String.valueOf(answer.getOrDefault("url", "")),
                     Boolean.TRUE.equals(answer.get("opened")));
         } catch (IllegalArgumentException ex) {
             throw new BuildReaderException(
-                    executable + " answered a pull request " + ex.getMessage(), ex);
+                    executable() + " answered a pull request " + ex.getMessage(), ex);
         }
     }
 
@@ -219,7 +196,7 @@ public final class InstalledReviewReader implements AutoCloseable {
      *     outcome is unknown.
      */
     public void approve(final ForgeAccess access, final String url, final String head) {
-        description().requireServes(SERVICE, "approve");
+        requireServes("approve");
         final Map<String, Object> parameters = parameters(access);
         parameters.put("url", url);
         parameters.put("head", head);
@@ -239,42 +216,30 @@ public final class InstalledReviewReader implements AutoCloseable {
      * @throws BuildReaderException When the adapter answered no merge commit.
      */
     public String merge(final ForgeAccess access, final String url, final String head) {
-        description().requireServes(SERVICE, "merge");
+        requireServes("merge");
         final Map<String, Object> parameters = parameters(access);
         parameters.put("url", url);
         parameters.put("head", head);
         if (!(written(access, ReviewProtocol.MERGE, parameters).get("mergeCommit")
                         instanceof String commit)
                 || !commit.matches("[0-9a-f]{40}|[0-9a-f]{64}")) {
-            throw new BuildReaderException(executable + " answered a merge without its commit");
+            throw new BuildReaderException(executable() + " answered a merge without its commit");
         }
         return commit;
     }
 
-    /**
-     * A write whose answer never came is {@link ForgeReviewRefused.Reason#WRITE_OUTCOME_UNKNOWN}.
-     */
     private Map<String, Object> written(
             final ForgeAccess access, final String method, final Map<String, Object> parameters) {
-        try {
-            return process.call(method, parameters);
-        } catch (VarlinkTimeoutException ex) {
-            throw new ForgeReviewRefused(ForgeReviewRefused.Reason.WRITE_OUTCOME_UNKNOWN);
-        } catch (VarlinkException ex) {
-            if (ex.getErrorName() == null) {
-                throw new ForgeReviewRefused(ForgeReviewRefused.Reason.WRITE_OUTCOME_UNKNOWN);
-            }
-            throw refusal(ex, access.token());
-        }
+        return call(method, parameters, access.token(), true);
     }
 
     /**
-     * Returns the forge the adapter reads.
+     * Returns the forge's adapter.
      *
      * @return Its name.
      */
     public String forge() {
-        return forge;
+        return implementation();
     }
 
     /**
@@ -290,13 +255,13 @@ public final class InstalledReviewReader implements AutoCloseable {
     public ReviewFacts pullRequest(final ForgeAccess access, final String url) {
         final Map<String, Object> parameters = parameters(access);
         parameters.put("url", url);
-        final Map<String, Object> answer = call(access, ReviewProtocol.PULL_REQUEST, parameters);
+        final Map<String, Object> answer = read(access, ReviewProtocol.PULL_REQUEST, parameters);
         try {
             return ReviewFacts.of(answer);
         } catch (IllegalArgumentException ex) {
             // Not chained: what was refused may hold the adapter's text unscrubbed.
             throw new BuildReaderException(
-                    executable
+                    executable()
                             + " answered something that is not a pull request's facts: "
                             + AdapterText.shown(ex.getMessage(), access.token()));
         }
@@ -325,13 +290,13 @@ public final class InstalledReviewReader implements AutoCloseable {
         if (from != null) {
             parameters.put("from", from);
         }
-        final Object url = call(access, ReviewProtocol.PULL_REQUEST_OF, parameters).get("url");
+        final Object url = read(access, ReviewProtocol.PULL_REQUEST_OF, parameters).get("url");
         if (url == null) {
             return null;
         }
         if (!(url instanceof String address) || !AdapterText.isPullRequest(address)) {
             throw new BuildReaderException(
-                    executable
+                    executable()
                             + " answered a pull request's address that is none: "
                             + AdapterText.shown(url, access.token()));
         }
@@ -356,19 +321,19 @@ public final class InstalledReviewReader implements AutoCloseable {
         if (cursor != null) {
             parameters.put("cursor", cursor);
         }
-        final Map<String, Object> answer = call(access, ReviewProtocol.COMMENTS, parameters);
+        final Map<String, Object> answer = read(access, ReviewProtocol.COMMENTS, parameters);
         if (!(answer.get("document") instanceof String document)) {
-            throw new BuildReaderException(executable + " answered a page without a document");
+            throw new BuildReaderException(executable() + " answered a page without a document");
         }
         final Object next = answer.get("cursor");
         if (next != null && !(next instanceof String)) {
-            throw new BuildReaderException(executable + " answered a cursor that is not text");
+            throw new BuildReaderException(executable() + " answered a cursor that is not text");
         }
         try {
             return ConversationPage.of(document, (String) next);
         } catch (IllegalArgumentException ex) {
             throw new BuildReaderException(
-                    executable
+                    executable()
                             + " answered a page that is none: "
                             + AdapterText.shown(ex.getMessage(), access.token()));
         }
@@ -403,29 +368,17 @@ public final class InstalledReviewReader implements AutoCloseable {
                             + " bytes, not "
                             + document.length);
         }
-        description().requireServes(SERVICE, opens ? "thread-open" : "comment");
+        requireServes(opens ? "thread-open" : "comment");
         final Map<String, Object> parameters = parameters(access);
         parameters.put("url", url);
         parameters.put("document", utf8(document));
         parameters.put("opens", Boolean.valueOf(opens));
-        final Map<String, Object> answer;
-        try {
-            answer = process.call(ReviewProtocol.POST, parameters);
-        } catch (VarlinkTimeoutException ex) {
-            // Sent, and no answer says whether it was written: sending it again could write it
-            // twice.
-            throw new ForgeReviewRefused(ForgeReviewRefused.Reason.WRITE_OUTCOME_UNKNOWN);
-        } catch (VarlinkException ex) {
-            if (ex.getErrorName() == null) {
-                // The connection broke with the request out: whether it was written is unknown.
-                throw new ForgeReviewRefused(ForgeReviewRefused.Reason.WRITE_OUTCOME_UNKNOWN);
-            }
-            throw refusal(ex, access.token());
-        }
+        final Map<String, Object> answer =
+                call(ReviewProtocol.POST, parameters, access.token(), true);
         if (!(answer.get("thread") instanceof String thread)
                 || !thread.matches("[0-9]{1," + AdapterText.MOST_ID + "}")) {
             throw new BuildReaderException(
-                    executable + " answered a post without a thread's decimal id");
+                    executable() + " answered a post without a thread's decimal id");
         }
         return thread;
     }
@@ -447,22 +400,11 @@ public final class InstalledReviewReader implements AutoCloseable {
         if (!thread.matches("[0-9]{1," + AdapterText.MOST_ID + "}")) {
             throw new IllegalArgumentException("a thread's id is 1 to 64 digits");
         }
-        description().requireServes(SERVICE, "thread-resolve");
+        requireServes("thread-resolve");
         final Map<String, Object> parameters = parameters(access);
         parameters.put("url", url);
         parameters.put("thread", thread);
-        try {
-            process.call(ReviewProtocol.RESOLVE, parameters);
-        } catch (VarlinkTimeoutException ex) {
-            // Sent, and no answer says whether the thread is resolved now.
-            throw new ForgeReviewRefused(ForgeReviewRefused.Reason.WRITE_OUTCOME_UNKNOWN);
-        } catch (VarlinkException ex) {
-            if (ex.getErrorName() == null) {
-                // The connection broke with the request out: whether it was written is unknown.
-                throw new ForgeReviewRefused(ForgeReviewRefused.Reason.WRITE_OUTCOME_UNKNOWN);
-            }
-            throw refusal(ex, access.token());
-        }
+        written(access, ReviewProtocol.RESOLVE, parameters);
     }
 
     /**
@@ -488,7 +430,7 @@ public final class InstalledReviewReader implements AutoCloseable {
             final ReviewFacts.State state,
             final @Nullable String author,
             final @Nullable String cursor) {
-        description().requireServes(SERVICE, "list");
+        requireServes("list");
         if (access.api().regionMatches(true, 0, "http:", 0, 5)
                 && AdapterText.loopbackOrigin(access.api()) == null) {
             throw new IllegalArgumentException(
@@ -503,7 +445,7 @@ public final class InstalledReviewReader implements AutoCloseable {
         if (cursor != null) {
             parameters.put("cursor", cursor);
         }
-        final Map<String, Object> answer = call(access, ReviewProtocol.PULL_REQUESTS, parameters);
+        final Map<String, Object> answer = read(access, ReviewProtocol.PULL_REQUESTS, parameters);
         try {
             if (!(answer.get("pullRequests") instanceof List<?> listed)) {
                 throw new IllegalArgumentException("pullRequests is not a list");
@@ -521,7 +463,7 @@ public final class InstalledReviewReader implements AutoCloseable {
             return new PullRequestPage(rows, (String) next);
         } catch (IllegalArgumentException ex) {
             throw new BuildReaderException(
-                    executable
+                    executable()
                             + " answered something that is no page of pull requests: "
                             + AdapterText.shown(ex.getMessage(), access.token()));
         }
@@ -570,7 +512,7 @@ public final class InstalledReviewReader implements AutoCloseable {
      */
     public void close(final ForgeAccess access, final String url, final @Nullable String comment) {
         writable(comment, "comment");
-        description().requireServes(SERVICE, "close");
+        requireServes("close");
         final Map<String, Object> parameters = parameters(access);
         parameters.put("url", url);
         if (comment != null) {
@@ -590,21 +532,16 @@ public final class InstalledReviewReader implements AutoCloseable {
      * @throws BuildReaderException When the adapter answered no repository's address.
      */
     public ForkedRepository fork(final ForgeAccess access, final String upstream) {
-        description().requireServes(SERVICE, "fork");
+        requireServes("fork");
         final Map<String, Object> parameters = parameters(access);
         parameters.put("upstream", upstream);
         final Map<String, Object> answer = written(access, ReviewProtocol.FORK, parameters);
         if (!(answer.get("repository") instanceof String repository)
                 || !AdapterText.isRepository(repository)
                 || !(answer.get("forked") instanceof Boolean forked)) {
-            throw new BuildReaderException(executable + " answered a fork without its address");
+            throw new BuildReaderException(executable() + " answered a fork without its address");
         }
         return new ForkedRepository(repository, forked.booleanValue());
-    }
-
-    @Override
-    public void close() {
-        process.close();
     }
 
     /** Refuses a body or a comment a post's document could not be, before anything is sent. */
@@ -635,63 +572,34 @@ public final class InstalledReviewReader implements AutoCloseable {
         }
     }
 
-    private Map<String, Object> call(
+    private Map<String, Object> read(
             final ForgeAccess access, final String method, final Map<String, Object> parameters) {
-        try {
-            return process.call(method, parameters);
-        } catch (VarlinkTimeoutException ex) {
-            throw new BuildReaderException(
-                    executable
-                            + " did not answer within "
-                            + AdapterProcess.seconds(process.callLimit()),
-                    ex);
-        } catch (VarlinkException ex) {
-            throw refusal(ex, access.token());
-        }
+        return call(method, parameters, access.token(), false);
+    }
+
+    @Override
+    protected RuntimeException outcomeUnknown() {
+        return new ForgeReviewRefused(ForgeReviewRefused.Reason.WRITE_OUTCOME_UNKNOWN);
     }
 
     /**
-     * A contract error as the refusal it names; anything else is the adapter's own fault, its text
-     * scrubbed of the lent token and bounded, and the error not chained, since it holds that text
-     * as answered.
+     * A contract error as the refusal it names; anything else is the adapter's own fault, which the
+     * base says with its text scrubbed of the lent token and bounded.
      */
-    private RuntimeException refusal(final VarlinkException ex, final @Nullable String token) {
-        final ForgeReviewRefused.Reason reason = ForgeReviewRefused.Reason.of(ex.getErrorName());
-        final Map<String, Object> said = ex.getParameters() == null ? Map.of() : ex.getParameters();
-        if (ReviewProtocol.NOT_SUPPORTED.equals(ex.getErrorName())) {
-            // The describe named the function and the adapter still refused it: said by name.
-            return new FunctionNotSupported(
-                    forge, SERVICE, AdapterText.shown(said.get("function"), token));
+    @Override
+    protected @Nullable RuntimeException contractRefusal(
+            final String errorName, final Map<String, Object> said, final @Nullable String token) {
+        final ForgeReviewRefused.Reason reason = ForgeReviewRefused.Reason.of(errorName);
+        if (reason == ForgeReviewRefused.Reason.HEAD_MOVED) {
+            return ForgeReviewRefused.headMoved(field(said.get("head"), token));
         }
-        try {
-            if (reason == ForgeReviewRefused.Reason.HEAD_MOVED) {
-                return ForgeReviewRefused.headMoved(field(said.get("head"), token));
-            }
-            if (reason == ForgeReviewRefused.Reason.RATE_LIMITED) {
-                return ForgeReviewRefused.rateLimited(InstalledBuildReader.retryAfter(said));
-            }
-            if (reason == ForgeReviewRefused.Reason.NOT_IN_PROFILE) {
-                return ForgeReviewRefused.notInProfile(field(said.get("field"), token));
-            }
-        } catch (BuildReaderException malformed) {
-            return new BuildReaderException(
-                    executable
-                            + " answered "
-                            + ex.getErrorName()
-                            + " out of its shape: "
-                            + malformed.getMessage());
+        if (reason == ForgeReviewRefused.Reason.RATE_LIMITED) {
+            return ForgeReviewRefused.rateLimited(InstalledBuildReader.retryAfter(said));
         }
-        if (reason != null) {
-            return new ForgeReviewRefused(reason);
+        if (reason == ForgeReviewRefused.Reason.NOT_IN_PROFILE) {
+            return ForgeReviewRefused.notInProfile(field(said.get("field"), token));
         }
-        return new BuildReaderException(
-                executable
-                        + " failed: "
-                        + AdapterText.shown(
-                                ex.getErrorName() == null
-                                        ? ex.getMessage()
-                                        : ex.getErrorName() + " " + said,
-                                token));
+        return reason == null ? null : new ForgeReviewRefused(reason);
     }
 
     /** The field a refusal names: absent when null, else bounded plain text without the token. */

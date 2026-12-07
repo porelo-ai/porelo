@@ -7,9 +7,9 @@ import org.jspecify.annotations.Nullable;
  * One git repository a project's work happens in.
  *
  * <p>A project is a named unit of work over one or more repositories, and this is one of them. Its
- * own repository - where {@code project.yml}, the planning and the issues live - is a repository
- * like any other and is reached through {@link Project#ownRepository()}; the ones it names are what
- * its agents change.
+ * own repository - where {@code project.yml} and the planning live - is a repository like any other
+ * and is reached through {@link Project#ownRepository()}; the ones it names are what its agents
+ * change.
  *
  * <p><strong>A task works on exactly one.</strong> The repositories of a project are separate
  * because the work is separable - if it were not, it would be one repository - and a task that
@@ -28,8 +28,6 @@ import org.jspecify.annotations.Nullable;
  *     classes a repository without one is a repository whose work stays on this machine, which is a
  *     legitimate state rather than a broken one.
  * @param description What it is for, for people. May be empty.
- * @param issues The issue prefixes this repository owns, each one or more capital letters; empty
- *     when it has none.
  * @param agent The agent this repository is worked with, by the name {@code porelo agents} lists,
  *     or {@code null} when the project file names none. Whether it is installed is the start's
  *     question: a followed project is read on machines without it.
@@ -43,7 +41,6 @@ public record Repository(
         String name,
         @Nullable String upstream,
         String description,
-        java.util.List<String> issues,
         @Nullable String agent,
         @Nullable String nickname,
         @Nullable BranchScheme branch,
@@ -84,8 +81,7 @@ public record Repository(
      * @return The repository.
      */
     public Repository reachedAt(final String address) {
-        return new Repository(
-                name, address, description, issues, agent, nickname, branch, review, central);
+        return new Repository(name, address, description, agent, nickname, branch, review, central);
     }
 
     /**
@@ -94,7 +90,6 @@ public record Repository(
      * @param name Its name.
      * @param upstream Where approved work goes, or {@code null}.
      * @param description What it is.
-     * @param issues The issue prefixes it owns.
      * @param agent The agent it is worked with, or {@code null}.
      * @param nickname The name its agent is addressed by, or {@code null}.
      */
@@ -102,14 +97,10 @@ public record Repository(
             String name,
             @Nullable String upstream,
             String description,
-            java.util.List<String> issues,
             @Nullable String agent,
             @Nullable String nickname) {
-        this(name, upstream, description, issues, agent, nickname, null, REVIEW_OPTIONAL, null);
+        this(name, upstream, description, agent, nickname, null, REVIEW_OPTIONAL, null);
     }
-
-    /** What an issue prefix looks like: one or more capital letters. */
-    public static final String ISSUES_PATTERN = "[A-Z]+";
 
     /**
      * Constructor for a repository that names nothing but where its work goes and what it is.
@@ -119,7 +110,7 @@ public record Repository(
      * @param description What it is for.
      */
     public Repository(String name, @Nullable String upstream, String description) {
-        this(name, upstream, description, java.util.List.of(), null, null);
+        this(name, upstream, description, null, null);
     }
 
     /**
@@ -164,7 +155,6 @@ public record Repository(
             refuseAsOption(upstream, "upstream");
         }
         description = description == null ? "" : description;
-        issues = issues == null ? java.util.List.of() : java.util.List.copyOf(issues);
         if (agent != null && !agent.matches(AGENT_PATTERN)) {
             throw new ProjectException(
                     "'repositories."
@@ -182,16 +172,6 @@ public record Repository(
                             + nickname.replaceAll("\\p{Cntrl}", "?")
                             + "'; "
                             + NICKNAME_RULE);
-        }
-        for (final String prefix : issues) {
-            if (!prefix.matches(ISSUES_PATTERN)) {
-                throw new ProjectException(
-                        "'repositories."
-                                + name
-                                + ".issues' holds '"
-                                + prefix
-                                + "'; an issue prefix is one or more capital letters, such as 'B' or 'PI'");
-            }
         }
     }
 

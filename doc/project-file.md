@@ -92,9 +92,6 @@ repositories:
     # project's. Without either, optional holds.
     review: "required"
     description: "The thing that talks to the payment provider"
-    # Optional. The issue prefixes this repository owns, each one or more capital letters and named
-    # by no other repository.
-    issues: ["B", "P"]
     # Optional. The agent this repository is worked with, as 'porelo agents' lists it: a task
     # start without --agent takes it, and refuses when it is not installed here.
     agent: "claude"
@@ -272,22 +269,6 @@ credentials:
 #   credential: person-review         # optional
 #   comments: extended                # optional: extended (default) or trusted
 #   ci_paths: [Jenkinsfile, .ci/]     # optional: CI definitions beyond the adapter's, ranked dangerous
-
-# Optional. The issue tracker a task's order is read from with 'porelo task run --issue
-# <reference>': the adapter as `porelo forge list` names it, which serves the issues service with
-# its function read, the instance's https://host[:port]/ address (http only on loopback), and
-# scope, the tracker's container of issues (a repository's or a project's address, or a project
-# key). credential is a credential's id, set only where a person settled which one reads the
-# issues; unset, the person's credential at the instance that answers the need "issues: read"
-# reads them. The token stays on the machine that starts the task; the task is given the issue's
-# text alone, screened as the review comments are (reviews.comments). As under reviews, an adapter
-# that does not serve the service is refused by name when it is used (here at the start), not
-# when the file is read.
-# issues:
-#   adapter: jira
-#   address: https://tracker.example/
-#   scope: PROJ
-#   credential: person-tracker        # optional
 
 # Optional. The values a task of this project may be started with, each checked against its
 # declaration before anything is created and fixed for the task's life. A start hands them in with

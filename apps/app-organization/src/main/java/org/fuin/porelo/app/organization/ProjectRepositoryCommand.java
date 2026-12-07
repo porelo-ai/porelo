@@ -173,7 +173,6 @@ public class ProjectRepositoryCommand {
                         central != null ? central : upstream,
                         review,
                         null,
-                        List.of(),
                         null,
                         null,
                         null,

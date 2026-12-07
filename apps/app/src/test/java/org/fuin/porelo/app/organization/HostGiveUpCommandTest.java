@@ -264,7 +264,9 @@ class HostGiveUpCommandTest {
                         try {
                             return org.fuin.porelo.organization.forge.AdapterForgeReadKeys.of(
                                     new InstalledForgeAdapter(
-                                            RawForgeAdapter.install(dir, raw),
+                                            org.fuin.porelo.testing.Adapters.catalogOf(
+                                                    RawForgeAdapter.install(dir, raw),
+                                                    RawForgeAdapter.NAME),
                                             RawForgeAdapter.NAME,
                                             Files.createDirectories(dir.resolve("sockets")),
                                             LimitFactors.DEFAULT),

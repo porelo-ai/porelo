@@ -162,6 +162,10 @@ public final class RawReviewAdapter {
      * @throws IOException When the socket cannot be served.
      */
     public static void main(final String[] arguments) throws IOException {
+        if (arguments[arguments.length - 1].equals("describe")) {
+            System.out.println(org.fuin.porelo.wire.Json.write(DESCRIBE.asMap()));
+            return;
+        }
         final Path socket = Path.of(arguments[arguments.length - 1]);
         Files.deleteIfExists(socket);
         try (ServerSocketChannel server = ServerSocketChannel.open(StandardProtocolFamily.UNIX)) {

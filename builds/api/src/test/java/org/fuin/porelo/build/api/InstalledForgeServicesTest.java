@@ -137,8 +137,8 @@ class InstalledForgeServicesTest {
         assertThatThrownBy(
                         () ->
                                 new InstalledDirectoryReader(
-                                        java(FakeForgeReader.class, null),
                                         "other",
+                                        Catalogs.of(java(FakeForgeReader.class, null), "other"),
                                         directory.resolve("o.sock")))
                 .isInstanceOf(BuildReaderException.class);
     }
@@ -214,12 +214,16 @@ class InstalledForgeServicesTest {
 
     private InstalledDirectoryReader directoryReader(final Path log) throws IOException {
         return new InstalledDirectoryReader(
-                java(FakeForgeReader.class, log), "fake", directory.resolve("d.sock"));
+                "fake",
+                Catalogs.of(java(FakeForgeReader.class, log), "fake"),
+                directory.resolve("d.sock"));
     }
 
     private InstalledAdminWriter adminWriter(final Path log) throws IOException {
         return new InstalledAdminWriter(
-                java(FakeForgeReader.class, log), "fake", directory.resolve("a.sock"));
+                "fake",
+                Catalogs.of(java(FakeForgeReader.class, log), "fake"),
+                directory.resolve("a.sock"));
     }
 
     private Path java(final Class<?> main, final Path log) throws IOException {

@@ -39,7 +39,7 @@ import org.junit.jupiter.api.io.TempDir;
 public class AgentChoiceTest {
 
     private static Repository workedWith(final String agent) {
-        return new Repository("backend", null, "", List.of(), agent, null);
+        return new Repository("backend", null, "", agent, null);
     }
 
     @Test

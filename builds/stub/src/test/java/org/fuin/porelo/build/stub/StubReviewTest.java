@@ -20,6 +20,7 @@ import java.util.Objects;
 import java.util.UUID;
 import org.fuin.porelo.build.api.BuildProtocol;
 import org.fuin.porelo.build.api.BuildServer;
+import org.fuin.porelo.build.api.Catalogs;
 import org.fuin.porelo.build.api.ConversationPage;
 import org.fuin.porelo.build.api.ForgeAccess;
 import org.fuin.porelo.build.api.ForgeReviewRefused;
@@ -89,7 +90,8 @@ class StubReviewTest {
     void aPageAndAPostRoundTripThroughTheStubOverItsSocket() throws IOException {
         final Path answers = answers();
         try (InstalledReviewReader reader =
-                new InstalledReviewReader(stub(answers), StubReader.FORGE, socket())) {
+                new InstalledReviewReader(
+                        StubReader.FORGE, Catalogs.of(stub(answers), StubReader.FORGE), socket())) {
 
             assertThat(reader.pullRequest(ACCESS, PR))
                     .as("the facts the answers hold")
@@ -587,7 +589,8 @@ class StubReviewTest {
                                         + " \"porelo/forgeAccountName\": \"octocat\"}},"),
                 StandardCharsets.UTF_8);
         try (InstalledReviewReader reader =
-                new InstalledReviewReader(stub(answers), StubReader.FORGE, socket())) {
+                new InstalledReviewReader(
+                        StubReader.FORGE, Catalogs.of(stub(answers), StubReader.FORGE), socket())) {
 
             assertThat(reader.pullRequest(ACCESS, PR).account())
                     .as("the account the answers name for the token the call lent, as a post's")
@@ -611,7 +614,8 @@ class StubReviewTest {
                                         + "\": {\"noAccount\": true}},"),
                 StandardCharsets.UTF_8);
         try (InstalledReviewReader reader =
-                new InstalledReviewReader(stub(answers), StubReader.FORGE, socket())) {
+                new InstalledReviewReader(
+                        StubReader.FORGE, Catalogs.of(stub(answers), StubReader.FORGE), socket())) {
             assertThatThrownBy(() -> reader.account(ACCESS))
                     .isInstanceOfSatisfying(
                             ForgeReviewRefused.class,
@@ -628,7 +632,8 @@ class StubReviewTest {
                 .as("account is not described")
                 .doesNotContain("account");
         try (InstalledReviewReader reader =
-                new InstalledReviewReader(stub(answers), StubReader.FORGE, socket())) {
+                new InstalledReviewReader(
+                        StubReader.FORGE, Catalogs.of(stub(answers), StubReader.FORGE), socket())) {
             assertThatThrownBy(() -> reader.account(ACCESS))
                     .as("the reader refuses before any call is made")
                     .isInstanceOf(RuntimeException.class);
@@ -649,7 +654,8 @@ class StubReviewTest {
                                         + " \"decidedAt\": \"2026-11-20T10:15:30Z\""),
                 StandardCharsets.UTF_8);
         try (InstalledReviewReader reader =
-                new InstalledReviewReader(stub(answers), StubReader.FORGE, socket())) {
+                new InstalledReviewReader(
+                        StubReader.FORGE, Catalogs.of(stub(answers), StubReader.FORGE), socket())) {
 
             final ReviewFacts facts = reader.pullRequest(ACCESS, PR);
 

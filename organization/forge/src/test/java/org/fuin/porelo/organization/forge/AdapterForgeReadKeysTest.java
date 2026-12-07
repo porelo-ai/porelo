@@ -209,7 +209,8 @@ class AdapterForgeReadKeysTest {
     private ForgeReadKeys raw(final Map<String, List<Object>> answers) throws IOException {
         return AdapterForgeReadKeys.of(
                 new InstalledForgeAdapter(
-                        RawForgeAdapter.install(directory, answers),
+                        org.fuin.porelo.testing.Adapters.catalogOf(
+                                RawForgeAdapter.install(directory, answers), RawForgeAdapter.NAME),
                         RawForgeAdapter.NAME,
                         Files.createDirectories(directory.resolve("sockets")),
                         LimitFactors.DEFAULT),

@@ -187,7 +187,8 @@ class AdapterForgeDirectoryTest {
             throws IOException {
         return new AdapterForgeDirectory(
                 new InstalledForgeAdapter(
-                        RawForgeAdapter.install(directory, answers),
+                        org.fuin.porelo.testing.Adapters.catalogOf(
+                                RawForgeAdapter.install(directory, answers), RawForgeAdapter.NAME),
                         RawForgeAdapter.NAME,
                         Files.createDirectories(directory.resolve("sockets")),
                         LimitFactors.DEFAULT),
@@ -231,7 +232,8 @@ class AdapterForgeDirectoryTest {
         final ForgeDirectory missing =
                 new AdapterForgeDirectory(
                         new InstalledForgeAdapter(
-                                directory.resolve("no-such-adapter"),
+                                new org.fuin.porelo.wire.adapter.AdapterDirectory(
+                                        List.of(directory.resolve("no-adapters"))),
                                 RawForgeAdapter.NAME,
                                 Files.createDirectories(directory.resolve("sockets")),
                                 LimitFactors.DEFAULT),

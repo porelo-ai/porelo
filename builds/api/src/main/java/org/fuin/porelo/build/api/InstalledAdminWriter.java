@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.wire.LimitFactors;
+import org.fuin.porelo.wire.adapter.AdapterDirectory;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.jspecify.annotations.Nullable;
 
@@ -18,39 +19,63 @@ import org.jspecify.annotations.Nullable;
  * deploy keys before it decides, and never sends the write again blindly. The token is lent in a
  * call's parameters alone and is in no message.
  */
-public final class InstalledAdminWriter extends InstalledForgeService {
+public final class InstalledAdminWriter extends InstalledService {
 
     private static final String SERVICE = ForgeContracts.ADMIN.name();
 
     /**
-     * Starts an adapter and completes its handshake, every time limit at its default.
+     * Finds, starts and checks the installed adapter of a forge in the running account's catalog,
+     * on a socket in a fresh owner-only directory removed at {@link #close()}.
      *
-     * @param executable The adapter.
-     * @param forge The forge it must write to.
-     * @param socket Where it creates its socket; owner-only.
-     * @throws BuildReaderException When it does not start, serves no administration, or reads
-     *     another forge.
+     * @param forge The adapter that must serve the forge, by name.
+     * @param limits The factors its time limits follow.
+     * @throws BuildReaderException When that adapter is not installed, is refused, serves no admin
+     *     service or does not start.
      */
-    public InstalledAdminWriter(final Path executable, final String forge, final Path socket) {
-        this(executable, forge, socket, LimitFactors.DEFAULT);
+    public InstalledAdminWriter(final String forge, final LimitFactors limits) {
+        super(SERVICE, forge, limits);
     }
 
     /**
-     * Starts an adapter and completes its handshake.
+     * Finds, starts and checks the installed adapter of a forge in a catalog, every time limit at
+     * its default.
      *
-     * @param executable The adapter.
-     * @param forge The forge it must write to.
-     * @param socket Where it creates its socket; owner-only.
-     * @param limits The factors its time limits follow.
-     * @throws BuildReaderException When it does not start, serves no administration, or reads
-     *     another forge.
+     * @param forge The adapter that must serve the forge, by name.
+     * @param catalog Where the installed adapters are found.
+     * @param socket Where it creates its socket; owner-only, since every call may carry the token.
+     * @throws BuildReaderException As {@link #InstalledAdminWriter(String, AdapterDirectory, Path,
+     *     LimitFactors)}.
      */
     public InstalledAdminWriter(
-            final Path executable,
+            final String forge, final AdapterDirectory catalog, final Path socket) {
+        this(forge, catalog, socket, LimitFactors.DEFAULT);
+    }
+
+    /**
+     * Finds, starts and checks the installed adapter of a forge in a catalog.
+     *
+     * @param forge The adapter that must serve the forge, by name.
+     * @param catalog Where the installed adapters are found.
+     * @param socket Where it creates its socket; owner-only.
+     * @param limits The factors its time limits follow.
+     * @throws BuildReaderException When that adapter is not installed, is refused, serves no admin
+     *     service or does not start.
+     */
+    public InstalledAdminWriter(
             final String forge,
+            final AdapterDirectory catalog,
             final Path socket,
             final LimitFactors limits) {
-        super(executable, forge, SERVICE, socket, limits);
+        super(SERVICE, forge, catalog, socket, limits);
+    }
+
+    /**
+     * Returns the forge's adapter.
+     *
+     * @return Its name.
+     */
+    public String forge() {
+        return implementation();
     }
 
     /**
@@ -183,12 +208,12 @@ public final class InstalledAdminWriter extends InstalledForgeService {
     }
 
     @Override
-    RuntimeException outcomeUnknown() {
+    protected RuntimeException outcomeUnknown() {
         return new ForgeAdminRefused(ForgeAdminRefused.Reason.WRITE_OUTCOME_UNKNOWN);
     }
 
     @Override
-    @Nullable RuntimeException contractRefusal(
+    protected @Nullable RuntimeException contractRefusal(
             final String errorName, final Map<String, Object> said, final @Nullable String token) {
         for (final ForgeAdminRefused.Reason reason : ForgeAdminRefused.Reason.values()) {
             if (AdminProtocol.error(reason).equals(errorName)) {

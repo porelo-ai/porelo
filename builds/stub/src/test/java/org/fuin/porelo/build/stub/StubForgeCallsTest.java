@@ -11,6 +11,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.build.api.Catalogs;
 import org.fuin.porelo.build.api.ForgeAccess;
 import org.fuin.porelo.build.api.ForgeAdminRefused;
 import org.fuin.porelo.build.api.ForgeReviewRefused;
@@ -261,12 +262,17 @@ class StubForgeCallsTest {
 
     private InstalledReviewReader reader(final Path answers) throws IOException {
         return new InstalledReviewReader(
-                stub(answers), StubReader.FORGE, directory.resolve("r.sock"));
+                StubReader.FORGE,
+                Catalogs.of(stub(answers), StubReader.FORGE),
+                directory.resolve("r.sock"));
     }
 
     private InstalledAdminWriter writer(final Path answers) throws IOException {
         return new InstalledAdminWriter(
-                stub(answers), StubReader.FORGE, directory.resolve("a.sock"), LimitFactors.DEFAULT);
+                StubReader.FORGE,
+                Catalogs.of(stub(answers), StubReader.FORGE),
+                directory.resolve("a.sock"),
+                LimitFactors.DEFAULT);
     }
 
     private Path answers(final String more) throws IOException {

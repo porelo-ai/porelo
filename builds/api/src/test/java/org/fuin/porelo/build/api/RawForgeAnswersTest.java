@@ -49,15 +49,15 @@ class RawForgeAnswersTest {
     private InstalledDirectoryReader directory(final Map<String, List<Object>> answers)
             throws IOException {
         return new InstalledDirectoryReader(
-                RawForgeAdapter.install(directory, answers),
                 RawForgeAdapter.NAME,
+                Catalogs.of(RawForgeAdapter.install(directory, answers), RawForgeAdapter.NAME),
                 directory.resolve("d.sock"));
     }
 
     private InstalledAdminWriter admin(final Map<String, List<Object>> answers) throws IOException {
         return new InstalledAdminWriter(
-                RawForgeAdapter.install(directory, answers),
                 RawForgeAdapter.NAME,
+                Catalogs.of(RawForgeAdapter.install(directory, answers), RawForgeAdapter.NAME),
                 directory.resolve("a.sock"));
     }
 

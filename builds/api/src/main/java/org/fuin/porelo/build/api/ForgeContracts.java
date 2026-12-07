@@ -2,6 +2,7 @@ package org.fuin.porelo.build.api;
 
 import java.util.List;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
+import org.fuin.porelo.wire.adapter.FilterContract;
 import org.fuin.porelo.wire.adapter.ServiceContract;
 import org.fuin.porelo.wire.adapter.ServiceContract.Function;
 
@@ -68,28 +69,17 @@ public final class ForgeContracts {
                             Function.optional("repository-create", "CreateRepository")));
 
     /**
-     * The issues service, version 1: an issue tracker's issues read, created, edited and commented
-     * on, and a scope's board read and written.
+     * The services Porelo itself holds an adapter's describe to, in a fixed order: a service an
+     * adapter describes that is not among them is checked for its shape alone.
      */
-    public static final ServiceContract ISSUES =
-            new ServiceContract(
-                    "issues",
-                    "Issues",
-                    1,
-                    List.of(
-                            Function.mandatory("read", "Issue"),
-                            Function.optional("create", "Create"),
-                            Function.optional("edit", "Edit"),
-                            Function.optional("comment", "Comment", "Comments"),
-                            Function.optional("board", "Board", "BoardWrite"),
-                            Function.optional("labels", "Labels", "AddLabel"),
-                            Function.optional("label-edit", "DeleteLabel", "UpdateLabel"),
-                            Function.optional("account", "Account"),
-                            Function.optional("sign-in", "SignIn")));
+    public static final List<ServiceContract> KNOWN = List.of(REVIEW, BUILD, DIRECTORY, ADMIN);
 
-    /** The services a forge adapter's executable may describe, in a fixed order. */
-    public static final List<ServiceContract> KNOWN =
-            List.of(REVIEW, BUILD, DIRECTORY, ADMIN, ISSUES);
+    /**
+     * Every contract Porelo holds an installed adapter's describe to when it looks one up: the
+     * forge services' and the message filter's.
+     */
+    static final List<ServiceContract> HELD =
+            List.of(REVIEW, BUILD, DIRECTORY, ADMIN, FilterContract.FILTER);
 
     /** The name of Porelo's built-in adapter for git, which has no executable. */
     public static final String BUILT_IN_GIT = "git";

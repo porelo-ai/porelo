@@ -689,8 +689,7 @@ agent, keeps what it found.
 ### Given files
 
 - `--given <name>=<file>` (the daemon's `Start` takes `given`, file name to text) gives the task a file to
-  read at `/run/porelo/given/<name>`, read only, such as the issue as the planner holds it now: one file per
-  issue, named `<id>.md`.
+  read at `/run/porelo/given/<name>`, read only.
 - The name is one file's, as a result file's is; at most 16 files, each at most 1 MiB of UTF-8 text, and all
   of them, written as JSON, under the 4 MiB one daemon message carries; anything else is refused before
   anything is made (exit 64).

@@ -10,11 +10,12 @@ import org.fuin.porelo.build.api.InstalledDirectoryReader;
 import org.fuin.porelo.build.api.InstalledReviewReader;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
+import org.fuin.porelo.wire.adapter.AdapterDirectory;
 
-/** An adapter executable found on this machine, started on an owner-only socket for each call. */
+/** An installed adapter found in the catalog, started on an owner-only socket for each call. */
 public final class InstalledForgeAdapter implements ForgeAdapter {
 
-    private final Path executable;
+    private final AdapterDirectory catalog;
 
     private final String name;
 
@@ -27,23 +28,23 @@ public final class InstalledForgeAdapter implements ForgeAdapter {
     /**
      * Constructor.
      *
-     * @param executable The adapter.
+     * @param catalog Where the installed adapters are found.
      * @param name The adapter's name, which is the forge kind it serves.
      * @param socketFolder An owner-only folder its sockets are made in.
      * @param limits The factors its time limits follow.
      */
     public InstalledForgeAdapter(
-            final Path executable,
+            final AdapterDirectory catalog,
             final String name,
             final Path socketFolder,
             final LimitFactors limits) {
-        this(executable, name, socketFolder, limits, described -> true);
+        this(catalog, name, socketFolder, limits, described -> true);
     }
 
     /**
      * Constructor.
      *
-     * @param executable The adapter.
+     * @param catalog Where the installed adapters are found.
      * @param name The adapter's name, which is the forge kind it serves.
      * @param socketFolder An owner-only folder its sockets are made in.
      * @param limits The factors its time limits follow.
@@ -51,12 +52,12 @@ public final class InstalledForgeAdapter implements ForgeAdapter {
      *     was chosen for; one that does not is refused before anything is asked of it.
      */
     public InstalledForgeAdapter(
-            final Path executable,
+            final AdapterDirectory catalog,
             final String name,
             final Path socketFolder,
             final LimitFactors limits,
             final Predicate<AdapterDescription> covering) {
-        this.executable = executable;
+        this.catalog = catalog;
         this.name = name;
         this.socketFolder = socketFolder;
         this.limits = limits;
@@ -73,7 +74,7 @@ public final class InstalledForgeAdapter implements ForgeAdapter {
     @Override
     public <T> T directory(final Function<InstalledDirectoryReader, T> ask) {
         try (InstalledDirectoryReader reader =
-                new InstalledDirectoryReader(executable, name, socket(), limits)) {
+                new InstalledDirectoryReader(name, catalog, socket(), limits)) {
             cover(reader.description());
             return ask.apply(reader);
         }
@@ -82,7 +83,7 @@ public final class InstalledForgeAdapter implements ForgeAdapter {
     @Override
     public <T> T review(final Function<InstalledReviewReader, T> ask) {
         try (InstalledReviewReader reader =
-                new InstalledReviewReader(executable, name, socket(), limits)) {
+                new InstalledReviewReader(name, catalog, socket(), limits)) {
             cover(reader.description());
             return ask.apply(reader);
         }
@@ -91,7 +92,7 @@ public final class InstalledForgeAdapter implements ForgeAdapter {
     @Override
     public <T> T admin(final Function<InstalledAdminWriter, T> ask) {
         try (InstalledAdminWriter writer =
-                new InstalledAdminWriter(executable, name, socket(), limits)) {
+                new InstalledAdminWriter(name, catalog, socket(), limits)) {
             cover(writer.description());
             return ask.apply(writer);
         }

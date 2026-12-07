@@ -132,9 +132,6 @@ class FileExamplesTest {
         assertThat(file.repositories())
                 .as("the repositories")
                 .containsOnlyKeys("backend", "frontend");
-        assertThat(file.repositories().get("backend").issues())
-                .as("the documented prefixes")
-                .containsExactly("B", "P");
         assertThat(file.repositories().get("backend").nickname())
                 .as("the documented nickname")
                 .isEqualTo("Payments");

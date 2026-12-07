@@ -96,10 +96,9 @@ public final class InboundCommentFilter implements InboundFilter {
 
     /**
      * Checks outside prose as the filter's contract takes a review comment in prose: a host-built
-     * inbound {@code comment} message from the peer with one text part, the way an issue's text is
-     * screened before a task is given it.
+     * inbound {@code comment} message from the peer with one text part.
      *
-     * @param peer The peer it is from, such as a tracker's host.
+     * @param peer The peer it is from, such as a forge's host.
      * @param text The prose, as the task would read it.
      * @return The filter's rule id that refused it, {@link #UNNAMED_RULE} when it named none, or
      *     empty when it may be delivered.

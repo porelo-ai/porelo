@@ -5,10 +5,8 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.wire.adapter.AdapterDescription;
-import org.fuin.porelo.wire.adapter.FunctionNotSupported;
-import org.fuin.porelo.wire.varlink.VarlinkException;
-import org.fuin.porelo.wire.varlink.VarlinkTimeoutException;
+import org.fuin.porelo.wire.LimitFactors;
+import org.fuin.porelo.wire.adapter.AdapterDirectory;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -22,7 +20,7 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>One caller at a time: a question and its answer share one connection.
  */
-public final class InstalledBuildReader implements AutoCloseable {
+public final class InstalledBuildReader extends InstalledService {
 
     /** How long a reader may take to start and to describe itself. */
     static final long READY_SECONDS = 10;
@@ -66,13 +64,7 @@ public final class InstalledBuildReader implements AutoCloseable {
         return limits.machines(END_WAIT);
     }
 
-    private final Path executable;
-
-    private final String forge;
-
-    private final AdapterProcess process;
-
-    private volatile @Nullable AdapterDescription description;
+    private static final String SERVICE = ForgeContracts.BUILD.name();
 
     /**
      * Returns the reader of a forge, from the first of the directories that holds one.
@@ -107,67 +99,72 @@ public final class InstalledBuildReader implements AutoCloseable {
     }
 
     /**
-     * Starts a reader and completes its handshake, every time limit at its default.
+     * Finds, starts and checks the installed adapter of a forge in the running account's catalog,
+     * on a socket in a fresh owner-only directory removed at {@link #close()}.
      *
-     * @param executable The reader.
-     * @param forge The forge it must read.
-     * @param socket Where it creates its socket; owner-only, since every call carries the token.
-     * @throws BuildReaderException When it does not start, speaks another protocol, or reads
-     *     another forge.
+     * @param forge The adapter that must serve the forge, by name.
+     * @param limits The factors its time limits follow.
+     * @throws BuildReaderException When that adapter is not installed, is refused, serves no build
+     *     service or does not start.
      */
-    public InstalledBuildReader(final Path executable, final String forge, final Path socket) {
-        this(executable, forge, socket, org.fuin.porelo.wire.LimitFactors.DEFAULT);
+    public InstalledBuildReader(final String forge, final LimitFactors limits) {
+        super(SERVICE, forge, limits);
     }
 
     /**
-     * Starts a reader and completes its handshake.
+     * Finds, starts and checks the installed adapter of a forge in the running account's catalog,
+     * on a socket of the caller's.
      *
-     * @param executable The reader.
-     * @param forge The forge it must read.
+     * @param forge The adapter that must serve the forge, by name.
      * @param socket Where it creates its socket; owner-only, since every call carries the token.
      * @param limits The factors its time limits follow.
-     * @throws BuildReaderException When it does not start, speaks another protocol, or reads
-     *     another forge.
+     * @throws BuildReaderException When that adapter is not installed, is refused, serves no build
+     *     service or does not start.
+     */
+    public InstalledBuildReader(final String forge, final Path socket, final LimitFactors limits) {
+        super(SERVICE, forge, AdapterDirectory.account(), socket, limits);
+    }
+
+    /**
+     * Finds, starts and checks the installed adapter of a forge in a catalog, every time limit at
+     * its default.
+     *
+     * @param forge The adapter that must serve the forge, by name.
+     * @param catalog Where the installed adapters are found.
+     * @param socket Where it creates its socket; owner-only, since every call carries the token.
+     * @throws BuildReaderException As {@link #InstalledBuildReader(String, AdapterDirectory, Path,
+     *     LimitFactors)}.
      */
     public InstalledBuildReader(
-            final Path executable,
-            final String forge,
-            final Path socket,
-            final org.fuin.porelo.wire.LimitFactors limits) {
-        this.executable = executable;
-        this.forge = forge;
-        final Duration ready = readyLimit(limits);
-        this.process =
-                new AdapterProcess(
-                        executable,
-                        socket,
-                        limits,
-                        client ->
-                                this.description =
-                                        AdapterHandshake.describe(
-                                                client,
-                                                executable,
-                                                forge,
-                                                ForgeContracts.BUILD.name(),
-                                                ready));
+            final String forge, final AdapterDirectory catalog, final Path socket) {
+        this(forge, catalog, socket, LimitFactors.DEFAULT);
     }
 
     /**
-     * Returns the adapter's describe, as it answered at its last start.
+     * Finds, starts and checks the installed adapter of a forge in a catalog.
      *
-     * @return The checked describe.
+     * @param forge The adapter that must serve the forge, by name.
+     * @param catalog Where the installed adapters are found.
+     * @param socket Where it creates its socket; owner-only, since every call carries the token.
+     * @param limits The factors its time limits follow.
+     * @throws BuildReaderException When that adapter is not installed, is refused, serves no build
+     *     service or does not start.
      */
-    public AdapterDescription description() {
-        return java.util.Objects.requireNonNull(description, "described at its start");
+    public InstalledBuildReader(
+            final String forge,
+            final AdapterDirectory catalog,
+            final Path socket,
+            final LimitFactors limits) {
+        super(SERVICE, forge, catalog, socket, limits);
     }
 
     /**
-     * Returns the forge the reader reads.
+     * Returns the forge's adapter.
      *
      * @return Its name.
      */
     public String forge() {
-        return forge;
+        return implementation();
     }
 
     /**
@@ -182,7 +179,8 @@ public final class InstalledBuildReader implements AutoCloseable {
     public String head(final Target target, final String branch) {
         final Map<String, Object> parameters = parameters(target);
         parameters.put("branch", branch);
-        final Object commit = call(BuildProtocol.HEAD, parameters, target.token()).get("commit");
+        final Object commit =
+                call(BuildProtocol.HEAD, parameters, target.token(), false).get("commit");
         return commit == null ? "" : String.valueOf(commit);
     }
 
@@ -202,13 +200,11 @@ public final class InstalledBuildReader implements AutoCloseable {
         parameters.put("commit", commit);
         // A call to an optional function the adapter does not serve is not made: without read-log
         // the build is asked for with no logs.
-        final Build.Logs asked =
-                description().serves(ForgeContracts.BUILD.name(), "read-log")
-                        ? logs
-                        : Build.Logs.NONE;
+        final Build.Logs asked = serves("read-log") ? logs : Build.Logs.NONE;
         parameters.put("logs", asked.wire());
         try {
-            final Build answered = Build.of(call(BuildProtocol.BUILD, parameters, target.token()));
+            final Build answered =
+                    Build.of(call(BuildProtocol.BUILD, parameters, target.token(), false));
             if (asked == logs || logs == Build.Logs.NONE) {
                 return answered;
             }
@@ -224,13 +220,9 @@ public final class InstalledBuildReader implements AutoCloseable {
                     answered.runs());
         } catch (IllegalArgumentException ex) {
             throw new BuildReaderException(
-                    executable + " answered something that is not a build: " + ex.getMessage(), ex);
+                    executable() + " answered something that is not a build: " + ex.getMessage(),
+                    ex);
         }
-    }
-
-    @Override
-    public void close() {
-        process.close();
     }
 
     private static Map<String, Object> parameters(final Target target) {
@@ -261,53 +253,24 @@ public final class InstalledBuildReader implements AutoCloseable {
                 socket.toString());
     }
 
-    private Map<String, Object> call(
-            final String method, final Map<String, Object> parameters, final String token) {
-        try {
-            return process.call(method, parameters);
-        } catch (VarlinkTimeoutException ex) {
-            throw new BuildReaderException(
-                    executable
-                            + " did not answer within "
-                            + AdapterProcess.seconds(process.callLimit()),
-                    ex);
-        } catch (VarlinkException ex) {
-            final BuildRefused.Reason reason = BuildRefused.Reason.of(ex.getErrorName());
-            final Map<String, Object> said =
-                    ex.getParameters() == null ? Map.of() : ex.getParameters();
-            if (BuildProtocol.NOT_SUPPORTED.equals(ex.getErrorName())) {
-                // The describe named the function and the adapter still refuses it: said by name.
-                throw new FunctionNotSupported(
-                        forge,
-                        ForgeContracts.BUILD.name(),
-                        AdapterText.shown(said.get("function"), token));
-            }
-            if (reason != null) {
-                throw new BuildRefused(
-                        reason,
-                        AdapterText.shown(said.getOrDefault("detail", ""), token),
-                        retryAfter(said));
-            }
-            // Not chained: what was answered may hold the adapter's text, and the token,
-            // unscrubbed.
-            throw new BuildReaderException(
-                    executable
-                            + " failed: "
-                            + AdapterText.shown(
-                                    ex.getErrorName() == null
-                                            ? ex.getMessage()
-                                            : ex.getErrorName() + " " + said,
-                                    token));
-        }
+    @Override
+    protected RuntimeException outcomeUnknown() {
+        throw new UnsupportedOperationException("a build reader writes nothing");
     }
 
-    /**
-     * When a refusing reader said to ask again, in whole seconds.
-     *
-     * @param said The refusal's parameters.
-     * @return The seconds, 0 when it said none.
-     * @throws BuildReaderException When it said a fraction or anything but a whole number.
-     */
+    @Override
+    protected @Nullable RuntimeException contractRefusal(
+            final String errorName, final Map<String, Object> said, final @Nullable String token) {
+        final BuildRefused.Reason reason = BuildRefused.Reason.of(errorName);
+        if (reason == null) {
+            return null;
+        }
+        return new BuildRefused(
+                reason,
+                AdapterText.shown(said.getOrDefault("detail", ""), token),
+                retryAfter(said));
+    }
+
     static long retryAfter(final Map<String, ?> said) {
         final Object given = said.get("retryAfter");
         if (given == null) {

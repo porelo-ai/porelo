@@ -94,7 +94,9 @@ class OrgRemoveReadKeyCommandTest {
                     try {
                         return AdapterForgeReadKeys.ofAddress(
                                 new InstalledForgeAdapter(
-                                        RawForgeAdapter.install(dir, raw),
+                                        org.fuin.porelo.testing.Adapters.catalogOf(
+                                                RawForgeAdapter.install(dir, raw),
+                                                RawForgeAdapter.NAME),
                                         RawForgeAdapter.NAME,
                                         Files.createDirectories(dir.resolve("sockets")),
                                         LimitFactors.DEFAULT),

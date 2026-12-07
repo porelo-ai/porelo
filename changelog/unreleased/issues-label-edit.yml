@@ -1,2 +1,0 @@
-title: Issue tracker adapters can delete and update a scope's label through the issues service's new optional function label-edit (DeleteLabel, UpdateLabel), which the client, the test fake and the stub serve
-type: added

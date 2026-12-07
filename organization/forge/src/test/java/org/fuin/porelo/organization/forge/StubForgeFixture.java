@@ -76,7 +76,11 @@ final class StubForgeFixture {
                         + "' \"$@\"\n");
         Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwx------"));
         final Path sockets = Files.createDirectories(directory.resolve("sockets"));
-        return new InstalledForgeAdapter(file, StubReader.FORGE, sockets, LimitFactors.DEFAULT);
+        return new InstalledForgeAdapter(
+                org.fuin.porelo.testing.Adapters.catalogOf(file, StubReader.FORGE),
+                StubReader.FORGE,
+                sockets,
+                LimitFactors.DEFAULT);
     }
 
     /** The lines the stub recorded for writes to deploy keys. */

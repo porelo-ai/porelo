@@ -104,6 +104,21 @@ public final class AdapterDirectory {
     }
 
     /**
+     * Returns the running account's catalog: its own adapters under the Porelo data directory
+     * ({@code $XDG_DATA_HOME/porelo}, else {@code ~/.local/share/porelo}), then the packaged ones.
+     *
+     * @return The finder.
+     */
+    public static AdapterDirectory account() {
+        final String data = System.getenv("XDG_DATA_HOME");
+        final Path base =
+                data != null && !data.isBlank() && Path.of(data).isAbsolute()
+                        ? Path.of(data)
+                        : Path.of(System.getProperty("user.home"), ".local", "share");
+        return standard(base.resolve("porelo"));
+    }
+
+    /**
      * Returns the directories looked in.
      *
      * @return Them, the account's own first.
@@ -138,6 +153,19 @@ public final class AdapterDirectory {
             found.add(ask(each.getKey(), each.getValue(), wait));
         }
         return found;
+    }
+
+    /**
+     * Returns one adapter, asking only it.
+     *
+     * @param name The adapter's name.
+     * @param wait How long it may take to describe itself.
+     * @return The adapter, refused with its refusal when it cannot be used; empty when none of that
+     *     name is installed.
+     */
+    public List<Found> one(final String name, final Duration wait) {
+        final Candidate winner = winners().get(name);
+        return winner == null ? List.of() : List.of(ask(name, winner, wait));
     }
 
     /**

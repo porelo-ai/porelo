@@ -265,46 +265,6 @@ final class ProjectSchema {
                             "string",
                             "extended",
                             false),
-                    key(
-                            "",
-                            "issues",
-                            "The issue tracker a task's order is read from with 'porelo task run"
-                                    + " --issue'; unset, a start reads no issue.",
-                            "map",
-                            "",
-                            false),
-                    key(
-                            "issues",
-                            "adapter",
-                            "The adapter, by the name 'porelo forge list' shows; it serves the"
-                                    + " issues service with its function read.",
-                            "string",
-                            "",
-                            true),
-                    key(
-                            "issues",
-                            "address",
-                            "The instance's https://host[:port]/ address, or http:// on this"
-                                    + " machine's loopback, ending in '/'.",
-                            "string",
-                            "",
-                            true),
-                    key(
-                            "issues",
-                            "credential",
-                            "The id of the credential that reads the issues, where a person settled"
-                                    + " the choice; unset, the need chooses it.",
-                            "string",
-                            "",
-                            false),
-                    key(
-                            "issues",
-                            "scope",
-                            "The tracker's container of issues: a repository's or a project's"
-                                    + " address, or a project key.",
-                            "string",
-                            "",
-                            true),
                     new ProjectKey(
                             "project",
                             "secrets",
@@ -648,15 +608,6 @@ final class ProjectSchema {
                             "description",
                             "For people: shown wherever the repository is listed.",
                             "string",
-                            "",
-                            false),
-                    key(
-                            "repositories.<repository>",
-                            "issues",
-                            "The issue prefixes this repository owns, each one or more capital"
-                                    + " letters and named by no other repository; a task on it is told"
-                                    + " them.",
-                            "list",
                             "",
                             false),
                     key(

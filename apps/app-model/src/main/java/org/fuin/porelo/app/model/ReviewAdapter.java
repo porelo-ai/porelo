@@ -8,7 +8,6 @@ import org.fuin.porelo.app.base.ForgeAdapters;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.build.api.BuildReaderException;
 import org.fuin.porelo.build.api.InstalledAdminWriter;
-import org.fuin.porelo.build.api.InstalledBuildReader;
 import org.fuin.porelo.build.api.InstalledReviewReader;
 import org.fuin.porelo.wire.Directories;
 
@@ -55,9 +54,11 @@ public final class ReviewAdapter {
      * @throws BuildReaderException When the adapter cannot be found, started or its socket made.
      */
     public static InstalledReviewReader started(final PoreloContext context, final String adapter) {
-        final Path executable = executable(context, adapter);
         return new InstalledReviewReader(
-                executable, adapter, socket(context, executable), context.limits());
+                adapter,
+                ForgeAdapters.of(context).catalog(),
+                socket(context, adapter),
+                context.limits());
     }
 
     /**
@@ -71,17 +72,14 @@ public final class ReviewAdapter {
      *     serves no administration.
      */
     public static InstalledAdminWriter admin(final PoreloContext context, final String adapter) {
-        final Path executable = executable(context, adapter);
         return new InstalledAdminWriter(
-                executable, adapter, socket(context, executable), context.limits());
+                adapter,
+                ForgeAdapters.of(context).catalog(),
+                socket(context, adapter),
+                context.limits());
     }
 
-    /** Found by its name in the adapter directories alone; a name with a path in it is none. */
-    private static Path executable(final PoreloContext context, final String adapter) {
-        return InstalledBuildReader.find(adapter, ForgeAdapters.of(context).directories());
-    }
-
-    private static Path socket(final PoreloContext context, final Path executable) {
+    private static Path socket(final PoreloContext context, final String adapter) {
         final Path socket =
                 context.paths()
                         .xdg()
@@ -91,7 +89,7 @@ public final class ReviewAdapter {
             Directories.create(socket.getParent());
         } catch (IOException ex) {
             throw new BuildReaderException(
-                    "cannot make the folder for " + executable + "'s socket", ex);
+                    "cannot make the folder for " + adapter + "'s socket", ex);
         }
         return socket;
     }

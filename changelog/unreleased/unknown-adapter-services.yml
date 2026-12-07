@@ -1,0 +1,2 @@
+title: An adapter may describe a service Porelo does not know, which is checked for its shape alone and listed as described, or a service naming no credential kind, and an adapter built on porelo-build-api may serve one through an extra service
+type: added

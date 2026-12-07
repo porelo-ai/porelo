@@ -23,10 +23,10 @@ import org.fuin.porelo.wire.adapter.AdapterDescription;
  * permission that holds the lent token, a failure that holds it too.
  *
  * <p>It describes itself as the adapter {@code raw} serving the directory, the administration, the
- * review, the build and the issues. Its answers are a JSON file, named by the environment variable
- * {@link #ANSWERS}: each method's name maps to a list of frames, one per call of that method and
- * the last one repeated. A frame is an object ({@code parameters} and, for a refusal, {@code
- * error}), or a string written as it stands; a method not named is answered with {@code not-json}.
+ * review and the build. Its answers are a JSON file, named by the environment variable {@link
+ * #ANSWERS}: each method's name maps to a list of frames, one per call of that method and the last
+ * one repeated. A frame is an object ({@code parameters} and, for a refusal, {@code error}), or a
+ * string written as it stands; a method not named is answered with {@code not-json}.
  */
 public final class RawForgeAdapter {
 
@@ -61,15 +61,7 @@ public final class RawForgeAdapter {
                             "thread-open",
                             "thread-resolve"),
                     AdapterDescription.Service.of(
-                            ForgeContracts.BUILD, List.of("token"), "read-status"),
-                    AdapterDescription.Service.of(
-                            ForgeContracts.ISSUES,
-                            List.of("token"),
-                            "read",
-                            "create",
-                            "edit",
-                            "comment",
-                            "board"));
+                            ForgeContracts.BUILD, List.of("token"), "read-status"));
 
     private RawForgeAdapter() {}
 
@@ -110,6 +102,10 @@ public final class RawForgeAdapter {
      * @throws IOException When the socket cannot be served.
      */
     public static void main(final String[] arguments) throws IOException {
+        if (arguments[arguments.length - 1].equals("describe")) {
+            System.out.println(org.fuin.porelo.wire.Json.write(DESCRIBE.asMap()));
+            return;
+        }
         final Path socket = Path.of(arguments[arguments.length - 1]);
         final Map<?, ?> answers =
                 (Map<?, ?>) Json.parseExact(Files.readString(Path.of(System.getenv(ANSWERS))));

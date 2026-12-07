@@ -4,6 +4,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
@@ -20,18 +22,19 @@ import org.jspecify.annotations.Nullable;
  * adapter's describe, and serves each service the describe names - {@link BuildProtocol#INTERFACE}
  * with a {@link BuildReader}, {@link ReviewProtocol#INTERFACE} when the reader is also a {@link
  * ReviewReader}, {@link DirectoryProtocol#INTERFACE} when it is also a {@link DirectoryReader},
- * {@link AdminProtocol#INTERFACE} when it is also an {@link AdminWriter} and {@link
- * IssuesProtocol#INTERFACE} when it is also an {@link IssuesReader}. An adapter that describes no
- * build service, such as an issue tracker's, is served without {@link BuildProtocol#INTERFACE}, and
- * its {@link BuildReader#head} and {@link BuildReader#build} are never called. A call needing a
- * function the describe does not name is answered {@code NotSupported} without calling the reader.
+ * {@link AdminProtocol#INTERFACE} when it is also an {@link AdminWriter}, and every {@link
+ * ExtraService} the describe names. An adapter that describes no build service is served without
+ * {@link BuildProtocol#INTERFACE}, and its {@link BuildReader#head} and {@link BuildReader#build}
+ * are never called. A call needing a function the describe does not name is answered {@code
+ * NotSupported} without calling the reader.
  */
 public class BuildServer implements AutoCloseable {
 
     private final VarlinkServer server;
 
     /**
-     * Checks the describe, binds the socket and registers the describe and every service it names.
+     * Checks the describe against Porelo's contracts, binds the socket and registers the describe
+     * and every service it names, with no service beyond Porelo's own.
      *
      * @param reader The adapter to serve.
      * @param socket Where to create the socket.
@@ -40,8 +43,27 @@ public class BuildServer implements AutoCloseable {
      *     implement, or names none.
      */
     public BuildServer(final BuildReader reader, final Path socket) {
+        this(reader, socket, List.of());
+    }
 
-        final AdapterDescription description = reader.describe().checked(ForgeContracts.KNOWN);
+    /**
+     * Checks the describe against Porelo's contracts and the extra ones, binds the socket, and
+     * serves the describe, every one of Porelo's services it names, and every extra service it
+     * names.
+     *
+     * @param reader The adapter.
+     * @param socket Where to create the socket.
+     * @param extra The services served beyond Porelo's own; empty for none.
+     * @throws AdapterRefused When the describe is not one Porelo would accept.
+     * @throws IllegalArgumentException When an extra contract takes the name of one of Porelo's or
+     *     of another extra one.
+     * @throws IllegalStateException When the describe names none of the services, or one of
+     *     Porelo's the reader does not implement.
+     */
+    public BuildServer(
+            final BuildReader reader, final Path socket, final List<ExtraService> extra) {
+
+        final AdapterDescription description = reader.describe().checked(contracts(extra));
         if (description.services().isEmpty()) {
             throw new IllegalStateException(
                     "The adapter " + description.adapter() + " describes no service");
@@ -71,7 +93,7 @@ public class BuildServer implements AutoCloseable {
                         final String commit = required(parameters, "commit");
                         final Build.Logs logs = logs(parameters);
                         if (logs != Build.Logs.NONE) {
-                            serving(description, ForgeContracts.BUILD.name(), "read-log");
+                            serving(description, ForgeContracts.BUILD, "read-log");
                         }
                         replies.last(
                                 answering(() -> reader.build(target(parameters), commit, logs))
@@ -106,42 +128,75 @@ public class BuildServer implements AutoCloseable {
             }
             AdminMethods.register(server, admin, description);
         }
-        if (description.service(ForgeContracts.ISSUES.name()).isPresent()) {
-            if (!(reader instanceof IssuesReader issues)) {
+        for (final ExtraService each : extra) {
+            if (description.service(each.contract().name()).isPresent()) {
+                server.serving(each.contract().varlinkInterface(), each.idl());
+                each.register(server, description);
+            }
+        }
+        for (final AdapterDescription.Service each : description.services()) {
+            if (!ForgeContracts.KNOWN.stream().anyMatch(held -> held.name().equals(each.name()))
+                    && extra.stream().noneMatch(one -> one.contract().name().equals(each.name()))) {
                 throw new IllegalStateException(
                         "The adapter "
                                 + description.adapter()
-                                + " describes an issues service it does not implement");
+                                + " describes a "
+                                + each.name()
+                                + " service it does not implement");
             }
-            IssuesMethods.register(server, issues, description);
         }
+    }
+
+    /**
+     * Returns the contracts a describe is held to: Porelo's own and the extra services'.
+     *
+     * @param extra The extra services.
+     * @return Porelo's contracts followed by the extra ones.
+     * @throws IllegalArgumentException When an extra contract takes the name of one of Porelo's or
+     *     of another extra one.
+     */
+    static List<ServiceContract> contracts(final List<ExtraService> extra) {
+        final List<ServiceContract> all = new ArrayList<>(ForgeContracts.KNOWN);
+        for (final ExtraService each : extra) {
+            final ServiceContract contract = each.contract();
+            if (all.stream().anyMatch(held -> held.name().equals(contract.name()))) {
+                throw new IllegalArgumentException(
+                        "The extra service "
+                                + contract.name()
+                                + " has the name of a service already served");
+            }
+            all.add(contract);
+        }
+        return List.copyOf(all);
     }
 
     /**
      * Answers {@code NotSupported} for a function the describe leaves out, before any call.
      *
      * @param description The adapter's describe.
-     * @param service The service's name.
+     * @param contract The service's contract.
      * @param function The function the call needs.
+     * @throws VarlinkException The contract's {@code NotSupported} when the describe does not name
+     *     the function.
      */
-    static void serving(
-            final AdapterDescription description, final String service, final String function) {
-        if (!description.serves(service, function)) {
-            throw notSupported(service, function);
+    public static void serving(
+            final AdapterDescription description,
+            final ServiceContract contract,
+            final String function) {
+        if (!description.serves(contract.name(), function)) {
+            throw notSupported(contract, function);
         }
     }
 
     /**
-     * Returns the contract's error for a function not served.
+     * Returns the contract's {@code NotSupported} for a function the describe leaves out.
      *
-     * @param service The service's name.
+     * @param contract The service's contract.
      * @param function The function.
-     * @return The error to throw.
+     * @return The error to throw from a method.
      */
-    static VarlinkException notSupported(final String service, final String function) {
-        final ServiceContract contract =
-                ServiceContract.named(ForgeContracts.KNOWN, service)
-                        .orElseThrow(() -> new IllegalArgumentException(service));
+    public static VarlinkException notSupported(
+            final ServiceContract contract, final String function) {
         return new VarlinkException(
                 contract.method(FunctionNotSupported.ERROR), Map.of("function", function));
     }
@@ -202,7 +257,7 @@ public class BuildServer implements AutoCloseable {
         try {
             return call.get();
         } catch (FunctionNotSupported ex) {
-            throw notSupported(ForgeContracts.BUILD.name(), ex.function());
+            throw notSupported(ForgeContracts.BUILD, ex.function());
         } catch (BuildRefused ex) {
             throw new VarlinkException(
                     BuildProtocol.error(ex.reason()),

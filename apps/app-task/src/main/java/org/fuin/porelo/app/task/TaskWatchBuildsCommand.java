@@ -21,6 +21,7 @@ import org.fuin.porelo.build.api.InstalledReviewReader;
 import org.fuin.porelo.build.api.PullRequest;
 import org.fuin.porelo.build.api.Target;
 import org.fuin.porelo.core.project.Builds;
+import org.fuin.porelo.wire.adapter.AdapterDirectory;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
@@ -145,9 +146,9 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
         context.openIfShut(true, true, err);
         final TaskPaths paths = context.paths().tasks();
         final Path state = paths.containerState(container);
-        final Path executable;
+        final AdapterDirectory catalog = new AdapterDirectory(context.paths().adapters().roots());
         try {
-            executable = InstalledBuildReader.find(forge, context.paths().adapters().roots());
+            InstalledBuildReader.find(forge, context.paths().adapters().roots());
         } catch (RuntimeException ex) {
             err.println("porelo: " + ex.getMessage());
             said(paths, String.valueOf(ex.getMessage()));
@@ -161,12 +162,12 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
         // opening: an adapter that serves builds alone is still watched.
         final ReviewSide review =
                 new ReviewSide(
-                        () -> new ReviewAdapter(executable, forge),
+                        () -> new ReviewAdapter(catalog, forge),
                         state.resolve("review.sock"),
                         context.limits());
         try (InstalledBuildReader reader =
                         new InstalledBuildReader(
-                                executable, forge, state.resolve("builds.sock"), context.limits());
+                                forge, catalog, state.resolve("builds.sock"), context.limits());
                 ReviewSide closingReview = review;
                 Teardown closing =
                         Teardown.arm(
@@ -310,11 +311,11 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
     /** Resolves once so a project change cannot send a token to the previous adapter. */
     private @Nullable PullRequest projectPullRequest(final String name, final Path state) {
         final var instance = BuildTarget.reviewInstance(context, upstream, container);
-        final Path executable =
-                InstalledBuildReader.find(instance.adapter(), context.paths().adapters().roots());
+        InstalledBuildReader.find(instance.adapter(), context.paths().adapters().roots());
+        final AdapterDirectory catalog = new AdapterDirectory(context.paths().adapters().roots());
         try (ReviewSide side =
                 new ReviewSide(
-                        () -> new ReviewAdapter(executable, instance.adapter()),
+                        () -> new ReviewAdapter(catalog, instance.adapter()),
                         state.resolve("review.sock"),
                         context.limits())) {
             return openedThrough(
@@ -324,7 +325,7 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
         }
     }
 
-    private record ReviewAdapter(Path executable, String name) {}
+    private record ReviewAdapter(AdapterDirectory catalog, String name) {}
 
     /** The adapter's review service, started when it is first asked and ended with the watch. */
     private static final class ReviewSide implements AutoCloseable {
@@ -351,7 +352,7 @@ public class TaskWatchBuildsCommand implements Callable<Integer>, PoreloFactory.
                 final ReviewAdapter adapter = adapters.get();
                 started =
                         new InstalledReviewReader(
-                                adapter.executable(), adapter.name(), socket, limits);
+                                adapter.name(), adapter.catalog(), socket, limits);
             }
             final InstalledReviewReader reader = started;
             return new Opening() {

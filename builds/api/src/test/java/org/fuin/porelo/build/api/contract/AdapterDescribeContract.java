@@ -7,7 +7,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
@@ -71,12 +73,33 @@ public final class AdapterDescribeContract {
      */
     public static void check(
             final Path executable, final AdapterDescription declared, final Path scratch) {
+        check(executable, declared, scratch, List.of());
+    }
+
+    /**
+     * Holds an adapter's executable to the describe contract, with contracts of the caller's own
+     * beside porelo's, as {@code BuildServer} serves extra services.
+     *
+     * @param executable The adapter's executable.
+     * @param declared What the adapter's test says it offers.
+     * @param scratch A directory only the caller can write, where the socket is made.
+     * @param extra The caller's own service contracts, held like porelo's: a service the describe
+     *     names is looked up in porelo's known contracts and these.
+     * @throws AssertionError When the adapter does not hold to it, or names a service in neither.
+     */
+    public static void check(
+            final Path executable,
+            final AdapterDescription declared,
+            final Path scratch,
+            final List<ServiceContract> extra) {
         Objects.requireNonNull(executable, "executable");
         Objects.requireNonNull(declared, "declared");
         Objects.requireNonNull(scratch, "scratch");
-        final AdapterDescription expected = valid("the test's declaration", declared);
+        final List<ServiceContract> held = new ArrayList<>(ForgeContracts.KNOWN);
+        held.addAll(Objects.requireNonNull(extra, "extra"));
+        final AdapterDescription expected = valid("the test's declaration", declared, held);
 
-        final AdapterDescription printed = valid("describe mode", printed(executable));
+        final AdapterDescription printed = valid("describe mode", printed(executable), held);
         require(
                 expected.equals(printed),
                 executable
@@ -93,7 +116,8 @@ public final class AdapterDescribeContract {
                             "Adapter1.Describe",
                             parse(
                                     executable,
-                                    client.call(AdapterProtocol.DESCRIBE, Map.of(), LIMIT)));
+                                    client.call(AdapterProtocol.DESCRIBE, Map.of(), LIMIT)),
+                            held);
             require(
                     printed.equals(served),
                     executable
@@ -103,7 +127,16 @@ public final class AdapterDescribeContract {
                             + printed);
             for (final AdapterDescription.Service service : served.services()) {
                 final ServiceContract contract =
-                        ServiceContract.named(ForgeContracts.KNOWN, service.name()).orElseThrow();
+                        ServiceContract.named(held, service.name())
+                                .orElseThrow(
+                                        () ->
+                                                new AssertionError(
+                                                        executable
+                                                                + " describes the service "
+                                                                + service.name()
+                                                                + ", which neither porelo's"
+                                                                + " contracts nor the test's"
+                                                                + " own name"));
                 for (final ServiceContract.Function function : contract.functions()) {
                     if (!service.functions().contains(function.name())) {
                         leftOut(executable, client, contract, function);
@@ -320,9 +353,10 @@ public final class AdapterDescribeContract {
         }
     }
 
-    private static AdapterDescription valid(final String what, final AdapterDescription given) {
+    private static AdapterDescription valid(
+            final String what, final AdapterDescription given, final List<ServiceContract> held) {
         try {
-            return given.checked(ForgeContracts.KNOWN);
+            return given.checked(held);
         } catch (AdapterRefused ex) {
             throw new AssertionError(
                     what + " is not a describe Porelo accepts: " + ex.getMessage(), ex);

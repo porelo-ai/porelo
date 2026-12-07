@@ -10,7 +10,7 @@ The [user page](project-file.md) holds the complete project, repository image an
 | Required fields | `project.name`, `project.security_class` and `image.from`; all other settings have defaults. |
 | Local file | `$XDG_CONFIG_HOME/porelo/projects/NAME/project.yml`; `project.name` must equal `NAME`. A handwritten file needs no repository or organization, is not checked for authorship, and supports offline projects on a person's machine or an account on a host. |
 | Repository file | A committed `project.yml` in the code repository or in a separate project repository that lists code under `repositories`. Porelo never writes this file. |
-| Project with listed repositories | Tasks work only in those repositories. The project's own repository holds the file, planning and issues; no task starts there. There is no default repository. |
+| Project with listed repositories | Tasks work only in those repositories. The project's own repository holds the file and the planning; no task starts there. There is no default repository. |
 | Project without listed repositories | Tasks work in the project's own repository. |
 | Listing | `porelo project list` shows projects and their repositories. |
 
@@ -177,29 +177,8 @@ A project with no explicit instance uses the installed adapter whose git address
 adapters covering it equally are refused. Each credential use keeps the instance's scheme, host, port and path,
 its service and function, the holder, and any required account. No separate forge registry is read.
 
-An adapter named under `reviews` or `issues` that does not serve that service is refused by name when the service
-is used, not when the file is read or listed: its describe is read when Porelo starts it for that service. A
-review refuses it then, and a start with `--issue` refuses it before anything is made.
-
-## The issue tracker
-
-`issues` names the instance a start's `--issue <reference>` reads its issue from.
-
-| Key | Meaning |
-|---|---|
-| `adapter` | An installed adapter that serves the service `issues` with its function `read`, as `porelo forge list` describes it; required. |
-| `address` | `https://host[:port]/`, or `http://` on loopback; no user, repository path, query or fragment; required. |
-| `scope` | The tracker's container of issues: a repository's or a project's address, or a project key; required, one line of at most 256 characters. |
-| `credential` | A credential id chosen ahead by the person; unset, the person's credential at the instance that answers the need `issues: read`. |
-
-`porelo forge list` shows each adapter's issues service as the adapter describes it, not a project's `issues`
-declaration. The scope is checked and kept for the calls that name one (a board, a listing, a new issue); reading
-one issue names its reference alone.
-
-The issue's text is outside text and is screened as a review comment is, by `reviews.comments`: under `trusted`
-by its size alone (at most the 1 MiB of a given file), otherwise by the message filter, which is given it as its contract takes a review
-comment in prose: an inbound `comment` message from the tracker's host with one text part. One the filter refuses,
-or any when the filter cannot run, is withheld and the start refused.
+An adapter named under `reviews` that does not serve that service is refused by name when the service is used,
+not when the file is read or listed: its describe is read when Porelo starts it for that service.
 
 ## Limits
 

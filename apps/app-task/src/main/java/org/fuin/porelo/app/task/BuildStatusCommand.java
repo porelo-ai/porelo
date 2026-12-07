@@ -9,6 +9,7 @@ import org.fuin.porelo.build.api.BuildReader;
 import org.fuin.porelo.build.api.InstalledBuildReader;
 import org.fuin.porelo.build.api.Target;
 import org.fuin.porelo.wire.Json;
+import org.fuin.porelo.wire.adapter.AdapterDirectory;
 import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.ArgGroup;
 import picocli.CommandLine.Command;
@@ -141,14 +142,18 @@ public class BuildStatusCommand implements Callable<Integer>, PoreloFactory.Cont
 
     private static Reader installed(
             final PoreloContext context, final String forge, final Path socket) {
-        final Path executable;
         try {
-            executable = InstalledBuildReader.find(forge, context.paths().adapters().roots());
+            InstalledBuildReader.find(forge, context.paths().adapters().roots());
         } catch (org.fuin.porelo.build.api.BuildReaderException ex) {
             throw new BuildStatus.Refused(
                     BuildStatus.Reason.READER_UNAVAILABLE, String.valueOf(ex.getMessage()));
         }
-        return new Installed(new InstalledBuildReader(executable, forge, socket, context.limits()));
+        return new Installed(
+                new InstalledBuildReader(
+                        forge,
+                        new AdapterDirectory(context.paths().adapters().roots()),
+                        socket,
+                        context.limits()));
     }
 
     private record Installed(InstalledBuildReader reader) implements Reader {

@@ -473,7 +473,6 @@ public final class DefaultProject {
                             entry.upstream(),
                             null,
                             null,
-                            List.of(),
                             null,
                             null,
                             null,

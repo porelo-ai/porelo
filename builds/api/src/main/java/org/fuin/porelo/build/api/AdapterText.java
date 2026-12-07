@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
  * <p>An adapter is a separate executable: what it answers is held to profile 2's shapes before
  * Porelo uses it, and shown only scrubbed of the token lent to it and bounded.
  */
-final class AdapterText {
+public final class AdapterText {
 
     /** The most characters an id the contract carries has, such as a thread's. */
     static final int MOST_ID = 64;
@@ -215,7 +215,7 @@ final class AdapterText {
      * @param token The token lent for the call; {@code null} or empty when none was.
      * @return The text to show.
      */
-    static String shown(final @Nullable Object text, final @Nullable String token) {
+    public static String shown(final @Nullable Object text, final @Nullable String token) {
         return org.fuin.porelo.wire.AdapterWords.shown(scrubbed(String.valueOf(text), token));
     }
 

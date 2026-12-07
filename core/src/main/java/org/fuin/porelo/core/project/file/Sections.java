@@ -76,7 +76,6 @@ final class Sections {
                         "builds",
                         "git",
                         "reviews",
-                        "issues",
                         "parameters",
                         "branch",
                         "base_branch",
@@ -103,7 +102,6 @@ final class Sections {
                         "central",
                         "review",
                         "description",
-                        "issues",
                         "agent",
                         "nickname",
                         "maturity",
@@ -129,7 +127,6 @@ final class Sections {
         keys.put("builds", List.of("adapter", "address", "api", "logs", "credential"));
         keys.put("git", List.of("adapter", "address"));
         keys.put("reviews", List.of("adapter", "address", "credential", "comments", "ci_paths"));
-        keys.put("issues", List.of("adapter", "address", "credential", "scope"));
         keys.put(
                 "parameters.<name>",
                 List.of("description", "values", "pattern", "default", "required", "env"));
@@ -172,6 +169,13 @@ final class Sections {
         }
         if ("builds".equals(section) && "forge".equals(key)) {
             return "'builds.forge' is now 'builds.adapter' and 'builds.address'";
+        }
+        if ("issues".equals(key)
+                && (TOP.equals(section) || "repositories.<name>".equals(section))) {
+            return "'"
+                    + where
+                    + "' is no longer a setting: a task is given the text of what it works on as"
+                    + " a file, with --given <name>=<file>";
         }
         if (repositoryFile) {
             return TOP.equals(section)

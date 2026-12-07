@@ -32,7 +32,8 @@ class InstalledReviewReaderTest {
     @Test
     void asksAnAdapterOverItsSocketAndHandsEachPageOnAsTheBytesItSent() throws IOException {
         try (InstalledReviewReader reader =
-                new InstalledReviewReader(java(FakeReviewReader.class), "fake", socket())) {
+                new InstalledReviewReader(
+                        "fake", Catalogs.of(java(FakeReviewReader.class), "fake"), socket())) {
 
             assertThat(reader.forge()).as("the forge it was asked for").isEqualTo("fake");
             final ConversationPage first = reader.comments(ACCESS, OPEN, null);
@@ -50,7 +51,8 @@ class InstalledReviewReaderTest {
     @Test
     void readsAPullRequestsFactsAndTheOpenOneFromABranch() throws IOException {
         try (InstalledReviewReader reader =
-                new InstalledReviewReader(java(FakeReviewReader.class), "fake", socket())) {
+                new InstalledReviewReader(
+                        "fake", Catalogs.of(java(FakeReviewReader.class), "fake"), socket())) {
 
             assertThat(reader.pullRequest(ACCESS, OPEN))
                     .as("an open pull request, approved at its head")
@@ -98,7 +100,8 @@ class InstalledReviewReaderTest {
     @Test
     void resolvesAThreadAndHearsAThreadItDoesNotHold() throws IOException {
         try (InstalledReviewReader reader =
-                new InstalledReviewReader(java(FakeReviewReader.class), "fake", socket())) {
+                new InstalledReviewReader(
+                        "fake", Catalogs.of(java(FakeReviewReader.class), "fake"), socket())) {
 
             assertThatCode(() -> reader.resolve(ACCESS, OPEN, FakeReviewReader.RESOLVABLE))
                     .as("a thread the forge resolves answers nothing")
@@ -124,7 +127,8 @@ class InstalledReviewReaderTest {
     void postsASubmissionAsTheBytesItWasGivenAndHearsItsThread() throws IOException {
         final String submission = "{\"kind\": \"submission\", \"text\": \"Grüße\"}";
         try (InstalledReviewReader reader =
-                new InstalledReviewReader(java(FakeReviewReader.class), "fake", socket())) {
+                new InstalledReviewReader(
+                        "fake", Catalogs.of(java(FakeReviewReader.class), "fake"), socket())) {
 
             assertThat(reader.post(ACCESS, OPEN, submission.getBytes(StandardCharsets.UTF_8), true))
                     .as("the thread the adapter derived from exactly what it received")
@@ -138,7 +142,8 @@ class InstalledReviewReaderTest {
     @Test
     void hearsEachRefusalAsTheReasonTheContractNames() throws IOException {
         try (InstalledReviewReader reader =
-                new InstalledReviewReader(java(FakeReviewReader.class), "fake", socket())) {
+                new InstalledReviewReader(
+                        "fake", Catalogs.of(java(FakeReviewReader.class), "fake"), socket())) {
 
             assertThatThrownBy(() -> reader.post(ACCESS, OPEN, bytes("rate"), true))
                     .as("a rate limit, with when to ask again")
@@ -209,7 +214,8 @@ class InstalledReviewReaderTest {
     void aPostWhoseAdapterEndedBeforeItAnsweredIsAnUnknownOutcomeNeverSentAgain()
             throws IOException {
         try (InstalledReviewReader reader =
-                new InstalledReviewReader(java(FakeReviewReader.class), "fake", socket())) {
+                new InstalledReviewReader(
+                        "fake", Catalogs.of(java(FakeReviewReader.class), "fake"), socket())) {
 
             assertThatThrownBy(() -> reader.post(ACCESS, OPEN, bytes("halt"), true))
                     .as("sent, and no answer says whether it was written")
@@ -230,10 +236,12 @@ class InstalledReviewReaderTest {
     @Test
     void refusesAnAdapterThatDescribesAnotherReviewVersionByName() throws IOException {
         final Path executable = java(OtherReviewVersion.class);
-        assertThatThrownBy(() -> new InstalledReviewReader(executable, "fake", socket()))
+        assertThatThrownBy(
+                        () ->
+                                new InstalledReviewReader(
+                                        "fake", Catalogs.of(executable, "fake"), socket()))
                 .as("another version is refused before anything is asked")
                 .isInstanceOf(BuildReaderException.class)
-                .hasMessageContaining(executable.toString())
                 .hasMessageContaining("The adapter fake")
                 .hasMessageContaining("Review version 1")
                 .hasMessageContaining("does not speak");
@@ -243,11 +251,13 @@ class InstalledReviewReaderTest {
     @Test
     void refusesAnAdapterThatReadsNoReviewByName() throws IOException {
         final Path executable = java(FakeReader.class);
-        assertThatThrownBy(() -> new InstalledReviewReader(executable, "fake", socket()))
+        assertThatThrownBy(
+                        () ->
+                                new InstalledReviewReader(
+                                        "fake", Catalogs.of(executable, "fake"), socket()))
                 .as("a build reader alone serves no review")
                 .isInstanceOf(BuildReaderException.class)
-                .hasMessageContaining(executable.toString())
-                .hasMessageContaining("offers no review service");
+                .hasMessageContaining("The adapter fake offers no review service");
     }
 
     @Test
@@ -255,10 +265,13 @@ class InstalledReviewReaderTest {
         assertThatThrownBy(
                         () ->
                                 new InstalledReviewReader(
-                                        java(FakeReviewReader.class), "github", socket()))
+                                        "github",
+                                        Catalogs.of(java(FakeReviewReader.class), "github"),
+                                        socket()))
                 .as("the forge it reads is the one asked for")
                 .isInstanceOf(BuildReaderException.class)
-                .hasMessageContaining("is the adapter 'fake', not 'github'");
+                .hasMessageContaining("The adapter github is refused")
+                .hasMessageContaining("is the adapter 'fake'");
     }
 
     @Test
@@ -278,6 +291,26 @@ class InstalledReviewReaderTest {
          * @param arguments {@code --limits <line> serve <socket>}: the socket comes last.
          */
         public static void main(final String[] arguments) {
+            if (arguments[arguments.length - 1].equals("describe")) {
+                System.out.println(
+                        org.fuin.porelo.wire.Json.write(
+                                new AdapterDescription(
+                                                "fake",
+                                                List.of(
+                                                        new AdapterDescription.Service(
+                                                                "review",
+                                                                "Review",
+                                                                1,
+                                                                List.of("read"),
+                                                                List.of("token")),
+                                                        AdapterDescription.Service.of(
+                                                                ForgeContracts.BUILD,
+                                                                List.of("token"),
+                                                                "read-status")),
+                                                List.of())
+                                        .asMap()));
+                return;
+            }
             try (VarlinkServer server =
                     new VarlinkServer(
                             Path.of(arguments[arguments.length - 1]), AdapterProtocol.INTERFACE)) {
@@ -325,7 +358,8 @@ class InstalledReviewReaderTest {
     @Test
     void opensAPullRequestOnceAndThenFindsTheOpenOne() throws IOException {
         try (InstalledReviewReader reader =
-                new InstalledReviewReader(java(FakeReviewReader.class), "fake", socket())) {
+                new InstalledReviewReader(
+                        "fake", Catalogs.of(java(FakeReviewReader.class), "fake"), socket())) {
 
             assertThat(reader.serves("open")).isTrue();
             assertThat(
@@ -362,7 +396,8 @@ class InstalledReviewReaderTest {
         // sent
         // to it would not come back as the refusal by name.
         try (InstalledReviewReader raw =
-                new InstalledReviewReader(java(RawReviewAdapter.class), "fake", socket())) {
+                new InstalledReviewReader(
+                        "fake", Catalogs.of(java(RawReviewAdapter.class), "fake"), socket())) {
 
             assertThat(raw.serves("open")).isFalse();
             assertThatThrownBy(
@@ -391,7 +426,8 @@ class InstalledReviewReaderTest {
     void asksHowTheInstanceGrantsATokenWithoutLendingOneAndHandsOnTheClientItWasGiven()
             throws IOException {
         try (InstalledReviewReader reader =
-                new InstalledReviewReader(java(FakeReviewReader.class), "fake", socket())) {
+                new InstalledReviewReader(
+                        "fake", Catalogs.of(java(FakeReviewReader.class), "fake"), socket())) {
 
             assertThat(reader.serves("sign-in")).as("described").isTrue();
             assertThat(reader.signIn("https://forge.example/", "registered-client"))
@@ -416,7 +452,8 @@ class InstalledReviewReaderTest {
     @Test
     void anAdapterThatLeavesSignInOutIsRefusedByNameAndNothingIsSent() throws IOException {
         try (InstalledReviewReader raw =
-                new InstalledReviewReader(java(RawReviewAdapter.class), "fake", socket())) {
+                new InstalledReviewReader(
+                        "fake", Catalogs.of(java(RawReviewAdapter.class), "fake"), socket())) {
 
             assertThat(raw.serves("sign-in")).isFalse();
             assertThatThrownBy(() -> raw.signIn("https://forge.example/", null))
@@ -432,7 +469,8 @@ class InstalledReviewReaderTest {
     @Test
     void approvesAndMergesAtTheHeadAndHearsAMovedHead() throws IOException {
         try (InstalledReviewReader reader =
-                new InstalledReviewReader(java(FakeReviewReader.class), "fake", socket())) {
+                new InstalledReviewReader(
+                        "fake", Catalogs.of(java(FakeReviewReader.class), "fake"), socket())) {
 
             assertThatCode(() -> reader.approve(ACCESS, OPEN, "a".repeat(40)))
                     .doesNotThrowAnyException();
@@ -451,7 +489,8 @@ class InstalledReviewReaderTest {
     @Test
     void aThreadIsNotResolvedByAnAdapterThatLeavesThatFunctionOut() throws IOException {
         try (InstalledReviewReader reader =
-                new InstalledReviewReader(java(ReadOnlyReview.class), "fake", socket())) {
+                new InstalledReviewReader(
+                        "fake", Catalogs.of(java(ReadOnlyReview.class), "fake"), socket())) {
 
             assertThatThrownBy(() -> reader.resolve(ACCESS, OPEN, FakeReviewReader.RESOLVABLE))
                     .as("said by the adapter's name, where there was a forge refusal before")
@@ -472,8 +511,10 @@ class InstalledReviewReaderTest {
         final Path posts = directory.resolve("posts.txt");
         try (InstalledReviewReader reader =
                 new InstalledReviewReader(
-                        recording(posts, "comment,open,thread-resolve,approve,merge"),
                         "fake",
+                        Catalogs.of(
+                                recording(posts, "comment,open,thread-resolve,approve,merge"),
+                                "fake"),
                         socket())) {
 
             assertThat(reader.serves("thread-open")).isTrue();
@@ -494,13 +535,22 @@ class InstalledReviewReaderTest {
     }
 
     @Test
-    void refusesAnAdapterWhoseReviewServiceTakesNoTokenBeforeAnythingIsSent() throws IOException {
-        final Path executable = java(ReviewSshKeyOnly.class);
-        assertThatThrownBy(() -> new InstalledReviewReader(executable, "fake", socket()))
-                .isInstanceOf(BuildReaderException.class)
-                .hasMessageContaining("review service of the adapter fake")
-                .hasMessageContaining("takes no credential of kind token")
-                .hasCauseInstanceOf(AdapterRefused.class);
+    void refusesToLendATokenToAnAdapterWhoseReviewServiceTakesNoneBeforeAnythingIsSent()
+            throws IOException {
+        try (InstalledReviewReader reader =
+                new InstalledReviewReader(
+                        "fake", Catalogs.of(java(ReviewSshKeyOnly.class), "fake"), socket())) {
+            assertThatThrownBy(() -> reader.comments(ACCESS, OPEN, null))
+                    .isInstanceOfSatisfying(
+                            AdapterRefused.class,
+                            refused -> {
+                                assertThat(refused.reason())
+                                        .isEqualTo(AdapterRefused.Reason.CREDENTIAL_KIND_REFUSED);
+                                assertThat(refused.getMessage())
+                                        .contains("review service of the adapter fake")
+                                        .contains("takes no credential of kind token");
+                            });
+        }
         assertThat(directory.resolve("called")).as("no call was sent").doesNotExist();
     }
 
@@ -513,6 +563,23 @@ class InstalledReviewReaderTest {
          * @param arguments {@code --limits <line> serve <socket>}: the socket comes last.
          */
         public static void main(final String[] arguments) {
+            if (arguments[arguments.length - 1].equals("describe")) {
+                System.out.println(
+                        org.fuin.porelo.wire.Json.write(
+                                AdapterDescription.of(
+                                                "fake",
+                                                List.of(),
+                                                AdapterDescription.Service.of(
+                                                        ForgeContracts.REVIEW,
+                                                        List.of("ssh-key"),
+                                                        "read"),
+                                                AdapterDescription.Service.of(
+                                                        ForgeContracts.BUILD,
+                                                        List.of("token"),
+                                                        "read-status"))
+                                        .asMap()));
+                return;
+            }
             final Path socket = Path.of(arguments[arguments.length - 1]);
             try (VarlinkServer server = new VarlinkServer(socket, AdapterProtocol.INTERFACE)) {
                 server.method(
@@ -558,7 +625,8 @@ class InstalledReviewReaderTest {
     void aPostPastOneMebibyteIsRefusedBeforeItIsSent() throws IOException {
         final Path posts = directory.resolve("posts.txt");
         try (InstalledReviewReader reader =
-                new InstalledReviewReader(recording(posts), "fake", socket())) {
+                new InstalledReviewReader(
+                        "fake", Catalogs.of(recording(posts), "fake"), socket())) {
 
             assertThatThrownBy(
                             () ->
@@ -578,8 +646,8 @@ class InstalledReviewReaderTest {
         final Path posts = directory.resolve("posts.txt");
         try (InstalledReviewReader reader =
                 new InstalledReviewReader(
-                        recording(posts),
                         "fake",
+                        Catalogs.of(recording(posts), "fake"),
                         socket(),
                         org.fuin.porelo.wire.LimitFactors.parse("services=0.1"))) {
 
@@ -605,11 +673,14 @@ class InstalledReviewReaderTest {
     @Test
     void anAdaptersOwnUnknownOutcomeAndUnreachableAreHeardAsThemselves() throws IOException {
         try (InstalledReviewReader reader =
-                        new InstalledReviewReader(java(FakeReviewReader.class), "fake", socket());
+                        new InstalledReviewReader(
+                                "fake",
+                                Catalogs.of(java(FakeReviewReader.class), "fake"),
+                                socket());
                 InstalledReviewReader raw =
                         new InstalledReviewReader(
-                                java(RawReviewAdapter.class),
                                 "fake",
+                                Catalogs.of(java(RawReviewAdapter.class), "fake"),
                                 directory.resolve("x.sock"))) {
 
             assertThatThrownBy(() -> reader.post(ACCESS, OPEN, bytes("unreachable"), true))
@@ -636,7 +707,8 @@ class InstalledReviewReaderTest {
     @Test
     void aThreadThatIsNoDecimalIdIsTheAdaptersFault() throws IOException {
         try (InstalledReviewReader raw =
-                new InstalledReviewReader(java(RawReviewAdapter.class), "fake", socket())) {
+                new InstalledReviewReader(
+                        "fake", Catalogs.of(java(RawReviewAdapter.class), "fake"), socket())) {
             for (final String answer :
                     new String[] {
                         "thread-empty", "thread-letters", "thread-65", "thread-missing"
@@ -652,7 +724,8 @@ class InstalledReviewReaderTest {
     void aMalformedAnswerIsAnUnknownOutcomeForAPostAndTheAdaptersFaultOtherwise()
             throws IOException {
         try (InstalledReviewReader raw =
-                new InstalledReviewReader(java(RawReviewAdapter.class), "fake", socket())) {
+                new InstalledReviewReader(
+                        "fake", Catalogs.of(java(RawReviewAdapter.class), "fake"), socket())) {
 
             assertThatThrownBy(() -> raw.post(ACCESS, OPEN, bytes("garbage"), true))
                     .as("a post answered with no frame")
@@ -677,7 +750,8 @@ class InstalledReviewReaderTest {
     @Test
     void aCallInterruptedOnItsWayLeavesNoBrokenConnectionForTheNextPost() throws Exception {
         try (InstalledReviewReader reader =
-                new InstalledReviewReader(java(FakeReviewReader.class), "fake", socket())) {
+                new InstalledReviewReader(
+                        "fake", Catalogs.of(java(FakeReviewReader.class), "fake"), socket())) {
             final Thread asking =
                     Thread.ofPlatform()
                             .start(
@@ -701,7 +775,8 @@ class InstalledReviewReaderTest {
     @Test
     void aPageCursorOrFieldPastItsBoundIsRefused() throws IOException {
         try (InstalledReviewReader raw =
-                new InstalledReviewReader(java(RawReviewAdapter.class), "fake", socket())) {
+                new InstalledReviewReader(
+                        "fake", Catalogs.of(java(RawReviewAdapter.class), "fake"), socket())) {
             for (final String cursor : new String[] {"huge", "long-cursor", "control-cursor"}) {
                 assertThatThrownBy(() -> raw.comments(ACCESS, OPEN, cursor))
                         .as("%s is refused", cursor)
@@ -721,7 +796,8 @@ class InstalledReviewReaderTest {
     @Test
     void aPullRequestsAddressOrFactsOutOfShapeAreRefused() throws IOException {
         try (InstalledReviewReader raw =
-                new InstalledReviewReader(java(RawReviewAdapter.class), "fake", socket())) {
+                new InstalledReviewReader(
+                        "fake", Catalogs.of(java(RawReviewAdapter.class), "fake"), socket())) {
             for (final String branch : new String[] {"evil", "file", "blank", "number", "dots"}) {
                 assertThatThrownBy(() -> raw.pullRequestOf(ACCESS, "git@x:o/n.git", branch, null))
                         .as("the address answered for %s", branch)
@@ -739,7 +815,8 @@ class InstalledReviewReaderTest {
     @Test
     void theLentTokenNeverReachesAMessageAndAnAdaptersTextIsBounded() throws IOException {
         try (InstalledReviewReader reader =
-                new InstalledReviewReader(java(FakeReviewReader.class), "fake", socket())) {
+                new InstalledReviewReader(
+                        "fake", Catalogs.of(java(FakeReviewReader.class), "fake"), socket())) {
 
             assertThatThrownBy(() -> reader.post(ACCESS, OPEN, bytes("leak"), true))
                     .as("a failure that names the token")

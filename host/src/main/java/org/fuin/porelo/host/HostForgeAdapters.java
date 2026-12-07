@@ -191,8 +191,8 @@ final class HostForgeAdapters {
             socketDirectory();
             final InstalledAdminWriter writer =
                     new InstalledAdminWriter(
-                            adapter.executable(),
                             adapter.name(),
+                            new AdapterDirectory(List.of(directory)),
                             sockets.resolve("forge-" + UUID.randomUUID() + ".sock"),
                             limits);
             return new CentralForge.Admin() {

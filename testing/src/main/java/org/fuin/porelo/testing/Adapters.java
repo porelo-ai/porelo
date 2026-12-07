@@ -4,7 +4,10 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.List;
+import org.fuin.porelo.wire.adapter.AdapterDirectory;
 
 /** Places stand-in adapters where Porelo finds them: {@code <root>/<name>/adapter}. */
 public final class Adapters {
@@ -55,5 +58,30 @@ public final class Adapters {
             throw new UncheckedIOException(ex);
         }
         return file;
+    }
+
+    /**
+     * Returns a catalog holding one adapter: a copy of an executable placed as {@code
+     * <root>/<name>/adapter}, in a root of its own beside the file.
+     *
+     * @param executable A stand-in adapter's executable.
+     * @param name The adapter's name, which is its directory's.
+     * @return The catalog.
+     */
+    public static AdapterDirectory catalogOf(final Path executable, final String name) {
+        try {
+            final Path root =
+                    Files.createTempDirectory(
+                            executable.toAbsolutePath().getParent(),
+                            "catalog-",
+                            PosixFilePermissions.asFileAttribute(
+                                    PosixFilePermissions.fromString("rwx------")));
+            final Path file = file(root, name);
+            Files.copy(executable, file, StandardCopyOption.REPLACE_EXISTING);
+            Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwx------"));
+            return new AdapterDirectory(List.of(root));
+        } catch (IOException ex) {
+            throw new UncheckedIOException(ex);
+        }
     }
 }

@@ -21,7 +21,8 @@ final class AdapterHandshake {
     }
 
     /**
-     * Asks the describe and refuses an adapter Porelo cannot use, naming it.
+     * Asks the describe and refuses an adapter Porelo cannot use, naming it. A service that names
+     * no credential kind is taken: whether a call may lend a token is asked when it is made.
      *
      * @param client The started adapter's connection.
      * @param executable The adapter's executable, for the message.
@@ -33,7 +34,7 @@ final class AdapterHandshake {
      *     adapter or lacks the service; caused by an {@link AdapterRefused} when the describe
      *     itself is refused.
      */
-    static AdapterDescription describe(
+    static AdapterDescription named(
             final VarlinkClient client,
             final Path executable,
             final String adapter,
@@ -47,15 +48,15 @@ final class AdapterHandshake {
                     executable + " did not answer within " + AdapterProcess.seconds(readyLimit),
                     ex);
         } catch (VarlinkException ex) {
+            // The catalog described this executable before it was started, so this answer means
+            // the file changed since; the message says to install the matching version.
             if (!"org.varlink.service.MethodNotFound".equals(ex.getErrorName())
                     && !"org.varlink.service.InterfaceNotFound".equals(ex.getErrorName())) {
                 throw ex;
             }
             throw new BuildReaderException(
                     executable
-                            + " speaks "
-                            + AdapterProcess.interfaces(client, "org.fuin.porelo.", readyLimit)
-                            + " and no "
+                            + " does not serve "
                             + AdapterProtocol.INTERFACE
                             + ". Install the adapter's version that goes with this Porelo.");
         }
@@ -63,7 +64,7 @@ final class AdapterHandshake {
         try {
             description =
                     AdapterDescription.parse(answer, executable.toString())
-                            .checkedFor(service, ForgeContracts.KNOWN);
+                            .checkedFor(service, ForgeContracts.HELD);
         } catch (AdapterRefused ex) {
             throw new BuildReaderException(ex.getMessage() + " (" + executable + ")", ex);
         }
@@ -85,13 +86,6 @@ final class AdapterHandshake {
                             + " service ("
                             + executable
                             + ")");
-        }
-        try {
-            // Every call lends the token, so a service that takes no token is not one Porelo can
-            // use; refused here, before any token is read or sent.
-            description.requireTakes(service, "token");
-        } catch (AdapterRefused ex) {
-            throw new BuildReaderException(ex.getMessage() + " (" + executable + ")", ex);
         }
         return description;
     }

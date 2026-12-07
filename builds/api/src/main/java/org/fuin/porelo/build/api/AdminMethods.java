@@ -11,13 +11,14 @@ import java.util.Map;
 import java.util.function.Supplier;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
+import org.fuin.porelo.wire.adapter.ServiceContract;
 import org.fuin.porelo.wire.varlink.VarlinkException;
 import org.fuin.porelo.wire.varlink.VarlinkServer;
 
 /** The adapter's side of {@link AdminProtocol#INTERFACE}, served beside the build contract. */
 final class AdminMethods {
 
-    private static final String SERVICE = ForgeContracts.ADMIN.name();
+    private static final ServiceContract SERVICE = ForgeContracts.ADMIN;
 
     private static final String IFACE = AdminProtocol.INTERFACE;
 

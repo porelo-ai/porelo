@@ -350,33 +350,9 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             paramLabel = "<name>=<file>",
             description =
                     "Gives the task a file to read under /run/porelo/given/<name>, read only: the"
-                            + " UTF-8 text of <file> on this machine, such as an issue as its"
-                            + " planner holds it now. At most 16, each at most 1 MiB.")
+                            + " UTF-8 text of <file> on this machine. At most 16, each at most"
+                            + " 1 MiB.")
     private java.util.List<String> givenFiles = new java.util.ArrayList<>();
-
-    @Option(
-            names = "--issue",
-            paramLabel = "<reference>",
-            description =
-                    "Reads the issue <reference> on this machine from the issue tracker the project"
-                            + " names under 'issues', with the person's credential, and gives the"
-                            + " task its text as /run/porelo/given/"
-                            + IssueOrder.FILE
-                            + ", screened as a review comment is. The token stays here.")
-    private @Nullable String issue;
-
-    /** Opens the tracker's adapter for {@code --issue}. */
-    private IssueOrder.Opening issueOpening = IssueOrder::installed;
-
-    /** Screens the issue's text; {@code null} for the installed message filter. */
-    private IssueOrder.@Nullable Screen issueFilter;
-
-    /** The issue's text once read, so a start retried another way reads it once. */
-    private @Nullable String issueText;
-
-    /** Where the credential that reads the issue is found. */
-    private java.util.function.Function<PoreloContext, org.fuin.porelo.app.model.NeedCredentials>
-            issueNeeds = org.fuin.porelo.app.model.NeedCredentials::new;
 
     @Option(
             names = "--result",
@@ -552,27 +528,6 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
      */
     TaskRunCommand refusingTo(final java.util.function.Consumer<StartRefusal> listener) {
         this.refusals = java.util.Objects.requireNonNull(listener, "listener");
-        return this;
-    }
-
-    /**
-     * Reads the issue {@code --issue} names with these instead of the installed adapter and message
-     * filter.
-     *
-     * @param opening Opens the tracker's adapter.
-     * @param filter Screens the issue's text.
-     * @param needs Where the credential that reads it is found.
-     * @return This command.
-     */
-    TaskRunCommand readingIssuesBy(
-            final IssueOrder.Opening opening,
-            final IssueOrder.Screen filter,
-            final java.util.function.Function<
-                            PoreloContext, org.fuin.porelo.app.model.NeedCredentials>
-                    needs) {
-        this.issueOpening = java.util.Objects.requireNonNull(opening, "opening");
-        this.issueFilter = java.util.Objects.requireNonNull(filter, "filter");
-        this.issueNeeds = java.util.Objects.requireNonNull(needs, "needs");
         return this;
     }
 
@@ -836,10 +791,6 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             return "--host does not take --given: the host would read it from its own files, and"
                     + " a file's text goes to a host on a start's input, never as arguments";
         }
-        if (issue != null) {
-            return "--host does not take --issue: the issue is read with this machine's credential,"
-                    + " which never goes to a host";
-        }
         if (setEnv || sets.stream().anyMatch(each -> !each.contains("="))) {
             return "--host takes --set NAME=VALUE only: the host's environment is not this shell's";
         }
@@ -933,110 +884,6 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                                 reason, java.util.List.of(String.valueOf(detail)), nothingCreated));
         refusals.accept(reason);
         return reason.exitCode();
-    }
-
-    /**
-     * Reads the issue {@code --issue} names into the given files, or in a dry run says what it
-     * would read and reads nothing. The project is the one {@code --project} names, taken anew as
-     * the start takes it (a refresh, never a question) and read from the file the launch reads.
-     *
-     * @return The exit code of a refusal, or {@code null} when the start goes on.
-     */
-    private @Nullable Integer readIssue(
-            final PrintWriter out,
-            final PrintWriter err,
-            final java.util.Map<String, String> givenRead) {
-        final String reference = java.util.Objects.requireNonNull(issue);
-        final String named = projectName;
-        if (named == null) {
-            return refused(
-                    err,
-                    StartRefusal.WRONG_USE,
-                    "--issue takes --project: the issue is read before anything is asked or taken,"
-                            + " so the project cannot come from a question",
-                    true);
-        }
-        if (org.fuin.porelo.app.model.DefaultProject.is(named)) {
-            // Before ProjectSource, which would write the default project's file.
-            return refused(
-                    err,
-                    StartRefusal.ISSUE_UNREADABLE,
-                    "project "
-                            + named
-                            + " names no issue tracker and can name none, so --issue has nothing to"
-                            + " read the issue from",
-                    true);
-        }
-        final String cached = issueText;
-        if (cached != null) {
-            // Read once per command: a start retried another way gives the same text again.
-            givenRead.put(IssueOrder.FILE, cached);
-            return null;
-        }
-        // The same file the launch reads: an organization's project is taken anew first, as the
-        // start takes it; a refresh asks nothing.
-        try {
-            TaskStarting.of(context).take(named);
-        } catch (final ProjectTaking.Refused ex) {
-            err.println("porelo: " + ex.reason() + ": " + ex.getMessage());
-            err.flush();
-            return ex.code();
-        }
-        final org.fuin.porelo.core.project.Project project;
-        try {
-            project = ProjectReader.read(ProjectSource.require(context, named));
-        } catch (org.fuin.porelo.core.project.ProjectException ex) {
-            return refused(err, StartRefusal.PROJECT_REFUSED, ex.getMessage(), true);
-        }
-        if (spec.commandLine().getParseResult().hasMatchedPositional(0)
-                && java.nio.file.Files.isDirectory(
-                        context.paths()
-                                .tasks()
-                                .containerState(context.tasks().containerName(project, task)))) {
-            // Before the tracker is asked: a task brought back keeps the files it was made with.
-            return refused(
-                    err,
-                    StartRefusal.TASK_KEPT_AS_MADE,
-                    context.tasks().containerName(project, task)
-                            + " was started with the files it was given, which stay as they were;"
-                            + " start it again without --issue, or remove it and start a new task",
-                    true);
-        }
-        final IssueOrder order =
-                new IssueOrder(
-                        context, issueOpening, issueFilter(), () -> issueNeeds.apply(context));
-        try {
-            if (dryRun) {
-                // A dry run reads no tracker and lends no token.
-                out.println("would read     " + order.plan(project, reference).said());
-                return null;
-            }
-            final String text = order.text(project, reference);
-            givenRead.put(IssueOrder.FILE, text);
-        } catch (IssueOrder.Refused refusedIssue) {
-            return refused(err, refusedIssue.reason(), refusedIssue.getMessage(), true);
-        }
-        // With the issue among them, the given files are checked whole, before any question.
-        final String givenRefused = TaskGiven.refusal(givenRead);
-        if (givenRefused != null) {
-            givenRead.remove(IssueOrder.FILE);
-            return refused(err, StartRefusal.WRONG_USE, "--given: " + givenRefused, true);
-        }
-        issueText = givenRead.get(IssueOrder.FILE);
-        return null;
-    }
-
-    private IssueOrder.Screen issueFilter() {
-        final IssueOrder.Screen given = issueFilter;
-        if (given != null) {
-            return given;
-        }
-        return new org.fuin.porelo.app.messaging.InboundCommentFilter(
-                        context.runner(),
-                        context.paths().messaging().messageFilter(),
-                        context.limits(),
-                        context.paths().gate().commentChecks())
-                ::refuseProse;
     }
 
     /** The reason of a start's parts-and-place refusal, by the exit code it carries. */
@@ -1412,23 +1259,6 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             // Reads the files named: an option parse the start never makes, and before a question.
             return refused(err, StartRefusal.WRONG_USE, "--given: " + givenRefused);
         }
-        if (issue != null) {
-            if (givenRead.containsKey(IssueOrder.FILE)) {
-                return refused(
-                        err,
-                        StartRefusal.WRONG_USE,
-                        "--given names '"
-                                + IssueOrder.FILE
-                                + "', which --issue gives; name one of them");
-            }
-            if (restarted) {
-                return refused(
-                        err,
-                        StartRefusal.WRONG_USE,
-                        "--restarted does not take --issue: a task's given files are fixed when it"
-                                + " is made");
-            }
-        }
         if (restarted) {
             return restarted(out, err);
         }
@@ -1466,14 +1296,6 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
         } catch (IllegalArgumentException ex) {
             // An option parse: --right and its kind, read from the arguments before the start.
             return refused(err, StartRefusal.WRONG_USE, ex.getMessage());
-        }
-        if (issue != null) {
-            // After the local option checks and before any question is asked or any state written
-            // (a first-start choice, a draft), so a refused issue leaves nothing behind.
-            final Integer issueRefused = readIssue(out, err, givenRead);
-            if (issueRefused != null) {
-                return issueRefused;
-            }
         }
 
         final Path projectFile;

@@ -81,7 +81,16 @@ public final class ForgeAdapters {
 
     /** The forge services whose adapters {@link #names()} and {@link #describe} look among. */
     private static final List<ServiceContract> FORGE_SERVICES =
-            List.of(ForgeContracts.REVIEW, ForgeContracts.BUILD, ForgeContracts.ISSUES);
+            List.of(ForgeContracts.REVIEW, ForgeContracts.BUILD);
+
+    /**
+     * Returns the catalog these directories make.
+     *
+     * @return Where the installed adapters are found.
+     */
+    public AdapterDirectory catalog() {
+        return new AdapterDirectory(directories);
+    }
 
     /** Every installed adapter, refused ones among them. */
     private List<AdapterDirectory.Found> every(final Duration wait) {
@@ -93,8 +102,8 @@ public final class ForgeAdapters {
     }
 
     /**
-     * The adapters among those given that serve a review, a build or an issues service, refused
-     * ones among them, each with the refusal of any of those services it names wrongly.
+     * The adapters among those given that serve a review or a build service, refused ones among
+     * them, each with the refusal of any of those services it names wrongly.
      */
     private static List<AdapterDirectory.Found> forgeServing(
             final List<AdapterDirectory.Found> every) {
@@ -115,9 +124,8 @@ public final class ForgeAdapters {
     /**
      * Returns every adapter with what it describes: Porelo's built-in {@code git} and {@code
      * packages} first, then each installed one by name, whichever services it serves, a refused one
-     * with its refusal. One that names a review, a build or an issues service wrongly is refused
-     * for it. A caller that needs only the forge adapters keeps those {@link
-     * Described#servesForge()} picks.
+     * with its refusal. One that names a review or a build service wrongly is refused for it. A
+     * caller that needs only the forge adapters keeps those {@link Described#servesForge()} picks.
      *
      * @param wait How long one adapter may take to describe itself.
      * @return Them.
@@ -149,6 +157,7 @@ public final class ForgeAdapters {
      * @throws BuildReaderException When the adapter is not found or is refused.
      */
     public AdapterDescription describe(final String name, final Duration wait) {
+        // Called for its refusal alone: it names an adapter that is not installed or is refused.
         InstalledBuildReader.find(name, directories);
         for (final AdapterDirectory.Found found : forgeServing(every(wait))) {
             if (found.name().equals(name)) {
@@ -178,8 +187,7 @@ public final class ForgeAdapters {
 
         /**
          * Tells whether it is one of the forge adapters: Porelo's own, one refused as a whole,
-         * which may serve anything, or one whose describe names a review, a build or an issues
-         * service.
+         * which may serve anything, or one whose describe names a review or a build service.
          *
          * @return Whether it is.
          */

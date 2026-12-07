@@ -48,8 +48,6 @@ package org.fuin.porelo.core.project;
  *     whose adapter hosts git at their upstream.
  * @param reviews The instance its pull requests are reviewed at, or {@code null} for the one whose
  *     adapter hosts git at their upstream.
- * @param issues The issue tracker a task's order is read from at its start, or {@code null} for
- *     none.
  */
 public record Project(
         String name,
@@ -78,8 +76,7 @@ public record Project(
         java.util.Map<String, java.util.Map<String, Object>> extensions,
         String secrets,
         @org.jspecify.annotations.Nullable ServiceInstance git,
-        @org.jspecify.annotations.Nullable ServiceInstance reviews,
-        @org.jspecify.annotations.Nullable IssuesInstance issues) {
+        @org.jspecify.annotations.Nullable ServiceInstance reviews) {
 
     /** A credential found in the workspace is said, and the start goes on. */
     public static final String SECRETS_WARN = "warn";
@@ -400,8 +397,7 @@ public record Project(
     }
 
     /**
-     * Returns the project's own repository - where {@code project.yml}, the planning and the issues
-     * live.
+     * Returns the project's own repository - where {@code project.yml} and the planning live.
      *
      * <p>It is named after the project, which is why a declared repository may not take that name.
      * It is worked in only when the file names no other repository; see {@link
@@ -410,7 +406,7 @@ public record Project(
      * @return Never {@code null}. Every project has one.
      */
     public Repository ownRepository() {
-        return new Repository(name, upstream, description, java.util.List.of(), null, nickname);
+        return new Repository(name, upstream, description, null, nickname);
     }
 
     /**
@@ -459,8 +455,8 @@ public record Project(
      * Returns the repositories work happens in: the ones the file names, or the project's own when
      * it names none.
      *
-     * <p>A project that names repositories keeps its own for its file, its planning and its issues,
-     * and no task is started there - that repository's content decides what every task may reach.
+     * <p>A project that names repositories keeps its own for its file and its planning, and no task
+     * is started there - that repository's content decides what every task may reach.
      *
      * @return At least one entry.
      */
@@ -627,7 +623,6 @@ public record Project(
         builder.secrets = secrets;
         builder.git = git;
         builder.reviews = reviews;
-        builder.issues = issues;
         builder.supplied.addAll(Builder.REQUIRED);
         return builder;
     }
@@ -676,8 +671,6 @@ public record Project(
         private String secrets = SECRETS_WARN;
         private @org.jspecify.annotations.Nullable ServiceInstance git;
         private @org.jspecify.annotations.Nullable ServiceInstance reviews;
-
-        private @org.jspecify.annotations.Nullable IssuesInstance issues;
 
         private Builder() {}
 
@@ -1036,18 +1029,6 @@ public record Project(
         }
 
         /**
-         * Sets {@code issues}. Defaults to {@code null}.
-         *
-         * @param value The issue tracker a task's order is read from, or {@code null} for none.
-         * @return This builder.
-         */
-        public Builder issues(final @org.jspecify.annotations.Nullable IssuesInstance value) {
-            this.issues = value;
-            supplied.add("issues");
-            return this;
-        }
-
-        /**
          * Builds the Project.
          *
          * @return The Project.
@@ -1087,8 +1068,7 @@ public record Project(
                     extensions,
                     secrets,
                     git,
-                    reviews,
-                    issues);
+                    reviews);
         }
     }
 }

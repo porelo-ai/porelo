@@ -29,7 +29,8 @@ class InstalledBuildReaderTest {
     @Test
     void asksAReaderOverItsSocketAndHearsEveryAnswerAsItWasGiven() throws IOException {
         try (InstalledBuildReader reader =
-                new InstalledBuildReader(java(FakeReader.class), "fake", socket())) {
+                new InstalledBuildReader(
+                        "fake", Catalogs.of(java(FakeReader.class), "fake"), socket())) {
 
             assertThat(reader.forge()).isEqualTo("fake");
             assertThat(reader.head(TARGET, "main")).isEqualTo("a".repeat(40));
@@ -60,7 +61,8 @@ class InstalledBuildReaderTest {
     @Test
     void hearsARefusalAsTheRefusalItIsWithWhenToAskAgain() throws IOException {
         try (InstalledBuildReader reader =
-                new InstalledBuildReader(java(FakeReader.class), "fake", socket())) {
+                new InstalledBuildReader(
+                        "fake", Catalogs.of(java(FakeReader.class), "fake"), socket())) {
 
             assertThatThrownBy(() -> reader.build(TARGET, "r".repeat(40), Build.Logs.FAILURE))
                     .isInstanceOfSatisfying(
@@ -98,7 +100,8 @@ class InstalledBuildReaderTest {
         // with the same ended reader, every later round said "Porelo cannot read builds" until the
         // task was started again.
         try (InstalledBuildReader reader =
-                new InstalledBuildReader(java(FakeReader.class), "fake", socket())) {
+                new InstalledBuildReader(
+                        "fake", Catalogs.of(java(FakeReader.class), "fake"), socket())) {
             assertThatThrownBy(() -> reader.build(TARGET, "x".repeat(40), Build.Logs.FAILURE))
                     .isInstanceOf(BuildReaderException.class);
 
@@ -112,7 +115,8 @@ class InstalledBuildReaderTest {
         // Fifty full logs are 4.4 MB in base64, past the 4 MiB a varlink message may hold: the
         // answer was refused in every round, for as long as the commit was watched.
         try (InstalledBuildReader reader =
-                new InstalledBuildReader(java(FakeReader.class), "fake", socket())) {
+                new InstalledBuildReader(
+                        "fake", Catalogs.of(java(FakeReader.class), "fake"), socket())) {
             final Build build = reader.build(TARGET, "m".repeat(40), Build.Logs.ALL);
 
             assertThat(build.jobs())
@@ -126,42 +130,28 @@ class InstalledBuildReaderTest {
     }
 
     @Test
-    void refusesAnAdapterOfTheFirstVersionByName() throws IOException {
+    void refusesAnAdapterThatDescribesNothingByName() throws IOException {
         // An old adapter must not silently answer a renamed method or hide behind a startup
-        // failure.
-        final Path executable = java(FirstVersion.class);
+        // failure: the catalog lists it refused, and no reader is made of it.
+        final Path executable = script("echo 'no describe here'");
         assertThatThrownBy(
-                        () -> {
-                            try (InstalledBuildReader ignored =
-                                    new InstalledBuildReader(executable, "fake", socket())) {}
-                        })
-                .as("the first version is refused before any build is asked for")
+                        () ->
+                                new InstalledBuildReader(
+                                        "fake", Catalogs.of(executable, "fake"), socket()))
                 .isInstanceOf(BuildReaderException.class)
-                .hasMessageContaining(executable.toString())
-                .hasMessageContaining("org.fuin.porelo.Build1")
-                .hasMessageContaining("no " + AdapterProtocol.INTERFACE);
+                .hasMessageContaining("The adapter fake is refused")
+                .hasMessageContaining("itself");
         assertThat(socket()).as("a refused adapter leaves no socket").doesNotExist();
-        final long pid = Long.parseLong(Files.readString(directory.resolve("reader.pid")));
-        assertThat(ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false))
-                .as("a refused adapter leaves no running process")
-                .isFalse();
-    }
-
-    @Test
-    void keepsOtherDescribeErrorsAsStartupFailures() throws IOException {
-        // A broken adapter must not be misdiagnosed as an incompatible installation.
-        final Path executable = java(FailedDescribe.class);
-        assertThatThrownBy(() -> new InstalledBuildReader(executable, "fake", socket()))
-                .as("only a missing Describe triggers interface discovery")
-                .isInstanceOf(BuildReaderException.class)
-                .hasMessageContaining(executable + " failed to start:")
-                .hasMessageContaining("org.varlink.service.InvalidParameter");
     }
 
     @Test
     void refusesAReaderThatSpeaksAnotherVersionOfTheProtocol() throws IOException {
         assertThatThrownBy(
-                        () -> new InstalledBuildReader(java(OtherVersion.class), "fake", socket()))
+                        () ->
+                                new InstalledBuildReader(
+                                        "fake",
+                                        Catalogs.of(java(OtherVersion.class), "fake"),
+                                        socket()))
                 .isInstanceOf(BuildReaderException.class)
                 .hasMessageContaining("The adapter fake")
                 .hasMessageContaining("Build version 99")
@@ -171,9 +161,14 @@ class InstalledBuildReaderTest {
     @Test
     void refusesAReaderOfAnotherForge() throws IOException {
         assertThatThrownBy(
-                        () -> new InstalledBuildReader(java(FakeReader.class), "github", socket()))
+                        () ->
+                                new InstalledBuildReader(
+                                        "github",
+                                        Catalogs.of(java(FakeReader.class), "github"),
+                                        socket()))
                 .isInstanceOf(BuildReaderException.class)
-                .hasMessageContaining("is the adapter 'fake', not 'github'");
+                .hasMessageContaining("The adapter github is refused")
+                .hasMessageContaining("is the adapter 'fake'");
     }
 
     @Test
@@ -181,7 +176,11 @@ class InstalledBuildReaderTest {
         assertThatThrownBy(
                         () ->
                                 new InstalledBuildReader(
-                                        script("echo 'no config here'; exit 3"), "fake", socket()))
+                                        "fake",
+                                        Catalogs.of(
+                                                describing("echo 'no config here'; exit 3"),
+                                                "fake"),
+                                        socket()))
                 .isInstanceOf(BuildReaderException.class)
                 .hasMessageContaining("exited without becoming ready")
                 .hasMessageContaining("no config here");
@@ -189,19 +188,22 @@ class InstalledBuildReaderTest {
 
     @Test
     void aReaderIsStartedWithTheFactorsItsStarterHolds() throws IOException {
-        final Path reader = script("echo \"$@\"; exit 3");
+        final Path reader = describing("echo \"$@\"; exit 3");
         assertThatThrownBy(
                         () ->
                                 new InstalledBuildReader(
-                                        reader,
                                         "fake",
+                                        Catalogs.of(reader, "fake"),
                                         socket(),
                                         org.fuin.porelo.wire.LimitFactors.parse("machines=2")))
                 .as("the line comes before the mode, every factor written")
                 .hasMessageContaining(
                         "--limits services=1.0,machines=2.0,polling=1.0,retries=1.0 serve "
                                 + socket());
-        assertThatThrownBy(() -> new InstalledBuildReader(reader, "fake", socket()))
+        assertThatThrownBy(
+                        () ->
+                                new InstalledBuildReader(
+                                        "fake", Catalogs.of(reader, "fake"), socket()))
                 .as("at 1.0 the line is still written whole")
                 .hasMessageContaining(
                         "--limits services=1.0,machines=1.0,polling=1.0,retries=1.0 serve ");
@@ -243,14 +245,14 @@ class InstalledBuildReaderTest {
     @Test
     void aReaderThatNeverSaysItIsReadyIsGivenUpOnAtTheLimitUnderTheMachinesFactor()
             throws IOException {
-        final Path silent = script("sleep 600");
+        final Path silent = describing("sleep 600");
         final long started = System.nanoTime();
 
         assertThatThrownBy(
                         () ->
                                 new InstalledBuildReader(
-                                        silent,
                                         "fake",
+                                        Catalogs.of(silent, "fake"),
                                         socket(),
                                         org.fuin.porelo.wire.LimitFactors.parse("machines=0.1")))
                 .isInstanceOf(BuildReaderException.class)
@@ -281,44 +283,13 @@ class InstalledBuildReaderTest {
                 .isInstanceOf(BuildReaderException.class);
     }
 
-    /** An installed adapter that still serves the first version. */
-    public static final class FirstVersion {
-
-        /**
-         * Serves the old interface without accepting a build request.
-         *
-         * @param arguments {@code --limits <line> serve <socket>}: the socket comes last.
-         * @throws IOException When the process id cannot be recorded.
-         */
-        public static void main(final String[] arguments) throws IOException {
-            final Path socket = Path.of(arguments[arguments.length - 1]);
-            try (VarlinkServer server = new VarlinkServer(socket, "org.fuin.porelo.Build1")) {
-                server.method(
-                        "Describe",
-                        (parameters, replies) ->
-                                replies.last(Map.of("protocolVersion", 1, "forge", "fake")));
-                server.method(
-                        "Look",
-                        (parameters, replies) -> {
-                            throw new AssertionError(
-                                    "An incompatible adapter must not be asked for a build");
-                        });
-                Files.writeString(
-                        socket.resolveSibling("reader.pid"),
-                        Long.toString(ProcessHandle.current().pid()));
-                System.out.println("ready " + socket);
-                System.out.flush();
-                server.run();
-            }
-        }
-    }
-
     @Test
     void asksNoLogsOfAnAdapterThatDoesNotServeReadLog() throws IOException {
         // A call for a log the adapter does not serve would be answered NotSupported and no build
         // read at all: the build is asked for with no logs instead.
         try (InstalledBuildReader reader =
-                new InstalledBuildReader(java(StatusOnly.class), "fake", socket())) {
+                new InstalledBuildReader(
+                        "fake", Catalogs.of(java(StatusOnly.class), "fake"), socket())) {
 
             assertThat(reader.description().serves("build", "read-log")).isFalse();
             final Build failed = reader.build(TARGET, "f".repeat(40), Build.Logs.ALL);
@@ -335,7 +306,8 @@ class InstalledBuildReaderTest {
                     .isEmpty();
         }
         try (InstalledBuildReader reader =
-                new InstalledBuildReader(java(FakeReader.class), "fake", socket())) {
+                new InstalledBuildReader(
+                        "fake", Catalogs.of(java(FakeReader.class), "fake"), socket())) {
 
             final Build served = reader.build(TARGET, "f".repeat(40), Build.Logs.ALL);
             assertThat(served.jobs())
@@ -346,18 +318,22 @@ class InstalledBuildReaderTest {
     }
 
     @Test
-    void refusesAnAdapterWhoseBuildServiceTakesNoTokenBeforeAnythingIsSent() throws IOException {
-        final Path executable = java(SshKeyOnly.class);
-        assertThatThrownBy(() -> new InstalledBuildReader(executable, "fake", socket()))
-                .isInstanceOf(BuildReaderException.class)
-                .hasMessageContaining("build service of the adapter fake")
-                .hasMessageContaining("takes no credential of kind token")
-                .hasMessageContaining(executable.toString())
-                .hasCauseInstanceOf(AdapterRefused.class)
-                .satisfies(
-                        refused ->
-                                assertThat(((AdapterRefused) refused.getCause()).reason())
-                                        .isEqualTo(AdapterRefused.Reason.CREDENTIAL_KIND_REFUSED));
+    void refusesToLendATokenToAnAdapterWhoseBuildServiceTakesNoneBeforeAnythingIsSent()
+            throws IOException {
+        try (InstalledBuildReader reader =
+                new InstalledBuildReader(
+                        "fake", Catalogs.of(java(SshKeyOnly.class), "fake"), socket())) {
+            assertThatThrownBy(() -> reader.head(TARGET, "main"))
+                    .isInstanceOfSatisfying(
+                            AdapterRefused.class,
+                            refused -> {
+                                assertThat(refused.reason())
+                                        .isEqualTo(AdapterRefused.Reason.CREDENTIAL_KIND_REFUSED);
+                                assertThat(refused.getMessage())
+                                        .contains("build service of the adapter fake")
+                                        .contains("takes no credential of kind token");
+                            });
+        }
         assertThat(directory.resolve("called"))
                 .as("no Head or Build reached the adapter, so no token was sent")
                 .doesNotExist();
@@ -372,6 +348,19 @@ class InstalledBuildReaderTest {
          * @param arguments {@code --limits <line> serve <socket>}: the socket comes last.
          */
         public static void main(final String[] arguments) {
+            if (arguments[arguments.length - 1].equals("describe")) {
+                System.out.println(
+                        org.fuin.porelo.wire.Json.write(
+                                AdapterDescription.of(
+                                                "fake",
+                                                List.of(),
+                                                AdapterDescription.Service.of(
+                                                        ForgeContracts.BUILD,
+                                                        List.of("ssh-key"),
+                                                        "read-status"))
+                                        .asMap()));
+                return;
+            }
             final Path socket = Path.of(arguments[arguments.length - 1]);
             try (VarlinkServer server = new VarlinkServer(socket, AdapterProtocol.INTERFACE)) {
                 server.method(
@@ -413,7 +402,8 @@ class InstalledBuildReaderTest {
     void hearsAFunctionTheDescribeNamedAndTheAdapterRefusesAsNotSupportedByName()
             throws IOException {
         try (InstalledBuildReader reader =
-                new InstalledBuildReader(java(Leaky.class), "fake", socket())) {
+                new InstalledBuildReader(
+                        "fake", Catalogs.of(java(Leaky.class), "fake"), socket())) {
 
             assertThatThrownBy(() -> reader.head(TARGET, "unsupported"))
                     .isInstanceOfSatisfying(
@@ -428,7 +418,8 @@ class InstalledBuildReaderTest {
     @Test
     void anAdaptersErrorTextNeverCarriesTheLentToken() throws IOException {
         try (InstalledBuildReader reader =
-                new InstalledBuildReader(java(Leaky.class), "fake", socket())) {
+                new InstalledBuildReader(
+                        "fake", Catalogs.of(java(Leaky.class), "fake"), socket())) {
 
             assertThatThrownBy(() -> reader.head(TARGET, "refused"))
                     .as("a refusal's detail")
@@ -457,6 +448,11 @@ class InstalledBuildReaderTest {
          * @param arguments {@code --limits <line> serve <socket>}: the socket comes last.
          */
         public static void main(final String[] arguments) {
+            if (arguments[arguments.length - 1].equals("describe")) {
+                System.out.println(
+                        org.fuin.porelo.wire.Json.write(new FakeReader().describe().asMap()));
+                return;
+            }
             final Path socket = Path.of(arguments[arguments.length - 1]);
             try (VarlinkServer server = new VarlinkServer(socket, AdapterProtocol.INTERFACE)) {
                 server.method(
@@ -533,32 +529,6 @@ class InstalledBuildReaderTest {
         }
     }
 
-    /** An adapter whose Describe fails for a reason other than a missing method. */
-    public static final class FailedDescribe {
-
-        /**
-         * Serves a failing handshake.
-         *
-         * @param arguments {@code --limits <line> serve <socket>}: the socket comes last.
-         */
-        public static void main(final String[] arguments) {
-            try (VarlinkServer server =
-                    new VarlinkServer(
-                            Path.of(arguments[arguments.length - 1]), AdapterProtocol.INTERFACE)) {
-                server.method(
-                        "Describe",
-                        (parameters, replies) -> {
-                            throw new VarlinkException(
-                                    "org.varlink.service.InvalidParameter",
-                                    Map.of("parameter", "configuration"));
-                        });
-                System.out.println("ready " + arguments[arguments.length - 1]);
-                System.out.flush();
-                server.run();
-            }
-        }
-    }
-
     /** A reader that describes a build service of a version no Porelo speaks. */
     public static final class OtherVersion {
 
@@ -568,6 +538,22 @@ class InstalledBuildReaderTest {
          * @param arguments {@code --limits <line> serve <socket>}: the socket comes last.
          */
         public static void main(final String[] arguments) {
+            if (arguments[arguments.length - 1].equals("describe")) {
+                System.out.println(
+                        org.fuin.porelo.wire.Json.write(
+                                new AdapterDescription(
+                                                "fake",
+                                                List.of(
+                                                        new AdapterDescription.Service(
+                                                                "build",
+                                                                "Build",
+                                                                99,
+                                                                List.of("read-status"),
+                                                                List.of("token"))),
+                                                List.of())
+                                        .asMap()));
+                return;
+            }
             try (VarlinkServer server =
                     new VarlinkServer(
                             Path.of(arguments[arguments.length - 1]), AdapterProtocol.INTERFACE)) {
@@ -606,6 +592,15 @@ class InstalledBuildReaderTest {
                         + "' '"
                         + main.getName()
                         + "' \"$@\"");
+    }
+
+    /** A script that describes itself as the fake adapter and otherwise runs the body. */
+    private Path describing(final String body) throws IOException {
+        return script(
+                "if [ \"$1\" = describe ]; then cat <<'EOF'\n"
+                        + org.fuin.porelo.wire.Json.write(new FakeReader().describe().asMap())
+                        + "\nEOF\nexit 0; fi\n"
+                        + body);
     }
 
     private Path script(final String body) throws IOException {

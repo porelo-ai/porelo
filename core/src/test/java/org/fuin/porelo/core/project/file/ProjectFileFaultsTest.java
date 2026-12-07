@@ -74,6 +74,16 @@ class ProjectFileFaultsTest {
                         "belongs under 'project:'"),
                 refused(BASE + "flavour: x\n", 6, "flavour", "may be older than the file"),
                 refused(
+                        BASE + "issues:\n  adapter: tracker\n  address: https://tracker.example/\n",
+                        6,
+                        "issues",
+                        "is no longer a setting"),
+                refused(
+                        BASE + "repositories:\n  web:\n    issues: [B]\n",
+                        8,
+                        "repositories.web.issues",
+                        "is no longer a setting"),
+                refused(
                         BASE.replace("  from:", "  base_image:"),
                         5,
                         "image.base_image",
@@ -290,17 +300,6 @@ class ProjectFileFaultsTest {
                         "credentials",
                         "can declare no 'credentials'"),
                 // Repositories.
-                refused(
-                        BASE
-                                + "repositories:\n  web:\n    issues: [B]\n  api:\n    issues: [P, B]\n",
-                        10,
-                        "repositories.api.issues",
-                        "is named by both 'web' and 'api'"),
-                refused(
-                        BASE + "repositories:\n  web:\n    issues: [b]\n",
-                        8,
-                        "repositories.web.issues",
-                        "an issue prefix is one or more capital letters"),
                 refused(
                         BASE
                                 + "repositories:\n  web:\n    nickname: Pi\n  api:\n    nickname: PI\n",

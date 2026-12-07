@@ -129,12 +129,26 @@ public record AdapterDescription(
     }
 
     /**
-     * Checks the describe against the contracts Porelo speaks: every service known at its version,
-     * every function known, every mandatory function served.
+     * Checks the describe: its shape always, and each service Porelo knows by name against its
+     * contract.
      *
-     * @param known The contracts of this kind of adapter.
+     * <p>Shape, for every service: a name and a contract that are names, no service named twice, no
+     * function or credential kind named twice in one service, functions and credential kinds that
+     * are names, and git addresses that are addresses. A service may name no credential kind:
+     * Porelo then lends it none.
+     *
+     * <p>Contract, only for a service whose name {@code known} holds: the same contract name and
+     * version, every function known to the contract, every mandatory function served. A service
+     * {@code known} does not hold is checked for its shape alone and passes; a known one at another
+     * contract or version is refused.
+     *
+     * @param known The contracts the caller holds services to: Porelo's own, plus any its caller
+     *     adds.
      * @return This description.
-     * @throws AdapterRefused Naming the adapter, the service and the point.
+     * @throws AdapterRefused {@link AdapterRefused.Reason#DESCRIBE_MALFORMED}, {@link
+     *     AdapterRefused.Reason#VERSION_UNKNOWN}, {@link AdapterRefused.Reason#FUNCTION_UNKNOWN} or
+     *     {@link AdapterRefused.Reason#LACKS_FUNCTION}, naming the adapter, the service and the
+     *     point.
      */
     public AdapterDescription checked(final List<ServiceContract> known) {
         return check(known, null);
@@ -142,13 +156,13 @@ public record AdapterDescription(
 
     /**
      * Checks the describe as {@link #checked(List)} does, but holds only one service to its
-     * contract: an adapter offers services other callers ask for, and one of them being unknown to
-     * this caller is no fault of the one asked for.
+     * contract: an adapter offers services other callers ask for, and one of them being wrong for
+     * this caller is no fault of the one asked for. Every service's shape is still checked.
      *
      * @param service The service the caller needs.
-     * @param known The contracts of this kind of adapter.
+     * @param known The contracts the caller holds services to.
      * @return This description, which may not offer the service at all.
-     * @throws AdapterRefused Naming the adapter, the service and the point.
+     * @throws AdapterRefused As {@link #checked(List)}.
      */
     public AdapterDescription checkedFor(final String service, final List<ServiceContract> known) {
         return check(known, service);
@@ -161,57 +175,13 @@ public record AdapterDescription(
         }
         final Set<String> seen = new LinkedHashSet<>();
         for (final Service service : services) {
-            if (!seen.add(service.name())) {
-                throw malformed("names the service " + service.name() + " twice");
-            }
+            checkShape(service, seen);
             if (only != null && !only.equals(service.name())) {
                 continue;
             }
-            final ServiceContract contract =
-                    ServiceContract.named(known, service.name())
-                            .filter(named -> named.contract().equals(service.contract()))
-                            .filter(named -> named.version() == service.version())
-                            .orElseThrow(
-                                    () ->
-                                            new AdapterRefused(
-                                                    AdapterRefused.Reason.VERSION_UNKNOWN,
-                                                    "The adapter "
-                                                            + adapter
-                                                            + " describes its "
-                                                            + service.name()
-                                                            + " service as "
-                                                            + service.contract()
-                                                            + " version "
-                                                            + service.version()
-                                                            + ", which Porelo does not speak"));
-            for (final String function : service.functions()) {
-                if (!contract.knows(function)) {
-                    throw new AdapterRefused(
-                            AdapterRefused.Reason.FUNCTION_UNKNOWN,
-                            "The adapter "
-                                    + adapter
-                                    + " names the function "
-                                    + function
-                                    + ", which the "
-                                    + service.name()
-                                    + " contract does not know");
-                }
-            }
-            for (final String function : contract.mandatory()) {
-                if (!service.functions().contains(function)) {
-                    throw new AdapterRefused(
-                            AdapterRefused.Reason.LACKS_FUNCTION,
-                            "The adapter "
-                                    + adapter
-                                    + " lacks the function "
-                                    + function
-                                    + ", which every "
-                                    + service.name()
-                                    + " service serves");
-                }
-            }
-            if (service.credentialKinds().isEmpty()) {
-                throw malformed("names no credential kind for its " + service.name() + " service");
+            final Optional<ServiceContract> held = ServiceContract.named(known, service.name());
+            if (held.isPresent()) {
+                checkContract(service, held.get());
             }
         }
         for (final String address : gitAddresses) {
@@ -221,6 +191,75 @@ public record AdapterDescription(
         }
         facts.checked(adapter);
         return this;
+    }
+
+    private void checkShape(final Service service, final Set<String> seen) {
+        if (!NAME.matcher(service.name()).matches()
+                || !NAME.matcher(service.contract()).matches()) {
+            throw malformed("names a service or contract that is no name");
+        }
+        if (!seen.add(service.name())) {
+            throw malformed("names the service " + service.name() + " twice");
+        }
+        checkNames(service.name(), "function", service.functions());
+        checkNames(service.name(), "credential kind", service.credentialKinds());
+    }
+
+    private void checkNames(final String service, final String what, final List<String> names) {
+        final Set<String> distinct = new LinkedHashSet<>();
+        for (final String each : names) {
+            if (!NAME.matcher(each).matches()) {
+                throw malformed(
+                        "names a " + what + " of its " + service + " service that is no name");
+            }
+            if (!distinct.add(each)) {
+                throw malformed(
+                        "names the " + what + " " + each + " of its " + service + " service twice");
+            }
+        }
+    }
+
+    private void checkContract(final Service service, final ServiceContract contract) {
+        if (!contract.contract().equals(service.contract())
+                || contract.version() != service.version()) {
+            throw new AdapterRefused(
+                    AdapterRefused.Reason.VERSION_UNKNOWN,
+                    "The adapter "
+                            + adapter
+                            + " describes its "
+                            + service.name()
+                            + " service as "
+                            + service.contract()
+                            + " version "
+                            + service.version()
+                            + ", which Porelo does not speak");
+        }
+        for (final String function : service.functions()) {
+            if (!contract.knows(function)) {
+                throw new AdapterRefused(
+                        AdapterRefused.Reason.FUNCTION_UNKNOWN,
+                        "The adapter "
+                                + adapter
+                                + " names the function "
+                                + function
+                                + ", which the "
+                                + service.name()
+                                + " contract does not know");
+            }
+        }
+        for (final String function : contract.mandatory()) {
+            if (!service.functions().contains(function)) {
+                throw new AdapterRefused(
+                        AdapterRefused.Reason.LACKS_FUNCTION,
+                        "The adapter "
+                                + adapter
+                                + " lacks the function "
+                                + function
+                                + ", which every "
+                                + service.name()
+                                + " service serves");
+            }
+        }
     }
 
     /**

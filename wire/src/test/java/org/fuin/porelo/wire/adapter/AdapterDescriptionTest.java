@@ -220,4 +220,165 @@ class AdapterDescriptionTest {
         malformed(answer("acme", service(null, "Review", 2)), "acme", "without a name");
         malformed(answer("acme", service("review", null, 2)), "acme", "without a contract");
     }
+
+    private static final Service LEDGER =
+            new Service("ledger", "Ledger", 7, List.of("tally"), List.of("token"));
+
+    @Test
+    void aServiceNoKnownContractHoldsIsCheckedForItsShapeAlone() {
+        // Whatever contract, version or function an unknown service names, Porelo does not judge
+        // it.
+        final AdapterDescription description =
+                new AdapterDescription(
+                        "acme",
+                        List.of(
+                                Service.of(REVIEW, List.of("token"), "read"),
+                                new Service(
+                                        "ledger",
+                                        "Anything",
+                                        42,
+                                        List.of("no-such"),
+                                        List.of("token"))),
+                        List.of());
+
+        assertThat(description.checked(KNOWN)).isSameAs(description);
+        assertThat(description.checkedFor("review", KNOWN)).isSameAs(description);
+        assertThat(description.checkedFor("ledger", KNOWN)).isSameAs(description);
+    }
+
+    @Test
+    void aKnownServiceAtAWrongVersionIsStillRefusedBesideAnUnknownOne() {
+        final AdapterDescription description =
+                new AdapterDescription(
+                        "acme",
+                        List.of(
+                                LEDGER,
+                                new Service(
+                                        "review", "Review", 1, List.of("read"), List.of("token"))),
+                        List.of());
+
+        assertThatThrownBy(() -> description.checked(KNOWN))
+                .isInstanceOfSatisfying(
+                        AdapterRefused.class,
+                        refused -> assertThat(refused.reason()).isEqualTo(Reason.VERSION_UNKNOWN));
+        assertThatThrownBy(() -> description.checkedFor("review", KNOWN))
+                .isInstanceOf(AdapterRefused.class);
+        assertThat(description.checkedFor("ledger", KNOWN))
+                .as("another service being wrong is no fault of the one asked for")
+                .isSameAs(description);
+    }
+
+    @Test
+    void anExtraContractThatTheCallerAddsHoldsItsServiceToItsContract() {
+        final ServiceContract ledger =
+                new ServiceContract(
+                        "ledger", "Ledger", 1, List.of(Function.mandatory("tally", "Tally")));
+        final List<ServiceContract> both = List.of(REVIEW, ledger);
+
+        assertThatThrownBy(() -> describing(LEDGER).checked(both))
+                .isInstanceOfSatisfying(
+                        AdapterRefused.class,
+                        refused -> assertThat(refused.reason()).isEqualTo(Reason.VERSION_UNKNOWN));
+        describing(new Service("ledger", "Ledger", 1, List.of("tally"), List.of("token")))
+                .checked(both);
+    }
+
+    @Test
+    void aServiceMayNameNoCredentialKindAndPorelosLendsItNone() {
+        final AdapterDescription description =
+                new AdapterDescription(
+                        "acme",
+                        List.of(new Service("ledger", "Ledger", 1, List.of("tally"), List.of())),
+                        List.of());
+
+        assertThat(description.checked(KNOWN)).isSameAs(description);
+        assertThatThrownBy(() -> description.requireTakes("ledger", "token"))
+                .isInstanceOfSatisfying(
+                        AdapterRefused.class,
+                        refused ->
+                                assertThat(refused.reason())
+                                        .isEqualTo(Reason.CREDENTIAL_KIND_REFUSED));
+    }
+
+    @Test
+    void refusesAFunctionOrACredentialKindNamedTwiceInOneServiceNamingIt() {
+        assertThatThrownBy(
+                        () ->
+                                describing(
+                                                new Service(
+                                                        "ledger",
+                                                        "Ledger",
+                                                        1,
+                                                        List.of("tally", "tally"),
+                                                        List.of("token")))
+                                        .checked(KNOWN))
+                .isInstanceOfSatisfying(
+                        AdapterRefused.class,
+                        refused -> {
+                            assertThat(refused.reason()).isEqualTo(Reason.DESCRIBE_MALFORMED);
+                            assertThat(refused.getMessage()).contains("tally").contains("twice");
+                        });
+        assertThatThrownBy(
+                        () ->
+                                describing(
+                                                new Service(
+                                                        "ledger",
+                                                        "Ledger",
+                                                        1,
+                                                        List.of("tally"),
+                                                        List.of("token", "token")))
+                                        .checked(KNOWN))
+                .isInstanceOfSatisfying(
+                        AdapterRefused.class,
+                        refused ->
+                                assertThat(refused.getMessage())
+                                        .contains("token")
+                                        .contains("twice"));
+    }
+
+    @Test
+    void refusesAServiceBuiltWithANameThatIsNoNameWithoutAParseBeforeIt() {
+        assertThatThrownBy(
+                        () ->
+                                describing(
+                                                new Service(
+                                                        "led ger",
+                                                        "Ledger",
+                                                        1,
+                                                        List.of("tally"),
+                                                        List.of("token")))
+                                        .checked(KNOWN))
+                .isInstanceOfSatisfying(
+                        AdapterRefused.class,
+                        refused ->
+                                assertThat(refused.reason()).isEqualTo(Reason.DESCRIBE_MALFORMED));
+    }
+
+    @Test
+    void theFilterContractIsVersionOneWithThreeMandatoryFunctions() {
+        assertThat(FilterContract.FILTER.name()).isEqualTo("filter");
+        assertThat(FilterContract.FILTER.contract()).isEqualTo("Filter");
+        assertThat(FilterContract.FILTER.version()).isEqualTo(1);
+        assertThat(FilterContract.FILTER.mandatory())
+                .containsExactlyInAnyOrder("mailbox", "inbound", "screen");
+        final List<ServiceContract> known = List.of(FilterContract.FILTER);
+
+        describing(Service.of(FilterContract.FILTER, List.of(), "mailbox", "inbound", "screen"))
+                .checked(known);
+        assertThatThrownBy(
+                        () ->
+                                describing(
+                                                Service.of(
+                                                        FilterContract.FILTER,
+                                                        List.of(),
+                                                        "mailbox",
+                                                        "inbound"))
+                                        .checked(known))
+                .isInstanceOfSatisfying(
+                        AdapterRefused.class,
+                        refused -> {
+                            assertThat(refused.reason()).isEqualTo(Reason.LACKS_FUNCTION);
+                            assertThat(refused.getMessage()).contains("screen");
+                        });
+    }
 }
