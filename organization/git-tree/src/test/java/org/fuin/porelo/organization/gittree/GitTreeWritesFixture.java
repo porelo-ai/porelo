@@ -145,7 +145,15 @@ final class GitTreeWritesFixture implements WritesFixture {
     @Override
     public String hostCard(final String host, final String holder) {
         return org.fuin.porelo.vault.HostCard.write(
-                host, "build.example.org", 22, key(holder), 3000, 2222, 8448, keyNamed(holder));
+                host,
+                "build.example.org",
+                22,
+                key(holder),
+                java.util.List.of(
+                        new org.fuin.porelo.vault.HostCard.Service("forge-web", 3000, "browser"),
+                        new org.fuin.porelo.vault.HostCard.Service("forge-git", 2222, "git"),
+                        new org.fuin.porelo.vault.HostCard.Service("chat", 8448, "messaging")),
+                keyNamed(holder));
     }
 
     @Override

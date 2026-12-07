@@ -833,10 +833,25 @@ class HostFollowFilesTest {
 
     @Test
     void aFractionalGitPortNamesNoLocalCopy() throws Exception {
-        ((Map<String, Object>)
-                        ((Map<?, ?>) ((Map<?, ?>) f.answer.get("host_card")).get("services"))
-                                .get("forge"))
-                .put("git_port", 3000.5d);
+        gitService().put("port", 3000.5d);
+        f.run();
+        assertThat(f.json(FollowFixture.ORG + "projects/alpha.json"))
+                .containsEntry("fetch_from", null);
+        assertThat(f.item().get("why")).asString().contains("no forge git port");
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> gitService() {
+        return (Map<String, Object>)
+                ((java.util.List<?>) ((Map<?, ?>) f.answer.get("host_card")).get("services"))
+                        .get(0);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void twoGitServicesOnTheCardNameNoLocalCopy() throws Exception {
+        ((java.util.List<Object>) ((Map<?, ?>) f.answer.get("host_card")).get("services"))
+                .add(new java.util.LinkedHashMap<>(gitService()));
         f.run();
         assertThat(f.json(FollowFixture.ORG + "projects/alpha.json"))
                 .containsEntry("fetch_from", null);

@@ -302,9 +302,9 @@ method SetUpMessages(project: string) -> (messages: ProjectMessages)
 # Lets a person into a project's conversation with an account made for them, or gives it a new password
 # with reset. Answered once: the login is in this reply and nowhere else, never kept.
 #
-# 'login' is the transport's, passed through as it gave it. For Matrix: homeserver, user, room, password,
-# and loopback ("true" when the homeserver is this machine's loopback) with port - a client elsewhere then
-# forwards that port (ssh -L port:127.0.0.1:port) before its Matrix client reaches the homeserver. 'shown'
+# 'login' is the transport's, passed through as it gave it. For a chat transport, for example: server, user, room, password,
+# and loopback ("true" when the server is this machine's loopback) with port - a client elsewhere then
+# forwards that port (ssh -L port:127.0.0.1:port) before its client reaches the server. 'shown'
 # is what a terminal prints.
 # x-mcp: false who is in a conversation is the person's
 method JoinMessages(
@@ -332,7 +332,7 @@ method AdmitMachine(
   machine: string
 ) -> (
   # What the other machine needs to reach this server, for its project's transport settings: for
-  # Matrix homeserver, room and ca_certificate.
+  # a chat transport, for example, server, room and ca_certificate.
   admission: [string]string,
   # What it keeps as its secrets, by the names its transport lists. Never show or log it.
   secrets: [string]string

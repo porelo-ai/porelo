@@ -594,6 +594,14 @@ class HostFollowProjectsTest {
         f.accounts.put("porelo-matrix", f.accounts.get("alice"));
     }
 
+    /** The room the host's transport settings name, which the host passes on unread. */
+    private static Object roomOf(final Map<String, Object> published) {
+        return published.get("transport") instanceof Map<?, ?> transport
+                        && transport.get("settings") instanceof Map<?, ?> settings
+                ? settings.get("room")
+                : null;
+    }
+
     private Map<String, Object> publication() {
         return f.json(FollowFixture.ORG + "projects/alpha.json");
     }
@@ -753,7 +761,7 @@ class HostFollowProjectsTest {
         assertThat(namesAt(keeps().getFirst())).containsEntry("bob", "Bob Chosen");
         assertThat(namesAt(keeps().getLast())).isEmpty();
         assertThat(f.commands.get(keeps().getLast())).containsSequence("--persons", "bob");
-        assertThat(publication()).containsEntry("room", "!alpha:host");
+        assertThat(roomOf(publication())).isEqualTo("!alpha:host");
         assertThat(f.item().get("why")).asString().contains("names", "refused", "64");
         assertThat(f.journal.toString())
                 .contains("names", "refused")
@@ -956,7 +964,7 @@ class HostFollowProjectsTest {
         f.refresh(ProjectFixture.CENTRAL_TOKEN);
         assertThat(f.item().get("why")).asString().contains("exit 69");
         assertThat(f.commands).anyMatch(a -> a.contains("keep-room"));
-        assertThat(publication()).containsEntry("room", "!alpha:host");
+        assertThat(roomOf(publication())).isEqualTo("!alpha:host");
     }
 
     @Test
@@ -1000,7 +1008,7 @@ class HostFollowProjectsTest {
         gate();
         f.roomCode = 75;
         f.run();
-        assertThat(publication()).containsEntry("room", null).containsEntry("homeserver", null);
+        assertThat(publication()).containsEntry("transport", null);
     }
 
     @Test

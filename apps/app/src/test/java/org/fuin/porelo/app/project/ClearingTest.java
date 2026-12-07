@@ -945,7 +945,6 @@ class ClearingTest {
                                 null,
                                 java.util.List.of(),
                                 null,
-                                null,
                                 null));
 
         // A placed project is read from the organization's clone.

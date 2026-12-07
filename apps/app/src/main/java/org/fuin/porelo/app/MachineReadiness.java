@@ -5,7 +5,6 @@ import org.fuin.porelo.app.base.HelperEnvironment;
 import org.fuin.porelo.app.base.Mailbox;
 import org.fuin.porelo.app.base.OpenSshFloor;
 import org.fuin.porelo.app.base.PoreloContext;
-import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.app.base.PoreloVersion;
 import org.fuin.porelo.app.base.Probe;
 import org.fuin.porelo.app.base.TerminalText;
@@ -439,12 +438,22 @@ public final class MachineReadiness {
      */
     private Probe messageFilter() {
         final String name = "message filter";
-        final java.nio.file.Path filter = context.paths().messaging().messageFilter();
-        if (filter == null) {
+        final java.nio.file.Path filter;
+        try {
+            filter = context.paths().messaging().filterDirectory().executable();
+        } catch (final org.fuin.porelo.app.base.FilterDirectory.Missing ex) {
             return Probe.degraded(
                     name,
-                    "none installed, so nothing a task writes ever leaves this machine",
-                    "install " + PoreloPaths.MESSAGE_FILTER);
+                    ex.getMessage() + ", so nothing a task writes ever leaves this machine",
+                    "install exactly one adapter that offers the service filter");
+        } catch (final java.io.UncheckedIOException ex) {
+            return Probe.degraded(
+                    name,
+                    "the adapter directories cannot be listed ("
+                            + org.fuin.porelo.app.vault.AnswerText.printable(
+                                    String.valueOf(ex.getMessage()))
+                            + "), so nothing a task writes ever leaves this machine",
+                    "make the adapters directory listable by this account");
         }
         return Probe.ok(name, filter.toString());
     }

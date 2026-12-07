@@ -90,7 +90,7 @@ public class TalkJoinCommand implements Callable<Integer>, PoreloFactory.Context
         }
         // Asked before the account is made: an account whose login nobody keeps is one too many.
         org.fuin.porelo.vault.VaultFile.@Nullable Opener way = null;
-        Credential.@Nullable Instance homeserver = null;
+        Credential.@Nullable Instance instance = null;
         if (intoVault != null) {
             if (!Credential.ID.matcher(intoVault).matches()) {
                 err.println("porelo: '" + intoVault + "' is not an id a credential can have");
@@ -98,22 +98,22 @@ public class TalkJoinCommand implements Callable<Integer>, PoreloFactory.Context
                 return 64;
             }
             try {
-                homeserver = new TaskConversations(context).homeserver(project);
+                instance = new TaskConversations(context).personInstance(project);
             } catch (TransportLifecycle.Refused ex) {
                 err.println("porelo: " + ex.getMessage());
                 err.flush();
                 return ex.code() == 64 ? 64 : 69;
             }
-            if (homeserver == null) {
+            if (instance == null) {
                 err.println(
-                        "porelo: the conversation's homeserver is not one a credential can name"
+                        "porelo: the conversation's instance is not one a credential can name"
                                 + " (plain https, plain http on this machine's loopback, or a"
                                 + " host's gate by its name under .localhost; a gate on a socket"
                                 + " has no address), so the login could not be kept");
                 err.flush();
                 return 64;
             }
-            final String clash = clash(intoVault, homeserver);
+            final String clash = clash(intoVault, instance);
             if (clash != null) {
                 err.println("porelo: " + clash);
                 err.flush();
@@ -135,11 +135,11 @@ public class TalkJoinCommand implements Callable<Integer>, PoreloFactory.Context
                 return 69;
             }
         }
-        if (way != null && intoVault != null && homeserver != null) {
+        if (way != null && intoVault != null && instance != null) {
             // Asked before the account is made or reset: a store that would be refused leaves none.
             try {
                 new CredentialDeclarations(context, (asked, value) -> null)
-                        .store(record(intoVault, homeserver, person), "dry-run-secret", true);
+                        .store(record(intoVault, instance, person), "dry-run-secret", true);
             } catch (CredentialException | java.io.IOException | VaultException ex) {
                 err.println(
                         "porelo: the login could not be kept, so no account is made: "
@@ -158,8 +158,8 @@ public class TalkJoinCommand implements Callable<Integer>, PoreloFactory.Context
             err.flush();
             return ex.vaultShut() ? ex.code() : ex.code() == 17 ? 1 : 69;
         }
-        if (way != null && intoVault != null && homeserver != null) {
-            return keep(said, intoVault, homeserver, out, err);
+        if (way != null && intoVault != null && instance != null) {
+            return keep(said, intoVault, instance, out, err);
         }
         // Shown once, never kept: the transport's own words, which carry the password.
         out.println(
@@ -172,14 +172,14 @@ public class TalkJoinCommand implements Callable<Integer>, PoreloFactory.Context
 
     /**
      * Keeps the one token the transport answered as a credential of the person at the
-     * conversation's homeserver, read and send, whose account is the one the join made and which
-     * the homeserver's answer to the join confirms. Says only that it did: neither the token nor
-     * any password reaches a stream.
+     * conversation's instance, read and send, whose account is the one the join made and which the
+     * instance's answer to the join confirms. Says only that it did: neither the token nor any
+     * password reaches a stream.
      */
     private int keep(
             final Map<?, ?> said,
             final String id,
-            final Credential.Instance homeserver,
+            final Credential.Instance instance,
             final PrintWriter out,
             final PrintWriter err) {
         final String token =
@@ -208,14 +208,14 @@ public class TalkJoinCommand implements Callable<Integer>, PoreloFactory.Context
             return 69;
         }
         try {
-            // The homeserver's answer to the join confirms the account it names; with none, the
+            // The instance's answer to the join confirms the account it names; with none, the
             // person's own login stands unconfirmed.
             final Credential.Account named =
                     user == null ? null : new Credential.Account(null, user);
             final CredentialDeclarations.Stored stored =
                     new CredentialDeclarations(context, (asked, value) -> named)
                             .store(
-                                    record(id, homeserver, user == null ? person : user),
+                                    record(id, instance, user == null ? person : user),
                                     token,
                                     false);
             if (!stored.recorded()) {
@@ -242,10 +242,10 @@ public class TalkJoinCommand implements Callable<Integer>, PoreloFactory.Context
 
     /** The record the invitation's token is kept as. */
     private static Credential record(
-            final String id, final Credential.Instance homeserver, final String login) {
+            final String id, final Credential.Instance instance, final String login) {
         return new Credential(
                 id,
-                homeserver,
+                instance,
                 new Credential.Scope(
                         CredentialAdapters.CHAT,
                         List.of(CredentialAdapters.READ, CredentialAdapters.SEND)),
@@ -272,7 +272,7 @@ public class TalkJoinCommand implements Callable<Integer>, PoreloFactory.Context
      * Says why an id that a record already holds cannot be taken for this invitation, or {@code
      * null} when it is free or holds the same instance and scope.
      */
-    private @Nullable String clash(final String id, final Credential.Instance homeserver) {
+    private @Nullable String clash(final String id, final Credential.Instance instance) {
         final Credential held;
         try {
             held =
@@ -286,7 +286,7 @@ public class TalkJoinCommand implements Callable<Integer>, PoreloFactory.Context
         if (held == null) {
             return null;
         }
-        final Credential mine = record(id, homeserver, person);
+        final Credential mine = record(id, instance, person);
         return held.instance().equals(mine.instance())
                         && java.util.Objects.equals(held.exception(), mine.exception())
                         && held.holder().equals(mine.holder())

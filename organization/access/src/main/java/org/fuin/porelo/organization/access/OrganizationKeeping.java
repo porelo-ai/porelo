@@ -201,7 +201,7 @@ public interface OrganizationKeeping {
      * Returns the services a host's card names, as an answer shows them.
      *
      * @param card The host's card.
-     * @return Its services by name, {@code null} for one it does not run.
+     * @return One row of name, port and what it opens for each service, in the card's order.
      */
-    Map<String, @Nullable Object> services(Organization.Card card);
+    List<Map<String, Object>> services(Organization.Card card);
 }

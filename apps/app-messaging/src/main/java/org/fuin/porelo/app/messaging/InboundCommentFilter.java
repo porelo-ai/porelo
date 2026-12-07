@@ -94,24 +94,6 @@ public final class InboundCommentFilter implements InboundFilter {
         return checked(program, peer, Map.of("data", page(data)));
     }
 
-    /**
-     * Checks outside prose as the filter's contract takes a review comment in prose: a host-built
-     * inbound {@code comment} message from the peer with one text part.
-     *
-     * @param peer The peer it is from, such as a forge's host.
-     * @param text The prose, as the task would read it.
-     * @return The filter's rule id that refused it, {@link #UNNAMED_RULE} when it named none, or
-     *     empty when it may be delivered.
-     * @throws IOException When the filter cannot run, is not installed or cannot read it.
-     */
-    public Optional<String> refuseProse(final String peer, final String text) throws IOException {
-        final Path program = filter;
-        if (program == null) {
-            throw new IOException("no message filter is installed to check it");
-        }
-        return checked(program, peer, Map.of("text", text));
-    }
-
     private Optional<String> checked(final Path program, final String peer, final Map<?, ?> part)
             throws IOException {
         try {

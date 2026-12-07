@@ -20,7 +20,9 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicReference;
+import org.fuin.porelo.wire.AdapterWords;
 import org.fuin.porelo.wire.RootOwnedFile;
+import org.jspecify.annotations.Nullable;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.Parameters;
@@ -28,7 +30,7 @@ import picocli.CommandLine.Spec;
 
 /**
  * Joins this process's standard input and output to a service the host serves on a Unix socket,
- * named by its role.
+ * named by its entry in the host's service list.
  *
  * <p>Run on a host over ssh, once per connection, so a window on another machine carries one
  * service through one ssh channel with no port of its own. It connects as the person, so the gate
@@ -42,28 +44,44 @@ import picocli.CommandLine.Spec;
         exitCodeOnInvalidInput = 64,
         description = {
             "Joins standard input and output to a service of this host, for ssh.",
-            "Roles: forge-web (/run/porelo-forge/web.sock), forge-git (/run/porelo-forge/git.sock),"
-                    + " homeserver (/run/porelo-matrix/client.sock).",
-            "Exit 64 for an unknown role; 69 when the host serves none, its socket refuses, or the"
-                    + " socket is not in root's directories alone."
+            "Names are the entries of the host's service list, which its root-owned host.json"
+                    + " gives with the socket each is served on, then the sockets the installed"
+                    + " transports report: a role one transport reports, or a transport's name for"
+                    + " its only socket.",
+            "Exit 64 for an unknown name; 69 when the host serves none, its socket refuses, the"
+                    + " socket is not in root's directories alone, the host's list is unreadable,"
+                    + " a role is reported by more than one transport, a transport reports no"
+                    + " socket or several under its name, or its describe is refused."
         })
-public class ServiceConnectCommand implements Callable<Integer> {
+public class ServiceConnectCommand
+        implements Callable<Integer>, org.fuin.porelo.app.base.PoreloFactory.ContextAware {
 
-    /** The sockets porelo-host serves each role on. */
-    static final Map<String, Path> HOST_SOCKETS = hostSockets();
+    /** The file porelo-host writes its service list to: root's, never read from another's. */
+    static final Path HOST_FILE = Path.of("/etc/porelo-host/host.json");
+
+    /** The most bytes of the host's file read. */
+    private static final int MOST_BYTES = 1024 * 1024;
+
+    /** The most entries a host's service list holds. */
+    private static final int MOST_ENTRIES = 64;
 
     /** Enough for a whole answer in one read, and small enough not to matter if it is not. */
     private static final int BUFFER = 64 * 1024;
 
     @Parameters(
             index = "0",
-            paramLabel = "ROLE",
-            description = "forge-web, forge-git or homeserver.")
+            paramLabel = "NAME",
+            description = "An entry name of the host's service list.")
     private String role = "";
 
     @Spec private CommandSpec spec;
 
-    private final Map<String, Path> sockets;
+    private final Sockets sockets;
+
+    private Transports transports;
+
+    private org.fuin.porelo.app.base.PoreloContext context =
+            org.fuin.porelo.app.base.PoreloContext.real();
 
     private final RootOwnedFile.Attributes attributes;
 
@@ -76,34 +94,81 @@ public class ServiceConnectCommand implements Callable<Integer> {
     /** For the command line: the host's own sockets, standard input and output. */
     public ServiceConnectCommand() {
         this(
-                HOST_SOCKETS,
+                ServiceConnectCommand::hostSockets,
+                () -> {
+                    throw new IllegalStateException("The transports are set below");
+                },
                 path -> Files.readAttributes(path, "unix:uid,mode", LinkOption.NOFOLLOW_LINKS),
                 ServiceConnectCommand::rootAsSeenHere,
                 System.in,
                 System.out);
+        // The factors are those of the context the command is given, as other commands' are.
+        this.transports = installedTransports(() -> context.limits());
+    }
+
+    @Override
+    public void setContext(final org.fuin.porelo.app.base.PoreloContext context) {
+        this.context = context;
     }
 
     /**
      * Constructor.
      *
-     * @param sockets Each role's socket.
+     * @param sockets Reads each entry's socket from the host's file.
+     * @param transports Reads the sockets each installed transport's describe reports.
      * @param attributes Reads a path's owner and mode without following a link.
      * @param root Root's uid as this process sees it.
      * @param in What goes to the service.
      * @param out Where the service's bytes go, and nothing else.
      */
     ServiceConnectCommand(
-            final Map<String, Path> sockets,
+            final Sockets sockets,
+            final Transports transports,
             final RootOwnedFile.Attributes attributes,
             final Root root,
             final InputStream in,
             final OutputStream out) {
-        this.sockets = Map.copyOf(sockets);
+        this.sockets = sockets;
+        this.transports = transports;
         this.attributes = attributes;
         this.root = root;
         this.in = in;
         this.out = out;
     }
+
+    /** Reads the socket each entry of the host's service list is served on. */
+    @FunctionalInterface
+    interface Sockets {
+        /**
+         * Returns the sockets.
+         *
+         * @return Each entry's name to its socket, or {@code null} for an entry with none.
+         * @throws NoSuchFileException When the host writes no such file.
+         * @throws IOException When the file is not root's or does not hold a service list.
+         */
+        Map<String, @Nullable Path> read() throws IOException;
+    }
+
+    /** The installed transports and what each one's describe reports; the host's file has none. */
+    @FunctionalInterface
+    interface Transports {
+        /**
+         * Describes every usable transport installed, once each.
+         *
+         * @return Each one's name to what it reported.
+         * @throws IOException When the catalog cannot be listed.
+         */
+        Map<String, Reported> read() throws IOException;
+    }
+
+    /**
+     * What one transport's describe reported.
+     *
+     * @param sockets Its sockets by role, in the order reported.
+     * @param failure Why it could not be asked or its describe is refused, as one printable line,
+     *     or {@code null}.
+     */
+    record Reported(Map<String, Path> sockets, @Nullable String failure) {}
 
     /** Root's uid as this process sees it. */
     @FunctionalInterface
@@ -120,43 +185,140 @@ public class ServiceConnectCommand implements Callable<Integer> {
     @Override
     public Integer call() {
         final PrintWriter err = spec.commandLine().getErr();
-        final Path socket = sockets.get(role);
+        // What is printed of the name: the person typed it, so it is cleaned once, here.
+        final String shown = AdapterWords.shown(role);
+        Map<String, @Nullable Path> known = Map.of();
+        String hostFailure = null;
+        try {
+            known = sockets.read();
+        } catch (final NoSuchFileException ex) {
+            hostFailure = shown + ": this host serves none: no service list";
+        } catch (final IOException | java.io.UncheckedIOException ex) {
+            hostFailure = shown + ": " + AdapterWords.shown(String.valueOf(ex.getMessage()));
+        }
+        Path socket = known.get(role);
+        final java.util.Set<String> names = new java.util.LinkedHashSet<>(known.keySet());
+        if (known.containsKey(role) && socket == null) {
+            return refuse(
+                    err, 69, shown + ": this host serves none: its service list gives no socket");
+        }
         if (socket == null) {
+            final Map<String, Reported> installed;
+            try {
+                installed = transports.read();
+            } catch (final IOException | RuntimeException ex) {
+                return refuse(
+                        err,
+                        69,
+                        shown
+                                + ": the installed transports: "
+                                + AdapterWords.shown(String.valueOf(ex.getMessage())));
+            }
+            names.addAll(installed.keySet());
+            final java.util.List<String> reporting = new java.util.ArrayList<>();
+            final java.util.List<String> failed = new java.util.ArrayList<>();
+            installed.forEach(
+                    (name, each) -> {
+                        if (each.failure() != null) {
+                            failed.add(AdapterWords.shown(name + " (" + each.failure() + ")"));
+                        } else if (each.sockets().containsKey(role)) {
+                            reporting.add(name);
+                        }
+                    });
+            if (reporting.size() > 1) {
+                return refuse(
+                        err,
+                        69,
+                        shown
+                                + ": the role is reported by more than one transport: "
+                                + AdapterWords.shown(String.join(", ", reporting)));
+            }
+            if (reporting.size() == 1) {
+                final Reported only = installed.get(reporting.getFirst());
+                socket = only == null ? null : only.sockets().get(role);
+                if (!failed.isEmpty()) {
+                    err.println(
+                            "porelo: "
+                                    + shown
+                                    + ": could not be asked, and may report it too: "
+                                    + String.join("; ", failed));
+                    err.flush();
+                }
+            } else if (installed.containsKey(role)) {
+                final Reported named = installed.get(role);
+                if (named.failure() != null) {
+                    return refuse(err, 69, shown + ": " + named.failure());
+                }
+                if (named.sockets().size() == 1) {
+                    socket = named.sockets().values().iterator().next();
+                } else {
+                    return refuse(
+                            err,
+                            69,
+                            shown
+                                    + (named.sockets().isEmpty()
+                                            ? ": its describe reports no socket"
+                                            : ": its describe reports several sockets; name one of"
+                                                    + " the roles: "
+                                                    + AdapterWords.shown(
+                                                            String.join(
+                                                                    ", ",
+                                                                    named.sockets().keySet()))));
+                }
+            }
+            if (socket == null && !failed.isEmpty()) {
+                return refuse(
+                        err,
+                        69,
+                        shown
+                                + ": no installed transport reports it; could not be asked: "
+                                + String.join("; ", failed)
+                                + (hostFailure == null ? "" : "; " + hostFailure));
+            }
+        }
+        if (socket == null) {
+            if (hostFailure != null) {
+                return refuse(err, 69, hostFailure);
+            }
             return refuse(
                     err,
                     64,
-                    "no service role '"
-                            + role.replaceAll("\\p{Cntrl}", "?")
-                            + "'; the roles are forge-web, forge-git and homeserver");
+                    "no service '"
+                            + shown
+                            + "'; the host serves "
+                            + (names.isEmpty()
+                                    ? "none"
+                                    : AdapterWords.shown(String.join(", ", names))));
         }
         try {
             check(socket, root.uid());
         } catch (final NoSuchFileException ex) {
-            return refuse(err, 69, role + ": this host serves none: no socket at " + socket);
+            return refuse(err, 69, shown + ": this host serves none: no socket at " + socket);
         } catch (final IOException ex) {
-            return refuse(err, 69, role + ": " + ex.getMessage());
+            return refuse(err, 69, shown + ": " + ex.getMessage());
         }
         final SocketChannel channel;
         try {
             channel = SocketChannel.open(StandardProtocolFamily.UNIX);
         } catch (final IOException ex) {
-            return refuse(err, 70, role + ": " + ex.getMessage());
+            return refuse(err, 70, shown + ": " + ex.getMessage());
         }
         try (channel) {
             try {
                 channel.connect(UnixDomainSocketAddress.of(socket));
             } catch (final ConnectException ex) {
-                return refuse(err, 69, role + ": the socket at " + socket + " refuses connections");
+                return refuse(
+                        err, 69, shown + ": the socket at " + socket + " refuses connections");
             } catch (final IOException ex) {
                 return refuse(
                         err,
                         69,
-                        role + ": the socket at " + socket + " refuses: " + ex.getMessage());
+                        shown + ": the socket at " + socket + " refuses: " + ex.getMessage());
             }
             carry(channel, in, out);
             return 0;
         } catch (final IOException ex) {
-            return refuse(err, 70, role + ": " + ex.getMessage());
+            return refuse(err, 70, shown + ": " + ex.getMessage());
         }
     }
 
@@ -304,17 +466,160 @@ public class ServiceConnectCommand implements Callable<Integer> {
         throw new IOException("root's sockets cannot be told from another's in a user namespace");
     }
 
-    private static Map<String, Path> hostSockets() {
-        final Map<String, Path> roles = new LinkedHashMap<>();
-        roles.put("forge-web", Path.of("/run/porelo-forge/web.sock"));
-        roles.put("forge-git", Path.of("/run/porelo-forge/git.sock"));
-        roles.put("homeserver", Path.of("/run/porelo-matrix/client.sock"));
-        return roles;
+    /** The transports installed for the account this runs as, described with its factors. */
+    private static Transports installedTransports(
+            final java.util.function.Supplier<org.fuin.porelo.wire.LimitFactors> limits) {
+        return () ->
+                installed(
+                        new org.fuin.porelo.app.base.TransportDirectory(
+                                org.fuin.porelo.wire.adapter.AdapterDirectory.account().roots()),
+                        new org.fuin.porelo.core.process.ProcessCommandRunner(),
+                        limits);
+    }
+
+    /**
+     * Describes each usable transport of a directory once, by the one map the directory gives.
+     *
+     * @param directory Where the transports are found.
+     * @param runner How a describe is run.
+     * @param limits The factors of the account that asks.
+     * @return Each transport's name to what it reported.
+     * @throws IOException When the catalog or the factors cannot be read.
+     */
+    static Map<String, Reported> installed(
+            final org.fuin.porelo.app.base.TransportDirectory directory,
+            final org.fuin.porelo.core.process.CommandRunner runner,
+            final java.util.function.Supplier<org.fuin.porelo.wire.LimitFactors> limits)
+            throws IOException {
+        final Map<String, Reported> described = new LinkedHashMap<>();
+        final org.fuin.porelo.wire.LimitFactors factors;
+        final Map<String, Path> found;
+        try {
+            factors = limits.get();
+            found = directory.byName();
+        } catch (final RuntimeException ex) {
+            throw new IOException(String.valueOf(ex.getMessage()), ex);
+        }
+        for (final Map.Entry<String, Path> each : found.entrySet()) {
+            described.put(each.getKey(), describe(runner, each.getValue(), factors));
+        }
+        return described;
+    }
+
+    /** Asks one transport, keeping a refusal or failure as the printable line it is. */
+    static Reported describe(
+            final org.fuin.porelo.core.process.CommandRunner runner,
+            final Path adapter,
+            final org.fuin.porelo.wire.LimitFactors limits) {
+        try {
+            return new Reported(
+                    org.fuin.porelo.app.messaging.TransportDescription.socketsOf(
+                            runner, adapter, limits),
+                    null);
+        } catch (final RuntimeException ex) {
+            return new Reported(
+                    Map.of(),
+                    org.fuin.porelo.app.messaging.TransportDescription.shown(ex, adapter));
+        }
+    }
+
+    /** Reads the host's file, which only root may have written. */
+    private static Map<String, @Nullable Path> hostSockets() throws IOException {
+        final byte[] bytes;
+        try {
+            bytes = RootOwnedFile.read(HOST_FILE, MOST_BYTES);
+        } catch (final java.io.UncheckedIOException ex) {
+            if (ex.getCause() instanceof NoSuchFileException missing) {
+                throw missing;
+            }
+            throw ex.getCause();
+        }
+        return entries(new String(bytes, StandardCharsets.UTF_8));
+    }
+
+    /**
+     * Reads the entries of a host's service list: each name with the absolute socket it is served
+     * on. An entry without a socket is not served here and is left out; one that is misshapen, a
+     * name given twice or a socket path that is no plain absolute path refuses the whole list.
+     *
+     * @param text The host's file.
+     * @return Each served entry's name to its socket, in the file's order.
+     * @throws IOException When the file is no service list.
+     */
+    static Map<String, Path> sockets(final String text) throws IOException {
+        final Map<String, Path> served = new LinkedHashMap<>();
+        entries(text)
+                .forEach(
+                        (name, path) -> {
+                            if (path != null) {
+                                served.put(name, path);
+                            }
+                        });
+        return served;
+    }
+
+    /**
+     * Reads every entry of a host's service list, a socketless one with {@code null}, so that a
+     * name the host lists stops the lookup of an installed transport's.
+     *
+     * @param text The host's file.
+     * @return Each entry's name to its socket or {@code null}, in the file's order.
+     * @throws IOException When the file is no service list.
+     */
+    static Map<String, @Nullable Path> entries(final String text) throws IOException {
+        final Object parsed;
+        try {
+            parsed = org.fuin.porelo.wire.Json.parse(text);
+        } catch (final RuntimeException ex) {
+            throw new IOException("the host's file is not readable as JSON");
+        }
+        if (!(parsed instanceof Map<?, ?> file)) {
+            throw new IOException("the host's file is not a JSON object");
+        }
+        final Object list = file.get("services");
+        if (list == null) {
+            return Map.of();
+        }
+        if (!(list instanceof java.util.List<?> entries) || entries.size() > MOST_ENTRIES) {
+            throw new IOException("the host's service list is not a list of at most 64 entries");
+        }
+        final Map<String, @Nullable Path> served = new LinkedHashMap<>();
+        for (final Object entry : entries) {
+            if (!(entry instanceof Map<?, ?> row) || !(row.get("name") instanceof String name)) {
+                throw new IOException("the host's service list holds an entry with no name");
+            }
+            if (!name.matches("[a-z0-9][a-z0-9-]{0,31}")) {
+                throw new IOException("the host's service list holds a name that is no name");
+            }
+            if (served.containsKey(name) || seenWithoutSocket(entries, name) > 1) {
+                throw new IOException("the host's service list names '" + name + "' twice");
+            }
+            final Object socket = row.get("socket");
+            if (socket == null) {
+                served.put(name, null);
+                continue;
+            }
+            if (!(socket instanceof String path)
+                    || path.chars().anyMatch(Character::isISOControl)
+                    || !Path.of(path).isAbsolute()
+                    || !Path.of(path).equals(Path.of(path).normalize())) {
+                throw new IOException(
+                        "the host's service list gives '" + name + "' a socket that is no path");
+            }
+            served.put(name, Path.of(path));
+        }
+        return served;
+    }
+
+    private static long seenWithoutSocket(final java.util.List<?> entries, final String name) {
+        return entries.stream()
+                .filter(each -> each instanceof Map<?, ?> row && name.equals(row.get("name")))
+                .count();
     }
 
     private static int refuse(final PrintWriter err, final int code, final String message) {
         // On standard error, which ssh keeps apart: stdout carries the service's bytes alone.
-        err.println("porelo: " + message);
+        err.println("porelo: " + message.replaceAll("\\p{Cntrl}", "?"));
         err.flush();
         return code;
     }

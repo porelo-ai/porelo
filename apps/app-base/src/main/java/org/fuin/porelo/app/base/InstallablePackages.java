@@ -39,8 +39,8 @@ public final class InstallablePackages {
     /**
      * The virtual package a homeserver package declares it provides: what a transport's
      * conversation runs on when the project names none of its own. Offered beside the transports,
-     * so that choosing Matrix on a new machine is not a first task start that fails for want of
-     * one.
+     * so that choosing a transport on a new machine is not a first task start that fails for want
+     * of one.
      */
     public static final String PROVIDES_HOMESERVER = "porelo-homeserver";
 

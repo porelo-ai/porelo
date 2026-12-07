@@ -19,19 +19,13 @@
           "name": "agentKey"
         },
         {
-          "name": "forgeGitPort"
-        },
-        {
-          "name": "forgeWebPort"
-        },
-        {
           "name": "host"
         },
         {
           "name": "key"
         },
         {
-          "name": "matrixPort"
+          "name": "services"
         },
         {
           "name": "spec"

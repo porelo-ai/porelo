@@ -1,10 +1,10 @@
 package org.fuin.porelo.organization.gittree;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.organization.Organization;
-import org.fuin.porelo.vault.HostCard;
-import org.jspecify.annotations.Nullable;
 
 /** A host card's services as an answer names them. */
 public final class TreeServices {
@@ -14,23 +14,22 @@ public final class TreeServices {
     }
 
     /**
-     * Returns a card's services: one taken off is {@code null}, never a port nobody listens on.
+     * Returns a card's services: one the card does not list is not there, never a port nobody
+     * listens on.
      *
      * @param card The card.
-     * @return {@code forge} and {@code matrix}.
+     * @return One row of {@code name}, {@code port} and {@code opens} for each, in the card's
+     *     order.
      */
-    public static Map<String, @Nullable Object> of(final Organization.Card card) {
-        final Map<String, @Nullable Object> services = new LinkedHashMap<>();
-        services.put(
-                "forge",
-                card.forgeWebPort() == HostCard.NO_SERVICE
-                        ? null
-                        : Map.of("web_port", card.forgeWebPort(), "git_port", card.forgeGitPort()));
-        services.put(
-                "matrix",
-                card.matrixPort() == HostCard.NO_SERVICE
-                        ? null
-                        : Map.of("port", card.matrixPort()));
+    public static List<Map<String, Object>> of(final Organization.Card card) {
+        final List<Map<String, Object>> services = new ArrayList<>();
+        for (final Organization.Service each : card.services()) {
+            final Map<String, Object> row = new LinkedHashMap<>();
+            row.put("name", each.name());
+            row.put("port", each.port());
+            row.put("opens", each.opens());
+            services.add(row);
+        }
         return services;
     }
 }

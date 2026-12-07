@@ -211,9 +211,13 @@ class OrgReadingCommandsTest {
                         "build.example.org",
                         22,
                         key("carol"),
-                        3000,
-                        2222,
-                        8448,
+                        java.util.List.of(
+                                new org.fuin.porelo.vault.HostCard.Service(
+                                        "forge-web", 3000, "browser"),
+                                new org.fuin.porelo.vault.HostCard.Service(
+                                        "forge-git", 2222, "git"),
+                                new org.fuin.porelo.vault.HostCard.Service(
+                                        "chat", 8448, "messaging")),
                         keys.get("alice")));
         commit("alice");
     }
@@ -349,8 +353,10 @@ class OrgReadingCommandsTest {
         assertThat(field(demo, "opened")).as("no address filed").isEqualTo(false);
         assertThat(field(demo, "host")).isEqualTo("build");
         final Object build = ((List<?>) answer.get("hosts")).getFirst();
-        assertThat(field(field(build, "services"), "forge"))
-                .isEqualTo(Map.of("web_port", 3000.0, "git_port", 2222.0));
+        assertThat(field(build, "services"))
+                .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.LIST)
+                .first()
+                .isEqualTo(Map.of("name", "forge-web", "port", 3000.0, "opens", "browser"));
         assertThat(field(build, "repositories"))
                 .as("none for a project carried whole")
                 .isEqualTo(Map.of());
@@ -361,28 +367,24 @@ class OrgReadingCommandsTest {
     }
 
     @Test
-    void aServiceTakenOffAHostsCardIsNullNotAPortNobodyListensOn() throws Exception {
+    void aServiceTheCardDoesNotListIsNotInTheHostsServices() throws Exception {
         organizationYml(ORGANIZATION_YML);
         host();
         write(
                 "hosts/build/card",
-                HostCard.writeOffered(
+                HostCard.write(
                         "build",
                         "build.example.org",
                         22,
                         key("carol"),
-                        HostCard.NO_SERVICE,
-                        HostCard.NO_SERVICE,
-                        8448,
+                        java.util.List.of(new HostCard.Service("chat", 8448, "messaging")),
                         keys.get("alice")));
         commit("alice");
 
         assertThat(run("org", "--json")).as("what it said: %s", err).isZero();
 
-        final Object services = field(((List<?>) answer().get("hosts")).getFirst(), "services");
-        assertThat(((Map<?, ?>) services).containsKey("forge")).as("null, never left out").isTrue();
-        assertThat(field(services, "forge")).isNull();
-        assertThat(field(services, "matrix")).isEqualTo(Map.of("port", 8448.0));
+        assertThat(field(((List<?>) answer().get("hosts")).getFirst(), "services"))
+                .isEqualTo(List.of(Map.of("name", "chat", "port", 8448.0, "opens", "messaging")));
     }
 
     @Test
@@ -618,19 +620,13 @@ class OrgReadingCommandsTest {
     }
 
     @Test
-    void theRegistrationInstanceIsNamedByThePlainHttpsServerAndOtherwiseNone() throws Exception {
+    void aProjectWithNoTransportInstalledShowsNothingLent() throws Exception {
         final Path file = dir.resolve("mine.yml");
         Files.writeString(file, LOCAL_PROJECT + MATRIX.formatted("https://Matrix.Example.org"));
         new ProjectRegistry(context().paths().projects().projectRegistry()).remember("mine", file);
         assertThat(run("project", "show", "mine", "--json")).as("what it said: %s", err).isZero();
-        assertThat(answer().get("matrix_registration_instance"))
-                .as("the instance the lending looks at")
-                .isEqualTo("matrix@https://matrix.example.org/");
-
-        Files.writeString(file, LOCAL_PROJECT);
-        assertThat(run("project", "show", "mine", "--json")).isZero();
-        assertThat(answer().containsKey("matrix_registration_instance")).isTrue();
-        assertThat(answer().get("matrix_registration_instance")).as("no homeserver").isNull();
+        assertThat(answer().containsKey("lent")).isTrue();
+        assertThat(answer().get("lent")).as("no transport to ask").isEqualTo(Map.of());
     }
 
     @Test
@@ -1297,7 +1293,7 @@ class OrgReadingCommandsTest {
         assertThat(field(repositories, "state")).isEqualTo("refused");
         assertThat(field(repositories, "why")).isEqualTo("signed by nobody");
         assertThat(((List<?>) field(repositories, "names"))).isEmpty();
-        assertThat(answer().get("matrix_registration_instance")).isNull();
+        assertThat(answer().get("lent")).isEqualTo(Map.of());
     }
 
     @Test
@@ -1510,7 +1506,7 @@ class OrgReadingCommandsTest {
         assertThat(field(answer().get("repositories"), "state"))
                 .as("an admin removed since the keys were read could have signed it")
                 .isEqualTo("cannot-say");
-        assertThat(answer().get("matrix_registration_instance")).isNull();
+        assertThat(answer().get("lent")).isEqualTo(Map.of());
     }
 
     @Test

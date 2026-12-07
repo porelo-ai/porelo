@@ -54,8 +54,7 @@ class TalkPassProjectTest {
                 public CommandResult run(final Command command) {
                     final List<String> arguments = command.arguments();
                     final int mail = arguments.indexOf("--mail");
-                    if (arguments.stream()
-                                    .anyMatch(each -> each.endsWith(PoreloPaths.MESSAGE_FILTER))
+                    if (arguments.stream().anyMatch(each -> each.contains("/adapters/"))
                             && arguments.contains("--blocking")
                             && mail >= 0) {
                         accept(Path.of(arguments.get(mail + 1)));
@@ -101,10 +100,8 @@ class TalkPassProjectTest {
                 .isPresent();
         // This machine's own filter, so one a package installed is never asked instead.
         final Path filter =
-                Files.createDirectories(context.paths().xdg().data().resolve("filter"))
-                        .resolve(PoreloPaths.MESSAGE_FILTER);
-        Files.writeString(filter, "#!/bin/sh\n");
-        assertThat(filter.toFile().setExecutable(true)).as("the filter runs").isTrue();
+                FilterFixture.install(
+                        context.paths().xdg().data().resolve("adapters"), FilterFixture.NAME);
         assertThat(context.paths().messaging().messageFilter())
                 .as("the filter asked")
                 .isEqualTo(filter);

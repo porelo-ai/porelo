@@ -36,7 +36,21 @@ class MessageFilterTest {
 
     /** The tools the install may use besides the two stand-ins. */
     private static final List<String> TOOLS =
-            List.of("sh", "mkdir", "mktemp", "rm", "cp", "chmod", "mv", "sha256sum", "cut", "cat");
+            List.of(
+                    "sh",
+                    "mkdir",
+                    "mktemp",
+                    "rm",
+                    "cp",
+                    "chmod",
+                    "mv",
+                    "sha256sum",
+                    "cut",
+                    "cat",
+                    "timeout",
+                    "head",
+                    "tr",
+                    "grep");
 
     /**
      * Writes what follows {@code -o} as the downloaded package, "the rpm" for an .rpm address;
@@ -54,10 +68,9 @@ class MessageFilterTest {
     /** Unpacks the archive on its input into the working directory, as {@code cpio -idm} does. */
     private static final String CPIO =
             "[ \"$1\" = -idm ] || exit 2; [ \"$(cat)\" = 'the rpm' ] || exit 3;"
-                    + " mkdir -p usr/libexec/porelo && printf 'the rpm filter' > usr/libexec/porelo/"
-                    + FILTER
-                    + " && chmod 0755 usr/libexec/porelo/"
-                    + FILTER;
+                    + " mkdir -p usr/libexec/porelo/adapters/sluice && cp \"$HOME/filter-body\""
+                    + " usr/libexec/porelo/adapters/sluice/adapter"
+                    + " && chmod 0755 usr/libexec/porelo/adapters/sluice/adapter";
 
     /** Which unpacker the machine has. */
     private enum Unpacker {
@@ -70,17 +83,32 @@ class MessageFilterTest {
     private static final String DPKG_DEB =
             "touch_=\"$HOME/dpkg-deb-ran\"; : > \"$touch_\"; [ \"$1\" = -x ] || exit 2;"
                     + " [ -f \"$HOME/package-empty\" ] && { mkdir -p \"$3/usr/share\"; exit 0; };"
-                    + " mkdir -p \"$3/usr/libexec/porelo\" && printf 'the filter' > \"$3/usr/libexec/porelo/"
-                    + FILTER
-                    + "\" && chmod 0755 \"$3/usr/libexec/porelo/"
-                    + FILTER
-                    + "\"";
+                    + " mkdir -p \"$3/usr/libexec/porelo/adapters/sluice\" && cp \"$HOME/filter-body\""
+                    + " \"$3/usr/libexec/porelo/adapters/sluice/adapter\""
+                    + " && chmod 0755 \"$3/usr/libexec/porelo/adapters/sluice/adapter\"";
+
+    /** The adapter name the stand-in filter describes itself with, unlike its package's name. */
+    private static final String DESCRIBED = "relay";
 
     @TempDir Path home;
+
+    /** What a filter that describes itself as the given name is, as an executable's text. */
+    private static String filterBody(String describe) {
+        return "#!/bin/sh\n[ \"$1\" = describe ] && printf '%s\\n' '" + describe + "'\nexit 0\n";
+    }
+
+    private static String describeOf(String name) {
+        return "{\"adapter\":\"" + name + "\",\"services\":[]}";
+    }
+
+    private static final String BODY = filterBody(describeOf(DESCRIBED));
 
     private record Ran(int status, String text) {}
 
     private Ran install(MessageFilter.Source source, Unpacker unpacker) throws Exception {
+        if (!Files.exists(home.resolve("filter-body"))) {
+            Files.writeString(home.resolve("filter-body"), BODY);
+        }
         final Path bin = Files.createDirectories(home.resolve("bin"));
         for (final String tool : TOOLS) {
             final Path real =
@@ -122,7 +150,7 @@ class MessageFilterTest {
     }
 
     private Path target() {
-        return home.resolve(".local/share/porelo/filter").resolve(FILTER);
+        return home.resolve(".local/share/porelo/adapters/" + DESCRIBED + "/adapter");
     }
 
     private static String sha256(String text) throws NoSuchAlgorithmException {
@@ -325,7 +353,7 @@ class MessageFilterTest {
         assertThat(ran.status()).as("the install from the .rpm: %s", ran.text()).isZero();
         assertThat(Files.readString(target()))
                 .as("the .rpm's filter, at the account's own place")
-                .isEqualTo("the rpm filter");
+                .isEqualTo(BODY);
         assertThat(Files.getPosixFilePermissions(target()))
                 .as("executable by the account alone")
                 .isEqualTo(PosixFilePermissions.fromString("rwx------"));
@@ -359,7 +387,7 @@ class MessageFilterTest {
         assertThat(ran.status()).as("the install of a matching package: %s", ran.text()).isZero();
         assertThat(Files.readString(target()))
                 .as("the package's filter, at the account's own place")
-                .isEqualTo("the filter");
+                .isEqualTo(BODY);
         assertThat(Files.getPosixFilePermissions(target()))
                 .as("executable by the account alone")
                 .isEqualTo(PosixFilePermissions.fromString("rwx------"));
@@ -383,8 +411,9 @@ class MessageFilterTest {
                 .as("a package that is not the one Artifactory names is never unpacked")
                 .doesNotExist();
         assertThat(executables())
-                .as("a digest mismatch leaves no file executable, not even an older filter")
-                .isEmpty();
+                .as("a digest mismatch installs nothing: only the older filter stays, as it was")
+                .containsExactly(target());
+        assertThat(Files.readString(target())).isEqualTo("an older filter");
     }
 
     @Test
@@ -439,17 +468,13 @@ class MessageFilterTest {
 
     @Test
     void anOverrideWithItsDigestIsCopiedIn() throws Exception {
-        final Path local = Files.writeString(home.resolve("local-filter"), "a local filter");
+        final Path local = Files.writeString(home.resolve("local-filter"), BODY);
 
         final Ran ran =
-                install(
-                        new MessageFilter.Override(local.toString(), sha256("a local filter")),
-                        Unpacker.NONE);
+                install(new MessageFilter.Override(local.toString(), sha256(BODY)), Unpacker.NONE);
 
         assertThat(ran.status()).as("the override's install: %s", ran.text()).isZero();
-        assertThat(Files.readString(target()))
-                .as("the local file, in place")
-                .isEqualTo("a local filter");
+        assertThat(Files.readString(target())).as("the local file, in place").isEqualTo(BODY);
         assertThat(Files.getPosixFilePermissions(target()))
                 .as("executable by the account alone")
                 .isEqualTo(PosixFilePermissions.fromString("rwx------"));
@@ -457,12 +482,10 @@ class MessageFilterTest {
 
     @Test
     void anOverrideWhoseDigestDiffersLeavesNothingExecutable() throws Exception {
-        final Path local = Files.writeString(home.resolve("local-filter"), "a changed filter");
+        final Path local = Files.writeString(home.resolve("local-filter"), BODY + "# changed\n");
 
         final Ran ran =
-                install(
-                        new MessageFilter.Override(local.toString(), sha256("a local filter")),
-                        Unpacker.NONE);
+                install(new MessageFilter.Override(local.toString(), sha256(BODY)), Unpacker.NONE);
 
         assertThat(ran.status()).as("a digest that differs fails the install").isNotZero();
         assertThat(ran.text()).as("the failure names the filter").contains(FILTER);
@@ -480,6 +503,73 @@ class MessageFilterTest {
         assertThat(ran.status()).as("no file to install fails the install").isNotZero();
         assertThat(ran.text()).as("the failure names the filter").contains(FILTER);
         assertThat(executables()).as("nothing left executable").isEmpty();
+    }
+
+    @Test
+    void theInstalledDirectoryIsTheNameTheFiltersDescribeGives() throws Exception {
+        final Ran ran = install(published(sha256("the package")), Unpacker.DEB);
+
+        assertThat(ran.status()).as("the install: %s", ran.text()).isZero();
+        assertThat(home.resolve(".local/share/porelo/adapters/" + DESCRIBED + "/adapter"))
+                .as("Porelo refuses an adapter whose directory differs from its describe's name")
+                .isRegularFile();
+        assertThat(home.resolve(".local/share/porelo/adapters/message-filter"))
+                .as("no directory under another name than the filter's own")
+                .doesNotExist();
+    }
+
+    @Test
+    void anOverrideIsInstalledUnderItsDescribedNameToo() throws Exception {
+        final String body = filterBody(describeOf("other-relay"));
+        final Path local = Files.writeString(home.resolve("local-filter"), body);
+
+        final Ran ran =
+                install(new MessageFilter.Override(local.toString(), sha256(body)), Unpacker.NONE);
+
+        assertThat(ran.status()).as("the override's install: %s", ran.text()).isZero();
+        assertThat(home.resolve(".local/share/porelo/adapters/other-relay/adapter"))
+                .as("the override's own describe names the directory")
+                .isRegularFile();
+        assertThat(executables()).as("nothing else installed").hasSize(1);
+    }
+
+    @Test
+    void aFilterWhoseDescribeFailsIsRefusedAndNothingIsInstalled() throws Exception {
+        final String body = "#!/bin/sh\nexit 3\n";
+        final Path local = Files.writeString(home.resolve("local-filter"), body);
+
+        final Ran ran =
+                install(new MessageFilter.Override(local.toString(), sha256(body)), Unpacker.NONE);
+
+        assertThat(ran.status()).as("a describe that fails fails the install").isNotZero();
+        assertThat(ran.text())
+                .as("the failure names the filter and the describe")
+                .contains(FILTER)
+                .contains("describe");
+        assertThat(executables()).as("nothing left executable").isEmpty();
+    }
+
+    @Test
+    void aDescribeWithoutAValidNameIsRefusedAndNothingIsInstalled() throws Exception {
+        for (final String described :
+                List.of("{\"services\":[]}", describeOf("Bad Name"), describeOf("1relay"), "{}")) {
+            final String body = filterBody(described);
+            final Path local = Files.writeString(home.resolve("local-filter"), body);
+
+            final Ran ran =
+                    install(
+                            new MessageFilter.Override(local.toString(), sha256(body)),
+                            Unpacker.NONE);
+
+            assertThat(ran.status())
+                    .as("a describe of %s fails the install", described)
+                    .isNotZero();
+            assertThat(ran.text())
+                    .as("the failure names the filter")
+                    .contains(FILTER)
+                    .contains("adapter name");
+            assertThat(executables()).as("nothing left executable").isEmpty();
+        }
     }
 
     @Test

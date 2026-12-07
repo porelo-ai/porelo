@@ -307,12 +307,16 @@ class SetupScriptChannelTest {
         standIn(
                 stand.resolve("apt-cache"),
                 "case \"$*\" in *podman*) echo '  Candidate: 5.0' ;;\n"
+                        // The message filter is offered as a package that provides its name.
+                        + "*showpkg*) printf 'Package: x\\nReverse Provides: \\na-message-filter 1.0\\n' ;;\n"
                         + "*) echo 'porelo-dist-deb'; echo '  Candidate: "
                         + (older ? "2.0" : "1.0")
                         + "' ;; esac\n");
         standIn(stand.resolve("dpkg"), older ? "exit 0\n" : "exit 1\n");
         standIn(stand.resolve("rpm"), ready ? "printf '1.0'\n" : "exit 1\n");
-        standIn(stand.resolve("dnf"), "exit " + dnfExit + "\n");
+        standIn(
+                stand.resolve("dnf"),
+                "echo porelo-message-filter-provider\nexit " + dnfExit + "\n");
 
         final List<String> command = new ArrayList<>();
         command.add("sh");

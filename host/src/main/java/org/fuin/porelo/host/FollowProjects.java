@@ -122,9 +122,8 @@ final class FollowProjects {
         final String name = string(project.get("project"));
         if (c.runtime.configuration(HostFollow.admin(applied)) != null
                 && project.get("address") instanceof String central) {
-            final var services = optionalObject(object(applied.get("host_card")).get("services"));
-            final var forge = optionalObject(services.get("forge"));
-            final Object port = forge.get("git_port");
+            final Object port =
+                    ProjectAddress.gitPort(object(applied.get("host_card")).get("services"));
             if (port instanceof Number n
                     && LocalForge.integral(port)
                     && n.longValue() >= 1
@@ -197,8 +196,7 @@ final class FollowProjects {
         }
         final var item =
                 FollowRooms.installed(c) ? optionalObject(progress.get().get(name)) : fields();
-        answer.put("homeserver", item.get("homeserver"));
-        answer.put("room", item.get("room"));
+        answer.put("transport", item.get("transport"));
         return answer;
     }
 

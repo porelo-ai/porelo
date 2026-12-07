@@ -127,7 +127,7 @@ public final class GitTreeKeeping implements OrganizationKeeping {
     }
 
     @Override
-    public Map<String, @Nullable Object> services(final Organization.Card card) {
+    public List<Map<String, Object>> services(final Organization.Card card) {
         return TreeServices.of(card);
     }
 }

@@ -55,14 +55,21 @@ class ProjectRowConversationTest {
         file.put("address", "git@forge.example.org:acme/demo.git");
         file.put("fetch_from", null);
         file.put("signing_keys", List.of());
-        file.put("homeserver", homeserver);
-        file.put("room", room);
+        if (homeserver != null) {
+            final Map<String, Object> settings = new java.util.LinkedHashMap<>();
+            settings.put("homeserver", homeserver);
+            if (room != null) {
+                settings.put("room", room);
+            }
+            file.put("transport", Map.of("adapter", "matrix", "settings", settings));
+        }
         Files.writeString(hostFiles.resolve("demo.json"), Json.write(file));
         return hostFiles;
     }
 
     @Test
-    void aCarriedProjectNotTakenHereListsTheHostsRoomNotReadyYet() throws IOException {
+    void aCarriedProjectNotTakenHereListsItsTransportNotReadyYetAndNamesNoRoom()
+            throws IOException {
         final Path hostFiles = hostFiles("unix:/run/porelo-matrix/client.sock", "#demo:host");
         final ProjectInventory.Summary carried =
                 ProjectInventory.Summary.builder()
@@ -81,8 +88,9 @@ class ProjectRowConversationTest {
         assertThat(messages).isNotNull();
         assertThat(messages)
                 .containsEntry("transport", "matrix")
-                .containsEntry("conversation", "#demo:host")
-                .containsEntry("room", "#demo:host")
+                .as("settings are the transport's own and pass through unread: no room is named")
+                .containsEntry("conversation", "")
+                .containsEntry("room", "")
                 .containsEntry("ready", false)
                 .containsEntry("admitted", false);
         assertThat((String) messages.get("detail")).contains("set up");

@@ -1522,7 +1522,15 @@ class GitTreeWritesTest {
 
     private String hostCard(final String name, final String signer) {
         return HostCard.write(
-                name, "build.example.org", 22, key("carol"), 3000, 2222, 8448, keys.get(signer));
+                name,
+                "build.example.org",
+                22,
+                key("carol"),
+                java.util.List.of(
+                        new org.fuin.porelo.vault.HostCard.Service("forge-web", 3000, "browser"),
+                        new org.fuin.porelo.vault.HostCard.Service("forge-git", 2222, "git"),
+                        new org.fuin.porelo.vault.HostCard.Service("chat", 8448, "messaging")),
+                keys.get(signer));
     }
 
     @Test

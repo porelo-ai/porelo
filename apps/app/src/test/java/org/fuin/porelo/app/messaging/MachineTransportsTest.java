@@ -812,8 +812,13 @@ class MachineTransportsTest {
                         "https://forge.example/p.git",
                         null,
                         List.of(row("bob", BOB), row("alice", ALICE)),
-                        "unix:/run/porelo-matrix/client.sock",
-                        "!r",
+                        new OrganizationProjects.Transport(
+                                "matrix",
+                                Map.of(
+                                        "homeserver",
+                                        "unix:/run/porelo-matrix/client.sock",
+                                        "room",
+                                        "!r")),
                         null);
         OrganizationProjects.of(context).write(placed);
         if (hostWrote) {

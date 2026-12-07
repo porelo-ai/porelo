@@ -187,19 +187,30 @@ public interface Organization {
      * @param address Its address.
      * @param sshPort Its ssh port.
      * @param sshHostKey Its ssh host key.
-     * @param forgeWebPort Its forge's web port.
-     * @param forgeGitPort Its forge's git port.
-     * @param matrixPort Its homeserver's port.
+     * @param services What it offers, as its card lists them; empty for none.
      * @param signedBy The fingerprint of the key that signed the card.
      */
     public record Card(
             String address,
             int sshPort,
             String sshHostKey,
-            int forgeWebPort,
-            int forgeGitPort,
-            int matrixPort,
-            String signedBy) {}
+            List<Service> services,
+            String signedBy) {
+
+        /** Compact constructor: the list is copied and cannot be changed afterwards. */
+        public Card {
+            services = List.copyOf(services);
+        }
+    }
+
+    /**
+     * One service a host's card lists.
+     *
+     * @param name Its name on the card.
+     * @param port The local port a person's machine forwards to it.
+     * @param opens What that port opens: {@code browser}, {@code git} or {@code messaging}.
+     */
+    public record Service(String name, int port, String opens) {}
 
     /**
      * An admin a host's access names.

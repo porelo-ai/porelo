@@ -108,6 +108,26 @@ class InstalledServiceTest {
                 .hasMessageContaining("not installed");
     }
 
+    // Harm: an adapter that does not offer the service is started and asked for it, and the call
+    // fails as a fault of the adapter instead of a refusal naming what is missing.
+    @Test
+    void anAdapterWhoseDescribeLacksTheServiceIsRefusedNamingIt() throws IOException {
+        final Path home = directory.resolve("adapters").resolve("plain");
+        Files.createDirectories(home);
+        final Path file = home.resolve(AdapterDirectory.EXECUTABLE);
+        Files.writeString(
+                file,
+                "#!/bin/sh\ncat <<'EOF'\n"
+                        + "{\"adapter\":\"plain\",\"services\":[{\"name\":\"other\",\"contract\":\"Anything\","
+                        + "\"version\":1,\"functions\":[\"whatever\"],\"credentialKinds\":[]}]}\n"
+                        + "EOF\n");
+        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwx------"));
+
+        assertThatThrownBy(() -> new Ledger("plain", catalog(), directory.resolve("s.sock")))
+                .isInstanceOf(BuildReaderException.class)
+                .hasMessageContaining("ledger");
+    }
+
     @Test
     void aServiceNoPorelosContractHoldsIsListedUsableWhateverItsVersion() throws IOException {
         // Porelo does not know the ledger contract: its version is its kit's to hold.

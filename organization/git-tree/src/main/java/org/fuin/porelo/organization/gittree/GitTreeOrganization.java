@@ -336,9 +336,12 @@ record GitTreeOrganization(
                         card.address(),
                         card.sshPort(),
                         card.sshHostKey(),
-                        card.forgeWebPort(),
-                        card.forgeGitPort(),
-                        card.matrixPort(),
+                        card.services().stream()
+                                .map(
+                                        each ->
+                                                new Organization.Service(
+                                                        each.name(), each.port(), each.opens()))
+                                .toList(),
                         card.signer());
     }
 

@@ -140,6 +140,16 @@ is_installed() { # package
     rpm -q --whatprovides "$1" >/dev/null 2>&1
 }
 
+# Says whether the repository offers a package, or one that provides the name given, which a virtual
+# name such as the message filter's is.
+offered() { # package-or-virtual
+    if [ "$FAMILY" = apt ]; then
+        apt-cache showpkg "$1" 2>/dev/null | sed -n '/^Reverse Provides:/,$p' | tail -n +2 | grep -q .
+    else
+        dnf repoquery --whatprovides "$1" 2>/dev/null | grep -q .
+    fi
+}
+
 # Says an installed package older than the repository offers, and leaves it: this prepares a machine,
 # it does not update one.
 say_when_older() { # package
@@ -471,16 +481,18 @@ say "Porelo"
 # have - a local build, say - and it would make running this twice do work the second time.
 # Re-fetching a snapshot whose version string did not change is 'apt install --reinstall porelo',
 # and that belongs in an operator's hands, not here.
+# The virtual package the message filter adapter provides; named once, here.
+FILTER_PACKAGE=porelo-message-filter
 FILTER_WAS=no
-is_installed porelo-message-sluice-filter && FILTER_WAS=yes
+is_installed "$FILTER_PACKAGE" && FILTER_WAS=yes
 ensure porelo porelo
 
 # Always: the filter, because without it nothing leaves a task. Which transport carries messages is
 # the machine's choice ('--with'), and a project messages only through one it configures.
 say "the message filter"
 MESSAGING=no
-if is_installed porelo-message-sluice-filter || $HAVE porelo-message-sluice-filter >/dev/null 2>&1; then
-    ensure filter porelo-message-sluice-filter
+if is_installed "$FILTER_PACKAGE" || offered "$FILTER_PACKAGE"; then
+    ensure filter "$FILTER_PACKAGE"
     # Recommended by porelo, so its install may have brought it.
     if [ "$FILTER_WAS" = no ]; then
         changed filter

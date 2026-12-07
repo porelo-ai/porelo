@@ -56,8 +56,8 @@ public final class AddressForm {
                             + ":[^@]+");
 
     /**
-     * An https base URL with a real host, as a homeserver is written: no user part, query or
-     * fragment, and an {@code @} only in its path.
+     * An https base URL with a real host, as a transport's server address is written: no user part,
+     * query or fragment, and an {@code @} only in its path.
      */
     private static final Pattern HTTPS =
             Pattern.compile("(?i:https)://" + HOST + PORT + "(?:/[^?#]*)?");

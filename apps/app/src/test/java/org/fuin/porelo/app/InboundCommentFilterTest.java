@@ -31,7 +31,8 @@ import org.junit.jupiter.api.io.TempDir;
 /** A forge's comment goes through the message filter as an external peer's message does. */
 class InboundCommentFilterTest {
 
-    private static final Path FILTER = Path.of("/usr/libexec/porelo/porelo-message-sluice-filter");
+    private static final Path FILTER =
+            Path.of("/usr/libexec/porelo/adapters/a-message-filter/adapter");
 
     private static final byte[] PAGE =
             "{\"version\":\"2.1.0\",\"runs\":[{\"results\":[{\"ruleId\":\"comment\"}]}]}"
@@ -108,54 +109,6 @@ class InboundCommentFilterTest {
 
     private InboundCommentFilter filter(final CommandRunner runner) {
         return new InboundCommentFilter(runner, FILTER, LimitFactors.DEFAULT, area());
-    }
-
-    // Harm: an issue's text goes to the filter in a form its contract refuses, and every issue
-    // of a project that screens is withheld; or one the filter flags is given to the task.
-    @Test
-    void proseGoesAsAnInboundCommentOfOneTextPartFromThePeer() throws IOException {
-        final Optional<String> passed =
-                filter(filterThat("accepted", null)).refuseProse("tracker.example", "# An issue\n");
-
-        assertThat(passed).as("an ordinary issue passes").isEmpty();
-        assertThat(commands).singleElement().asString().contains("--inbound");
-        assertThat(messages)
-                .singleElement()
-                .satisfies(
-                        message -> {
-                            assertThat(message.get("parts"))
-                                    .isEqualTo(List.of(Map.of("text", "# An issue\n")));
-                            assertThat(message.get("metadata"))
-                                    .isEqualTo(
-                                            Map.of("from", "tracker.example", "kind", "comment"));
-                        });
-        assertThat(
-                        filter(
-                                        filterThat(
-                                                "rejected",
-                                                Map.of(
-                                                        "decision",
-                                                        "rejected",
-                                                        "decidingRule",
-                                                        "ENCODING/BASE64")))
-                                .refuseProse("tracker.example", "# An issue\n"))
-                .as("one the filter flags is withheld by its rule")
-                .contains("ENCODING/BASE64");
-    }
-
-    @Test
-    void proseWithoutAnInstalledFilterIsNotJudged() {
-        assertThatThrownBy(
-                        () ->
-                                new InboundCommentFilter(
-                                                filterThat("accepted", null),
-                                                null,
-                                                LimitFactors.DEFAULT,
-                                                area())
-                                        .refuseProse("tracker.example", "# An issue\n"))
-                .isInstanceOf(IOException.class)
-                .hasMessageContaining("no message filter is installed");
-        assertThat(commands).as("nothing run").isEmpty();
     }
 
     @Test

@@ -143,6 +143,21 @@ class InstalledForgeServicesTest {
                 .isInstanceOf(BuildReaderException.class);
     }
 
+    // Harm: an administration call, which writes, is sent to an adapter of another forge.
+    @Test
+    void anAdminWriterOfAnAdapterThatServesAnotherForgeIsRefusedBeforeAnythingIsAsked()
+            throws IOException {
+        assertThatThrownBy(
+                        () ->
+                                new InstalledAdminWriter(
+                                        "other",
+                                        Catalogs.of(java(FakeForgeReader.class, null), "other"),
+                                        directory.resolve("o.sock")))
+                .isInstanceOf(BuildReaderException.class)
+                .hasMessageContaining("The adapter other is refused")
+                .hasMessageContaining("is the adapter 'fake'");
+    }
+
     @Test
     void deployKeysAreListedAddedAndRemovedWithTheFlagAsGiven() throws IOException {
         final Path log = directory.resolve("calls.log");

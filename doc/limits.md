@@ -73,7 +73,7 @@ services=1.0,machines=1.0,polling=1.0,retries=1.0
   - `porelo-mcp` (after its other options, matching its binding order):
     `porelo-mcp serve --task <container> --socket <socket> --daemon-socket <daemon socket> --limits <line>`
   - Message filter (before any other argument):
-    `porelo-message-sluice-filter --limits <line> --mail <dir> ...`
+    the filter adapter `--limits <line> --mail <dir> ...`
   - Message transports (before the verb):
     `adapters/<name>/adapter --limits <line> <verb> ...`
 - **`porelo` itself**: takes a leading `--limits <line>` to replace the account's factors while keeping every

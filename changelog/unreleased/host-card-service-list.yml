@@ -1,0 +1,2 @@
+title: "A host's card lists the services it forwards, each with a name, a port and what a person's machine does with it (`browser`, `git` or `messaging`), instead of fixed forge and message-server ports; `porelo card make-host` and `porelo org host change` take a repeatable `--service NAME=PORT:OPENS`, and `porelo org host change` also `--no-services`"
+type: changed

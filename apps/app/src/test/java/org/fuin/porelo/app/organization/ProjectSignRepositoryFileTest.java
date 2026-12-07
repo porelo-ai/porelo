@@ -77,7 +77,6 @@ class ProjectSignRepositoryFileTest {
                                                 LocalDate.of(2999, 1, 1),
                                                 null)),
                                 null,
-                                null,
                                 null));
     }
 

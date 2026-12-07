@@ -167,7 +167,7 @@ public enum StartRefusal {
 
     /**
      * The organization's project refused the start; the daemon answers with the organization's own
-     * code beside it (65 a refused state, 66 not opened, 69 it cannot say, 78 no homeserver), and
+     * code beside it (65 a refused state, 66 not opened, 69 it cannot say, 78 no conversation), and
      * its line names the organization's word.
      */
     ORGANIZATION_REFUSED(69),

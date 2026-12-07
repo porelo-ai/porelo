@@ -225,7 +225,7 @@ After its scenarios a leg prints what the cache served. On the run of 2026-10-02
 **Every account gets the message filter before its first scenario.** The acceptance kit downloads the newest
 snapshot of the `porelo-message-sluice-filter` package from Artifactory over https, a `.deb` where `dpkg-deb` is
 installed and an `.rpm` where `rpm2cpio` and `cpio` are, checks the sha256 Artifactory names for it and places the
-filter in the account's `$XDG_DATA_HOME/porelo/filter/`, never machine-wide; the machine needs `curl` too. Without
+filter in the account's `$XDG_DATA_HOME/porelo/adapters/`, where Porelo finds a filter as an adapter, never machine-wide; the machine needs `curl` too. Without
 it, the run fails at its first scenario naming the filter. `PORELO_ACCEPTANCE_FILTER` and
 `PORELO_ACCEPTANCE_FILTER_SHA256` install a filter executable on the machine instead. The snapshot and the override
 are described in the [kit's README](https://github.com/porelo-ai/porelo/blob/main/acceptance/kit/README.md#the-message-filter-in-every-account).

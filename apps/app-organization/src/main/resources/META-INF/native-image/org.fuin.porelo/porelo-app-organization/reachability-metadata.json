@@ -265,19 +265,16 @@
           "name": "address"
         },
         {
-          "name": "forgeGitPort"
-        },
-        {
-          "name": "forgeWebPort"
-        },
-        {
           "name": "host"
         },
         {
           "name": "hostKey"
         },
         {
-          "name": "matrixPort"
+          "name": "noServices"
+        },
+        {
+          "name": "services"
         },
         {
           "name": "sshPort"

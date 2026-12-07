@@ -22,6 +22,7 @@ import org.yaml.snakeyaml.constructor.SafeConstructor;
 import org.yaml.snakeyaml.events.Event;
 import org.yaml.snakeyaml.events.MappingStartEvent;
 import org.yaml.snakeyaml.events.ScalarEvent;
+import org.yaml.snakeyaml.events.SequenceStartEvent;
 
 /**
  * A host's card: where it is reached, the key its ssh answers with, and the ports of its services.
@@ -37,9 +38,8 @@ import org.yaml.snakeyaml.events.ScalarEvent;
  * @param sshPort The port its ssh listens on.
  * @param sshHostKey The key its ssh answers with, {@code ssh-ed25519 AAAA...}, as {@code
  *     known_hosts} holds it.
- * @param forgeWebPort The port of the forge's web interface.
- * @param forgeGitPort The port of the forge's git over ssh.
- * @param matrixPort The port of its Matrix server.
+ * @param services What the host offers on ports a person's machine forwards, each by name; empty
+ *     for none.
  * @param body The signed bytes, exactly as written.
  * @param signature The armored signature.
  */
@@ -48,40 +48,73 @@ public record HostCard(
         String address,
         int sshPort,
         String sshHostKey,
-        int forgeWebPort,
-        int forgeGitPort,
-        int matrixPort,
+        List<Service> services,
         String body,
         String signature) {
 
-    /** The port of a service this host does not offer: no port, since none is 0 on a card. */
-    public static final int NO_SERVICE = 0;
+    /**
+     * One service the host offers: the name it is called by, the local port a person's machine
+     * forwards to it, and what the machine does with that port.
+     *
+     * @param name A name, {@code [a-z0-9][a-z0-9-]{0,31}}, unique on the card.
+     * @param port The port, 1 to 65535, unique on the card.
+     * @param opens One of {@code browser}, {@code git} or {@code messaging}.
+     */
+    public record Service(String name, int port, String opens) {
+
+        /**
+         * Reads a service as a command line gives it.
+         *
+         * @param given {@code NAME=PORT:OPENS}, such as {@code chat=8448:messaging}.
+         * @return The service.
+         * @throws CardException If it is not of that form or one the card allows.
+         */
+        public static Service parse(final String given) {
+            final Matcher matcher = GIVEN.matcher(given);
+            if (!matcher.matches()) {
+                throw new CardException(
+                        "a service is NAME=PORT:OPENS, a name, a port from 1 to 65535 and one of "
+                                + String.join(", ", OPENS)
+                                + ", not '"
+                                + printable(given)
+                                + "'");
+            }
+            final int port = Integer.parseInt(matcher.group(2));
+            if (port > 65535) {
+                throw new CardException(
+                        "a service's port is from 1 to 65535, not '" + printable(given) + "'");
+            }
+            return new Service(matcher.group(1), port, matcher.group(3));
+        }
+    }
+
+    private static final Pattern GIVEN =
+            Pattern.compile("([a-z0-9][a-z0-9-]{0,31})=([1-9][0-9]{0,4}):(browser|git|messaging)");
+
+    /** What a port may be opened for. */
+    public static final List<String> OPENS = List.of("browser", "git", "messaging");
+
+    /** The most services a card lists. */
+    public static final int MOST_SERVICES = 16;
+
+    private static final Pattern SERVICE_NAME = Pattern.compile("[a-z0-9][a-z0-9-]{0,31}");
 
     private static final String BEGIN = "-----BEGIN SSH SIGNATURE-----";
 
     private static final String END = "-----END SSH SIGNATURE-----";
 
-    /** The fields of each mapping, by its path; {@code services} is the one nesting a card has. */
+    /** The fields of each mapping, by its path; the card's one list is {@code services}. */
     private static final Map<String, Set<String>> MAPPINGS =
-            Map.of(
-                    "", Set.of("host", "address", "ssh_port", "ssh_host_key", "services"),
-                    "services", Set.of("forge", "matrix"),
-                    "services.forge", Set.of("web_port", "git_port"),
-                    "services.matrix", Set.of("port"));
+            Map.of("", Set.of("host", "address", "ssh_port", "ssh_host_key", "services"));
+
+    private static final Set<String> SERVICE_FIELDS = Set.of("name", "port", "opens");
 
     private static final List<String> REQUIRED =
             List.of("host", "address", "ssh_port", "ssh_host_key");
 
-    /** A service's fields, either all on the card or none: half a service reaches nothing. */
-    private static final Map<String, List<String>> SERVICES =
-            Map.of(
-                    "services.forge",
-                    List.of("services.forge.web_port", "services.forge.git_port"),
-                    "services.matrix",
-                    List.of("services.matrix.port"));
-
     /**
-     * A host's name: one lower-case DNS label, as a host name and a Matrix server name carry it.
+     * A host's name: one lower-case DNS label, as a host name and a transport's server name carry
+     * it.
      */
     private static final Pattern HOST = Pattern.compile("[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?");
 
@@ -126,16 +159,6 @@ public record HostCard(
                 throw new CardException(origin + ": '" + field + "' is missing");
             }
         }
-        for (final Map.Entry<String, List<String>> service : SERVICES.entrySet()) {
-            final boolean named =
-                    fields.containsKey(service.getKey())
-                            || service.getValue().stream().anyMatch(fields::containsKey);
-            for (final String field : service.getValue()) {
-                if (named && fields.getOrDefault(field, NONE).value().isBlank()) {
-                    throw new CardException(origin + ": '" + field + "' is missing");
-                }
-            }
-        }
         // A person's machine writes these into its ssh configuration a line at a time.
         for (final Map.Entry<String, Scalar> field : fields.entrySet()) {
             if (field.getValue().value().chars().anyMatch(Character::isISOControl)) {
@@ -166,9 +189,7 @@ public record HostCard(
                 address,
                 port(fields, "ssh_port", origin),
                 hostKey,
-                servicePort(fields, "services.forge.web_port", origin),
-                servicePort(fields, "services.forge.git_port", origin),
-                servicePort(fields, "services.matrix.port", origin),
+                services(fields, origin),
                 body,
                 block(text.substring(start), origin));
     }
@@ -180,12 +201,11 @@ public record HostCard(
      * @param address Where it is reached.
      * @param sshPort The port its ssh listens on.
      * @param sshHostKey The key its ssh answers with, {@code ssh-ed25519 AAAA...}, with no comment.
-     * @param forgeWebPort The port of the forge's web interface.
-     * @param forgeGitPort The port of the forge's git over ssh.
-     * @param matrixPort The port of its Matrix server.
+     * @param services What the host offers; empty for nothing.
      * @param key The host admin's key, which signs: from its file or held by their ssh-agent, which
      *     makes the same signature, Ed25519 being deterministic.
      * @return The file's content.
+     * @throws CardException If a service is not one the card allows.
      * @throws VaultException If the key is no Ed25519 key or an agent does not sign.
      */
     public static String write(
@@ -193,21 +213,18 @@ public record HostCard(
             final String address,
             final int sshPort,
             final String sshHostKey,
-            final int forgeWebPort,
-            final int forgeGitPort,
-            final int matrixPort,
+            final List<Service> services,
             final AgentKey key) {
-        final String services =
-                "services:\n" + forge(forgeWebPort, forgeGitPort) + matrix(matrixPort);
-        return signed(host, address, sshPort, sshHostKey, services, key);
-    }
-
-    private static String forge(final int webPort, final int gitPort) {
-        return "  forge:\n    web_port: " + webPort + "\n    git_port: " + gitPort + "\n";
-    }
-
-    private static String matrix(final int port) {
-        return "  matrix:\n    port: " + port + "\n";
+        final StringBuilder list = new StringBuilder();
+        if (!services.isEmpty()) {
+            list.append("services:\n");
+            for (final Service each : services) {
+                list.append("  - name: ").append(quoted(each.name())).append('\n');
+                list.append("    port: ").append(each.port()).append('\n');
+                list.append("    opens: ").append(quoted(each.opens())).append('\n');
+            }
+        }
+        return signed(host, address, sshPort, sshHostKey, list.toString(), key);
     }
 
     private static String signed(
@@ -232,39 +249,6 @@ public record HostCard(
         // Read back, so a card this writes is one this reads: a port out of range is refused here.
         read(file, "the host card for " + printable(host));
         return file;
-    }
-
-    /**
-     * Writes a card on which a service may be off.
-     *
-     * @param host The host's name.
-     * @param address Where it is reached.
-     * @param sshPort The port its ssh listens on.
-     * @param sshHostKey The key its ssh answers with, {@code ssh-ed25519 AAAA...}, with no comment.
-     * @param forgeWebPort The port of the forge's web interface, or {@link #NO_SERVICE}.
-     * @param forgeGitPort The port of the forge's git over ssh, or {@link #NO_SERVICE}.
-     * @param matrixPort The port of its Matrix server, or {@link #NO_SERVICE}.
-     * @param key The host admin's key, which signs.
-     * @return The file's content.
-     * @throws CardException If a forge has one port and not the other.
-     * @throws VaultException If the key is no Ed25519 key or an agent does not sign.
-     */
-    public static String writeOffered(
-            final String host,
-            final String address,
-            final int sshPort,
-            final String sshHostKey,
-            final int forgeWebPort,
-            final int forgeGitPort,
-            final int matrixPort,
-            final AgentKey key) {
-        final boolean forge = forgeWebPort != NO_SERVICE || forgeGitPort != NO_SERVICE;
-        final boolean matrix = matrixPort != NO_SERVICE;
-        final String services =
-                (forge || matrix ? "services:\n" : "")
-                        + (forge ? forge(forgeWebPort, forgeGitPort) : "")
-                        + (matrix ? matrix(matrixPort) : "");
-        return signed(host, address, sshPort, sshHostKey, services, key);
     }
 
     /**
@@ -321,9 +305,47 @@ public record HostCard(
         }
     }
 
-    private static int servicePort(
-            final Map<String, Scalar> fields, final String field, final String origin) {
-        return fields.containsKey(field) ? port(fields, field, origin) : NO_SERVICE;
+    /**
+     * The services as the fields hold them: {@code services.<i>.name}, {@code .port}, {@code
+     * .opens}.
+     */
+    private static List<Service> services(final Map<String, Scalar> fields, final String origin) {
+        final List<Service> out = new ArrayList<>();
+        final Set<String> names = new HashSet<>();
+        final Set<Integer> ports = new HashSet<>();
+        for (int i = 0; fields.containsKey("services." + i); i++) {
+            final String at = "services." + i + ".";
+            for (final String field : SERVICE_FIELDS) {
+                if (fields.getOrDefault(at + field, NONE).value().isBlank()) {
+                    throw new CardException(origin + ": '" + at + field + "' is missing");
+                }
+            }
+            final String name = fields.getOrDefault(at + "name", NONE).value();
+            if (!SERVICE_NAME.matcher(name).matches()) {
+                throw new CardException(
+                        origin
+                                + ": '"
+                                + printable(name)
+                                + "' is not a service name, [a-z0-9][a-z0-9-]{0,31}");
+            }
+            final String opens = fields.getOrDefault(at + "opens", NONE).value();
+            if (!OPENS.contains(opens)) {
+                throw new CardException(
+                        origin + ": '" + at + "opens' is one of " + String.join(", ", OPENS));
+            }
+            final int port = port(fields, at + "port", origin);
+            if (!names.add(name)) {
+                throw new CardException(origin + ": the service '" + name + "' is given twice");
+            }
+            if (!ports.add(port)) {
+                throw new CardException(origin + ": the port " + port + " is given twice");
+            }
+            out.add(new Service(name, port, opens));
+        }
+        if (out.size() > MOST_SERVICES) {
+            throw new CardException(origin + ": more than " + MOST_SERVICES + " services");
+        }
+        return List.copyOf(out);
     }
 
     private static int port(
@@ -504,8 +526,7 @@ public record HostCard(
     }
 
     /**
-     * Reads the body from the parser's events into its fields by path, {@code
-     * services.forge.web_port}.
+     * Reads the body from the parser's events into its fields by path, {@code services.0.port}.
      *
      * <p>Not through a constructor, for the reasons {@link PersonCard} gives: merge keys, aliases,
      * tags and YAML 1.1's numbers are refused, and every value stays the text that was signed. The
@@ -561,7 +582,17 @@ public record HostCard(
                 throw new CardException(origin + ": '" + named + "' is given twice");
             }
             final Event value = events.get(at + 1);
-            if (!MAPPINGS.containsKey(named)) {
+            if (named.equals("services") && value instanceof SequenceStartEvent) {
+                fields.put(named, NONE);
+                at = serviceList(events, at + 2, origin, fields);
+            } else if (named.equals("services")) {
+                // Nothing, or an empty value, lists no service; any other scalar is no list.
+                if (!scalar(value, origin).equals(NONE)) {
+                    throw new CardException(origin + ": 'services' is not a list");
+                }
+                fields.put(named, NONE);
+                at += 2;
+            } else if (!MAPPINGS.containsKey(named)) {
                 fields.put(named, scalar(value, origin));
                 at += 2;
             } else if (opens(value, origin)) {
@@ -573,6 +604,54 @@ public record HostCard(
                 at += 2;
             } else {
                 throw new CardException(origin + ": '" + named + "' is not a mapping");
+            }
+        }
+        return at + 1;
+    }
+
+    /**
+     * Reads the list of services from just after its start into {@code services.<i>.<field>};
+     * returns the index after its end.
+     */
+    private static int serviceList(
+            final List<Event> events,
+            final int from,
+            final String origin,
+            final Map<String, Scalar> fields) {
+        if (events.get(from - 1) instanceof SequenceStartEvent start
+                && (start.getAnchor() != null || start.getTag() != null)) {
+            throw new CardException(origin + " is not a host card: no anchors or tags");
+        }
+        int at = from;
+        int index = 0;
+        while (!events.get(at).is(Event.ID.SequenceEnd)) {
+            if (!opens(events.get(at), origin)) {
+                throw new CardException(
+                        origin + ": 'services' holds an entry that is not a mapping");
+            }
+            final String prefix = "services." + index + ".";
+            fields.put("services." + index, NONE);
+            final Set<String> seen = new HashSet<>();
+            at++;
+            while (!events.get(at).is(Event.ID.MappingEnd)) {
+                final String field = scalar(events.get(at), origin).value();
+                if (!SERVICE_FIELDS.contains(field)) {
+                    throw new CardException(
+                            origin
+                                    + ": '"
+                                    + printable("services." + field)
+                                    + "' is not a field of a service");
+                }
+                if (!seen.add(field)) {
+                    throw new CardException(origin + ": '" + prefix + field + "' is given twice");
+                }
+                fields.put(prefix + field, scalar(events.get(at + 1), origin));
+                at += 2;
+            }
+            at++;
+            index++;
+            if (index > MOST_SERVICES) {
+                throw new CardException(origin + ": more than " + MOST_SERVICES + " services");
             }
         }
         return at + 1;

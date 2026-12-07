@@ -24,7 +24,8 @@ import org.jspecify.annotations.Nullable;
  * its start, which covers the machine that was off, once a minute while it runs, and when the vault
  * opens, since a locked vault reads no secret and so leaves nothing.
  *
- * <p>Only on a central homeserver, as a stop: elsewhere a retire would end the account for good.
+ * <p>Only where the transport said the task leaves, as a stop: elsewhere a retire would end the
+ * account for good.
  */
 public final class TaskRoomSweep implements AutoCloseable {
 

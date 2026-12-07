@@ -10,10 +10,10 @@ import java.util.stream.Stream;
  * caller's whole one.
  *
  * <p><strong>What the caller had does not decide what they do.</strong> Inherited, a {@code
- * PORELO_MSGSLUICE_*} in the shell that started Porelo switched the filter's checks off, and a
- * {@code PORELO_MATRIX_TLS_VERIFY=off} switched a transport's certificate checks off; an outer
- * agent's session variables reached them too. They get what a process needs to find its tools, its
- * home and its account's user services, and nothing else.
+ * PORELO_}-prefixed switch in the shell that started Porelo could turn off the filter's checks or a
+ * transport's certificate checks; an outer agent's session variables reached them too. They get
+ * what a process needs to find its tools, its home and its account's user services, and nothing
+ * else.
  */
 public final class ChosenEnvironment {
 

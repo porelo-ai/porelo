@@ -170,7 +170,15 @@ final class FollowFixture {
                                         "host",
                                         "build-host",
                                         "services",
-                                        fields("forge", fields("git_port", 3000))),
+                                        new ArrayList<>(
+                                                List.of(
+                                                        fields(
+                                                                "name",
+                                                                "forge-git",
+                                                                "port",
+                                                                3000,
+                                                                "opens",
+                                                                "git")))),
                                 "persons",
                                 new ArrayList<>(
                                         List.of(

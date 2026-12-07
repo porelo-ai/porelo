@@ -20,8 +20,14 @@ class HostCardTest {
 
     private final String hostKey = PersonCard.keyLine(SigningKey.generate("host"));
 
+    private static final List<HostCard.Service> SERVICES =
+            List.of(
+                    new HostCard.Service("forge-web", 3000, "browser"),
+                    new HostCard.Service("forge-git", 2222, "git"),
+                    new HostCard.Service("chat", 8448, "messaging"));
+
     private String card() {
-        return HostCard.write("walk-9", "walk-9.example.org", 22, hostKey, 3000, 2222, 8448, admin);
+        return HostCard.write("walk-9", "walk-9.example.org", 22, hostKey, SERVICES, admin);
     }
 
     private static String pin(final SigningKey key) {
@@ -44,9 +50,7 @@ class HostCardTest {
         assertThat(card.address()).isEqualTo("walk-9.example.org");
         assertThat(card.sshPort()).isEqualTo(22);
         assertThat(card.sshHostKey()).isEqualTo(hostKey);
-        assertThat(card.forgeWebPort()).isEqualTo(3000);
-        assertThat(card.forgeGitPort()).isEqualTo(2222);
-        assertThat(card.matrixPort()).isEqualTo(8448);
+        assertThat(card.services()).isEqualTo(SERVICES);
         assertThat(card.signer()).isEqualTo(pin(admin));
         assertThatCode(() -> card.checkSignedBy(pin(admin))).doesNotThrowAnyException();
     }
@@ -103,8 +107,8 @@ class HostCardTest {
     void refuses_a_missing_port() {
         final String card = card();
 
-        refused(card.replace("    port: 8448\n", ""), "'services.matrix.port' is missing");
-        refused(card.replace("    git_port: 2222\n", ""), "'services.forge.git_port' is missing");
+        refused(card.replace("    port: 8448\n", ""), "'services.2.port' is missing");
+        refused(card.replace("    opens: \"git\"\n", ""), "'services.1.opens' is missing");
         refused(card.replace("ssh_port: 22\n", ""), "'ssh_port' is missing");
         refused(card.replace("ssh_port: 22\n", "ssh_port:\n"), "'ssh_port' is missing");
     }
@@ -126,27 +130,53 @@ class HostCardTest {
     }
 
     @Test
-    void refuses_any_nesting_but_the_services() {
+    void refuses_any_nesting_but_the_list_of_services() {
         final String card = card();
 
         for (final String changed :
                 List.of(
-                        card.replace("services:\n", "services:\n  ldap:\n    port: 389\n"),
-                        card.replace("    web_port: 3000\n", "    web_port:\n      at: 3000\n"),
+                        card.replace("    port: 3000\n", "    port:\n      at: 3000\n"),
                         card.replace("host: \"walk-9\"", "host:\n  name: \"walk-9\""),
                         card.replace("ssh_port: 22\n", "ssh_port: 22\nforge:\n  web_port: 1\n"),
-                        card.replace("  matrix:\n    port: 8448\n", "  port: 8448\n"),
+                        card.replace("services:\n", "services:\n  forge:\n    port: 1\n"),
+                        card.replace("  - name: \"chat\"\n", "  - [chat]\n"),
                         card.replace("ssh_port: 22\n", "ssh_port: [22]\n"))) {
             assertThatThrownBy(() -> HostCard.read(changed, "test"))
                     .as(changed)
                     .isInstanceOf(CardException.class);
         }
         refused(
-                card.replace("services:\n", "services:\n  ldap:\n    port: 389\n"),
-                "'services.ldap' is not a field of a host card");
-        refused(
-                card.replace("  matrix:\n    port: 8448\n", "  matrix: 8448\n"),
-                "'services.matrix' is not a mapping");
+                card.replace("    opens: \"git\"\n", "    opens: \"git\"\n    socket: \"/x\"\n"),
+                "is not a field of a service");
+    }
+
+    @Test
+    void refuses_a_service_that_is_not_one_the_card_allows() {
+        final String card = card();
+
+        refused(card.replace("\"forge-web\"", "\"Forge\""), "is not a service name");
+        refused(card.replace("\"forge-web\"", "\"forge-git\""), "given twice");
+        refused(card.replace("port: 3000", "port: 2222"), "port 2222 is given twice");
+        refused(card.replace("\"messaging\"", "\"matrix\""), "browser, git, messaging");
+        refused(card.replace("port: 3000", "port: 0"), "is not a port");
+    }
+
+    @Test
+    void refuses_a_services_value_that_is_a_scalar_or_a_mapping_but_reads_an_empty_one_as_none() {
+        refused(signed("services: \"forge-git\"\n"), "'services' is not a list");
+        refused(signed("services: 3000\n"), "'services' is not a list");
+        assertThat(HostCard.read(signed("services:\n"), "test").services()).isEmpty();
+    }
+
+    @Test
+    void refuses_more_than_sixteen_services() {
+        final StringBuilder list = new StringBuilder("services:\n");
+        for (int i = 0; i < 17; i++) {
+            list.append("  - name: \"s").append(i).append("\"\n    port: ").append(1000 + i);
+            list.append("\n    opens: \"browser\"\n");
+        }
+
+        refused(signed(list.toString()), "more than 16 services");
     }
 
     @Test
@@ -155,10 +185,8 @@ class HostCardTest {
 
         for (final String changed :
                 List.of(
-                        card.replace("  matrix:\n", "  <<: {matrix: {port: 1}}\n  matrix:\n"),
-                        card.replace("  forge:\n", "  forge: &f\n")
-                                .replace("  matrix:\n    port: 8448\n", "  matrix: *f\n"),
-                        card.replace("services:\n", "services: !!map\n"),
+                        card.replace("  - name: \"chat\"\n", "  - &c\n    name: \"chat\"\n"),
+                        card.replace("services:\n", "services: !!seq\n"),
                         card.replace("ssh_port: 22", "ssh_port: !!int 22"),
                         card.replace("ssh_port: 22", "ssh_port: &p 22")
                                 .replace("port: 8448", "port: *p"))) {
@@ -173,9 +201,7 @@ class HostCardTest {
         final String card = card();
 
         refused(card.replace("ssh_port: 22\n", "ssh_port: 22\nssh_port: 23\n"), "given twice");
-        refused(
-                card.replace("    port: 8448\n", "    port: 8448\n  matrix:\n    port: 1\n"),
-                "given twice");
+        refused(card.replace("    port: 8448\n", "    port: 8448\n    port: 1\n"), "given twice");
     }
 
     @Test
@@ -637,9 +663,7 @@ class HostCardTest {
                                         "walk-9.example.org",
                                         22,
                                         hostKey,
-                                        3000,
-                                        2222,
-                                        8448,
+                                        SERVICES,
                                         admin))
                 .isInstanceOf(CardException.class)
                 .hasMessageContaining("is not a host name");
@@ -650,10 +674,9 @@ class HostCardTest {
                                         "walk-9.example.org",
                                         22,
                                         hostKey,
-                                        0,
-                                        2222,
-                                        8448,
+                                        List.of(new HostCard.Service("forge-web", 0, "browser")),
                                         admin))
+                .as("a typo is not turned into a service taken off")
                 .isInstanceOf(CardException.class)
                 .hasMessageContaining("is not a port");
     }
@@ -672,48 +695,50 @@ class HostCardTest {
     }
 
     @Test
-    void aServiceTakenOffTheCardIsAbsentAndTheOtherStays() {
+    void aServiceTakenOffTheCardIsAbsentAndTheOthersStay() {
         final HostCard card =
                 HostCard.read(
-                        signed("services:\n  forge:\n    web_port: 3000\n    git_port: 2222\n"),
+                        signed(
+                                "services:\n  - name: \"forge-web\"\n    port: 3000\n"
+                                        + "    opens: \"browser\"\n"),
                         "test");
 
-        assertThat(card.forgeWebPort()).isEqualTo(3000);
-        assertThat(card.matrixPort()).as("no Matrix here").isEqualTo(HostCard.NO_SERVICE);
+        assertThat(card.services())
+                .containsExactly(new HostCard.Service("forge-web", 3000, "browser"));
     }
 
     @Test
     void aCardWithNoServicesAtAllStillNamesTheHost() {
-        final HostCard card = HostCard.read(signed(""), "test");
+        for (final String none : List.of("", "services:\n", "services: []\n")) {
+            final HostCard card = HostCard.read(signed(none), "test");
 
-        assertThat(card.address()).isEqualTo("walk-9.example.org");
-        assertThat(card.forgeWebPort()).isEqualTo(HostCard.NO_SERVICE);
-        assertThat(card.forgeGitPort()).isEqualTo(HostCard.NO_SERVICE);
-        assertThat(card.matrixPort()).isEqualTo(HostCard.NO_SERVICE);
+            assertThat(card.address()).isEqualTo("walk-9.example.org");
+            assertThat(card.services()).as(none).isEmpty();
+        }
     }
 
     @Test
-    void aForgeWithOnePortIsRefusedRatherThanReadAsHalfAService() {
+    void aServiceMissingAFieldIsRefusedRatherThanReadAsHalfAService() {
         assertThatThrownBy(
                         () ->
                                 HostCard.read(
-                                        signed("services:\n  forge:\n    web_port: 3000\n"),
+                                        signed(
+                                                "services:\n  - name: \"forge-web\"\n    port: 3000\n"),
                                         "test"))
-                .as("the interface would offer a push to no port")
+                .as("the window would forward a port it does not know what to do with")
                 .isInstanceOf(CardException.class)
-                .hasMessageContaining("git_port");
-    }
-
-    @Test
-    void aMatrixWithNoPortIsRefused() {
-        assertThatThrownBy(() -> HostCard.read(signed("services:\n  matrix:\n"), "test"))
-                .isInstanceOf(CardException.class);
+                .hasMessageContaining("opens");
     }
 
     @Test
     void aPortOfZeroWrittenOnACardIsNoWayToSayAServiceIsOff() {
         assertThatThrownBy(
-                        () -> HostCard.read(signed("services:\n  matrix:\n    port: 0\n"), "test"))
+                        () ->
+                                HostCard.read(
+                                        signed(
+                                                "services:\n  - name: \"a\"\n    port: 0\n"
+                                                        + "    opens: \"git\"\n"),
+                                        "test"))
                 .as("off is said by leaving it out, so one signed card reads one way")
                 .isInstanceOf(CardException.class);
     }
@@ -734,58 +759,14 @@ class HostCardTest {
     }
 
     @Test
-    void aCardWrittenWithAServiceOffReadsBackSoAndVerifies() {
-        final SigningKey hank = SigningKey.generate("hank");
-        final HostCard card =
-                HostCard.read(
-                        HostCard.writeOffered(
-                                "walk-9",
-                                "walk-9.example.org",
-                                22,
-                                "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJlOK3yF2bq3J+eXz7gB7h8m3Ytq8sQ7oK3bQ2u4vW1s",
-                                HostCard.NO_SERVICE,
-                                HostCard.NO_SERVICE,
-                                8448,
-                                hank),
-                        "test");
-
-        assertThat(card.forgeWebPort()).isEqualTo(HostCard.NO_SERVICE);
-        assertThat(card.matrixPort()).isEqualTo(8448);
-        assertThat(card.body()).as("no empty forge is signed").doesNotContain("forge");
-    }
-
-    @Test
     void aCardWrittenWithEveryServiceOffSignsNoEmptySection() {
         final HostCard card =
                 HostCard.read(
-                        HostCard.writeOffered(
-                                "walk-9",
-                                "walk-9.example.org",
-                                22,
-                                hostKey,
-                                HostCard.NO_SERVICE,
-                                HostCard.NO_SERVICE,
-                                HostCard.NO_SERVICE,
-                                admin),
+                        HostCard.write(
+                                "walk-9", "walk-9.example.org", 22, hostKey, List.of(), admin),
                         "test");
 
         assertThat(card.body()).as("the signed bytes say one thing").doesNotContain("services");
-    }
-
-    @Test
-    void todaysWriteStillRefusesAPortOfZero() {
-        assertThatThrownBy(
-                        () ->
-                                HostCard.write(
-                                        "walk-9",
-                                        "walk-9.example.org",
-                                        22,
-                                        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJlOK3yF2bq3J+eXz7gB7h8m3Ytq8sQ7oK3bQ2u4vW1s",
-                                        0,
-                                        2222,
-                                        8448,
-                                        SigningKey.generate("hank")))
-                .as("card make-host must not turn a typo into a service taken off")
-                .isInstanceOf(CardException.class);
+        assertThat(card.services()).isEmpty();
     }
 }

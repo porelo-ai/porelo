@@ -1,0 +1,2 @@
+title: "`porelo service connect` takes the name of an entry in the host's root-owned service list and connects to the socket that entry names, instead of three fixed roles and sockets"
+type: changed

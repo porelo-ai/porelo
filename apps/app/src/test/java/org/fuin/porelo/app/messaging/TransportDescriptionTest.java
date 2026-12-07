@@ -18,7 +18,7 @@ class TransportDescriptionTest {
                 + functions
                 + ",\"credentialKinds\":[\"token\"]}],"
                 + own
-                + "\"scheme\":\"room\"}";
+                + "\"hosts\":[]}";
     }
 
     @Test
@@ -107,13 +107,88 @@ class TransportDescriptionTest {
                                 TransportDescription.read(
                                         ADAPTER,
                                         described("[\"send\"]", "")
-                                                .replace("\"room\"", "\"matrix\"")
-                                                .replace(
-                                                        "\"scheme\":\"matrix\"",
-                                                        "\"scheme\":\"room\"")))
+                                                .replace("\"room\"", "\"matrix\"")))
                 .isInstanceOf(AdapterRefused.class)
                 .hasMessageContaining("matrix")
                 .hasMessageContaining("room");
+    }
+
+    @Test
+    void aSocketsAndKeepsClaimOfTheRightShapeIsAccepted() {
+        assertThat(
+                        TransportDescription.read(
+                                ADAPTER,
+                                described(
+                                        "[\"send\"]",
+                                        "\"sockets\":[{\"role\":\"main\",\"path\":\"/run/x/y.sock\"}],"
+                                                + "\"keeps\":{\"backup\":[\"backup\",\"<dir>\"],"
+                                                + "\"restore\":[\"restore\",\"<dir>\"]},")))
+                .isNotNull();
+    }
+
+    @Test
+    void theSocketsAClaimReportsAreReadByRoleInOrder() {
+        assertThat(
+                        TransportDescription.sockets(
+                                described(
+                                        "[\"send\"]",
+                                        "\"sockets\":[{\"role\":\"client\",\"path\":\"/run/x/c.sock\"},"
+                                                + "{\"role\":\"admin\",\"path\":\"/run/x/a.sock\"}],")))
+                .containsExactly(
+                        java.util.Map.entry("client", Path.of("/run/x/c.sock")),
+                        java.util.Map.entry("admin", Path.of("/run/x/a.sock")));
+        assertThat(TransportDescription.sockets(described("[\"send\"]", ""))).isEmpty();
+    }
+
+    @Test
+    void anInstalledTransportIsAskedForItsSocketsByRunningItsDescribe(
+            @org.junit.jupiter.api.io.TempDir final Path dir) throws java.io.IOException {
+        final Path executable = dir.resolve("room/adapter");
+        java.nio.file.Files.createDirectories(executable.getParent());
+        java.nio.file.Files.writeString(
+                executable,
+                "#!/bin/sh\ncat <<'EOF'\n"
+                        + described(
+                                "[\"send\"]",
+                                "\"sockets\":[{\"role\":\"client\",\"path\":\"/run/x/c.sock\"}],")
+                        + "\nEOF\n");
+        java.nio.file.Files.setPosixFilePermissions(
+                executable, java.nio.file.attribute.PosixFilePermissions.fromString("rwxr-xr-x"));
+
+        assertThat(
+                        TransportDescription.socketsOf(
+                                new org.fuin.porelo.core.process.ProcessCommandRunner(),
+                                executable,
+                                org.fuin.porelo.wire.LimitFactors.DEFAULT))
+                .containsExactly(java.util.Map.entry("client", Path.of("/run/x/c.sock")));
+    }
+
+    @Test
+    void aMisshapenSocketsOrKeepsClaimRefusesTheDescribeAsAWhole() {
+        // Harm: the host that sets a transport up reads these; half a claim must not be guessed at.
+        for (final String own :
+                java.util.List.of(
+                        "\"sockets\":{},",
+                        "\"sockets\":[{\"role\":\"main\",\"path\":\"relative\"}],",
+                        "\"sockets\":[{\"path\":\"/run/x\"}],",
+                        "\"sockets\":[{\"role\":\"a\",\"path\":\"/run/x/../y\"}],",
+                        "\"sockets\":[{\"role\":\"a\\u001b[2J\",\"path\":\"/run/x\"}],",
+                        "\"sockets\":[{\"role\":\"Upper\",\"path\":\"/run/x\"}],",
+                        "\"sockets\":[{\"role\":\"a".concat("b".repeat(40))
+                                + "\",\"path\":\"/run/x\"}],",
+                        "\"sockets\":[{\"role\":\"a\",\"path\":\"/run/x\"},"
+                                + "{\"role\":\"a\",\"path\":\"/run/y\"}],",
+                        "\"sockets\":[\"/run/x\"],",
+                        "\"keeps\":[],",
+                        "\"keeps\":{\"backup\":\"backup\"},",
+                        "\"keeps\":{\"backup\":[]},",
+                        "\"keeps\":{\"backup\":[1]},")) {
+            assertThatThrownBy(
+                            () -> TransportDescription.read(ADAPTER, described("[\"send\"]", own)))
+                    .as(own)
+                    .isInstanceOf(AdapterRefused.class)
+                    .hasMessageContaining("misshapen");
+        }
     }
 
     @Test

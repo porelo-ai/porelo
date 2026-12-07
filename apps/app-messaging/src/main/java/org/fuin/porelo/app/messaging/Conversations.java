@@ -178,12 +178,14 @@ public final class Conversations {
             } catch (java.io.IOException | RuntimeException ignored) {
                 return unreadable(context, "the host's file of the project does not read");
             }
-            if (host == null || host.homeserver() == null) {
+            if (host == null || host.transport() == null) {
                 return null;
             }
-            final String room = host.room() == null ? "" : host.room();
+            // The settings are the transport's own, passed through unread: no conversation is
+            // named until the transport itself says it, once it is set up here.
+            final String room = "";
             final Map<String, Object> row = new LinkedHashMap<>();
-            row.put("transport", "matrix");
+            row.put("transport", host.transport().adapter());
             row.put("conversation", room);
             row.put("reaches", java.util.List.of());
             row.put("ready", false);

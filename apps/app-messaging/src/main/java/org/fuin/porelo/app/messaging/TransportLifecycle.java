@@ -44,8 +44,8 @@ import org.jspecify.annotations.Nullable;
  * and keeps what it hands back.
  *
  * <p><strong>Porelo knows no transport here.</strong> What a room is, how an account is made, which
- * homeserver runs where: all the transport's, behind its lifecycle verbs. Porelo hands each verb
- * the project's settings for it as JSON on stdin, exactly as {@code mail.transports.<scheme>} says
+ * server runs where: all the transport's, behind its lifecycle verbs. Porelo hands each verb the
+ * project's settings for it as JSON on stdin, exactly as {@code mail.transports.<scheme>} says
  * them, and the secrets it kept as environment variables; it keeps the {@code secrets} and {@code
  * account} a verb prints in the account's vault, opaque, and hands them back as they were printed.
  *
@@ -500,6 +500,18 @@ public final class TransportLifecycle {
             enrolledAs.put(task, named);
             whole(enrolledFile, Json.write(enrolledAs));
         }
+        final Path leavesFile = leavesFile(scheme, project);
+        final Map<String, String> leaving = new LinkedHashMap<>(names(leavesFile));
+        final boolean leavesNow = Boolean.TRUE.equals(said.get("leaves"));
+        if (leavesNow != "true".equals(leaving.get(task))) {
+            Directories.create(leavesFile.getParent());
+            if (leavesNow) {
+                leaving.put(task, "true");
+            } else {
+                leaving.remove(task);
+            }
+            whole(leavesFile, Json.write(leaving));
+        }
         if (shown != null && !shown.equals(held.get(task))) {
             Directories.create(shownFile.getParent());
             held.put(task, shown);
@@ -760,8 +772,8 @@ public final class TransportLifecycle {
 
     /**
      * Returns the members of an organization's project, where the transport hands over persons'
-     * words and they are kept in the room: by its members verb, or by the host on its own
-     * homeserver. Their words are then taken without a join.
+     * words and they are kept in the room: by its members verb, or by the host on its own server.
+     * Their words are then taken without a join.
      *
      * @param scheme The transport.
      * @param project The project.
@@ -781,11 +793,11 @@ public final class TransportLifecycle {
             if (described.offers("members")) {
                 return ProjectMembers.admitted(context, project);
             }
-            // Kept in the room by the host on its own homeserver, where the transport offers no
-            // members verb (porelo-message-matrix 4d8bb16): asking for one there heard nobody.
+            // Kept in the room by the host on its own server, where the transport offers no
+            // members verb: asking for one there heard nobody.
             // Only the host's file says so, never this account's own record, which it may write
             // and which a lock-out leaves behind.
-            return ProjectMembers.admittedOnTheHostsHomeserver(
+            return ProjectMembers.admittedOnTheHost(
                     new OrganizationProjects(
                             context.paths().projects().organizationProjects(), hostFiles),
                     GateSupport.byName(context, project),
@@ -916,6 +928,25 @@ public final class TransportLifecycle {
                 .resolve(project + ".json");
     }
 
+    /** Whether the transport's enroll said this task leaves its room when it stops. */
+    private boolean leaves(String scheme, String project, String task) {
+        // And holds secrets to retire it with: a locked vault shows none, and a task is never
+        // released while its account could not be taken out.
+        return "true".equals(names(leavesFile(scheme, project)).get(task))
+                && !secrets(scheme, "task/" + task).isEmpty();
+    }
+
+    /** Each task whose enroll said it leaves its room when it stops. */
+    private Path leavesFile(String scheme, String project) {
+        return context.paths()
+                .xdg()
+                .state()
+                .resolve("transport")
+                .resolve(scheme)
+                .resolve("leaves")
+                .resolve(project + ".json");
+    }
+
     /** Each task's container and the name it was enrolled under, where the two differ. */
     private Path enrolledFile(String scheme, String project) {
         return context.paths()
@@ -965,15 +996,9 @@ public final class TransportLifecycle {
      * @throws Refused If the transport refused; its secrets are then kept, so it can be retried.
      */
     /**
-     * The secret by which the matrix transport marks an account on a central homeserver: set there,
-     * empty or absent on the account's own, where a retire deactivates the account for good.
-     */
-    static final String CENTRAL_LOGIN = "PORELO_MATRIX_LOGIN";
-
-    /**
-     * Takes a stopped task out of its room where its next enroll brings it back: on a central
-     * homeserver, as the task's own kept secrets say, by the transport's retire. Elsewhere nothing
-     * is asked, since a retire there ends the account for good.
+     * Takes a stopped task out of its room where its next enroll brings it back: where the
+     * transport's enroll said the task {@code leaves}, by its retire. Elsewhere nothing is asked,
+     * since a retire there may end the account for good.
      *
      * @param scheme The transport.
      * @param project The task's project.
@@ -984,11 +1009,9 @@ public final class TransportLifecycle {
      */
     boolean leave(String scheme, String project, String task, Map<String, Object> settings)
             throws Refused {
-        // The task's own secrets alone: the account's or the project's may hold a login from
-        // another
-        // setup, and a retire read from them would end an account on its own homeserver for good.
-        final String login = secrets(scheme, "task/" + task).get(CENTRAL_LOGIN);
-        if (login == null || login.isBlank()) {
+        // The enroll's own answer for this task alone: another setup's may not have said it, and a
+        // retire there would end the account for good.
+        if (!leaves(scheme, project, task)) {
             return false;
         }
         retire(scheme, project, task, settings);
@@ -1046,10 +1069,9 @@ public final class TransportLifecycle {
             java.util.function.BiConsumer<String, String> failed) {
         final List<String> left = new java.util.ArrayList<>();
         for (final String task : enrolled(scheme, project)) {
-            // The cheap question first, from the vault already read: a task on its own homeserver
-            // never leaves, so it costs no look at the containers.
-            final String login = secrets(scheme, "task/" + task).get(CENTRAL_LOGIN);
-            if (login == null || login.isBlank()) {
+            // The cheap question first, from the record already read: a task whose enroll did not
+            // say it leaves never does, so it costs no look at the containers.
+            if (!leaves(scheme, project, task)) {
                 continue;
             }
             final Refused[] refused = new Refused[1];
@@ -1157,6 +1179,11 @@ public final class TransportLifecycle {
                         final Map<String, String> named = new LinkedHashMap<>(names(enrolled));
                         if (named.remove(task) != null) {
                             whole(enrolled, Json.write(named));
+                        }
+                        final Path leaving = leavesFile(scheme, project);
+                        final Map<String, String> leavers = new LinkedHashMap<>(names(leaving));
+                        if (leavers.remove(task) != null) {
+                            whole(leaving, Json.write(leavers));
                         }
                         return Boolean.TRUE;
                     });
@@ -1704,8 +1731,17 @@ public final class TransportLifecycle {
      *
      * @param refused What it would refuse wherever it runs.
      * @param warnings What only this machine lacks, or what is allowed but not advised.
+     * @param lent For each credential the transport borrows (empty when it refuses the settings),
+     *     by the name its describe gives, the instance it is borrowed at: a plain https address or
+     *     plain http on this machine's loopback, as {@link LentEntry} reads one. Empty when it
+     *     names none.
+     * @param person The instance a person registers at, or {@code null} when it names none.
      */
-    public record SettingsCheck(List<String> refused, List<String> warnings) {}
+    public record SettingsCheck(
+            List<String> refused,
+            List<String> warnings,
+            Map<String, String> lent,
+            @Nullable String person) {}
 
     /**
      * Asks a transport what it makes of the settings a project gives it, without the network, the
@@ -1725,7 +1761,62 @@ public final class TransportLifecycle {
             return null;
         }
         final Map<?, ?> said = run(scheme, settings, Map.of(), false, "settings");
-        return new SettingsCheck(strings(said.get("refused")), strings(said.get("warnings")));
+        final List<String> refused = strings(said.get("refused"));
+        if (!refused.isEmpty()) {
+            // Settings it refuses name no instance to lend at or register at, whatever else it
+            // said.
+            return new SettingsCheck(refused, strings(said.get("warnings")), Map.of(), null);
+        }
+        return new SettingsCheck(
+                refused,
+                strings(said.get("warnings")),
+                lentInstances(scheme, adapter, said.get("lent")),
+                personInstance(scheme, said.get("person")));
+    }
+
+    /**
+     * Reads the instances a transport says it borrows at: each key one of the names its describe
+     * lends, each value an instance Porelo would lend at. Anything else refuses the whole answer,
+     * so a misread address never sends a credential to another server.
+     */
+    private Map<String, String> lentInstances(String scheme, Path adapter, @Nullable Object said)
+            throws Refused {
+        if (said == null) {
+            return Map.of();
+        }
+        if (!(said instanceof Map<?, ?> named)) {
+            throw new Refused("the " + scheme + " transport's lent is not an object", 70);
+        }
+        final java.util.Set<String> lendable =
+                TransportDescription.of(verbs, adapter).lent().keySet();
+        final Map<String, String> found = new LinkedHashMap<>();
+        for (final Map.Entry<?, ?> each : named.entrySet()) {
+            final String name = String.valueOf(each.getKey());
+            final String instance = LentEntry.instance(each.getValue());
+            if (!lendable.contains(name) || instance == null) {
+                throw new Refused(
+                        "the "
+                                + scheme
+                                + " transport names no instance it may be lent at for a"
+                                + " credential it did not describe",
+                        70);
+            }
+            found.put(name, instance);
+        }
+        return found;
+    }
+
+    /** Reads the instance a person registers at, as {@link LentEntry} reads an address. */
+    private static @Nullable String personInstance(String scheme, @Nullable Object said)
+            throws Refused {
+        if (said == null) {
+            return null;
+        }
+        final String instance = LentEntry.invitationInstance(said);
+        if (instance == null) {
+            throw new Refused("the " + scheme + " transport's person is no instance", 70);
+        }
+        return instance;
     }
 
     /**
@@ -1815,7 +1906,7 @@ public final class TransportLifecycle {
     /**
      * Refuses before a verb runs when what it hands back could not be kept: a transport that made
      * an account whose token is then dropped has an account nobody can use or remove (found on
-     * 2026-09-30, with a locked vault: the homeserver's administrator registered and lost).
+     * 2026-09-30, with a locked vault: the server's administrator registered and lost).
      *
      * @param scheme The transport.
      * @throws Refused If the vault is locked or does not exist.
@@ -1932,10 +2023,29 @@ public final class TransportLifecycle {
             return Map.of();
         }
         final VaultFile.Opener opener = context.opener().orElseThrow(() -> shut(scheme, verb));
-        final String address = LentEntry.instance(settings.get(LENT_SERVER));
-        if (address == null) {
+        // Asked first, for what only the transport can say: which instance each name is lent at.
+        // A transport that lends and offers no settings is lent nothing for it.
+        final SettingsCheck said = settings(scheme, settings);
+        if (said == null) {
             return Map.of();
         }
+        final Map<String, String> found = new LinkedHashMap<>();
+        for (final String name : names) {
+            final String address = said.lent().get(name);
+            if (address == null) {
+                continue;
+            }
+            final String lent = lentAt(scheme, verb, opener, address);
+            if (lent != null) {
+                found.put(name, lent);
+            }
+        }
+        return found;
+    }
+
+    /** The person's credential at one instance, or {@code null} when they hold none there. */
+    private @Nullable String lentAt(
+            String scheme, String verb, VaultFile.Opener opener, String address) throws Refused {
         final CredentialNeed need;
         try {
             need =
@@ -1947,13 +2057,13 @@ public final class TransportLifecycle {
                             null,
                             "token");
         } catch (CredentialException ex) {
-            return Map.of();
+            return null;
         }
         final Credential answering;
         try {
             answering = new NeedCredentials(context).answerKinds(need, Set.of("token"));
         } catch (NoCredential none) {
-            return Map.of();
+            return null;
         } catch (CredentialRefusal ex) {
             throw new Refused(
                     "the "
@@ -1967,22 +2077,13 @@ public final class TransportLifecycle {
         if (!answering.instance().address().equals(need.instance().address())) {
             // One origin or none: a record that names no port stands for its host on any port, and
             // another port of a loopback host is another listener.
-            return Map.of();
+            return null;
         }
-        final String lent;
         try {
-            lent = new NeedCredentials(context).value(answering, opener);
+            return new NeedCredentials(context).value(answering, opener);
         } catch (org.fuin.porelo.vault.VaultException ex) {
             throw shut(scheme, verb);
         }
-        if (lent == null) {
-            return Map.of();
-        }
-        final Map<String, String> found = new LinkedHashMap<>();
-        for (final String name : names) {
-            found.put(name, lent);
-        }
-        return found;
     }
 
     /**
@@ -2065,7 +2166,7 @@ public final class TransportLifecycle {
             arguments.add("--loopback-only");
         }
         // The person's login, to a transport that takes it: every account it makes on a shared
-        // homeserver is suffixed by it, so two persons' tasks of the same name never share one.
+        // server is suffixed by it, so two persons' tasks of the same name never share one.
         // Never what setup answered, and never a machine's name: a person reaches the host from any
         // machine, and their Porelo runs once, in their own account there.
         // admit and dismiss name the other machine themselves, so no login is added.
@@ -2183,9 +2284,6 @@ public final class TransportLifecycle {
 
     /** What a borrowed credential's name begins with, which its vault entry does not. */
     private static final String LENT_PREFIX = "porelo_";
-
-    /** The setting whose host a person's entry is named for. */
-    private static final String LENT_SERVER = "homeserver";
 
     /**
      * What a login looks like, as every other login rule of Porelo and the transports' own take it:

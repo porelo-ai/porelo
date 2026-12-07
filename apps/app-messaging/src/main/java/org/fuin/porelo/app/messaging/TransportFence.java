@@ -457,8 +457,8 @@ final class TransportFence implements CommandRunner {
     }
 
     /**
-     * Whether a reach names a Unix socket by its absolute path, as a transport names a homeserver
-     * it reaches through one.
+     * Whether a reach names a Unix socket by its absolute path, as a transport names a server it
+     * reaches through one.
      *
      * @param reach As the transport said it.
      * @return {@code true} for a plain absolute path; a reach starting with a slash that is not one

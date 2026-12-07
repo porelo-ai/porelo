@@ -19,10 +19,10 @@ import picocli.CommandLine.Spec;
 /**
  * Checks a host card against its host admin's key, and writes nothing.
  *
- * <p>For a person's machine about to reach a host: the card says where its ssh, forge and Matrix
- * listen and which key its ssh answers with, so it is taken only when the key trusted for the host
- * admin signed it. It needs no vault, home or network. The answer is a contract for a program: its
- * names are kept.
+ * <p>For a person's machine about to reach a host: the card says where its ssh and its other
+ * services listen and which key its ssh answers with, so it is taken only when the key trusted for
+ * the host admin signed it. It needs no vault, home or network. The answer is a contract for a
+ * program: its names are kept.
  */
 @picocli.CommandLine.Command(
         name = "verify-host",
@@ -67,18 +67,14 @@ public class CardVerifyHostCommand implements Callable<Integer> {
                     66,
                     "cannot read '" + printable(card.toString()) + "': " + ex.getMessage());
         }
-        final boolean hasForge = checked.forgeWebPort() != HostCard.NO_SERVICE;
-        final boolean hasMatrix = checked.matrixPort() != HostCard.NO_SERVICE;
-        // A service the card does not offer is not there at all: no program forwards to port 0.
-        final Map<String, Object> services = new LinkedHashMap<>();
-        if (hasForge) {
-            final Map<String, Object> forge = new LinkedHashMap<>();
-            forge.put("web_port", checked.forgeWebPort());
-            forge.put("git_port", checked.forgeGitPort());
-            services.put("forge", forge);
-        }
-        if (hasMatrix) {
-            services.put("matrix", Map.of("port", checked.matrixPort()));
+        // A service the card does not list is not there at all: no program forwards to port 0.
+        final java.util.List<Map<String, Object>> services = new java.util.ArrayList<>();
+        for (final HostCard.Service each : checked.services()) {
+            final Map<String, Object> row = new LinkedHashMap<>();
+            row.put("name", each.name());
+            row.put("port", each.port());
+            row.put("opens", each.opens());
+            services.add(row);
         }
         final Map<String, Object> answer = new LinkedHashMap<>();
         answer.put("host", checked.host());
@@ -96,13 +92,21 @@ public class CardVerifyHostCommand implements Callable<Integer> {
                             + checked.address()
                             + ", ssh "
                             + checked.sshPort()
-                            + (hasForge
-                                    ? ", forge "
-                                            + checked.forgeWebPort()
-                                            + " and "
-                                            + checked.forgeGitPort()
-                                    : ", no forge")
-                            + (hasMatrix ? ", matrix " + checked.matrixPort() : ", no matrix")
+                            + (checked.services().isEmpty()
+                                    ? ", no services"
+                                    : ", "
+                                            + checked.services().stream()
+                                                    .map(
+                                                            each ->
+                                                                    each.name()
+                                                                            + " "
+                                                                            + each.port()
+                                                                            + " ("
+                                                                            + each.opens()
+                                                                            + ")")
+                                                    .collect(
+                                                            java.util.stream.Collectors.joining(
+                                                                    ", ")))
                             + ", signed by "
                             + signer);
         }

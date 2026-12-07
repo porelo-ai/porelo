@@ -181,8 +181,7 @@ public final class ProjectTaking {
                         // A push at this moment can take the token back: one more with a new one.
                         forge.asksFor(from) ? 2 : 1,
                         host.keys(),
-                        host.homeserver(),
-                        host.room());
+                        host.transport());
                 return;
             }
             fromTheOrganization(name);
@@ -252,7 +251,7 @@ public final class ProjectTaking {
         } catch (final IdentityChange.Refused ex) {
             // Settings that do not read say nothing of the form: the address as filed.
         }
-        place(name, address, reached, access, 1, keys, null, null);
+        place(name, address, reached, access, 1, keys, null);
     }
 
     private boolean isLocal(final String name) {
@@ -266,8 +265,7 @@ public final class ProjectTaking {
             final FetchAccess fetching,
             final int tries,
             final List<OrganizationProjects.Key> keys,
-            final @Nullable String homeserver,
-            final @Nullable String room)
+            final OrganizationProjects.@Nullable Transport transport)
             throws Refused, IOException {
         final ProjectFiles file =
                 OrganizationKeeping.found()
@@ -307,8 +305,7 @@ public final class ProjectTaking {
                                                 address,
                                                 null,
                                                 List.copyOf(keys),
-                                                homeserver,
-                                                room,
+                                                transport,
                                                 null));
                             }
                             return judged;
@@ -334,12 +331,12 @@ public final class ProjectTaking {
         for (final String scheme : project.mail().conversations()) {
             try {
                 ProjectMembers.settings(context, project, scheme);
-            } catch (final ProjectMembers.NoHomeserver ex) {
+            } catch (final ProjectMembers.NoConversation ex) {
                 // Never a refusal: the task starts with no conversation, and its agents only cannot
                 // talk to each other.
                 continue;
             } catch (final ProjectMembers.Withheld ex) {
-                throw new Refused(78, "no-homeserver", String.valueOf(ex.getMessage()));
+                throw new Refused(78, "no-conversation", String.valueOf(ex.getMessage()));
             }
         }
     }

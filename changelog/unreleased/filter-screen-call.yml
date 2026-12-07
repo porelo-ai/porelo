@@ -1,0 +1,2 @@
+title: "A file given to a task can be screened by the filter's `screen` function through a staging directory only the account can enter, one verdict line per file, failing closed on any answer that cannot be trusted"
+type: added

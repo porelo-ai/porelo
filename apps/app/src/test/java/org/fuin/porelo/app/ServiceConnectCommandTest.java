@@ -1,6 +1,7 @@
 package org.fuin.porelo.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -27,7 +28,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import org.fuin.porelo.app.testsupport.NoAccount;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -67,7 +67,7 @@ class ServiceConnectCommandTest {
         }
         sockets.put("forge-web", dir.resolve("run/porelo-forge/web.sock"));
         sockets.put("forge-git", dir.resolve("run/porelo-forge/git.sock"));
-        sockets.put("homeserver", dir.resolve("run/porelo-matrix/client.sock"));
+        sockets.put("transport", dir.resolve("run/porelo-matrix/client.sock"));
     }
 
     /**
@@ -91,7 +91,8 @@ class ServiceConnectCommandTest {
 
     private int connect(final String role, final InputStream input, final OutputStream output) {
         final ServiceConnectCommand command =
-                new ServiceConnectCommand(sockets, this::attributes, () -> 0, input, output);
+                new ServiceConnectCommand(
+                        () -> sockets, none(), this::attributes, () -> 0, input, output);
         final CommandLine line = new CommandLine(command);
         line.setOut(new PrintWriter(new StringWriter()));
         line.setErr(new PrintWriter(err));
@@ -116,49 +117,511 @@ class ServiceConnectCommandTest {
     void reachesTheSocketOfTheRoleNamedAndNoOther() throws Exception {
         try (Server web = Server.answering(sockets.get("forge-web"), "web\n");
                 Server git = Server.answering(sockets.get("forge-git"), "git\n");
-                Server matrix = Server.answering(sockets.get("homeserver"), "matrix\n")) {
+                Server matrix = Server.answering(sockets.get("transport"), "matrix\n")) {
 
             assertThat(connect("forge-git", "")).as("err: %s", err).isZero();
             assertThat(out.toString(StandardCharsets.UTF_8))
                     .as("forge-git is the git socket")
                     .isEqualTo("git\n");
             out.reset();
-            assertThat(connect("homeserver", "")).as("err: %s", err).isZero();
+            assertThat(connect("transport", "")).as("err: %s", err).isZero();
             assertThat(out.toString(StandardCharsets.UTF_8))
-                    .as("homeserver is the homeserver's socket")
+                    .as("transport is the transport's socket")
                     .isEqualTo("matrix\n");
             assertThat(web.accepted()).as("the web socket was never reached").isZero();
         }
     }
 
     @Test
-    void refusesAnUnknownRoleWithItsOwnWords() {
-        final StringWriter said = new StringWriter();
-        final StringWriter answered = new StringWriter();
-        final CommandLine cli = PoreloCli.commandLine(NoAccount.context());
-        cli.setOut(new PrintWriter(answered));
-        cli.setErr(new PrintWriter(said));
-
-        assertThat(cli.execute("service", "connect", "mail"))
-                .as("an unknown role is a usage error")
+    void refusesAnUnknownNameWithItsOwnWords() {
+        assertThat(connect("mail", ""))
+                .as("a name that is no entry of the host's list is a usage error")
                 .isEqualTo(64);
-        assertThat(said.toString())
-                .as("the refusal names the role and the roles there are")
+        assertThat(err.toString())
+                .as("the refusal names the name and the names there are")
                 .contains("'mail'")
                 .contains("forge-web")
                 .contains("forge-git")
-                .contains("homeserver");
-        assertThat(answered.toString()).as("nothing but a service's bytes on stdout").isEmpty();
+                .contains("transport");
+        assertThat(out.size()).as("nothing but a service's bytes on stdout").isZero();
+    }
+
+    /** No transport installed. */
+    private static ServiceConnectCommand.Transports none() {
+        return transports(Map.of());
+    }
+
+    /** Transports installed, each with the sockets its describe reports, by role. */
+    private static ServiceConnectCommand.Transports transports(
+            final Map<String, Map<String, Path>> installed) {
+        final Map<String, ServiceConnectCommand.Reported> all = new LinkedHashMap<>();
+        installed.forEach((name, roles) -> all.put(name, reported(roles)));
+        return () -> all;
+    }
+
+    private static ServiceConnectCommand.Reported reported(final Map<String, Path> roles) {
+        return new ServiceConnectCommand.Reported(roles, null);
+    }
+
+    private int connectWith(
+            final ServiceConnectCommand.Transports installed,
+            final ServiceConnectCommand.Sockets host,
+            final String name) {
+        final ServiceConnectCommand command =
+                new ServiceConnectCommand(
+                        host,
+                        installed,
+                        this::attributes,
+                        () -> 0,
+                        new ByteArrayInputStream(new byte[0]),
+                        out);
+        final CommandLine line = new CommandLine(command);
+        line.setErr(new PrintWriter(err));
+        return line.execute(name);
+    }
+
+    private static Map<String, Path> roles(final Object... pairs) {
+        final Map<String, Path> map = new LinkedHashMap<>();
+        for (int i = 0; i < pairs.length; i += 2) {
+            map.put((String) pairs[i], (Path) pairs[i + 1]);
+        }
+        return map;
+    }
+
+    @Test
+    void reachesTheSocketOfARoleExactlyOneInstalledTransportReportsWithNoHostFile()
+            throws Exception {
+        // Harm: a window's conversation reaches a transport only where the host's own file lists
+        // it, so a transport installed after the host was set up cannot be reached.
+        final Path reported = dir.resolve("run/porelo-chat/other.sock");
+        final Path unrelated = dir.resolve("run/porelo-chat/unrelated.sock");
+        try (Server chat = Server.answering(reported, "chat\n");
+                Server other = Server.answering(unrelated, "other\n")) {
+
+            final int code =
+                    connectWith(
+                            transports(
+                                    Map.of(
+                                            "room", roles("server", reported),
+                                            "mail", roles("relay", unrelated))),
+                            () -> {
+                                throw new java.nio.file.NoSuchFileException("host.json");
+                            },
+                            "server");
+
+            assertThat(code).as("err: %s", err).isZero();
+            assertThat(out.toString(StandardCharsets.UTF_8)).isEqualTo("chat\n");
+            assertThat(other.accepted()).isZero();
+        }
+    }
+
+    @Test
+    void takesTheOnlySocketOfATransportNamedWhateverItsRoleIsCalled() throws Exception {
+        final Path reported = dir.resolve("run/porelo-chat/main.sock");
+        try (Server chat = Server.answering(reported, "only\n")) {
+
+            assertThat(
+                            connectWith(
+                                    transports(Map.of("room", roles("server", reported))),
+                                    () -> Map.of(),
+                                    "room"))
+                    .as("err: %s", err)
+                    .isZero();
+            assertThat(out.toString(StandardCharsets.UTF_8)).isEqualTo("only\n");
+        }
+    }
+
+    @Test
+    void aTransportNamedWithSeveralSocketsIsRefusedNamingTheRolesAndNoRoleIsSpecial() {
+        assertThat(
+                        connectWith(
+                                transports(
+                                        Map.of(
+                                                "room",
+                                                roles(
+                                                        "server", dir.resolve("a.sock"),
+                                                        "client", dir.resolve("b.sock")))),
+                                () -> Map.of(),
+                                "room"))
+                .isEqualTo(69);
+        assertThat(err.toString())
+                .contains("room")
+                .contains("server")
+                .contains("client")
+                .contains("name one of the roles");
+    }
+
+    @Test
+    void aTransportThatReportsNoSocketIsRefusedInPlainWords() {
+        assertThat(connectWith(transports(Map.of("room", Map.of())), () -> Map.of(), "room"))
+                .isEqualTo(69);
+        assertThat(err.toString()).contains("room").contains("describe reports no socket");
+    }
+
+    @Test
+    void aRoleTwoTransportsReportIsRefusedNamingBoth() {
+        assertThat(
+                        connectWith(
+                                transports(
+                                        Map.of(
+                                                "room", roles("server", dir.resolve("a.sock")),
+                                                "mail", roles("server", dir.resolve("b.sock")))),
+                                () -> Map.of(),
+                                "server"))
+                .isEqualTo(69);
+        assertThat(err.toString())
+                .contains("server")
+                .contains("room")
+                .contains("mail")
+                .contains("more than one");
+    }
+
+    @Test
+    void anUnreadableHostFileIsSaidWhateverTransportsAreInstalledWhenTheNameIsNoOneOfThem() {
+        // Harm: a host list that is not root's or not JSON hides behind "no service" and a person
+        // looks for a typo.
+        assertThat(
+                        connectWith(
+                                transports(Map.of("room", roles("server", dir.resolve("a.sock")))),
+                                () -> {
+                                    throw new IOException("refusing host.json: not owned by root");
+                                },
+                                "mail"))
+                .isEqualTo(69);
+        assertThat(err.toString()).contains("not owned by root");
+    }
+
+    @Test
+    void aTransportSocketInADirectoryThatIsNotRootsIsRefused() throws Exception {
+        final Path reported = dir.resolve("run/porelo-chat/other.sock");
+        owners.put(dir.resolve("run/porelo-chat"), 1000);
+        try (Server chat = Server.answering(reported, "chat\n")) {
+
+            assertThat(
+                            connectWith(
+                                    transports(Map.of("room", roles("server", reported))),
+                                    () -> Map.of(),
+                                    "server"))
+                    .isEqualTo(69);
+            assertThat(err.toString()).contains("not owned by root");
+            assertThat(chat.accepted()).isZero();
+        }
+    }
+
+    @Test
+    void aTransportWhoseDescribeIsRefusedIsSaidNamedAndAnotherOnesRoleStillWorks()
+            throws Exception {
+        final Path reported = dir.resolve("run/porelo-chat/other.sock");
+        try (Server chat = Server.answering(reported, "chat\n")) {
+            final ServiceConnectCommand.Transports installed =
+                    () ->
+                            Map.of(
+                                    "bad",
+                                    new ServiceConnectCommand.Reported(
+                                            Map.of(), "its describe is refused"),
+                                    "room",
+                                    reported(roles("server", reported)));
+
+            assertThat(connectWith(installed, () -> Map.of(), "bad")).isEqualTo(69);
+            assertThat(err.toString()).contains("bad").contains("its describe is refused");
+            assertThat(connectWith(installed, () -> Map.of(), "server")).isZero();
+        }
+    }
+
+    @Test
+    void aFailureOfTheDescribeIsShownAsOnePrintableLineWithTheProgram() {
+        final ServiceConnectCommand.Reported failed =
+                ServiceConnectCommand.describe(
+                        command -> {
+                            throw new IllegalStateException("bad\u001b[2Jword\nnext");
+                        },
+                        Path.of("/usr/libexec/porelo/adapters/room/adapter"),
+                        org.fuin.porelo.wire.LimitFactors.DEFAULT);
+
+        assertThat(failed.sockets()).isEmpty();
+        assertThat(failed.failure()).contains("room").doesNotContain("\u001b").doesNotContain("\n");
+    }
+
+    @Test
+    void aDescribeThatCannotBeRunOrIsRefusedGivesAFailureNotASocket() {
+        final Path adapter = Path.of("/usr/libexec/porelo/adapters/room/adapter");
+
+        final ServiceConnectCommand.Reported exited =
+                ServiceConnectCommand.describe(
+                        command ->
+                                new org.fuin.porelo.core.process.CommandResult(
+                                        command, 1, "", "no"),
+                        adapter,
+                        org.fuin.porelo.wire.LimitFactors.DEFAULT);
+        final ServiceConnectCommand.Reported relative =
+                ServiceConnectCommand.describe(
+                        command ->
+                                new org.fuin.porelo.core.process.CommandResult(
+                                        command,
+                                        0,
+                                        "{\"adapter\":\"room\",\"services\":[{\"name\":\"transport\","
+                                                + "\"contract\":\"Transport\",\"version\":1,"
+                                                + "\"functions\":[\"send\"],"
+                                                + "\"credentialKinds\":[\"token\"]}],"
+                                                + "\"sockets\":[{\"role\":\"server\","
+                                                + "\"path\":\"/run/../x.sock\"}],\"hosts\":[]}",
+                                        ""),
+                        adapter,
+                        org.fuin.porelo.wire.LimitFactors.DEFAULT);
+
+        assertThat(exited.failure()).isNotNull();
+        assertThat(relative.sockets()).isEmpty();
+        assertThat(relative.failure()).contains("misshapen sockets");
+    }
+
+    @Test
+    void aSocketlessEntryOfTheHostsFileStopsTheLookupOfATransportOfTheSameName() {
+        assertThat(
+                        connectWith(
+                                transports(Map.of("off", roles("server", dir.resolve("a.sock")))),
+                                () -> {
+                                    final Map<String, Path> listed = new LinkedHashMap<>();
+                                    listed.put("off", null);
+                                    return listed;
+                                },
+                                "off"))
+                .isEqualTo(69);
+        assertThat(err.toString()).contains("gives no socket");
+    }
+
+    @Test
+    void readsEveryEntryOfTheHostsFileSocketlessOnesAsNull() throws Exception {
+        final Map<String, Path> read =
+                ServiceConnectCommand.entries(
+                        "{\"services\":[{\"name\":\"on\",\"socket\":\"/run/a.sock\"},"
+                                + "{\"name\":\"off\"}]}");
+
+        assertThat(read).containsOnlyKeys("on", "off");
+        assertThat(read.get("off")).isNull();
+    }
+
+    private static final String ESC = "\u001b[2J";
+
+    @Test
+    void aDescribeThatFailedIsNamedWithItsReasonWhenNothingResolvesTheName() {
+        final ServiceConnectCommand.Transports installed =
+                () ->
+                        Map.of(
+                                "bad",
+                                new ServiceConnectCommand.Reported(
+                                        Map.of(), "its describe is refused"),
+                                "worse",
+                                new ServiceConnectCommand.Reported(Map.of(), "it did not answer"));
+
+        assertThat(connectWith(installed, () -> Map.of(), "server")).isEqualTo(69);
+        assertThat(err.toString())
+                .contains("bad (its describe is refused)")
+                .contains("worse (it did not answer)")
+                .contains("could not be asked");
+    }
+
+    @Test
+    void aRoleOneOtherTransportReportsStillResolvesAndSaysWhichCouldNotBeAsked() throws Exception {
+        final Path reported = dir.resolve("run/porelo-chat/other.sock");
+        try (Server chat = Server.answering(reported, "chat\n")) {
+            final ServiceConnectCommand.Transports installed =
+                    () ->
+                            Map.of(
+                                    "bad",
+                                    new ServiceConnectCommand.Reported(
+                                            Map.of(), "its describe is refused"),
+                                    "room",
+                                    reported(roles("server", reported)));
+
+            assertThat(connectWith(installed, () -> Map.of(), "server")).isZero();
+            assertThat(err.toString()).contains("bad (its describe is refused)");
+            assertThat(out.toString(StandardCharsets.UTF_8)).isEqualTo("chat\n");
+        }
+    }
+
+    @Test
+    void theNameAPersonTypedIsNeverPrintedRaw() {
+        final String typed = "mail" + ESC;
+
+        assertThat(connectWith(none(), () -> sockets, typed)).isEqualTo(64);
+        assertThat(
+                        connectWith(
+                                none(),
+                                () -> {
+                                    throw new IOException("host" + ESC);
+                                },
+                                typed))
+                .isEqualTo(69);
+        assertThat(
+                        connectWith(
+                                transports(Map.of("room", roles("server", dir.resolve("a.sock")))),
+                                () -> Map.of(),
+                                typed))
+                .isEqualTo(64);
+        assertThat(err.toString()).doesNotContain("\u001b").contains("mail");
+    }
+
+    @Test
+    void aFailureOfTheInstalledTransportsListIsShownWithoutControlCharacters() {
+        assertThat(
+                        connectWith(
+                                () -> {
+                                    throw new IOException("x" + ESC);
+                                },
+                                () -> Map.of(),
+                                "server"))
+                .isEqualTo(69);
+        assertThat(err.toString()).contains("x").doesNotContain("\u001b");
+    }
+
+    @Test
+    void severalRolesAreShownWithoutControlCharacters() {
+        assertThat(
+                        connectWith(
+                                transports(
+                                        Map.of(
+                                                "room",
+                                                roles(
+                                                        "a" + ESC,
+                                                        dir.resolve("a.sock"),
+                                                        "b",
+                                                        dir.resolve("b.sock")))),
+                                () -> Map.of(),
+                                "room"))
+                .isEqualTo(69);
+        assertThat(err.toString()).contains("b").doesNotContain("\u001b");
+    }
+
+    @Test
+    void eachInstalledTransportIsDescribedOnce() throws Exception {
+        final Path directory = dir.resolve("adapters");
+        for (final String name : List.of("room", "mail")) {
+            final Path executable = directory.resolve(name + "/adapter");
+            Files.createDirectories(executable.getParent());
+            Files.writeString(
+                    executable,
+                    "#!/bin/sh\ncat <<'EOF'\n"
+                            + "{\"adapter\":\""
+                            + name
+                            + "\",\"services\":[{\"name\":\"transport\","
+                            + "\"contract\":\"Transport\",\"version\":1,"
+                            + "\"functions\":[\"send\"],\"credentialKinds\":[\"token\"]}],"
+                            + "\"sockets\":[{\"role\":\"server\",\"path\":\"/run/"
+                            + name
+                            + "/s.sock\"}],\"hosts\":[]}\nEOF\n");
+            Files.setPosixFilePermissions(executable, PosixFilePermissions.fromString("rwxr-xr-x"));
+        }
+        final AtomicInteger described = new AtomicInteger();
+        final org.fuin.porelo.core.process.ProcessCommandRunner real =
+                new org.fuin.porelo.core.process.ProcessCommandRunner();
+
+        final Map<String, ServiceConnectCommand.Reported> all =
+                ServiceConnectCommand.installed(
+                        new org.fuin.porelo.app.base.TransportDirectory(List.of(directory)),
+                        command -> {
+                            if (command.toString().contains("describe")) {
+                                described.incrementAndGet();
+                            }
+                            return real.run(command);
+                        },
+                        () -> org.fuin.porelo.wire.LimitFactors.DEFAULT);
+
+        assertThat(all).containsOnlyKeys("room", "mail");
+        assertThat(all.get("room").failure()).isNull();
+        assertThat(described.get()).as("one describe for each of the two transports").isEqualTo(2);
+    }
+
+    @Test
+    void anEntryOfTheHostsFileKeepsItsNameAgainstATransportOfTheSame() throws Exception {
+        try (Server own = Server.answering(sockets.get("transport"), "host\n")) {
+
+            assertThat(
+                            connectWith(
+                                    transports(
+                                            Map.of(
+                                                    "transport",
+                                                    roles("server", dir.resolve("never.sock")))),
+                                    () -> sockets,
+                                    "transport"))
+                    .as("err: %s", err)
+                    .isZero();
+            assertThat(out.toString(StandardCharsets.UTF_8)).isEqualTo("host\n");
+        }
+    }
+
+    @Test
+    void namesTheInstalledTransportsBesideTheHostsEntriesWhenANameIsUnknown() {
+        assertThat(connectWith(transports(Map.of("room", Map.of())), () -> sockets, "mail"))
+                .isEqualTo(64);
+        assertThat(err.toString()).contains("forge-web").contains("room");
+    }
+
+    @Test
+    void saysTheHostServesNoneWhenItHasNoServiceList() {
+        final CommandLine cli =
+                new CommandLine(
+                        new ServiceConnectCommand(
+                                () -> {
+                                    throw new java.nio.file.NoSuchFileException("host.json");
+                                },
+                                none(),
+                                this::attributes,
+                                () -> 0,
+                                new ByteArrayInputStream(new byte[0]),
+                                out));
+        cli.setErr(new PrintWriter(err));
+
+        assertThat(cli.execute("forge-web")).isEqualTo(69);
+        assertThat(err.toString()).contains("this host serves none");
+    }
+
+    @Test
+    void readsTheSocketsOfTheEntriesTheHostsFileNames() throws Exception {
+        final String file =
+                """
+                {"v":1,"services":[
+                  {"name":"forge-web","port":3000,"opens":"browser","socket":"/run/forge/web.sock"},
+                  {"name":"transport","port":8448,"opens":"messaging",
+                   "socket":"/run/chat/client.sock","settings":{"anything":"unread"}},
+                  {"name":"off","port":9000,"opens":"git"}]}
+                """;
+
+        assertThat(ServiceConnectCommand.sockets(file))
+                .containsExactly(
+                        Map.entry("forge-web", Path.of("/run/forge/web.sock")),
+                        Map.entry("transport", Path.of("/run/chat/client.sock")));
+        assertThat(ServiceConnectCommand.sockets("{}")).isEmpty();
+    }
+
+    @Test
+    void refusesAHostsFileThatIsNoServiceListRatherThanGuessing() {
+        for (final String bad :
+                List.of(
+                        "not json",
+                        "[]",
+                        "{\"services\":{}}",
+                        "{\"services\":[1]}",
+                        "{\"services\":[{\"socket\":\"/x\"}]}",
+                        "{\"services\":[{\"name\":\"Bad\",\"socket\":\"/x\"}]}",
+                        "{\"services\":[{\"name\":\"a\",\"socket\":\"x/y\"}]}",
+                        "{\"services\":[{\"name\":\"a\",\"socket\":\"/x/../y\"}]}",
+                        "{\"services\":[{\"name\":\"a\",\"socket\":5}]}",
+                        "{\"services\":[{\"name\":\"a\",\"socket\":\"/x\"},"
+                                + "{\"name\":\"a\",\"socket\":\"/y\"}]}")) {
+            assertThatThrownBy(() -> ServiceConnectCommand.sockets(bad))
+                    .as(bad)
+                    .isInstanceOf(java.io.IOException.class);
+        }
     }
 
     @Test
     void saysTheHostServesNoneWhenTheSocketIsMissing() {
-        assertThat(connect("homeserver", "hello\n"))
+        assertThat(connect("transport", "hello\n"))
                 .as("a role this host does not serve is unavailable")
                 .isEqualTo(69);
         assertThat(err.toString())
                 .as("names the role and that no socket is there")
-                .contains("homeserver")
+                .contains("transport")
                 .contains("no socket");
         assertThat(out.size()).as("nothing on stdout").isZero();
     }

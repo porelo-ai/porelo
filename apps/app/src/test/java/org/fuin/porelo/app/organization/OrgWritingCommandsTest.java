@@ -44,6 +44,21 @@ import picocli.CommandLine;
  */
 class OrgWritingCommandsTest {
 
+    private static final java.util.List<HostCard.Service> HELD_SERVICES =
+            java.util.List.of(
+                    new HostCard.Service("forge-web", 3000, "browser"),
+                    new HostCard.Service("forge-git", 2222, "git"),
+                    new HostCard.Service("chat", 8448, "messaging"));
+
+    private static final java.util.List<org.fuin.porelo.organization.Organization.Service>
+            HELD_SERVICES_ORG =
+                    HELD_SERVICES.stream()
+                            .map(
+                                    each ->
+                                            new org.fuin.porelo.organization.Organization.Service(
+                                                    each.name(), each.port(), each.opens()))
+                            .toList();
+
     private static final String REVISION = "a".repeat(40);
 
     private static final SigningKey KEY = SigningKey.generate("mia");
@@ -151,9 +166,7 @@ class OrgWritingCommandsTest {
                                             "held.example.org",
                                             2022,
                                             PersonCard.keyLine(KEY),
-                                            3000,
-                                            2222,
-                                            8448,
+                                            HELD_SERVICES_ORG,
                                             "");
         }
         line.getSubcommands().values().forEach(each -> seam(each, opener));
@@ -627,23 +640,57 @@ class OrgWritingCommandsTest {
         final HostCard card = filedCard();
         assertThat(card.address()).isEqualTo("new.example.org");
         assertThat(card.sshPort()).as("not named, so kept").isEqualTo(2022);
-        assertThat(card.matrixPort()).isEqualTo(8448);
+        assertThat(card.services()).as("not named, so kept").isEqualTo(HELD_SERVICES);
     }
 
     @Test
-    void noneTakesAServiceOffAHostsCard() {
-        assertThat(run("org", "host", "change", "build", "--matrix-port", "none", "--json"))
+    void theServicesNamedReplaceTheWholeListAndNoServicesClearsIt() {
+        assertThat(
+                        run(
+                                "org",
+                                "host",
+                                "change",
+                                "build",
+                                "--service",
+                                "forge-web=3000:browser",
+                                "--json"))
                 .as("what it said: %s", err)
                 .isZero();
-
-        assertThat(filedCard().matrixPort()).isEqualTo(HostCard.NO_SERVICE);
-        assertThat(filedCard().forgeWebPort()).isEqualTo(3000);
+        assertThat(filedCard().services())
+                .containsExactly(new HostCard.Service("forge-web", 3000, "browser"));
         assertThat(filedCard().address()).as("not named, so kept").isEqualTo("held.example.org");
+
+        assertThat(run("org", "host", "change", "build", "--no-services", "--json"))
+                .as("what it said: %s", err)
+                .isZero();
+        assertThat(filedCard().services()).isEmpty();
     }
 
     @Test
-    void aPortThatIsNoneIsUsageAndAFirstCardNamesWhereTheHostIs() {
-        assertThat(run("org", "host", "change", "build", "--matrix-port", "99999", "--json"))
+    void aServiceThatIsNoneIsUsageAndAFirstCardNamesWhereTheHostIs() {
+        assertThat(
+                        run(
+                                "org",
+                                "host",
+                                "change",
+                                "build",
+                                "--service",
+                                "chat=99999:messaging",
+                                "--json"))
+                .isEqualTo(64);
+        assertThat(run("org", "host", "change", "build", "--service", "chat", "--json"))
+                .isEqualTo(64);
+        assertThat(
+                        run(
+                                "org",
+                                "host",
+                                "change",
+                                "build",
+                                "--no-services",
+                                "--service",
+                                "chat=8448:messaging",
+                                "--json"))
+                .as("--no-services and --service together")
                 .isEqualTo(64);
         assertThat(run("org", "host", "change", "fresh", "--address", "a.example.org", "--json"))
                 .isEqualTo(64);

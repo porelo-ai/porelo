@@ -116,7 +116,7 @@ Where SELinux is enforcing, a task container cannot reach porelo's sockets until
                                  machine without the setup script needs - without the filter nothing
                                  leaves a task. -->
                             <recommends>
-                                <recommend>porelo-message-sluice-filter</recommend>
+                                <recommend>porelo-message-filter</recommend>
                                 <recommend>porelo-ecosystem-maven</recommend>
                             </recommends>
                             <!-- On an upgrade only, and only where the module is loaded: a loaded module stays as it was

@@ -55,7 +55,6 @@ class DefaultNamedMethodsTest {
                                 null,
                                 List.of(),
                                 null,
-                                null,
                                 null));
         final Path clone =
                 Files.createDirectories(context.paths().projects().organizationClone("acme"));

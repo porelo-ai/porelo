@@ -21,11 +21,6 @@ import org.fuin.porelo.core.project.Project;
  */
 public final class ProjectMembers {
 
-    /** The transport a host's homeserver is for. */
-    private static final String MATRIX = "matrix";
-
-    private static final String HOMESERVER = "homeserver";
-
     /** Why a transport gets no settings, or a person is not let in. */
     public static class Withheld extends Exception {
 
@@ -37,15 +32,15 @@ public final class ProjectMembers {
     }
 
     /**
-     * A project of the organization that names no homeserver, and no host gives one: it has no
-     * conversation. Its tasks start, and their agents cannot talk to each other; empty settings
-     * would start the account's own homeserver instead.
+     * A project of the organization whose transport gets no settings from the project or from any
+     * host: it has no conversation. Its tasks start, and their agents cannot talk to each other;
+     * empty settings would start the account's own conversation instead.
      */
-    public static final class NoHomeserver extends Withheld {
+    public static final class NoConversation extends Withheld {
 
         private static final long serialVersionUID = 1L;
 
-        NoHomeserver(final String message) {
+        NoConversation(final String message) {
             super(message);
         }
     }
@@ -54,14 +49,14 @@ public final class ProjectMembers {
 
     /**
      * Returns what a project says to one transport: its {@code project.yml}, and for a project of
-     * the organization that names no homeserver, the host's.
+     * the organization, what the host says to that transport, the project's own keys winning.
      *
      * @param context The machine.
      * @param project The project.
      * @param scheme The transport.
      * @return The settings.
-     * @throws NoHomeserver For a project of the organization with no homeserver from either place,
-     *     room or not: it has no conversation.
+     * @throws NoConversation For a project of the organization whose transport gets no settings
+     *     from either place: it has no conversation.
      * @throws Withheld When what is placed of the project does not read.
      */
     public static Map<String, Object> settings(
@@ -70,9 +65,6 @@ public final class ProjectMembers {
         final Map<String, Object> settings = new LinkedHashMap<>();
         if (project.mail().transports().get(scheme) instanceof Map<?, ?> declared) {
             declared.forEach((key, value) -> settings.put(String.valueOf(key), value));
-        }
-        if (!MATRIX.equals(scheme) || settings.containsKey(HOMESERVER)) {
-            return settings;
         }
         final OrganizationProjects.Placed placed;
         try {
@@ -84,45 +76,44 @@ public final class ProjectMembers {
         if (placed == null) {
             return settings;
         }
-        if (placed.homeserver() == null) {
-            throw new NoHomeserver(
-                    project.name()
-                            + " names no homeserver under 'mail.transports."
-                            + MATRIX
-                            + "', and this machine is no host running one");
+        final OrganizationProjects.Transport host = placed.transport();
+        if (host != null && host.adapter().equals(scheme)) {
+            host.settings().forEach(settings::putIfAbsent);
         }
-        settings.put(HOMESERVER, placed.homeserver());
-        if (placed.room() != null) {
-            settings.put("room", placed.room());
+        if (settings.isEmpty()) {
+            throw new NoConversation(
+                    project.name()
+                            + " gives no settings to the transport '"
+                            + scheme
+                            + "' under 'mail.transports', and this machine is no host running one");
         }
         return settings;
     }
 
     /**
-     * Returns the logins a host admits to a project whose room is on the host's own homeserver,
-     * which the host keeps.
+     * Returns the logins a host admits to a project whose conversation the host runs itself, for a
+     * transport that offers no members verb.
      *
      * <p>There a person's own account is made only through the host's gate, by that login alone, so
-     * the account a transport names is the person's host login. On a homeserver elsewhere anybody
-     * holding its registration token could make one by that name.
+     * the account a transport names is the person's host login. Elsewhere anybody holding the
+     * transport's registration token could make one by that name.
      *
-     * <p>Both the homeserver and the logins come from the host's file alone. This account's own
-     * record of the last start is not asked: the account may write it, and it keeps the homeserver
+     * <p>Both the transport and the logins come from the host's file alone. This account's own
+     * record of the last start is not asked: the account may write it, and it keeps the transport
      * and the keys of a person the host has since locked out.
      *
      * @param projects The organization's projects on this machine.
      * @param project The project.
      * @param scheme The transport.
-     * @return The logins with a current key in the host's file; none where the room is not on the
-     *     host's homeserver or the host's file does not read for this person.
+     * @return The logins with a current key in the host's file; none where the host runs no such
+     *     transport for the project, or the host's file does not read for this person.
      * @throws Withheld When the host's file is there and does not read.
      */
-    public static Set<String> admittedOnTheHostsHomeserver(
+    public static Set<String> admittedOnTheHost(
             final OrganizationProjects projects, final Project project, final String scheme)
             throws Withheld {
-        if (!MATRIX.equals(scheme)
-                || project.mail().transports().get(scheme) instanceof Map<?, ?> declared
-                        && declared.containsKey(HOMESERVER)) {
+        if (project.mail().transports().get(scheme) instanceof Map<?, ?> declared
+                && !declared.isEmpty()) {
             return Set.of();
         }
         final OrganizationProjects.Placed host;
@@ -135,7 +126,9 @@ public final class ProjectMembers {
                             + " does not read: "
                             + ex.getMessage());
         }
-        if (host == null || host.homeserver() == null) {
+        if (host == null
+                || host.transport() == null
+                || !host.transport().adapter().equals(scheme)) {
             return Set.of();
         }
         final Set<String> admitted = new LinkedHashSet<>();

@@ -16,7 +16,7 @@ Provides: porelo-agent-protocol (= [[porelo.agent.protocol.version]])
 # Recommended, not required: they depend on porelo, so requiring them would be a cycle. apt installs
 # a recommendation by default, which is what a machine without the setup script needs - without the
 # filter nothing leaves a task.
-Recommends: porelo-message-sluice-filter, porelo-ecosystem-maven
+Recommends: porelo-message-filter, porelo-ecosystem-maven
 Description: [[description]]
  Sandboxes an AI agent task in a hardened, rootless podman container: egress is
  default-deny, credentials stay on the host behind a broker, and the agent hands

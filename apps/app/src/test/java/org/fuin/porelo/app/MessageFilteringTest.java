@@ -7,7 +7,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import org.fuin.porelo.app.base.Mailbox;
-import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.app.messaging.MessageFiltering;
 import org.fuin.porelo.testing.FakeCommandRunner;
 import org.junit.jupiter.api.Test;
@@ -25,7 +24,7 @@ class MessageFilteringTest {
     }
 
     private Path filter(final Path dir) throws IOException {
-        final Path file = dir.resolve(PoreloPaths.MESSAGE_FILTER);
+        final Path file = dir.resolve(FilterFixture.NAME);
         Files.writeString(file, "#!/bin/sh\n");
         Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwx------"));
         return file;
@@ -35,7 +34,7 @@ class MessageFilteringTest {
     void hands_the_mailbox_to_the_filter_and_has_it_refuse(@TempDir final Path dir)
             throws IOException {
         final Mailbox mailbox = mailbox(dir);
-        runner.answering(PoreloPaths.MESSAGE_FILTER, "");
+        runner.answering(FilterFixture.NAME, "");
 
         final MessageFiltering.Outcome outcome =
                 new MessageFiltering(runner, filter(dir), org.fuin.porelo.wire.LimitFactors.DEFAULT)
@@ -58,7 +57,7 @@ class MessageFilteringTest {
             throws IOException {
         final Mailbox mailbox = mailbox(dir);
         final Path filter = filter(dir);
-        runner.answering(PoreloPaths.MESSAGE_FILTER, "");
+        runner.answering(FilterFixture.NAME, "");
 
         new MessageFiltering(runner, filter, org.fuin.porelo.wire.LimitFactors.parse("services=2"))
                 .run(mailbox, false);
@@ -78,7 +77,7 @@ class MessageFilteringTest {
     @Test
     void a_project_that_says_so_has_it_only_report(@TempDir final Path dir) throws IOException {
         final Mailbox mailbox = mailbox(dir);
-        runner.answering(PoreloPaths.MESSAGE_FILTER, "");
+        runner.answering(FilterFixture.NAME, "");
 
         new MessageFiltering(runner, filter(dir), org.fuin.porelo.wire.LimitFactors.DEFAULT)
                 .run(mailbox, true);
@@ -90,7 +89,7 @@ class MessageFilteringTest {
 
     @Test
     void a_refusal_is_an_ordinary_outcome(@TempDir final Path dir) throws IOException {
-        runner.failing(PoreloPaths.MESSAGE_FILTER, MessageFiltering.SOMETHING_REFUSED, "");
+        runner.failing(FilterFixture.NAME, MessageFiltering.SOMETHING_REFUSED, "");
 
         final MessageFiltering.Outcome outcome =
                 new MessageFiltering(runner, filter(dir), org.fuin.porelo.wire.LimitFactors.DEFAULT)
@@ -104,7 +103,7 @@ class MessageFilteringTest {
     @Test
     void a_filter_that_cannot_start_is_reported_rather_than_swallowed(@TempDir final Path dir)
             throws IOException {
-        runner.failing(PoreloPaths.MESSAGE_FILTER, 2, "unknown key 'entropyThreshhold'");
+        runner.failing(FilterFixture.NAME, 2, "unknown key 'entropyThreshhold'");
 
         final MessageFiltering.Outcome outcome =
                 new MessageFiltering(runner, filter(dir), org.fuin.porelo.wire.LimitFactors.DEFAULT)

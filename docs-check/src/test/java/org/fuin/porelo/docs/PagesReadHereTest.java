@@ -119,8 +119,14 @@ class PagesReadHereTest {
                             4,
                             "acceptance/legs/src/test/java/org/fuin/porelo/legs/DeployTest.java"),
                     fixture(
-                            1,
-                            "acceptance/suite/src/test/java/org/fuin/porelo/acceptance/suite/ForgeStub.java"),
+                            20,
+                            "architecture-tests/src/test/java/org/fuin/porelo/app/KeywordFreeTest.java"),
+                    fixture(
+                            25,
+                            "architecture-tests/src/test/java/org/fuin/porelo/app/KeywordExceptions.java"),
+                    fixture(
+                            3,
+                            "architecture-tests/src/test/java/org/fuin/porelo/app/WireHoldsNoHostListTest.java"),
                     Map.entry(
                             "ci-check/src/test/java/org/fuin/porelo/ci/WholeSuiteProfileTest.java",
                             new Allowed(

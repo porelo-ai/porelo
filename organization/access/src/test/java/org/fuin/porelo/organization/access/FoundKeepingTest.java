@@ -141,7 +141,7 @@ class FoundKeepingTest {
         }
 
         @Override
-        public Map<String, @Nullable Object> services(Organization.Card card) {
+        public List<Map<String, Object>> services(Organization.Card card) {
             throw new UnsupportedOperationException();
         }
     }

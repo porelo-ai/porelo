@@ -37,6 +37,11 @@
             <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-app-model</artifactId>
         </dependency>
+        <!-- What a transport lends a project's credentials at is asked of the transport. -->
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-app-messaging</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-organization-api</artifactId>

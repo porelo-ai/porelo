@@ -34,9 +34,6 @@ class OrganizationBoundaryTest {
     /** A class the Git adapter's module holds, by which its classes' location is found. */
     private static final String OF_THE_ADAPTER = "org.fuin.porelo.organization.gittree.TreeWalk";
 
-    /** A host's forge port, which a host's card names: of a host's reach, not of how it is kept. */
-    private static final String FORGE_PORT = "forgeGitPort";
-
     /**
      * The forms a forge hands out for a repository, which a forge address names: of where the
      * organization is, not of how it is kept. Each is allowed in its one file alone, named by its
@@ -49,7 +46,7 @@ class OrganizationBoundaryTest {
 
     /** The code of an API type with its comments, and the words its file may name, taken out. */
     static String code(final Path file, final String source) {
-        String code = withoutComments(source).replace(FORGE_PORT, "");
+        String code = withoutComments(source);
         for (final String form : FORGE_ADDRESS_FORMS.getOrDefault(file, List.of())) {
             code = code.replace(form, "");
         }

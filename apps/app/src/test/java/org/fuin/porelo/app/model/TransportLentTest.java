@@ -89,7 +89,43 @@ class TransportLentTest {
 
     @TempDir Path dir;
 
-    private final FakeCommandRunner fake = new TransportTestRunner();
+    /**
+     * A transport that says, to a {@code settings} call, the instance its settings name as the one
+     * its registration token is lent at: a plain https address or plain http on loopback, as the
+     * real one reads it, and nothing for a gate.
+     */
+    private boolean refuses;
+
+    private final FakeCommandRunner fake =
+            new TransportTestRunner() {
+                @Override
+                public org.fuin.porelo.core.process.CommandResult run(
+                        final org.fuin.porelo.core.process.Command command) {
+                    final String line = String.join(" ", command.arguments());
+                    if (line.contains(" settings") && refuses) {
+                        answering(
+                                " settings",
+                                "{\"refused\":[\"no\"],\"lent\":{\""
+                                        + NAME
+                                        + "\":\"https://other.example/\"},"
+                                        + "\"person\":\"https://other.example/\"}");
+                    } else if (line.contains(" settings") && command.input() != null) {
+                        final Object read = Json.parse(command.input());
+                        final Object given =
+                                read instanceof Map<?, ?> top
+                                                && top.get("settings") instanceof Map<?, ?> named
+                                        ? named.get("homeserver")
+                                        : null;
+                        final String instance = org.fuin.porelo.app.base.LentEntry.instance(given);
+                        answering(
+                                " settings",
+                                instance == null
+                                        ? "{}"
+                                        : "{\"lent\":{\"" + NAME + "\":\"" + instance + "\"}}");
+                    }
+                    return super.run(command);
+                }
+            };
 
     @AfterEach
     void forgetTheAskedPassphrase() {
@@ -202,8 +238,8 @@ class TransportLentTest {
     private static String described(final String lent) {
         return "{"
                 + TransportFixture.SERVICES
-                + "\"scheme\":\"matrix\",\"secrets\":\"input\",\"lifecycle\":"
-                + "[\"setup\",\"enroll\",\"retire\",\"part\",\"admit\",\"dismiss\",\"members\"],"
+                + "\"secrets\":\"input\",\"lifecycle\":"
+                + "[\"setup\",\"enroll\",\"retire\",\"part\",\"admit\",\"dismiss\",\"members\",\"settings\"],"
                 + "\"credentials\":[{\"name\":\""
                 + NAME
                 + "\",\"as\":\"env\""
@@ -241,7 +277,9 @@ class TransportLentTest {
     }
 
     private List<String> verbsRun() {
-        return fake.lines().stream().filter(line -> !line.contains(" describe")).toList();
+        return fake.lines().stream()
+                .filter(line -> !line.contains(" describe") && !line.contains(" settings"))
+                .toList();
     }
 
     @Test
@@ -329,7 +367,6 @@ class TransportLentTest {
                         ",\"lent\":[\"setup\",\"enroll\",\"join\",\"members\",\"poll\",\"part\"]"));
         final TransportDescription listing =
                 new TransportDescription(
-                        "matrix",
                         true,
                         List.of(),
                         "",
@@ -509,6 +546,7 @@ class TransportLentTest {
         adapter(socketsOnly);
         second.answering(" describe", described(",\"lent\":[\"setup\"]"));
         second.answering(" setup ", "{\"conversation\":\"!room\",\"reaches\":[\"chat.example\"]}");
+        second.answering(" settings", "{}");
         lifecycle(socketsOnly).setup("matrix", "p", SETTINGS);
         assertThat(second.only(" setup ").input())
                 .as("a socket's token, asked by a server")
@@ -788,6 +826,11 @@ class TransportLentTest {
                   echo '%s'
                   exit 0
                 fi
+                if [ "$1" = settings ]; then
+                  cat > /dev/null
+                  echo '{"lent":{"PORELO_MATRIX_REGISTRATION_TOKEN":"https://chat.example/"}}'
+                  exit 0
+                fi
                 tr '\\0' ' ' < /proc/$$/cmdline >> "%s/arguments"
                 tr '\\0' '\\n' < /proc/$$/environ >> "%s/environment"
                 cat > "%s/input"
@@ -925,6 +968,23 @@ class TransportLentTest {
     }
 
     @Test
+    void aTransportThatRefusesTheSettingsLendsAndRegistersNowhereWhateverElseItSaid()
+            throws Exception {
+        final PoreloContext context = open(fake, Map.of(ENTRY, TOKEN));
+        transport(context, described(",\"lent\":[\"setup\"]"));
+        refuses = true;
+
+        final TransportLifecycle.SettingsCheck said =
+                lifecycle(context)
+                        .settings("matrix", Map.of("homeserver", "https://chat.example/"));
+
+        assertThat(said).isNotNull();
+        assertThat(said.refused()).containsExactly("no");
+        assertThat(said.lent()).as("no instance to lend at").isEmpty();
+        assertThat(said.person()).as("no instance to register at").isNull();
+    }
+
+    @Test
     void theInstanceAProjectShowsIsTheOneAServerOfMixedCaseIsLentAt() throws Exception {
         // Shown one way and looked for another, a person holds the token under the name they were
         // told, and the transport goes without it.
@@ -944,10 +1004,10 @@ class TransportLentTest {
                               homeserver: "https://Chat.EXAMPLE:8448/base"
                         """),
                         "project.yml");
-        assertThat(ProjectShowCommand.registrationInstance(read))
-                .isEqualTo("matrix@https://chat.example/");
         final PoreloContext context = open(fake, Map.of(ENTRY, TOKEN));
         transport(context, described(",\"lent\":[\"setup\"]"));
+        assertThat(ProjectShowCommand.lent(read, context))
+                .isEqualTo(Map.of("matrix", Map.of(NAME, "matrix@https://chat.example/")));
 
         lifecycle(context).setup("matrix", "p", settings);
 
@@ -976,9 +1036,12 @@ class TransportLentTest {
                                         .formatted(homeserver)),
                         "project.yml");
 
-        assertThat(ProjectShowCommand.registrationInstance(read))
+        final PoreloContext context = open(fake, Map.of());
+        transport(context, described(",\"lent\":[\"setup\"]"));
+
+        assertThat(ProjectShowCommand.lent(read, context))
                 .as("what the project shows for %s", homeserver)
-                .isNull();
+                .isEmpty();
     }
 
     @Test
@@ -1000,10 +1063,12 @@ class TransportLentTest {
                               homeserver: "http://LocalHost:8008/"
                         """),
                         "project.yml");
-        final String shown = ProjectShowCommand.registrationInstance(read);
-        assertThat(shown).as("what the project shows").isEqualTo("matrix@http://localhost:8008/");
         final PoreloContext context = open(fake, Map.of());
         transport(context, described(",\"lent\":[\"setup\"]"));
+        final String shown = "matrix@http://localhost:8008/";
+        assertThat(ProjectShowCommand.lent(read, context))
+                .as("what the project shows")
+                .isEqualTo(Map.of("matrix", Map.of(NAME, "matrix@http://localhost:8008/")));
         new CredentialDeclarations(context, (record, value) -> null)
                 .store(
                         registration("shown-registration", Credential.Instance.parse(shown)),

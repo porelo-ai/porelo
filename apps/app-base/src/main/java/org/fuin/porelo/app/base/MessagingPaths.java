@@ -87,25 +87,30 @@ public record MessagingPaths(PoreloPaths paths) {
     }
 
     /**
+     * Returns the filters installed for this user, their own before the packaged ones.
+     *
+     * @return The directory.
+     */
+    public FilterDirectory filterDirectory() {
+        return new FilterDirectory(paths.adapters().roots());
+    }
+
+    /**
      * Returns the filter that decides what a message may contain, or {@code null} when this machine
-     * has none.
+     * has none to use.
      *
      * <p>A machine without it sends nothing: the filter is what stands between an agent's outbox
-     * and every transport, so its absence is a closed door rather than an open one.
+     * and every transport, so its absence is a closed door rather than an open one. Why there is
+     * none is told by {@link FilterDirectory#executable()}.
      *
      * @return The executable, or {@code null}.
      */
     public @org.jspecify.annotations.Nullable Path messageFilter() {
-        for (final Path candidate :
-                java.util.List.of(
-                        paths.xdg().data().resolve("filter").resolve(PoreloPaths.MESSAGE_FILTER),
-                        PoreloPaths.packaged(Path.of("/usr/libexec/porelo"))
-                                .resolve(PoreloPaths.MESSAGE_FILTER))) {
-            if (java.nio.file.Files.isRegularFile(candidate)
-                    && java.nio.file.Files.isExecutable(candidate)) {
-                return candidate;
-            }
+        try {
+            return filterDirectory().executable();
+        } catch (final FilterDirectory.Missing | java.io.UncheckedIOException ex) {
+            // An adapter directory that cannot be listed leaves no filter to use: a closed door.
+            return null;
         }
-        return null;
     }
 }

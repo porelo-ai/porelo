@@ -51,7 +51,6 @@ class CentralFreshnessTest {
                         List.of(),
                         null,
                         null,
-                        null,
                         List.of(),
                         null);
     }

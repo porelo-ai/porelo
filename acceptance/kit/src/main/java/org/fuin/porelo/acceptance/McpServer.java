@@ -26,11 +26,13 @@ public final class McpServer {
             new MessageFilter.Tool(
                     "The MCP server",
                     "porelo-mcp",
+                    "porelo-mcp",
                     "org/fuin/porelo/acceptance/mcp-server.properties",
                     "PORELO_ACCEPTANCE_MCP",
                     "PORELO_ACCEPTANCE_MCP_SHA256",
                     "usr/bin/porelo-mcp",
-                    "$HOME/.local/bin");
+                    "$HOME/.local/bin",
+                    false);
 
     /**
      * Installs porelo-mcp into the account this scenario runs as, the first time that account is

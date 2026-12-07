@@ -276,8 +276,14 @@ class ProjectTakingTest {
         file.put("address", "git@forge.example.org:acme/demo.git");
         file.put("fetch_from", fetchFrom);
         file.put("signing_keys", List.of(row));
-        file.put("homeserver", homeserver);
-        file.put("room", room);
+        if (homeserver != null) {
+            final Map<String, Object> settings = new java.util.LinkedHashMap<>();
+            settings.put("homeserver", homeserver);
+            if (room != null) {
+                settings.put("room", room);
+            }
+            file.put("transport", Map.of("adapter", "matrix", "settings", settings));
+        }
         Files.writeString(hostFiles.resolve("demo.json"), Json.write(file));
     }
 
@@ -695,7 +701,8 @@ class ProjectTakingTest {
                 new OrganizationProjects(
                                 context.paths().projects().organizationProjects(), hostFiles)
                         .find("demo");
-        assertThat(placed.homeserver()).isEqualTo("unix:/run/porelo-matrix/client.sock");
+        assertThat(placed.transport().settings())
+                .containsEntry("homeserver", "unix:/run/porelo-matrix/client.sock");
         assertThat(placed.address()).isEqualTo("git@forge.example.org:acme/demo.git");
     }
 
@@ -713,7 +720,7 @@ class ProjectTakingTest {
                         () ->
                                 ProjectMembers.settings(
                                         context, GateSupport.byName(context, "demo"), "matrix"))
-                .isInstanceOf(ProjectMembers.NoHomeserver.class);
+                .isInstanceOf(ProjectMembers.NoConversation.class);
     }
 
     @Test

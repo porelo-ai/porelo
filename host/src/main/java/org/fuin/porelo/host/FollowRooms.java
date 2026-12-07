@@ -14,7 +14,10 @@ import org.jspecify.annotations.Nullable;
 
 /** Gate room commands with the gate's credential on stdin alone. */
 final class FollowRooms {
-    static final String TRANSPORT = "/usr/libexec/porelo/adapters/matrix/adapter";
+    /** The transport adapter's name, its directory's. */
+    static final String ADAPTER = "matrix";
+
+    static final String TRANSPORT = "/usr/libexec/porelo/adapters/" + ADAPTER + "/adapter";
     private static final Pattern DISPLAY = Pattern.compile("[^\\p{Cc}\\p{Cf}@:]{1,64}");
 
     private FollowRooms() {}
@@ -152,7 +155,16 @@ final class FollowRooms {
                             + String.join(",", removed.stream().map(HostJson::string).toList()));
         }
         return fields(
-                "homeserver", "unix:/run/porelo-matrix/client.sock", "room", answer.get("room"));
+                "transport",
+                fields(
+                        "adapter",
+                        ADAPTER,
+                        "settings",
+                        fields(
+                                "homeserver",
+                                "unix:/run/porelo-matrix/client.sock",
+                                "room",
+                                answer.get("room"))));
     }
 
     static void expel(FollowContext c, String login) throws IOException {

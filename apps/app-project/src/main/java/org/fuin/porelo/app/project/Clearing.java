@@ -280,8 +280,8 @@ public final class Clearing {
 
     /**
      * Clears the whole account: every project on it, the built-in project's tasks, then what each
-     * transport keeps for the account - a homeserver it runs, say. The vault, the person's keys and
-     * the installed packages stay: clearing is not uninstalling.
+     * transport keeps for the account - a server it runs, say. The vault, the person's keys and the
+     * installed packages stay: clearing is not uninstalling.
      *
      * @param dryRun Whether to only say what would go.
      * @param force Whether to clear work nobody reviewed and running tasks too.
@@ -481,7 +481,7 @@ public final class Clearing {
                                         ? Map.of()
                                         : ProjectMembers.settings(context, project, scheme),
                                 ""));
-            } catch (final ProjectMembers.NoHomeserver ex) {
+            } catch (final ProjectMembers.NoConversation ex) {
                 // Its tasks started with no conversation: there is none to clear.
                 continue;
             } catch (final ProjectMembers.Withheld ex) {

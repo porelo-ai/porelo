@@ -4,6 +4,7 @@ import hashlib
 import http.server
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import shlex
@@ -76,6 +77,33 @@ def place(source, target, mode=0o755):
     shutil.copyfile(source, pending)
     pending.chmod(mode)
     pending.replace(target)
+
+
+def place_filter(source):
+    """Places the filter under the adapter name its describe gives, as Porelo requires of a directory."""
+    ROOT.mkdir(parents=True, exist_ok=True)
+    staged = ROOT / "filter-describe"
+    staged.unlink(missing_ok=True)
+    shutil.copyfile(source, staged)
+    staged.chmod(0o700)
+    try:
+        # The limits of the kit's install: 30 seconds, 64 KiB, no input.
+        result = run("sh", "-c", 'ulimit -f 128; exec timeout -k 5 30 "$0" describe </dev/null',
+                     str(staged), ok=False)
+    finally:
+        staged.unlink(missing_ok=True)
+    require(result.returncode == 0, f"the describe of the filter failed or took over 30 seconds: "
+            f"exit {result.returncode}: {result.stderr[:300]}")
+    require(len(result.stdout.encode()) <= 64 * 1024, "the describe of the filter is over 64 KiB")
+    try:
+        name = json.loads(result.stdout).get("adapter")
+    except (ValueError, AttributeError):
+        name = None
+    require(isinstance(name, str) and re.fullmatch(r"[a-z][a-z0-9-]{0,62}", name) is not None,
+            "the describe of the filter gives no valid adapter name "
+            "(a lower-case letter, then letters, digits and dashes, at most 63 characters)")
+    place(source, DATA / "adapters" / name / "adapter")
+    return name
 
 
 def install(state, name):
@@ -301,22 +329,23 @@ def local_services(state):
     (destinations / "upgrade-route.yaml").write_text(
         f'name: upgrade-route\nupstream: {state["provider"]}\n'
         'auth_header: Authorization\nauth_prefix: "Bearer "\n')
-    transports = DATA / "transports"
+    transports = DATA / "adapters" / "upgrade"
     transports.mkdir(parents=True, exist_ok=True)
-    (transports / "porelo-message-transport-upgrade").write_text(
+    transports.chmod(0o755)
+    (transports / "adapter").write_text(
         '#!/usr/bin/python3\nimport json, sys\n'
         'args = sys.argv[1:]\n'
         'if args[:1] == ["--limits"]:\n args = args[2:]\n'
         'if args[0] == "describe":\n'
         ' print(json.dumps({"adapter":"upgrade","services":[{"name":"transport","contract":"Transport",'
         '"version":1,"functions":["send"],"credentialKinds":["token"]}],'
-        '"scheme":"upgrade","poll":False,"confirms":"handover",'
+        '"poll":False,"confirms":"handover",'
         '"max_bytes":1048576,"credentials":[],"hosts":[],"attests":[],"secrets":"input"}))\n'
         'elif args[0] == "send":\n sys.stdin.read()\n sys.exit(75)\n'
         'else:\n sys.exit(64)\n')
-    (transports / "porelo-message-transport-upgrade").chmod(0o755)
-    description = json.loads(run(str(transports / "porelo-message-transport-upgrade"), "describe"))
-    require(description["scheme"] == "upgrade", "the queue transport is not installed")
+    (transports / "adapter").chmod(0o755)
+    description = json.loads(run(str(transports / "adapter"), "describe"))
+    require(description["adapter"] == "upgrade", "the queue transport is not installed")
 
 
 def write_provider(state):
@@ -368,7 +397,7 @@ def prepare():
     save(state)
     install(state, "BASELINE")
     place(pinned(state, "MCP"), HOME / ".local/bin/porelo-mcp")
-    place(pinned(state, "FILTER"), DATA / "filter/porelo-message-sluice-filter")
+    place_filter(pinned(state, "FILTER"))
     local_services(state)
     print(run("porelo", "agents", "--verbose"))
     # The baseline's stub is asked here: it answers describe, with its definition inside.

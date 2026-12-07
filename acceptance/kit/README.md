@@ -49,8 +49,10 @@ so an ordinary build is unaffected:
 
 Porelo sends no message its filter has not passed, so a run without the filter `porelo-message-sluice` packages
 would fail the first scenario that talks, as something else. Before an account's first scenario, `MessageFilter`
-installs the filter into it at `$XDG_DATA_HOME/porelo/filter/porelo-message-sluice-filter`, mode 0700, where
-Porelo looks first; nothing is installed machine-wide. When it cannot, every scenario of that account fails
+installs the filter into it at `$XDG_DATA_HOME/porelo/adapters/<name>/adapter`, mode 0700, where
+Porelo looks first; nothing is installed machine-wide. `<name>` is the adapter name the filter's own `describe` gives,
+asked on the machine after the digest is checked (30 seconds, 64 KiB): Porelo refuses an adapter whose directory is
+named otherwise. A describe that fails, or gives no valid name, stops the install naming the filter. When it cannot, every scenario of that account fails
 naming the filter.
 
 - **The newest snapshot** is taken from Artifactory, whose folders for the `.deb` and the `.rpm` are named in one
@@ -59,8 +61,8 @@ naming the filter.
   and reads the sha256 Artifactory names for that file. On the machine, the account takes the `.deb` where
   `dpkg-deb` is installed and the `.rpm` where `rpm2cpio` and `cpio` are, downloads it with `curl`, checks that
   sha256 before anything else, unpacks it into a private directory (`dpkg-deb -x`, or `rpm2cpio | cpio -idm`) and
-  copies out `usr/libexec/porelo/porelo-message-sluice-filter`. A package whose digest differs is never unpacked,
-  and an older filter is removed first, so a failure leaves nothing executable. When Artifactory cannot be read,
+  copies out `usr/libexec/porelo/adapters/sluice/adapter`. A package whose digest differs is never unpacked,
+  and an older filter stays untouched until a checked one replaces it, so a failure installs nothing. When Artifactory cannot be read,
   the run stops naming the filter and what Artifactory answered.
 - **The override** is `PORELO_ACCEPTANCE_FILTER` with `PORELO_ACCEPTANCE_FILTER_SHA256` in the environment of the
   run: the absolute path of a filter executable on the machine and its sha256, installed in place of the snapshot,

@@ -93,7 +93,6 @@ class TaskConversationsTest {
                                 null,
                                 List.of(),
                                 null,
-                                null,
                                 null));
         final Path file = dir.resolve("demo.yml");
         Files.writeString(
@@ -128,13 +127,12 @@ class TaskConversationsTest {
                         event -> {
                             assertThat(event.step()).isEqualTo(StartStep.Step.CONVERSATION);
                             assertThat(event.text())
-                                    .contains("demo", "no homeserver", "No conversation")
+                                    .contains("demo", "gives no settings", "No conversation")
                                     .as("it names the step that ends it")
                                     .contains(
                                             "a project admin",
-                                            "mail.transports.matrix.homeserver",
+                                            "mail.transports.matrix",
                                             "project.yml",
-                                            "if it wants one, a room",
                                             "signs it");
                         });
         assertThat(events).noneMatch(event -> event.state() == StartStep.State.FAILED);

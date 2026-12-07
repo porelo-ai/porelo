@@ -8,7 +8,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import org.fuin.porelo.app.base.Mailbox;
-import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.app.base.TransportDirectory;
 import org.fuin.porelo.app.messaging.MessageDelivery;
 import org.fuin.porelo.app.messaging.MessageDispatch;
@@ -80,8 +79,8 @@ class MessagePassTest {
     @Test
     void the_pass_hands_its_factors_to_the_filter(@TempDir final Path dir) throws IOException {
         final Mailbox mailbox = mailbox(dir);
-        final Path filter = dir.resolve(PoreloPaths.MESSAGE_FILTER);
-        runner.answering(PoreloPaths.MESSAGE_FILTER, "");
+        final Path filter = dir.resolve(FilterFixture.NAME);
+        runner.answering(FilterFixture.NAME, "");
 
         atOwnWork(
                         runner,

@@ -7,7 +7,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import org.fuin.porelo.app.base.LentEntry;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.model.DefaultProject;
 import org.fuin.porelo.app.model.OrganizationAccess;
@@ -63,11 +62,11 @@ public class ProjectShowCommand extends OrgReading {
     Map<String, @Nullable Object> answer(final PoreloContext machine) throws IOException {
         // Every machine has it and no organization holds it, so none is asked.
         if (DefaultProject.is(project)) {
-            return local(new DefaultProject(machine).file().toString());
+            return local(new DefaultProject(machine).file().toString(), machine);
         }
         final String localFile = OrgAccess.localProjects(machine).get(project);
         if (OrgAccess.repository(machine).isEmpty() && localFile != null) {
-            return local(localFile);
+            return local(localFile, machine);
         }
         final OrgAccess.Reading reading = display(machine, refresh);
         final OrganizationQuestions state = reading.answers();
@@ -80,7 +79,7 @@ public class ProjectShowCommand extends OrgReading {
                     machine, reading, held.orElseThrow(), OrgAccess.ownLogin(machine).orElse(null));
         }
         if (localFile != null) {
-            return local(localFile);
+            return local(localFile, machine);
         }
         throw new Refused(Refused.NOT_FOUND, "no such project", state.revision());
     }
@@ -194,7 +193,7 @@ public class ProjectShowCommand extends OrgReading {
                         .toList());
         if (!held.filed()) {
             answer.put("repositories", repositories("not-opened", List.of()));
-            answer.put("matrix_registration_instance", null);
+            answer.put("lent", Map.of());
             return answer;
         }
         // Keys read earlier may be of someone removed since: they judge nothing fresh.
@@ -210,7 +209,7 @@ public class ProjectShowCommand extends OrgReading {
                             + project
                             + " --refresh' reads the repositories");
             answer.put("repositories", unread);
-            answer.put("matrix_registration_instance", null);
+            answer.put("lent", Map.of());
             return answer;
         }
         final List<OrganizationQuestions.SigningKey> keys = state.signingKeys(project);
@@ -234,8 +233,7 @@ public class ProjectShowCommand extends OrgReading {
             repositories.put("why", read.why());
         }
         answer.put("repositories", repositories);
-        answer.put(
-                "matrix_registration_instance", file == null ? null : registrationInstance(file));
+        answer.put("lent", file == null ? Map.of() : lent(file, machine));
         return answer;
     }
 
@@ -252,7 +250,7 @@ public class ProjectShowCommand extends OrgReading {
                 .orElse(null);
     }
 
-    private Map<String, @Nullable Object> local(final String file) {
+    private Map<String, @Nullable Object> local(final String file, final PoreloContext machine) {
         final Project read;
         try {
             read = ProjectReader.read(Path.of(file));
@@ -276,17 +274,47 @@ public class ProjectShowCommand extends OrgReading {
         final Map<String, @Nullable Object> repositories = repositories("read", names(read));
         repositories.put("review", read.review());
         answer.put("repositories", repositories);
-        answer.put("matrix_registration_instance", registrationInstance(read));
+        answer.put("lent", lent(read, machine));
         return answer;
     }
 
-    /** Public for the tests that use it, which live in another package. */
-    public static @Nullable String registrationInstance(final Project read) {
-        if (!(read.mail().transports().get("matrix") instanceof Map<?, ?> matrix)) {
-            return null;
+    /**
+     * Names, for each transport the project gives settings, the instances a credential is lent at,
+     * as the installed transport says when asked its settings. A transport that is not installed,
+     * offers no settings or names none lends nothing and is left out. Public for the tests that use
+     * it, which live in another package.
+     *
+     * @param read The project file.
+     * @param context The machine.
+     * @return Transport name to what it is lent, each by the name its describe gives, as the
+     *     credential's instance {@code <transport>@<instance>}; sorted.
+     */
+    public static Map<String, Map<String, String>> lent(
+            final Project read, final org.fuin.porelo.app.base.PoreloContext context) {
+        final Map<String, Map<String, String>> shown = new java.util.TreeMap<>();
+        final org.fuin.porelo.app.messaging.TransportLifecycle lifecycle =
+                new org.fuin.porelo.app.messaging.TransportLifecycle(
+                        context, context.paths().messaging().transportDirectory());
+        for (final Map.Entry<String, Object> each : read.mail().transports().entrySet()) {
+            final Map<String, Object> settings = new LinkedHashMap<>();
+            if (each.getValue() instanceof Map<?, ?> declared) {
+                declared.forEach((key, value) -> settings.put(String.valueOf(key), value));
+            }
+            try {
+                final var said = lifecycle.settings(each.getKey(), settings);
+                if (said != null && !said.lent().isEmpty()) {
+                    final Map<String, String> instances = new java.util.TreeMap<>();
+                    said.lent()
+                            .forEach(
+                                    (name, address) ->
+                                            instances.put(name, each.getKey() + "@" + address));
+                    shown.put(each.getKey(), instances);
+                }
+            } catch (final org.fuin.porelo.app.messaging.TransportLifecycle.Refused ex) {
+                // Said where the settings are checked; here only what is lent is shown.
+            }
         }
-        final String address = LentEntry.instance(matrix.get("homeserver"));
-        return address == null ? null : "matrix@" + address;
+        return shown;
     }
 
     /** A project of one repository names it as its own upstream, with no list of them. */

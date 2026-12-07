@@ -4,7 +4,6 @@ import java.io.PrintWriter;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.app.base.FileLocks;
-import org.fuin.porelo.app.base.LentEntry;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskIdentities;
 import org.fuin.porelo.app.base.TaskIdentity;
@@ -136,7 +135,7 @@ public final class TaskConversations {
             return null;
         }
         for (final String scheme : project.mail().conversations()) {
-            final String without = noHomeserver(project, scheme);
+            final String without = noConversation(project, scheme);
             if (without != null) {
                 steps.noConversation(without);
                 continue;
@@ -849,61 +848,62 @@ public final class TaskConversations {
     }
 
     /**
-     * Says why a project has no conversation by a transport: it names no homeserver, and no host
-     * gives one. Its tasks start all the same, and the words name the step that ends it.
+     * Says why a project has no conversation by a transport: it gives it no settings, and no host
+     * does. Its tasks start all the same, and the words name the step that ends it.
      *
      * @param project The project.
      * @param scheme The transport.
      * @return The words for the start, or {@code null} when the project has that conversation, or
      *     its settings are withheld for another reason, which is said where they are asked.
      */
-    private @Nullable String noHomeserver(Project project, String scheme) {
+    private @Nullable String noConversation(Project project, String scheme) {
         try {
             ProjectMembers.settings(context, project, scheme);
             return null;
-        } catch (ProjectMembers.NoHomeserver ex) {
+        } catch (ProjectMembers.NoConversation ex) {
             return "No conversation: "
                     + project.name()
-                    + " names no homeserver for "
+                    + " gives no settings to "
                     + scheme
                     + ", so this task's agents cannot talk to each other; it ends when a project"
                     + " admin names mail.transports."
                     + scheme
-                    + ".homeserver and, if it wants one, a room in project.yml and signs it";
+                    + " settings in project.yml and signs it";
         } catch (ProjectMembers.Withheld ex) {
             return null;
         }
     }
 
     /**
-     * Returns the instance of the project's conversation homeserver, which a credential for the
-     * person's access token there is held at.
+     * Returns the instance a person's credential for the project's conversation is held at, which
+     * the transport names as {@code person} when asked its settings.
      *
      * @param project The project.
-     * @return The transport at the homeserver's address, or {@code null} when the address is none a
-     *     credential can name: a gate on a socket, or an address not plain https, a gate's name or
-     *     loopback http.
+     * @return The transport at the instance, or {@code null} when it names none a credential can
+     *     hold: it offers no settings, or the address is a gate on a socket, or not plain https, a
+     *     gate's name or loopback http.
      * @throws TransportLifecycle.Refused If the project's settings are withheld, or the address is
      *     refused as an instance (code 64).
      */
-    Credential.@Nullable Instance homeserver(Project project) throws TransportLifecycle.Refused {
+    Credential.@Nullable Instance personInstance(Project project)
+            throws TransportLifecycle.Refused {
         final String scheme = scheme(project);
-        final String address =
-                LentEntry.invitationInstance(settings(project, scheme).get("homeserver"));
+        final TransportLifecycle.SettingsCheck said =
+                lifecycle.settings(scheme, settings(project, scheme));
+        final String address = said == null ? null : said.person();
         try {
             return address == null ? null : Credential.Instance.at(scheme, address);
         } catch (org.fuin.porelo.core.credential.CredentialException ex) {
             throw new TransportLifecycle.Refused(
-                    "the conversation's homeserver is no instance a credential can name: "
-                            + ex.getMessage(),
+                    "the conversation's instance is none a credential can name: " + ex.getMessage(),
                     64);
         }
     }
 
-    /** The project's conversations a task takes part in: one with no homeserver is none. */
+    /** The project's conversations a task takes part in: one with no settings is none. */
     private List<String> conversations(Project project) {
         return project.mail().conversations().stream()
-                .filter(scheme -> noHomeserver(project, scheme) == null)
+                .filter(scheme -> noConversation(project, scheme) == null)
                 .toList();
     }
 

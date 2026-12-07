@@ -93,11 +93,11 @@ public record RoomMembers(String room, List<Member> members) {
         final java.util.Map<String, Object> settings;
         try {
             settings = ProjectMembers.settings(context, project, scheme);
-        } catch (ProjectMembers.NoHomeserver ex) {
+        } catch (ProjectMembers.NoConversation ex) {
             throw new Refused(
                     Failure.NO_ROOM,
                     scheme,
-                    "the project names no homeserver, so it has no room",
+                    "the project gives its transport no settings, so it has no room",
                     0);
         } catch (ProjectMembers.Withheld ex) {
             throw new Refused(Failure.REFUSED, scheme, String.valueOf(ex.getMessage()), 78);

@@ -1828,7 +1828,7 @@ Admin's work. A person holding more than one role may exercise each of them.
 | `porelo org person accept LOGIN [--json]`, `porelo org person decline LOGIN [--json]` | On a fresh read requires an organization admin (an owner while `organization-admins.yml` is absent) whose trusted, unrevoked key is in the agent. Accept judges again, refuses anything not ready, then pushes the person's commit unchanged to main as a fast-forward with `--force-with-lease` on the tip judged. Main moving meanwhile refuses the push. If the forge has not marked the pull request merged, it is closed with an acceptance comment. Decline closes with a comment. JSON is `{"state": "accepted" or "declined", "pullRequest": URL}`. |
 | `porelo org person revoke LOGIN`, `porelo org person replace LOGIN --card FILE` | Withdraws a card, by its person or an Organization Admin, which revokes its key so that coming back takes a new one; or puts a new card in place of a lost key's, by an Organization Admin. Before the list exists, an owner does that work. The only owner's card cannot be withdrawn: replace its key from a backup, or name another owner first. |
 | `porelo org host add HOST --admin LOGIN`, `porelo org host remove HOST` | An Organization Admin adds a host with its first Machine Admin. An Organization Admin or that host's Machine Admin removes it. Before the list exists, owners add and remove hosts. |
-| `porelo org host change HOST [--address A] [--ssh-port P] [--host-key K] [--service NAME=PORT:OPENS]... \| --no-services]` | A Machine Admin files the host's card, signed through the agent; fields not named stay as they are. The Organization Admin role grants no right here. The `--service` entries named replace the card's whole list, none named keeps it, and `--no-services` takes every service off the card (named together with `--service` it is wrong use). |
+| `porelo org host change HOST [--address A] [--ssh-port P] [--host-key K] [[--service NAME=PORT:OPENS]... \| --no-services]]` | A Machine Admin files the host's card, signed through the agent; fields not named stay as they are. The Organization Admin role grants no right here. The `--service` entries named replace the card's whole list, none named keeps it, and `--no-services` takes every service off the card (named together with `--service` it is wrong use). |
 | `porelo org host admin add HOST LOGIN`, `porelo org host admin remove HOST LOGIN` | Once the list exists, an Organization Admin adds or removes a host's admins; a Machine Admin cannot. Before it exists, a Machine Admin does this. The last admin stays. A removed admin's backup keys go with them. |
 
 ### org leave
@@ -2622,6 +2622,19 @@ peer's credentials as for a local client; it carries no credential, reads no car
 The names are the `name` of the entries of that file's `services` list (`forge-web`, `forge-git` and `transport`
 on a host that serves them); each entry's `socket` is the path it is served on. An entry with no `socket` is not
 served here.
+
+An entry with no `socket` still owns its name: a transport of the same name is not looked up for it, and the
+connection is refused (69) as one that gives no socket.
+
+A name that is no entry of that file is looked up in the `sockets` the installed transports' `describe` reports. A role
+that exactly one transport reports connects to that socket; a role two transports report is refused (69) naming both.
+Otherwise a name that is an installed transport's own connects to its only socket; a transport that reports none, or
+several, is refused (69) in those words, naming the roles it reports, so no role name is special. A transport whose
+`describe` is refused or cannot be run is named with the reason in these cases: it is the transport the name
+asks for (refused, 69); nothing resolves the name and some describe failed (refused, 69, naming each such transport
+and its reason); or one other transport reports the role, which still connects, with a line on standard error naming
+the transports that could not be asked. When the host's own file cannot be read and no transport resolves the name,
+that is the refusal (69), not an unknown name. Every name and role shown in a message has control characters removed.
 
 ### Socket trust and connection exits
 

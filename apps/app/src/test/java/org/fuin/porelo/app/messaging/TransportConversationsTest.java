@@ -67,7 +67,32 @@ class TransportConversationsTest {
 
     @TempDir Path dir;
 
-    private final FakeCommandRunner runner = new TransportTestRunner();
+    /**
+     * A transport that says, to a {@code settings} call, the instance a person's token is held at:
+     * the one the settings' server names, as the real one reads it, and none for a socket.
+     */
+    private final FakeCommandRunner runner =
+            new TransportTestRunner() {
+                @Override
+                public org.fuin.porelo.core.process.CommandResult run(
+                        final org.fuin.porelo.core.process.Command command) {
+                    final String line = String.join(" ", command.arguments());
+                    if (line.contains(" settings") && command.input() != null) {
+                        final Object read = org.fuin.porelo.wire.Json.parse(command.input());
+                        final Map<?, ?> top = read instanceof Map<?, ?> map ? map : Map.of();
+                        final Object given =
+                                top.get("settings") instanceof Map<?, ?> named
+                                        ? named.get("homeserver")
+                                        : top.get("homeserver");
+                        final String instance =
+                                org.fuin.porelo.app.base.LentEntry.invitationInstance(given);
+                        answering(
+                                " settings",
+                                instance == null ? "{}" : "{\"person\":\"" + instance + "\"}");
+                    }
+                    return super.run(command);
+                }
+            };
 
     @Test
     void aRemovedPersonIsPartedByTheTransportAndNoLongerListed() throws Exception {
@@ -544,7 +569,7 @@ class TransportConversationsTest {
                 "describe",
                 "{"
                         + TransportFixture.SERVICES
-                        + "\"scheme\":\"room\",\"poll\":true,\"persons\":true,\"takes\":[\"login\"],\"lifecycle\":[\"setup\",\"join\""
+                        + "\"scheme\":\"room\",\"poll\":true,\"persons\":true,\"takes\":[\"login\"],\"lifecycle\":[\"setup\",\"join\",\"settings\""
                         + (offersPart ? ",\"part\"" : "")
                         + "]}");
         runner.answering(
@@ -653,11 +678,17 @@ class TransportConversationsTest {
 
     /** The stand-in transport, its enroll printing these task secrets. */
     private TransportLifecycle room(final String taskSecrets) throws Exception {
-        return room(taskSecrets, "{\"POLLER\":\"p-1\"}");
+        return room(taskSecrets, "{\"POLLER\":\"p-1\"}", false);
+    }
+
+    /** The stand-in transport, whose enroll says the task leaves its room when it stops. */
+    private TransportLifecycle roomLeaving() throws Exception {
+        return room("{\"TASK\":\"t-1\"}", "{\"POLLER\":\"p-1\"}", true);
     }
 
     /** The stand-in transport, its setup printing these project secrets, its enroll these. */
-    private TransportLifecycle room(final String taskSecrets, final String projectSecrets)
+    private TransportLifecycle room(
+            final String taskSecrets, final String projectSecrets, final boolean leaves)
             throws Exception {
         runner.answering(
                 "describe",
@@ -670,7 +701,8 @@ class TransportConversationsTest {
                 "{\"account\":{\"ADMIN\":\"a-1\"},\"secrets\":"
                         + projectSecrets
                         + ",\"conversation\":\"!room-p\",\"reaches\":[\"127.0.0.1\"]}");
-        runner.answering("enroll", "{\"secrets\":" + taskSecrets + "}");
+        runner.answering(
+                "enroll", "{\"secrets\":" + taskSecrets + (leaves ? ",\"leaves\":true" : "") + "}");
         runner.answering(" retire ", "{}");
         final PoreloContext context = context().asking(prompt -> PASSPHRASE.clone());
         Files.createDirectories(context.vault().path().getParent());
@@ -770,8 +802,7 @@ class TransportConversationsTest {
     void aStoppedTaskOnACentralHomeserverLeavesItsRoomAndItsNextStartBringsItBack()
             throws Exception {
         // Left in the room, a stopped task is counted among the project's running tasks.
-        final TransportLifecycle lifecycle =
-                room("{\"TASK\":\"t-1\",\"PORELO_MATRIX_LOGIN\":\"ms\"}");
+        final TransportLifecycle lifecycle = roomLeaving();
         recorded(context(), "porelo-p_unit", "unit");
         lifecycle.enroll("room", "p", "porelo-p_unit", "scout", Map.of(), false);
 
@@ -790,8 +821,7 @@ class TransportConversationsTest {
     @Test
     void aTaskWhoseContainerEndedWithoutAStopLeavesItsRoomAtTheSweepOnce() throws Exception {
         // It exited, crashed, or the machine was off: no stop ran, and "@room" waited for it.
-        final TransportLifecycle lifecycle =
-                room("{\"TASK\":\"t-1\",\"PORELO_MATRIX_LOGIN\":\"ms\"}");
+        final TransportLifecycle lifecycle = roomLeaving();
         lifecycle.enroll("room", "p", "porelo-p-unit", "scout", Map.of(), false);
         lifecycle.enroll("room", "p", "porelo-p-other", "scout", Map.of(), false);
         final List<String> failed = new java.util.ArrayList<>();
@@ -836,9 +866,8 @@ class TransportConversationsTest {
 
     @Test
     void aLockedVaultLeavesNothingAndTheSweepAfterItOpensDoes() throws Exception {
-        // A locked vault reads no secret, so it cannot tell a central homeserver from the own.
-        room("{\"TASK\":\"t-1\",\"PORELO_MATRIX_LOGIN\":\"ms\"}")
-                .enroll("room", "p", "porelo-p-unit", "scout", Map.of(), false);
+        // A locked vault reads no secret, so it holds no secret to retire the account with.
+        roomLeaving().enroll("room", "p", "porelo-p-unit", "scout", Map.of(), false);
         context().forgetTyped();
         final PoreloContext locked = context();
         Assumptions.assumeTrue(locked.opener().isEmpty(), "the vault is locked");
@@ -863,8 +892,7 @@ class TransportConversationsTest {
     void aStartThatHoldsTheTasksNameIsNotTakenOutOfItsRoom() throws Exception {
         // Looked at and left without the name's lock, a start that enrolled in between had its
         // fresh account forgotten by the retire.
-        final TransportLifecycle lifecycle =
-                room("{\"TASK\":\"t-1\",\"PORELO_MATRIX_LOGIN\":\"ms\"}");
+        final TransportLifecycle lifecycle = roomLeaving();
         lifecycle.enroll("room", "p", "porelo-p-unit", "scout", Map.of(), false);
         final PoreloContext starting = context();
         final Thread start =
@@ -895,8 +923,7 @@ class TransportConversationsTest {
     @Test
     void aProjectWhoseSweepFailsKeepsNoOtherFromLeaving() throws Exception {
         // One project's failure ended the sweep, and every project after it waited for ever.
-        final TransportLifecycle lifecycle =
-                room("{\"TASK\":\"t-1\",\"PORELO_MATRIX_LOGIN\":\"ms\"}");
+        final TransportLifecycle lifecycle = roomLeaving();
         final PoreloContext context = context();
         for (final String name : List.of("a", "p")) {
             final Path file = dir.resolve(name + ".yml");
@@ -932,8 +959,7 @@ class TransportConversationsTest {
 
     @Test
     void aTaskTheTransportCannotRetireNowIsSaidAndTriedAgainAtTheNextSweep() throws Exception {
-        final TransportLifecycle lifecycle =
-                room("{\"TASK\":\"t-1\",\"PORELO_MATRIX_LOGIN\":\"ms\"}");
+        final TransportLifecycle lifecycle = roomLeaving();
         lifecycle.enroll("room", "p", "porelo-p-unit", "scout", Map.of(), false);
         runner.failing(" retire ", 1, "", "homeserver down");
         final List<String> failed = new java.util.ArrayList<>();
@@ -951,12 +977,10 @@ class TransportConversationsTest {
         assertThat(second).containsExactly("porelo-p-unit");
     }
 
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(
-            strings = {"{\"TASK\":\"t-1\",\"PORELO_MATRIX_LOGIN\":\"\"}", "{\"TASK\":\"t-1\"}"})
-    void aStoppedTaskOnItsOwnHomeserverStaysInItsRoom(final String secrets) throws Exception {
-        // There retire deactivates the account for good: a stop must never ask for it.
-        final TransportLifecycle lifecycle = room(secrets);
+    @Test
+    void aStoppedTaskWhoseEnrollSaidNothingOfLeavingStaysInItsRoom() throws Exception {
+        // There retire may deactivate the account for good: a stop must never ask for it.
+        final TransportLifecycle lifecycle = room("{\"TASK\":\"t-1\"}");
         lifecycle.enroll("room", "p", "porelo-p-unit", "scout", Map.of(), false);
 
         assertThat(lifecycle.leave("room", "p", "porelo-p-unit", Map.of()))
@@ -966,17 +990,20 @@ class TransportConversationsTest {
     }
 
     @Test
-    void onlyTheTasksOwnSecretsSayItsRoomIsOnACentralHomeserver() throws Exception {
-        // The project's or the account's secrets may hold a login from another setup; a retire
-        // read from them would end an account on its own homeserver for good.
-        final TransportLifecycle lifecycle =
-                room("{\"TASK\":\"t-1\"}", "{\"POLLER\":\"p-1\",\"PORELO_MATRIX_LOGIN\":\"ms\"}");
+    void onlyTheTasksOwnEnrollSaysItLeaves() throws Exception {
+        // Another task's, or another setup's, record must not make a retire that would end an
+        // account for good.
+        final TransportLifecycle lifecycle = roomLeaving();
         lifecycle.enroll("room", "p", "porelo-p-unit", "scout", Map.of(), false);
+        runner.answering("enroll", "{\"secrets\":{\"TASK\":\"t-2\"}}");
+        lifecycle.enroll("room", "p", "porelo-p-other", "scout", Map.of(), false);
 
-        assertThat(lifecycle.leave("room", "p", "porelo-p-unit", Map.of()))
-                .as("nothing left")
+        assertThat(lifecycle.leave("room", "p", "porelo-p-other", Map.of()))
+                .as("its own enroll did not say it")
                 .isFalse();
-        assertThat(tasksGiven("retire")).as("no retire").isEmpty();
+        assertThat(lifecycle.leave("room", "p", "porelo-p-unit", Map.of()))
+                .as("its own did")
+                .isTrue();
     }
 
     @Test

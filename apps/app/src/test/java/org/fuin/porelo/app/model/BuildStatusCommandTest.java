@@ -237,7 +237,6 @@ class BuildStatusCommandTest {
                         null,
                         List.of(),
                         null,
-                        null,
                         "host",
                         List.of(),
                         new org.fuin.porelo.core.project.Builds(
@@ -430,7 +429,6 @@ class BuildStatusCommandTest {
                         null,
                         List.of(),
                         null,
-                        null,
                         "host",
                         List.of(),
                         new org.fuin.porelo.core.project.Builds(
@@ -474,7 +472,6 @@ class BuildStatusCommandTest {
                         UPSTREAM,
                         null,
                         List.of(),
-                        null,
                         null,
                         "host",
                         List.of(),

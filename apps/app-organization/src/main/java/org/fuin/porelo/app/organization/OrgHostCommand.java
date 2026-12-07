@@ -33,8 +33,6 @@ import picocli.CommandLine.Parameters;
         })
 public class OrgHostCommand {
 
-    private static final String NONE = "none";
-
     /** Adds a host, with its first admin. */
     @Command(
             name = "add",
@@ -100,14 +98,19 @@ public class OrgHostCommand {
         @Option(names = "--host-key", description = "Its ssh host key.")
         private @Nullable String hostKey;
 
-        @Option(names = "--forge-web-port", description = "Its forge's web port, or none.")
-        private @Nullable String forgeWebPort;
+        @Option(
+                names = "--service",
+                paramLabel = "NAME=PORT:OPENS",
+                description =
+                        "A service the host offers, such as chat=8448:messaging; repeat it for"
+                                + " each. The ones named replace the card's whole list; none"
+                                + " named keeps it.")
+        private java.util.List<String> services = new java.util.ArrayList<>();
 
-        @Option(names = "--forge-git-port", description = "Its forge's git port, or none.")
-        private @Nullable String forgeGitPort;
-
-        @Option(names = "--matrix-port", description = "Its Matrix port, or none.")
-        private @Nullable String matrixPort;
+        @Option(
+                names = "--no-services",
+                description = "Takes every service off the card; not with --service.")
+        private boolean noServices;
 
         /** Replaced by a test, which has no forge to read the card now held from. */
         CardReader reader = OrgHostCommand::heldCard;
@@ -130,24 +133,33 @@ public class OrgHostCommand {
                         "a first card names --address, --ssh-port and --host-key",
                         null);
             }
+            if (noServices && !services.isEmpty()) {
+                throw new Refused(Refused.USAGE, "--no-services is not given with --service", null);
+            }
+            final List<HostCard.Service> offered = new ArrayList<>();
+            if (noServices) {
+                // Nothing offered: the card lists no service.
+            } else if (services.isEmpty()) {
+                if (held != null) {
+                    for (final Organization.Service each : held.services()) {
+                        offered.add(new HostCard.Service(each.name(), each.port(), each.opens()));
+                    }
+                }
+            } else {
+                for (final String given : services) {
+                    try {
+                        offered.add(HostCard.Service.parse(given));
+                    } catch (org.fuin.porelo.vault.CardException ex) {
+                        throw new Refused(
+                                Refused.USAGE,
+                                "a service is NAME=PORT:OPENS, such as chat=8448:messaging",
+                                null);
+                    }
+                }
+            }
             final String card;
             try {
-                card =
-                        HostCard.writeOffered(
-                                host,
-                                addressNow,
-                                sshNow,
-                                keyNow,
-                                port(
-                                        forgeWebPort,
-                                        held == null ? HostCard.NO_SERVICE : held.forgeWebPort()),
-                                port(
-                                        forgeGitPort,
-                                        held == null ? HostCard.NO_SERVICE : held.forgeGitPort()),
-                                port(
-                                        matrixPort,
-                                        held == null ? HostCard.NO_SERVICE : held.matrixPort()),
-                                opened.key());
+                card = HostCard.write(host, addressNow, sshNow, keyNow, offered, opened.key());
             } catch (org.fuin.porelo.vault.CardException ex) {
                 // A card's own messages may quote what it holds.
                 throw new Refused(Refused.USAGE, "those values make no host's card", null);
@@ -171,21 +183,6 @@ public class OrgHostCommand {
             }
         }
         throw new Refused(Refused.NOT_FOUND, "no such host", state.revision());
-    }
-
-    private static int port(final @Nullable String given, final int held) {
-        if (given == null) {
-            return held;
-        }
-        if (NONE.equals(given)) {
-            return HostCard.NO_SERVICE;
-        }
-        if (!given.matches("[0-9]{1,5}")
-                || Integer.parseInt(given) < 1
-                || Integer.parseInt(given) > 65_535) {
-            throw new Refused(Refused.USAGE, "a port is 1 to 65535, or none", null);
-        }
-        return Integer.parseInt(given);
     }
 
     /** Changes a host's admins. */

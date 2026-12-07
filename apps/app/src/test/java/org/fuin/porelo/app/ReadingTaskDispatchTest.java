@@ -12,7 +12,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
 import org.fuin.porelo.app.base.Mailbox;
-import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.app.base.TaskIdentity;
 import org.fuin.porelo.app.base.TransportDirectory;
 import org.fuin.porelo.app.messaging.MessageDispatch;
@@ -296,8 +295,8 @@ class ReadingTaskDispatchTest {
                 accepted(dir, "{\"messageId\":\"m-1\",\"metadata\":{\"to\":\"reviewer\"}}");
         final org.fuin.porelo.testing.FakeCommandRunner runner =
                 new org.fuin.porelo.testing.FakeCommandRunner();
-        final Path filter = dir.resolve(PoreloPaths.MESSAGE_FILTER);
-        runner.answering(PoreloPaths.MESSAGE_FILTER, "");
+        final Path filter = dir.resolve(FilterFixture.NAME);
+        runner.answering(FilterFixture.NAME, "");
         final org.fuin.porelo.vault.SigningKey key =
                 org.fuin.porelo.vault.SigningKey.generate("host");
 

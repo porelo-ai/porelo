@@ -34,8 +34,8 @@ import org.jspecify.annotations.Nullable;
  * its lock, what the kernel keyring caches of it, and - first - what the transports keep with its
  * secrets.
  *
- * <p>Cleared by hand, the vault left a homeserver knowing an account Porelo held no token for any
- * more, and the next start of a project with messages was refused. So a transport clears a
+ * <p>Cleared by hand, the vault left a transport's server knowing an account Porelo held no token
+ * for any more, and the next start of a project with messages was refused. So a transport clears a
  * project's account on a server elsewhere while the vault still holds its secrets, and its
  * account-wide {@code clear} runs once the vault is gone - for the account's own vault only, not
  * for one {@code PORELO_VAULT} names.
@@ -241,7 +241,7 @@ public final class VaultClearing {
                                                     : Clearing.Status.NOT_REMOVED,
                                     dryRun || gone ? "" : "the vault file stays"));
         }
-        // What the transports keep for the account, and its own homeserver, belong to the account's
+        // What the transports keep for the account, and its own server, belong to the account's
         // own vault: a vault named by PORELO_VAULT clearing them left that one with accounts on a
         // server that was gone. Nothing is listed for them, so the clear still succeeds.
         if ((gone || dryRun) && ownVault(vault)) {

@@ -382,7 +382,7 @@ The result says whether the card is accepted.
 | Command | What you get |
 |---|---|
 | `porelo card verify CARD --pinned SHA256:... [--earlier CARD]... [--krl FILE] [--json]` | Checks a person’s card against a trusted key. |
-| `porelo card make-host --host NAME --address ADDRESS --ssh-port PORT --ssh-host-key FILE --forge-web-port PORT\|none --forge-git-port PORT\|none --matrix-port PORT\|none (--key FILE \| --agent-key FINGERPRINT\|PUBFILE)` | Prints a signed host card. |
+| `porelo card make-host --host NAME --address ADDRESS --ssh-port PORT --ssh-host-key FILE [--service NAME=PORT:OPENS]... (--key FILE \| --agent-key FINGERPRINT\|PUBFILE)` | Prints a signed host card. |
 | `porelo card verify-host CARD --signer SHA256:... [--json]` | Checks a host card against its admin’s key. |
 
 [Options and behavior](commands-details.md#card).
@@ -437,7 +437,7 @@ The `fetch` and `signers` commands are host helpers.
 | `porelo org person revoke LOGIN`, `porelo org person replace LOGIN --card FILE` | Revokes or replaces a person’s card. |
 | `porelo org project add PROJECT --admin LOGIN [--create-repository [--review required\|optional]]`, `porelo org project remove PROJECT`, `porelo org project admin PROJECT LOGIN` | Adds or removes a project, or names its first admin. |
 | `porelo org host add HOST --admin LOGIN`, `porelo org host remove HOST` | Adds or removes a host. |
-| `porelo org host change HOST [--address A] [--ssh-port P] [--host-key K] [--forge-web-port P] [--forge-git-port P] [--matrix-port P]` | Changes a host’s card. |
+| `porelo org host change HOST [--address A] [--ssh-port P] [--host-key K] [[--service NAME=PORT:OPENS]... \| --no-services]]` | Changes a host’s card. |
 | `porelo org host refresh HOST [--json]` | Shows the host’s result after receiving the organization token. |
 | `porelo org host admin add HOST LOGIN`, `porelo org host admin remove HOST LOGIN` | Adds or removes a host admin. |
 | `porelo org host carry HOST PROJECT [--repository NAME]...`, `porelo org host uncarry HOST PROJECT [--repository NAME]...` | Chooses which projects or repositories a host carries. |
@@ -674,14 +674,10 @@ It connects standard input and output to the daemon’s socket; see [the daemon]
 ## service
 
 You want to connect a client to a service on a host.
-Run `porelo service connect <role>` on the host over SSH.
+Run `porelo service connect <name>` on the host over SSH.
 The connection carries the service’s bytes on standard input and output.
 
-Choose a role:
-
-- `forge-web`: the forge’s web service.
-- `forge-git`: the forge’s Git service.
-- `homeserver`: the message server.
+Choose a name the host lists in its card and in its own service file: the host's card says each service's name, port and what a person's machine does with it, for example `forge-web`, `forge-git` or `transport`.
 
 [Options and behavior](commands-details.md#service).
 

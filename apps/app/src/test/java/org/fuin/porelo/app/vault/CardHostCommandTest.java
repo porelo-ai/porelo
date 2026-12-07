@@ -36,6 +36,12 @@ import picocli.CommandLine;
  */
 class CardHostCommandTest {
 
+    private static final java.util.List<HostCard.Service> SERVICES =
+            java.util.List.of(
+                    new HostCard.Service("forge-web", 3000, "browser"),
+                    new HostCard.Service("forge-git", 2222, "git"),
+                    new HostCard.Service("chat", 8448, "messaging"));
+
     private final StringWriter out = new StringWriter();
 
     private final StringWriter err = new StringWriter();
@@ -132,12 +138,12 @@ class CardHostCommandTest {
                                 "2201",
                                 "--ssh-host-key",
                                 hostKeyFile.toString(),
-                                "--forge-web-port",
-                                "3000",
-                                "--forge-git-port",
-                                "2222",
-                                "--matrix-port",
-                                "8448"));
+                                "--service",
+                                "forge-web=3000:browser",
+                                "--service",
+                                "forge-git=2222:git",
+                                "--service",
+                                "chat=8448:messaging"));
         args.addAll(List.of(signing));
         return args;
     }
@@ -186,9 +192,10 @@ class CardHostCommandTest {
         assertThat(answer.get("ssh_host_key")).isEqualTo(hostKeyLine);
         assertThat(answer.get("services"))
                 .isEqualTo(
-                        Map.of(
-                                "forge", Map.of("web_port", 3000.0, "git_port", 2222.0),
-                                "matrix", Map.of("port", 8448.0)));
+                        List.of(
+                                Map.of("name", "forge-web", "port", 3000.0, "opens", "browser"),
+                                Map.of("name", "forge-git", "port", 2222.0, "opens", "git"),
+                                Map.of("name", "chat", "port", 8448.0, "opens", "messaging")));
         assertThat(answer.get("signed_by")).isEqualTo(pinOf(key));
     }
 
@@ -229,14 +236,7 @@ class CardHostCommandTest {
                 file(
                         "walk-9.card",
                         HostCard.write(
-                                "walk-9",
-                                "walk-9.example.org",
-                                22,
-                                hostKey,
-                                3000,
-                                2222,
-                                8448,
-                                other));
+                                "walk-9", "walk-9.example.org", 22, hostKey, SERVICES, other));
 
         assertThat(card("verify-host", made.toString(), "--signer", pin(admin), "--json"))
                 .isEqualTo(65);
@@ -249,15 +249,7 @@ class CardHostCommandTest {
         final Path made =
                 file(
                         "walk-9.card",
-                        HostCard.write(
-                                        "walk-9",
-                                        "walk-9.example.org",
-                                        22,
-                                        hostKey,
-                                        3000,
-                                        2222,
-                                        8448,
-                                        admin)
+                        HostCard.write("walk-9", "walk-9.example.org", 22, hostKey, SERVICES, admin)
                                 .replace("port: 8448", "port: 8449"));
 
         assertThat(card("verify-host", made.toString(), "--signer", pin(admin))).isEqualTo(65);
@@ -270,15 +262,7 @@ class CardHostCommandTest {
         final Path made =
                 file(
                         "walk-9.card",
-                        HostCard.write(
-                                        "walk-9",
-                                        "walk-9.example.org",
-                                        22,
-                                        hostKey,
-                                        3000,
-                                        2222,
-                                        8448,
-                                        admin)
+                        HostCard.write("walk-9", "walk-9.example.org", 22, hostKey, SERVICES, admin)
                                 .replace("\"walk-9\"", "\"Walk_9\""));
 
         assertThat(card("verify-host", made.toString(), "--signer", pin(admin))).isEqualTo(65);
@@ -290,19 +274,11 @@ class CardHostCommandTest {
         final Path made =
                 file(
                         "walk-9.card",
-                        HostCard.write(
-                                        "walk-9",
-                                        "walk-9.example.org",
-                                        22,
-                                        hostKey,
-                                        3000,
-                                        2222,
-                                        8448,
-                                        admin)
-                                .replace("    git_port: 2222\n", ""));
+                        HostCard.write("walk-9", "walk-9.example.org", 22, hostKey, SERVICES, admin)
+                                .replace("    opens: \"git\"\n", ""));
 
         assertThat(card("verify-host", made.toString(), "--signer", pin(admin))).isEqualTo(65);
-        assertThat(err.toString()).contains("'services.forge.git_port' is missing");
+        assertThat(err.toString()).contains("'services.1.opens' is missing");
     }
 
     @Test
@@ -311,14 +287,7 @@ class CardHostCommandTest {
                 file(
                         "walk-9.card",
                         HostCard.write(
-                                "walk-9",
-                                "walk-9.example.org",
-                                22,
-                                hostKey,
-                                3000,
-                                2222,
-                                8448,
-                                admin));
+                                "walk-9", "walk-9.example.org", 22, hostKey, SERVICES, admin));
 
         assertThat(card("verify-host", made.toString(), "--signer", "admin")).isEqualTo(65);
         assertThat(err.toString()).contains("is not a key's fingerprint");
@@ -636,112 +605,11 @@ class CardHostCommandTest {
         assertThat(err.toString()).doesNotContain("\u001b").contains("key?[2J");
     }
 
-    /** A make-host with these ports for the forge's two and Matrix. */
-    private int makeWithPorts(
-            final Path key,
-            final Path hostKeyFile,
-            final String web,
-            final String git,
-            final String matrix) {
-        return card(
-                "make-host",
-                "--host",
-                "walk-9",
-                "--address",
-                "walk-9.example.org",
-                "--ssh-port",
-                "2201",
-                "--ssh-host-key",
-                hostKeyFile.toString(),
-                "--forge-web-port",
-                web,
-                "--forge-git-port",
-                git,
-                "--matrix-port",
-                matrix,
-                "--key",
-                key.toString());
-    }
-
-    /**
-     * Harm guarded: a program reading the answer of a card with no Matrix forwards to port 0, or a
-     * person told a host offers what it does not.
-     */
-    @Test
-    void a_service_a_card_does_not_offer_is_no_port_in_the_answer() throws Exception {
-        final Path key = keygen("admin", "");
-        final Path hostKeyFile =
-                keygen("ssh_host_ed25519_key", "").resolveSibling("ssh_host_ed25519_key.pub");
-
-        assertThat(makeWithPorts(key, hostKeyFile, "3000", "2222", "none"))
-                .as(err.toString())
-                .isZero();
-        final Path made = file("walk-9.card", out.toString());
-
-        assertThat(card("verify-host", made.toString(), "--signer", pinOf(key), "--json"))
-                .as(err.toString())
-                .isZero();
-        assertThat(((Map<?, ?>) Json.parse(out.toString())).get("services"))
-                .isEqualTo(Map.of("forge", Map.of("web_port", 3000.0, "git_port", 2222.0)));
-
-        assertThat(card("verify-host", made.toString(), "--signer", pinOf(key))).isZero();
-        assertThat(out.toString()).contains("no matrix").doesNotContain("matrix 0");
-    }
-
-    @Test
-    void a_card_of_no_services_at_all_answers_none_and_says_so() throws Exception {
-        final Path key = keygen("admin", "");
-        final Path hostKeyFile =
-                keygen("ssh_host_ed25519_key", "").resolveSibling("ssh_host_ed25519_key.pub");
-
-        assertThat(makeWithPorts(key, hostKeyFile, "none", "none", "none"))
-                .as(err.toString())
-                .isZero();
-        final Path made = file("walk-9.card", out.toString());
-
-        assertThat(card("verify-host", made.toString(), "--signer", pinOf(key), "--json")).isZero();
-        assertThat(((Map<?, ?>) Json.parse(out.toString())).get("services")).isEqualTo(Map.of());
-
-        assertThat(card("verify-host", made.toString(), "--signer", pinOf(key))).isZero();
-        assertThat(out.toString()).contains("no forge").contains("no matrix");
-    }
-
-    /**
-     * Harm guarded: a service taken off a card by a slip of the hand. Off is said in words, and
-     * every port is still asked for.
-     */
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"0", "65536", "-1", "x", "", "NONE"})
-    void a_port_that_is_no_port_and_not_none_is_wrong_use(final String port) throws Exception {
-        final Path key = keygen("admin", "");
-        final Path hostKeyFile =
-                keygen("ssh_host_ed25519_key", "").resolveSibling("ssh_host_ed25519_key.pub");
-
-        assertThat(makeWithPorts(key, hostKeyFile, "3000", "2222", port)).isEqualTo(64);
-
-        assertThat(out.toString()).isEmpty();
-        assertThat(err.toString()).contains("--matrix-port");
-    }
-
-    @Test
-    void one_of_the_forges_two_ports_alone_is_wrong_use() throws Exception {
-        final Path key = keygen("admin", "");
-        final Path hostKeyFile =
-                keygen("ssh_host_ed25519_key", "").resolveSibling("ssh_host_ed25519_key.pub");
-
-        assertThat(makeWithPorts(key, hostKeyFile, "3000", "none", "8448")).isEqualTo(64);
-
-        assertThat(out.toString()).isEmpty();
-    }
-
-    @Test
-    void every_port_is_asked_for_though_a_service_may_be_off() throws Exception {
-        final Path key = keygen("admin", "");
-        final Path hostKeyFile =
-                keygen("ssh_host_ed25519_key", "").resolveSibling("ssh_host_ed25519_key.pub");
-
-        assertThat(
-                        card(
+    /** A make-host offering the services given, each as NAME=PORT:OPENS. */
+    private int makeWith(final Path key, final Path hostKeyFile, final String... services) {
+        final List<String> args =
+                new ArrayList<>(
+                        List.of(
                                 "make-host",
                                 "--host",
                                 "walk-9",
@@ -750,15 +618,92 @@ class CardHostCommandTest {
                                 "--ssh-port",
                                 "2201",
                                 "--ssh-host-key",
-                                hostKeyFile.toString(),
-                                "--forge-web-port",
-                                "3000",
-                                "--forge-git-port",
-                                "2222",
-                                "--key",
-                                key.toString()))
-                .isNotZero();
+                                hostKeyFile.toString()));
+        for (final String service : services) {
+            args.addAll(List.of("--service", service));
+        }
+        args.addAll(List.of("--key", key.toString()));
+        return card(args.toArray(String[]::new));
+    }
 
-        assertThat(err.toString()).contains("--matrix-port");
+    /**
+     * Harm guarded: a program reading the answer of a card forwards to a port the card does not
+     * list, or a person is told a host offers what it does not.
+     */
+    @Test
+    void a_service_a_card_does_not_list_is_no_row_in_the_answer() throws Exception {
+        final Path key = keygen("admin", "");
+        final Path hostKeyFile =
+                keygen("ssh_host_ed25519_key", "").resolveSibling("ssh_host_ed25519_key.pub");
+
+        assertThat(makeWith(key, hostKeyFile, "forge-web=3000:browser", "forge-git=2222:git"))
+                .as(err.toString())
+                .isZero();
+        final Path made = file("walk-9.card", out.toString());
+
+        assertThat(card("verify-host", made.toString(), "--signer", pinOf(key), "--json"))
+                .as(err.toString())
+                .isZero();
+        assertThat(((Map<?, ?>) Json.parse(out.toString())).get("services"))
+                .isEqualTo(
+                        List.of(
+                                Map.of("name", "forge-web", "port", 3000.0, "opens", "browser"),
+                                Map.of("name", "forge-git", "port", 2222.0, "opens", "git")));
+
+        assertThat(card("verify-host", made.toString(), "--signer", pinOf(key))).isZero();
+        assertThat(out.toString()).contains("forge-web 3000 (browser)").doesNotContain("chat");
+    }
+
+    @Test
+    void a_card_of_no_services_at_all_answers_none_and_says_so() throws Exception {
+        final Path key = keygen("admin", "");
+        final Path hostKeyFile =
+                keygen("ssh_host_ed25519_key", "").resolveSibling("ssh_host_ed25519_key.pub");
+
+        assertThat(makeWith(key, hostKeyFile)).as(err.toString()).isZero();
+        final Path made = file("walk-9.card", out.toString());
+
+        assertThat(card("verify-host", made.toString(), "--signer", pinOf(key), "--json")).isZero();
+        assertThat(((Map<?, ?>) Json.parse(out.toString())).get("services")).isEqualTo(List.of());
+
+        assertThat(card("verify-host", made.toString(), "--signer", pinOf(key))).isZero();
+        assertThat(out.toString()).contains("no services");
+    }
+
+    /** Harm guarded: a service that is none, or a port by a slip of the hand, is wrong use. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(
+            strings = {
+                "chat=0:messaging",
+                "chat=65536:messaging",
+                "chat=-1:messaging",
+                "chat=x:messaging",
+                "chat=8448:matrix",
+                "chat=8448",
+                "Chat=8448:messaging",
+                "8448",
+                ""
+            })
+    void a_service_that_is_no_service_is_wrong_use(final String service) throws Exception {
+        final Path key = keygen("admin", "");
+        final Path hostKeyFile =
+                keygen("ssh_host_ed25519_key", "").resolveSibling("ssh_host_ed25519_key.pub");
+
+        assertThat(makeWith(key, hostKeyFile, service)).isEqualTo(64);
+
+        assertThat(out.toString()).isEmpty();
+        assertThat(err.toString()).contains("--service");
+    }
+
+    @Test
+    void two_services_of_one_name_or_one_port_are_refused() throws Exception {
+        final Path key = keygen("admin", "");
+        final Path hostKeyFile =
+                keygen("ssh_host_ed25519_key", "").resolveSibling("ssh_host_ed25519_key.pub");
+
+        assertThat(makeWith(key, hostKeyFile, "a=3000:browser", "a=3001:git")).isEqualTo(65);
+        assertThat(makeWith(key, hostKeyFile, "a=3000:browser", "b=3000:git")).isEqualTo(65);
+
+        assertThat(out.toString()).isEmpty();
     }
 }

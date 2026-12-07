@@ -130,7 +130,7 @@ class AreaLayersTest {
                 .whereLayer("Gate")
                 .mayOnlyAccessLayers("Base", "Model", "Messaging")
                 .whereLayer("Organization")
-                .mayOnlyAccessLayers("Base", "Model")
+                .mayOnlyAccessLayers("Base", "Model", "Messaging")
                 .because("an area uses only the areas its module declares in its pom.xml");
     }
 

@@ -540,7 +540,6 @@ class TransportRoomMembersTest {
                                 null,
                                 List.of(),
                                 null,
-                                null,
                                 null));
 
         assertThatThrownBy(() -> read(context, project()))

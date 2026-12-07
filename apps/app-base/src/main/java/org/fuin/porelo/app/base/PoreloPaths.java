@@ -97,9 +97,6 @@ public record PoreloPaths(
     /** Names a spool other than the machine's own, for a test or an unusual machine. */
     public static final String SPOOL_VARIABLE = "PORELO_SPOOL";
 
-    /** What the program that decides a message's content is called. */
-    public static final String MESSAGE_FILTER = "porelo-message-sluice-filter";
-
     /**
      * Returns the command that installs the SELinux policy module.
      *

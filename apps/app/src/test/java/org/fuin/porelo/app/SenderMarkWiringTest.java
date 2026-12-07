@@ -158,8 +158,7 @@ class SenderMarkWiringTest {
         Files.createDirectories(context.paths().projects().projectRegistry());
         Files.writeString(
                 context.paths().projects().projectRegistry().resolve("web"), project + "\n");
-        executable(
-                context.paths().xdg().data().resolve("filter").resolve(PoreloPaths.MESSAGE_FILTER));
+        FilterFixture.install(context.paths().xdg().data().resolve("adapters"), FilterFixture.NAME);
         TransportFixture.standInFile(context.paths().xdg().data().resolve("adapters"), "local");
         runner.answering(
                 "describe",

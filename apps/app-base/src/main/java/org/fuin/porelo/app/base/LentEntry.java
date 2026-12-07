@@ -109,7 +109,7 @@ public final class LentEntry {
     }
 
     /**
-     * Returns the instance an invitation's token is held at: the homeserver's instance as {@link
+     * Returns the instance an invitation's token is held at: the transport's instance as {@link
      * #instance}, and for a host's gate that has a name - a name under {@code .localhost} - that
      * name, since the token is the person's own and the gate is where it is used.
      *

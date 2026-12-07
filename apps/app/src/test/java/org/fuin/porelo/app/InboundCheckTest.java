@@ -32,7 +32,7 @@ class InboundCheckTest {
                             new Mail.Peer("reviewer", "local:/peer/inbound", "vouched"),
                             new Mail.Peer("ops", "local:/ops/inbound", "external")));
 
-    private final Path filter = Path.of("/usr/libexec/porelo/porelo-message-sluice-filter");
+    private final Path filter = Path.of("/usr/libexec/porelo/adapters/a-message-filter/adapter");
 
     /** A filter that moves what it is given wherever the test says, the way the real one does. */
     private CommandRunner filterThat(final Mailbox mailbox, final boolean accepts) {

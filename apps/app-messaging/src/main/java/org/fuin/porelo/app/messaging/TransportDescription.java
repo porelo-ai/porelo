@@ -27,7 +27,6 @@ import org.jspecify.annotations.Nullable;
  * that says it polls and fetches nothing has fetched nothing, and one that says it attests an owner
  * and does not write the file has its messages held.
  *
- * @param scheme The part before the colon in a peer's address.
  * @param polls Whether {@code poll} is worth calling at all.
  * @param attests What it proves about a message it hands over. Empty for one that carries bytes.
  * @param confirms How far it can confirm a message: {@code handover}, {@code receipt} or {@code
@@ -43,7 +42,6 @@ import org.jspecify.annotations.Nullable;
  *     borrows each for. Porelo keeps no list of verbs: only this says which.
  */
 public record TransportDescription(
-        String scheme,
         boolean polls,
         List<String> attests,
         String confirms,
@@ -55,11 +53,10 @@ public record TransportDescription(
 
     /** What is assumed of a transport that cannot be asked: the least, so nothing is granted. */
     public static final TransportDescription UNKNOWN =
-            new TransportDescription("", false, List.of(), "", List.of(), List.of(), "");
+            new TransportDescription(false, List.of(), "", List.of(), List.of(), "");
 
     /** Constructs trusted local transport data without a borrowed credential. */
     public TransportDescription(
-            String scheme,
             boolean polls,
             List<String> attests,
             String confirms,
@@ -67,17 +64,19 @@ public record TransportDescription(
             List<String> takes,
             String waitsOn,
             Map<String, List<String>> lent) {
-        this(scheme, polls, attests, confirms, lifecycle, takes, waitsOn, lent, null);
+        this(polls, attests, confirms, lifecycle, takes, waitsOn, lent, null);
     }
 
     /** Refuses a function before a transport verb is launched. */
     public void requireServes(String function) {
         if (description == null) {
-            throw new FunctionNotSupported(
-                    scheme.isBlank() ? "unreadable transport" : scheme, "transport", function);
+            throw new FunctionNotSupported("unreadable transport", "transport", function);
         }
         description.requireServes("transport", function);
     }
+
+    /** What a socket's role is called: a short lower-case word, printed back to a person. */
+    private static final Pattern ROLE = Pattern.compile("[a-z][a-z0-9-]{0,31}");
 
     /** What a credential a transport borrows is called: a variable's name, and nothing else. */
     private static final Pattern LENT_NAME = Pattern.compile("[A-Z][A-Z0-9_]*");
@@ -85,7 +84,6 @@ public record TransportDescription(
     /**
      * Constructor for a transport that borrows nothing from the person's vault.
      *
-     * @param scheme The part before the colon in a peer's address.
      * @param polls Whether {@code poll} is worth calling at all.
      * @param attests What it proves about a message it hands over.
      * @param confirms How far it can confirm a message.
@@ -94,44 +92,37 @@ public record TransportDescription(
      * @param waitsOn What its setup waits on, or empty.
      */
     public TransportDescription(
-            String scheme,
             boolean polls,
             List<String> attests,
             String confirms,
             List<String> lifecycle,
             List<String> takes,
             String waitsOn) {
-        this(scheme, polls, attests, confirms, lifecycle, takes, waitsOn, Map.of());
+        this(polls, attests, confirms, lifecycle, takes, waitsOn, Map.of());
     }
 
     /**
      * Constructor for a transport with no lifecycle, the shape before transports kept a
      * conversation.
      *
-     * @param scheme The part before the colon in a peer's address.
      * @param polls Whether {@code poll} is worth calling at all.
      * @param attests What it proves about a message it hands over.
      */
-    public TransportDescription(String scheme, boolean polls, List<String> attests) {
-        this(scheme, polls, attests, "", List.of(), List.of(), "");
+    public TransportDescription(boolean polls, List<String> attests) {
+        this(polls, attests, "", List.of(), List.of(), "");
     }
 
     /**
      * Constructor for a transport that takes no options beyond the common ones.
      *
-     * @param scheme The part before the colon in a peer's address.
      * @param polls Whether {@code poll} is worth calling at all.
      * @param attests What it proves about a message it hands over.
      * @param confirms How far it can confirm a message.
      * @param lifecycle The lifecycle verbs it offers.
      */
     public TransportDescription(
-            String scheme,
-            boolean polls,
-            List<String> attests,
-            String confirms,
-            List<String> lifecycle) {
-        this(scheme, polls, attests, confirms, lifecycle, List.of(), "");
+            boolean polls, List<String> attests, String confirms, List<String> lifecycle) {
+        this(polls, attests, confirms, lifecycle, List.of(), "");
     }
 
     /**
@@ -214,21 +205,70 @@ public record TransportDescription(
             final CommandRunner runner,
             final Path adapter,
             final org.fuin.porelo.wire.LimitFactors limits) {
-        final CommandResult result;
+        final String said;
         try {
-            result =
-                    TransportVerbs.of(runner, limits)
-                            .reaching(List.of(), true)
-                            .run(Command.of(adapter.toString(), "describe"));
+            said = describeText(runner, adapter, limits);
         } catch (final org.fuin.porelo.core.process.CommandException ex) {
             throw ex;
         } catch (final RuntimeException ex) {
             return UNKNOWN;
         }
+        return read(adapter, said);
+    }
+
+    private static String describeText(
+            final CommandRunner runner,
+            final Path adapter,
+            final org.fuin.porelo.wire.LimitFactors limits) {
+        final CommandResult result =
+                TransportVerbs.of(runner, limits)
+                        .reaching(List.of(), true)
+                        .run(Command.of(adapter.toString(), "describe"));
         if (!result.successful()) {
             throw new org.fuin.porelo.core.process.CommandException(result.command(), result);
         }
-        return read(adapter, result.standardOutput());
+        return result.standardOutput();
+    }
+
+    /**
+     * Asks a transport for the sockets it reports as serving on, by role.
+     *
+     * @param runner How commands are run.
+     * @param adapter The transport's executable.
+     * @param limits The factors of the account that asks.
+     * @return Each role's absolute path, in the order reported; empty when it reports none.
+     * @throws AdapterRefused When its description is refused, so a socket it names is never taken
+     *     from a description Porelo does not accept.
+     * @throws org.fuin.porelo.core.process.CommandException When it cannot be asked.
+     */
+    public static Map<String, Path> socketsOf(
+            final CommandRunner runner,
+            final Path adapter,
+            final org.fuin.porelo.wire.LimitFactors limits) {
+        final String said = describeText(runner, adapter, limits);
+        read(adapter, said);
+        return sockets(said);
+    }
+
+    /**
+     * Reads the sockets a description reports; its shape was checked when it was read.
+     *
+     * @param json The description.
+     * @return Each role's absolute path, in the order reported.
+     */
+    static Map<String, Path> sockets(final String json) {
+        final Map<String, Path> reported = new LinkedHashMap<>();
+        if (Json.parseExact(json) instanceof Map<?, ?> said
+                && said.get("sockets") instanceof List<?> listed) {
+            for (final Object each : listed) {
+                if (each instanceof Map<?, ?> row
+                        && row.get("role") instanceof String role
+                        && row.get("path") instanceof String path) {
+                    reported.putIfAbsent(role, Path.of(path));
+                }
+            }
+        }
+        return reported;
     }
 
     /** Reads the executable's description before any capability is granted. */
@@ -278,8 +318,8 @@ public record TransportDescription(
                 final boolean polls = Boolean.TRUE.equals(said.get("poll"));
                 final String confirms = said.get("confirms") instanceof String c ? c : "";
                 requireAgreement(adapter, description, polls, confirms, lifecycle);
+                requireShapes(adapter, said);
                 return new TransportDescription(
-                        said.get("scheme") instanceof String scheme ? scheme : "",
                         polls,
                         attests,
                         confirms,
@@ -301,6 +341,60 @@ public record TransportDescription(
         throw new AdapterRefused(
                 AdapterRefused.Reason.DESCRIBE_MALFORMED,
                 "The transport " + adapter + " did not describe itself as a JSON object");
+    }
+
+    /**
+     * Refuses a description whose {@code sockets} or {@code keeps} are misshapen. Porelo runs
+     * neither; the host's connect command takes a socket from {@code sockets} and a backup reads
+     * {@code keeps}, so their shape is held here before either is used.
+     */
+    private static void requireShapes(final Path adapter, final Map<?, ?> said) {
+        final Object sockets = said.get("sockets");
+        if (sockets != null) {
+            boolean shaped = sockets instanceof List<?> listed && listed.size() <= 16;
+            if (shaped) {
+                final java.util.Set<String> roles = new java.util.HashSet<>();
+                for (final Object each : (List<?>) sockets) {
+                    shaped =
+                            shaped
+                                    && each instanceof Map<?, ?> row
+                                    && row.get("role") instanceof String role
+                                    && ROLE.matcher(role).matches()
+                                    && roles.add(role)
+                                    && row.get("path") instanceof String path
+                                    && path.startsWith("/")
+                                    && path.chars().noneMatch(Character::isISOControl)
+                                    && Path.of(path).equals(Path.of(path).normalize());
+                }
+            }
+            if (!shaped) {
+                throw malformed(adapter, "sockets");
+            }
+        }
+        final Object keeps = said.get("keeps");
+        if (keeps != null) {
+            boolean shaped = keeps instanceof Map<?, ?> map && map.size() <= 8;
+            if (shaped) {
+                for (final Map.Entry<?, ?> each : ((Map<?, ?>) keeps).entrySet()) {
+                    shaped =
+                            shaped
+                                    && each.getKey() instanceof String
+                                    && each.getValue() instanceof List<?> arguments
+                                    && !arguments.isEmpty()
+                                    && arguments.size() <= 16
+                                    && arguments.stream().allMatch(String.class::isInstance);
+                }
+            }
+            if (!shaped) {
+                throw malformed(adapter, "keeps");
+            }
+        }
+    }
+
+    private static AdapterRefused malformed(final Path adapter, final String member) {
+        return new AdapterRefused(
+                AdapterRefused.Reason.DESCRIBE_MALFORMED,
+                AdapterWords.shown("The transport " + adapter + " gives a misshapen " + member));
     }
 
     /** Refuses a description that calls the transport by another name than its directory's. */

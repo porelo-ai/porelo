@@ -112,7 +112,7 @@ class OrgHostRefreshCommandTest {
     @BeforeEach
     void machine() throws Exception {
         key = publicKey(SigningKey.generate("invented host"));
-        card = new Organization.Card("host.example.org", 2222, key, 0, 0, 0, "signed");
+        card = new Organization.Card("host.example.org", 2222, key, List.of(), "signed");
         hosts = List.of(row(card));
         context =
                 new PoreloContext(
@@ -295,9 +295,7 @@ class OrgHostRefreshCommandTest {
                                         "host.example.org",
                                         2222,
                                         publicKey(SigningKey.generate("another invented host")),
-                                        0,
-                                        0,
-                                        0,
+                                        List.of(),
                                         "signed")));
         assertThat(run("--json")).as("SSH pin mismatch").isEqualTo(69);
         assertThat(sent.get()).as("no remote stdin was consumed").isNull();
@@ -366,7 +364,7 @@ class OrgHostRefreshCommandTest {
                 List.of(
                         row(
                                 new Organization.Card(
-                                        "host.example.org", 2222, "", 0, 0, 0, "signed")));
+                                        "host.example.org", 2222, "", List.of(), "signed")));
         assertThat(run("--json")).as("no key").isEqualTo(69);
         assertThat(err.toString())
                 .as("how to file the key")

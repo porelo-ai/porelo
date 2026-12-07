@@ -967,7 +967,8 @@ porelo credentials check git@github.com:acme/x.git    # what would be used, and 
   kind `token`, and no account, so it stays unconfirmed. Two for one homeserver are refused when the second is
   stored, as any two credentials equally narrow are. Storing one is `porelo credentials declare` with that
   instance, `--service chat:register`, `--kind token` and the token on standard input; `porelo project
-  show` names the instance in `matrix_registration_instance`.
+  show` names them in `lent`: for each transport the project gives settings, each credential it borrows by its name
+  and the instance it is lent at, `{"<transport>": {"<name>": "<transport>@<instance>"}}`.
 - **An invitation's token is a credential too:** `porelo talk join --into-vault ID` stores the person's access token
   as the credential `ID` at the project's conversation homeserver, service `chat`, functions `read` and `send`, the
   person as holder and the invited account as its account, confirmed by the homeserver's answer to the join.

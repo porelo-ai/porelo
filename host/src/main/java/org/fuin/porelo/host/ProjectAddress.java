@@ -2,7 +2,9 @@ package org.fuin.porelo.host;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.util.Map;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /** A credential-free central address, normalized exactly once before a token can be sent. */
 record ProjectAddress(String origin, String owner, String repository, String https, String ssh) {
@@ -83,5 +85,24 @@ record ProjectAddress(String origin, String owner, String repository, String htt
 
     private static HostRefusal refusedAddress() {
         return new HostRefusal(65, "the project names no credential-free forge repository address");
+    }
+
+    /**
+     * Returns the port of the one service the card says opens git, or {@code null} for none or for
+     * more than one, which names no copy to fetch from.
+     */
+    static @Nullable Object gitPort(final @Nullable Object services) {
+        if (!(services instanceof java.util.List<?> list)) {
+            return null;
+        }
+        Object found = null;
+        int count = 0;
+        for (final Object each : list) {
+            if (each instanceof Map<?, ?> service && "git".equals(service.get("opens"))) {
+                found = service.get("port");
+                count++;
+            }
+        }
+        return count == 1 ? found : null;
     }
 }

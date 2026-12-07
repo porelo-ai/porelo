@@ -36,7 +36,18 @@ class OrganizationHostPinTest {
 
     private static Organization.Card card(
             final String address, final int port, final String key, final String signer) {
-        return new Organization.Card(address, port, key, 3000, 2222, 8448, signer);
+        return new Organization.Card(
+                address,
+                port,
+                key,
+                java.util.List.of(
+                        new org.fuin.porelo.organization.Organization.Service(
+                                "forge-web", 3000, "browser"),
+                        new org.fuin.porelo.organization.Organization.Service(
+                                "forge-git", 2222, "git"),
+                        new org.fuin.porelo.organization.Organization.Service(
+                                "chat", 8448, "messaging")),
+                signer);
     }
 
     private static Listed whole(final OrganizationQuestions.Host... hosts) {

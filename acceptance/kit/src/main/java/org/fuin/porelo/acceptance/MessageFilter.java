@@ -14,16 +14,16 @@ import java.util.regex.Pattern;
 import org.fuin.porelo.machines.Ssh;
 
 /**
- * Installs the message filter of porelo-message-sluice into each account of the run, before its
- * first scenario.
+ * Installs the message filter into each account of the run, before its first scenario.
  *
  * <p><strong>Without it a task's outbox never empties.</strong> Porelo sends nothing a filter has
  * not passed, so a run without one fails the first scenario that talks, as something else. So the
  * run stops at its start instead, naming the filter.
  *
  * <p><strong>Per account, never system-wide.</strong> The filter goes where Porelo looks first,
- * {@code $XDG_DATA_HOME/porelo/filter/porelo-message-sluice-filter}, executable by the account
- * alone; the machine's own setup is left as it is.
+ * {@code $XDG_DATA_HOME/porelo/adapters/<name>/adapter}, executable by the account alone, where
+ * {@code <name>} is the adapter name the filter's own {@code describe} gives: Porelo refuses an
+ * adapter whose directory is named otherwise. The machine's own setup is left as it is.
  *
  * <p><strong>The newest snapshot.</strong> The kit's {@code message-filter.properties} names where
  * Artifactory keeps the packages; the run takes the newest snapshot there and the sha256
@@ -62,32 +62,39 @@ public final class MessageFilter {
      * is.
      *
      * @param label What it is, as a failure names it.
-     * @param name Its file name.
+     * @param name What it is called in a failure and in the line saying it was installed.
+     * @param file Its file name in the account's directory.
      * @param origin The resource naming where its packages are published.
      * @param override The environment variable naming an executable on the machine instead.
      * @param overrideSha256 The environment variable holding that executable's sha256.
      * @param packaged Where the packages hold it, from their root.
-     * @param directory The account's directory it goes into, for a POSIX shell.
+     * @param directory The account's directory it goes into, for a POSIX shell; for an adapter the
+     *     {@code adapters} directory, in which a directory of the adapter's own name is made.
+     * @param adapter Whether it is an adapter, installed under the name its {@code describe} gives.
      */
     record Tool(
             String label,
             String name,
+            String file,
             String origin,
             String override,
             String overrideSha256,
             String packaged,
-            String directory) {}
+            String directory,
+            boolean adapter) {}
 
     /** The message filter, where Porelo looks for it first. */
     static final Tool THE_FILTER =
             new Tool(
                     "The message filter",
                     FILTER,
+                    "adapter",
                     ORIGIN,
                     OVERRIDE,
                     OVERRIDE_SHA256,
-                    "usr/libexec/porelo/" + FILTER,
-                    "${XDG_DATA_HOME:-$HOME/.local/share}/porelo/filter");
+                    "usr/libexec/porelo/adapters/sluice/adapter",
+                    "${XDG_DATA_HOME:-$HOME/.local/share}/porelo/adapters",
+                    true);
 
     /** The accounts each tool was installed into in this run, as tool and account. */
     private static final Set<String> INSTALLED = new HashSet<>();
@@ -358,8 +365,11 @@ public final class MessageFilter {
      * Builds the shell command that installs the filter into the account it runs as.
      *
      * <p>Everything happens in a private directory beside the target, and only a checked file is
-     * made executable and moved into place; an older filter is removed first, so a failure leaves
-     * none.
+     * made executable and moved into place. An adapter is asked {@code describe} first, as Porelo
+     * asks it, within thirty seconds and 64 KiB, and is placed under the name it gives; a failed
+     * describe or a name Porelo would refuse stops the install, and an older adapter stays as it is
+     * until a checked one replaces it. Any other tool's older file is removed first, so a failure
+     * leaves none.
      *
      * @param source Where the filter comes from.
      * @return The command, for a POSIX shell.
@@ -383,11 +393,13 @@ public final class MessageFilter {
                         + "' \"$1\" >&2; exit 1; };"
                         + " umask 077; dir=\""
                         + tool.directory()
-                        + "\";"
-                        + " target=\"$dir/"
-                        + tool.name()
                         + "\"; mkdir -p \"$dir\" || fail \"cannot create $dir\";"
-                        + " rm -f \"$target\" || fail \"cannot remove the older $target\";"
+                        + (tool.adapter()
+                                ? ""
+                                : " target=\"$dir/"
+                                        + tool.file()
+                                        + "\"; rm -f \"$target\" ||"
+                                        + " fail \"cannot remove the older $target\";")
                         + " work=$(mktemp -d \"$dir/.install.XXXXXX\") || fail 'no work directory';"
                         + " trap 'rm -rf \"$work\"' EXIT;"
                         + " digest() { sha256sum \"$1\" | cut -d' ' -f1; }; ";
@@ -445,9 +457,34 @@ public final class MessageFilter {
                 };
         return start
                 + fetch
+                + (tool.adapter() ? named(tool) : "")
                 + "chmod 0700 \"$work/filter\" && mv -f \"$work/filter\" \"$target\""
                 + " || fail \"cannot place $target\"; printf '%s installed at %s\\n' '"
                 + tool.name()
                 + "' \"$target\"";
+    }
+
+    /**
+     * Builds the part of an adapter's install that asks the checked file {@code describe} and sets
+     * its directory to the name it gives, the way Porelo asks and checks it.
+     */
+    private static String named(Tool tool) {
+        return "chmod 0700 \"$work/filter\";"
+                + " command -v timeout >/dev/null 2>&1 || fail 'timeout is not installed on this"
+                + " machine, and the adapter is asked describe within a time limit';"
+                + " ( ulimit -f 128; timeout -k 5 30 \"$work/filter\" describe </dev/null"
+                + " >\"$work/describe\" 2>\"$work/describe.err\" ) || fail \"the describe of the"
+                + " adapter failed or took over 30 seconds or 64 KiB: $(head -c 300"
+                + " \"$work/describe.err\")\";"
+                + " name=$(tr -d '\\n' < \"$work/describe\" | grep -o"
+                + " '\"adapter\"[[:space:]]*:[[:space:]]*\"[^\"]*\"' | head -1 | cut -d'\"' -f4);"
+                + " case \"$name\" in ''|[!a-z]*|*[!a-z0-9-]*) fail \"its describe gives no valid"
+                + " adapter name (a lower-case letter, then letters, digits and dashes): '$name'\";"
+                + " esac; [ \"${#name}\" -le 63 ] || fail \"its describe gives an adapter name over 63"
+                + " characters\";"
+                + " mkdir -p \"$dir/$name\" || fail \"cannot create $dir/$name\";"
+                + " target=\"$dir/$name/"
+                + tool.file()
+                + "\"; rm -f \"$target\" || fail \"cannot remove the older $target\"; ";
     }
 }

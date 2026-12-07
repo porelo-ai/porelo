@@ -467,9 +467,10 @@ final class GitTreeFixture implements OrganizationFixture, OfflineFixture {
                 host + ".example.org",
                 22,
                 line("host-key"),
-                3000,
-                2222,
-                8448,
+                java.util.List.of(
+                        new org.fuin.porelo.vault.HostCard.Service("forge-web", 3000, "browser"),
+                        new org.fuin.porelo.vault.HostCard.Service("forge-git", 2222, "git"),
+                        new org.fuin.porelo.vault.HostCard.Service("chat", 8448, "messaging")),
                 keyNamed(signer));
     }
 

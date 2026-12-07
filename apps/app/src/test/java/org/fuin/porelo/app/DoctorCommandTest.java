@@ -370,8 +370,9 @@ class DoctorCommandTest {
                         probe -> {
                             assertThat(probe.state()).isEqualTo(Probe.State.DEGRADED);
                             assertThat(probe.detail())
+                                    .contains("no message filter is installed")
                                     .contains("nothing a task writes ever leaves");
-                            assertThat(probe.action()).contains(PoreloPaths.MESSAGE_FILTER);
+                            assertThat(probe.action()).contains("service filter");
                         });
     }
 

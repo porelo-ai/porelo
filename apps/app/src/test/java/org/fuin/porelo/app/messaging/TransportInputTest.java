@@ -59,7 +59,6 @@ class TransportInputTest {
         final Path script = standIn();
         final TransportDescription described =
                 new TransportDescription(
-                        "room",
                         true,
                         List.of(),
                         "read",
@@ -93,7 +92,7 @@ class TransportInputTest {
         // published transport takes them on its input.
         final Path script = standIn();
         final TransportDescription described =
-                new TransportDescription("room", true, List.of(), "read", List.of("setup"));
+                new TransportDescription(true, List.of(), "read", List.of("setup"));
 
         assertThat(run(script, described, "setup")).contains("PORELO_TOKEN=" + SECRET);
         assertThat(Files.readString(Path.of(script + ".input")))
@@ -106,7 +105,6 @@ class TransportInputTest {
                 TransportInput.handed(
                         Command.of("transport", "setup"),
                         new TransportDescription(
-                                "room",
                                 true,
                                 List.of(),
                                 "read",
@@ -141,7 +139,7 @@ class TransportInputTest {
                 TransportInput.handed(
                         Command.of("transport", "poll"),
                         new TransportDescription(
-                                "room", true, List.of(), "read", List.of(), List.of("input"), ""),
+                                true, List.of(), "read", List.of(), List.of("input"), ""),
                         null,
                         Map.of("PORELO_TOKEN", SECRET));
 

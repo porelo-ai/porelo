@@ -1,0 +1,2 @@
+title: "A transport's description no longer carries a `scheme`, and its `sockets` and `keeps` are checked for shape"
+type: changed
