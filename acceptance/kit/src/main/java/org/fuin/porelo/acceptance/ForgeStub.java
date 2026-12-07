@@ -125,6 +125,25 @@ final class ForgeStub {
     }
 
     /**
+     * Has the stub forge adapter describe a host as its forge's, as a real forge's adapter
+     * describes its own.
+     *
+     * @param host The host.
+     * @param label The label it gives the host.
+     * @throws IOException If the machine cannot be reached.
+     */
+    void knownHost(String host, String label) throws IOException {
+        final Map<String, Object> read = read(answers());
+        final List<Object> known =
+                read.get("knownHosts") instanceof List<?> listed
+                        ? new ArrayList<>(listed)
+                        : new ArrayList<>();
+        known.add(Map.of("host", host, "label", label));
+        read.put("knownHosts", known);
+        write(Json.write(read));
+    }
+
+    /**
      * Says how the instance grants a token to a sign-in: a device grant at the given addresses.
      *
      * @param instance The instance's address, as the sign-in is asked for it.

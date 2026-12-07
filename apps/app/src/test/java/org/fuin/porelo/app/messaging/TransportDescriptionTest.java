@@ -155,12 +155,30 @@ class TransportDescriptionTest {
         java.nio.file.Files.setPosixFilePermissions(
                 executable, java.nio.file.attribute.PosixFilePermissions.fromString("rwxr-xr-x"));
 
+        final org.fuin.porelo.core.process.ProcessCommandRunner real =
+                new org.fuin.porelo.core.process.ProcessCommandRunner();
+        final java.util.List<String> asked = new java.util.ArrayList<>();
         assertThat(
                         TransportDescription.socketsOf(
-                                new org.fuin.porelo.core.process.ProcessCommandRunner(),
+                                command -> {
+                                    // The transport's own command, without the fence around it:
+                                    // the fence runs the machine's pasta, whose options differ by
+                                    // version, and this test is about reading the answer.
+                                    final java.util.List<String> arguments = command.arguments();
+                                    asked.add(arguments.get(0));
+                                    return real.run(
+                                            org.fuin.porelo.core.process.Command.of(
+                                                    arguments.subList(
+                                                            arguments.lastIndexOf("--") + 1,
+                                                            arguments.size())));
+                                },
                                 executable,
                                 org.fuin.porelo.wire.LimitFactors.DEFAULT))
                 .containsExactly(java.util.Map.entry("client", Path.of("/run/x/c.sock")));
+        assertThat(asked)
+                .as("the describe is asked inside the fence")
+                .singleElement()
+                .satisfies(program -> assertThat(program).endsWith("pasta"));
     }
 
     @Test

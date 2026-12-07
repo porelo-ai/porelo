@@ -522,7 +522,15 @@ class ServiceConnectCommandTest {
                             if (command.toString().contains("describe")) {
                                 described.incrementAndGet();
                             }
-                            return real.run(command);
+                            // The transport's own command, without the fence around it: the
+                            // fence runs the machine's pasta, whose options differ by version,
+                            // and this test is about how often a transport is asked.
+                            final List<String> arguments = command.arguments();
+                            return real.run(
+                                    org.fuin.porelo.core.process.Command.of(
+                                            arguments.subList(
+                                                    arguments.lastIndexOf("--") + 1,
+                                                    arguments.size())));
                         },
                         () -> org.fuin.porelo.wire.LimitFactors.DEFAULT);
 

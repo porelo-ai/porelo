@@ -1421,6 +1421,36 @@ public final class PullRequestReviewSteps {
         forge.leaveOut(function);
     }
 
+    /** Whether this scenario had the stub forge describe a host, so its answers are taken back. */
+    private boolean hostDeclared;
+
+    /**
+     * Has the stub forge adapter describe a host as its forge's, so the host counts as a forge's
+     * without a real forge's adapter installed on the machine.
+     *
+     * @param host The host.
+     * @param label The label the adapter gives it.
+     * @throws IOException If the machine cannot be reached.
+     */
+    @Given("the stub forge adapter describes {string} as its forge's host, labelled {string}")
+    public void theForgeDescribesAHost(String host, String label) throws IOException {
+        hostDeclared = true;
+        forge.knownHost(host, label);
+    }
+
+    /**
+     * Takes back the stub forge's answers of a scenario that had it describe a host, passed or
+     * failed, so no later scenario sees that host as a forge's.
+     *
+     * @throws IOException If the machine cannot be reached.
+     */
+    @After
+    public void takeBackTheDescribedHost() throws IOException {
+        if (hostDeclared) {
+            forge.clear();
+        }
+    }
+
     /**
      * Names the client an administrator registered at the instance, in the account's settings.
      *

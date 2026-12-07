@@ -37,6 +37,26 @@ class StubDescribeContractTest {
         AdapterDescribeContract.check(stub(answers), new StubReader(answers).describe(), directory);
     }
 
+    @Test
+    void aHostTheAnswersNameIsDescribedAsTheForgesAndTheContractStillHolds() throws IOException {
+        // Harm: a scenario that needs a forge's host had to rely on a real forge's adapter being
+        // installed, and passed or failed by the machine it ran on.
+        final Path answers =
+                Files.writeString(
+                        directory.resolve("answers.json"),
+                        "{\"knownHosts\": [{\"host\": \"codeberg.org\", \"label\": \"Stub forge\"}]}",
+                        StandardCharsets.UTF_8);
+
+        final org.fuin.porelo.wire.adapter.AdapterDescription described =
+                new StubReader(answers).describe();
+
+        org.assertj.core.api.Assertions.assertThat(described.facts().knownHosts())
+                .containsExactly(
+                        new org.fuin.porelo.wire.adapter.ForgeFacts.KnownHost(
+                                "codeberg.org", "Stub forge"));
+        AdapterDescribeContract.check(stub(answers), described, directory);
+    }
+
     private Path stub(final Path answers) throws IOException {
         final Path file = directory.resolve(StubReader.FORGE);
         Files.writeString(

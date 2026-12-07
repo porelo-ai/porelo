@@ -293,11 +293,24 @@ public final class StubReader implements BuildReader, ReviewReader, DirectoryRea
 
     private AdapterDescription describing() {
         final List<String> leftOut = new ArrayList<>();
+        final List<org.fuin.porelo.wire.adapter.ForgeFacts.KnownHost> known = new ArrayList<>();
         try {
             if (Json.parseExact(Files.readString(answers, StandardCharsets.UTF_8))
-                            instanceof Map<?, ?> read
-                    && read.get("leaveOut") instanceof List<?> listed) {
-                listed.forEach(each -> leftOut.add(text(each)));
+                    instanceof Map<?, ?> read) {
+                if (read.get("leaveOut") instanceof List<?> listed) {
+                    listed.forEach(each -> leftOut.add(text(each)));
+                }
+                // A host the answers name as this forge's, so a test makes a host a forge's
+                // without an adapter of a real forge installed.
+                if (read.get("knownHosts") instanceof List<?> hosts) {
+                    for (final Object each : hosts) {
+                        if (each instanceof Map<?, ?> host) {
+                            known.add(
+                                    new org.fuin.porelo.wire.adapter.ForgeFacts.KnownHost(
+                                            text(host.get("host")), text(host.get("label"))));
+                        }
+                    }
+                }
             }
         } catch (IOException | RuntimeException ex) {
             // No answers yet, or none readable: the stub describes everything it serves.
@@ -320,7 +333,14 @@ public final class StubReader implements BuildReader, ReviewReader, DirectoryRea
             services.add(
                     AdapterDescription.Service.of(ForgeContracts.ADMIN, List.of("token"), admin));
         }
-        return new AdapterDescription(FORGE, services, List.of());
+        return known.isEmpty()
+                ? new AdapterDescription(FORGE, services, List.of())
+                : new AdapterDescription(
+                        FORGE,
+                        services,
+                        List.of(),
+                        new org.fuin.porelo.wire.adapter.ForgeFacts(
+                                List.of(), List.of(), null, null, known));
     }
 
     private static String[] kept(final List<String> functions, final List<String> leftOut) {
