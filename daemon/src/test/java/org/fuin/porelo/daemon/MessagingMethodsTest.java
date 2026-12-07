@@ -369,6 +369,8 @@ class MessagingMethodsTest {
                         + TransportFixture.SERVICES
                         + "\"scheme\":\"room\",\"lifecycle\":[\"setup\",\"admit\",\"dismiss\","
                         + "\"settings\"]}");
+        // It lists settings, so it is asked them, and says it has none to refuse.
+        runner.answering(" settings", "{}");
         runner.answering(
                 " admit ",
                 "{\"admission\":{\"room\":\"!r\"},\"secrets\":{\"registration_token\":\"t-12345678\"}}");

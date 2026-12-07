@@ -11,6 +11,7 @@ import java.util.Optional;
 import java.util.Set;
 import org.fuin.porelo.app.base.CredentialAdapters;
 import org.fuin.porelo.app.base.FileLocks;
+import org.fuin.porelo.app.base.GitCredentialNames;
 import org.fuin.porelo.app.base.LentEntry;
 import org.fuin.porelo.app.base.Offer;
 import org.fuin.porelo.app.base.PoreloContext;
@@ -318,7 +319,8 @@ public final class TransportLifecycle {
         // The account's and the project's, as they were printed: so it keeps what it made - the
         // project's relay
         // - rather than making it again (asked on 2026-09-30).
-        final Map<String, String> given = given(scheme, project);
+        final String accountScope = accountScope(scheme, settings);
+        final Map<String, String> given = given(scheme, project, accountScope);
         final Map<?, ?> said =
                 run(scheme, settings, given, loopbackOnly, "setup", "--project", project);
         final Conversation found = Conversation.of(said);
@@ -342,7 +344,7 @@ public final class TransportLifecycle {
             }
         }
         if (said.get("account") instanceof Map<?, ?> account && !account.isEmpty()) {
-            keep(scheme, "account", account);
+            keep(scheme, accountScope, account);
         }
         if (said.get("secrets") instanceof Map<?, ?> secrets && !secrets.isEmpty()) {
             keep(scheme, "project/" + project, secrets);
@@ -413,7 +415,7 @@ public final class TransportLifecycle {
             throws Refused {
         lendable(scheme, "enroll");
         writable(scheme);
-        final Map<String, String> given = given(scheme, project);
+        final Map<String, String> given = given(scheme, project, settings);
         final Path adapter = transports.find(scheme);
         final boolean shows =
                 adapter != null && TransportDescription.of(verbs, adapter).takes(DISPLAY);
@@ -1116,7 +1118,7 @@ public final class TransportLifecycle {
         lendable(scheme, "retire");
         final Map<String, String> own = secrets(scheme, "task/" + task);
         if (!own.isEmpty()) {
-            final Map<String, String> given = given(scheme, project);
+            final Map<String, String> given = given(scheme, project, settings);
             given.putAll(own);
             final String named = names(enrolledFile(scheme, project)).getOrDefault(task, task);
             run(scheme, settings, given, false, "retire", "--project", project, "--task", named);
@@ -1240,23 +1242,30 @@ public final class TransportLifecycle {
                     77);
         }
         if (adapter != null && described.offers("clear")) {
-            final Map<String, String> given = new LinkedHashMap<>(secrets(scheme, "account"));
-            if (project != null) {
+            if (project == null) {
+                // Every account kept for the transport, the one made before there was one per
+                // server included, is handed to the transport's own clear and forgotten only once
+                // that has succeeded; no settings are asked, a whole clear names no project.
+                final Map<String, Map<String, String>> kept = accountRecords(scheme);
+                if (kept.isEmpty()) {
+                    clearOnce(scheme, settings, Map.of(), null, removed);
+                }
+                for (final Map.Entry<String, Map<String, String>> each : kept.entrySet()) {
+                    clearOnce(scheme, settings, each.getValue(), null, removed);
+                    forget(scheme, each.getKey());
+                }
+            } else {
+                final Map<String, String> given =
+                        new LinkedHashMap<>(secrets(scheme, accountScope(scheme, settings)));
                 given.putAll(secrets(scheme, "project/" + project));
-            }
-            final Map<?, ?> said =
-                    project == null
-                            ? run(scheme, settings, given, false, "clear")
-                            : run(scheme, settings, given, false, "clear", "--project", project);
-            if (said.get("removed") instanceof List<?> listed) {
-                listed.forEach(each -> removed.add(String.valueOf(each)));
+                clearOnce(scheme, settings, given, project, removed);
             }
         }
         if (!context.vault().exists() || context.opener().isEmpty()) {
             return removed;
         }
         if (project == null) {
-            forget(scheme, "account");
+            forgetAccounts(scheme);
             return removed;
         }
         try {
@@ -1417,7 +1426,7 @@ public final class TransportLifecycle {
             @Nullable String display)
             throws Refused {
         notAnAgent(person, display);
-        final Map<String, String> given = given(scheme, project);
+        final Map<String, String> given = given(scheme, project, settings);
         final java.util.List<String> verb =
                 new java.util.ArrayList<>(
                         java.util.List.of("join", "--project", project, "--person", person));
@@ -1464,7 +1473,7 @@ public final class TransportLifecycle {
                                     .orElse("the " + scheme + " transport does not offer part"),
                     0);
         }
-        final Map<String, String> given = given(scheme, project);
+        final Map<String, String> given = given(scheme, project, settings);
         return run(
                 scheme,
                 settings,
@@ -1524,7 +1533,7 @@ public final class TransportLifecycle {
                             scheme,
                             described,
                             settings,
-                            given(scheme, project),
+                            given(scheme, project, settings),
                             loopbackOnly,
                             verbs.knownProject(context, scheme, project, loopbackOnly),
                             "members",
@@ -1713,6 +1722,11 @@ public final class TransportLifecycle {
         if (entry == null) {
             return Map.of();
         }
+        return parsed(entry);
+    }
+
+    /** What an entry holds, empty when it is damaged: the verb that made it is run again. */
+    private static Map<String, String> parsed(VaultEntry entry) {
         try {
             if (Json.parse(entry.value()) instanceof Map<?, ?> read) {
                 final Map<String, String> secrets = new LinkedHashMap<>();
@@ -1721,7 +1735,7 @@ public final class TransportLifecycle {
                 return secrets;
             }
         } catch (RuntimeException ex) {
-            // A damaged entry holds nothing usable; the verb that made it is run again.
+            // A damaged entry holds nothing usable.
         }
         return Map.of();
     }
@@ -1736,12 +1750,16 @@ public final class TransportLifecycle {
      *     plain http on this machine's loopback, as {@link LentEntry} reads one. Empty when it
      *     names none.
      * @param person The instance a person registers at, or {@code null} when it names none.
+     * @param account The name, one vault path segment, under which the account the transport
+     *     registers at that instance is kept: the host and a port that is not the scheme's own,
+     *     encoded so that no two servers share one; {@code null} when it names no instance.
      */
     public record SettingsCheck(
             List<String> refused,
             List<String> warnings,
             Map<String, String> lent,
-            @Nullable String person) {}
+            @Nullable String person,
+            @Nullable String account) {}
 
     /**
      * Asks a transport what it makes of the settings a project gives it, without the network, the
@@ -1756,22 +1774,96 @@ public final class TransportLifecycle {
      */
     @org.jspecify.annotations.Nullable
     public SettingsCheck settings(String scheme, Map<String, Object> settings) throws Refused {
-        final Path adapter = transports.find(scheme);
-        if (adapter == null || !TransportDescription.of(verbs, adapter).offers("settings")) {
+        final Map<?, ?> said = settingsSaid(scheme, settings);
+        if (said == null) {
             return null;
         }
-        final Map<?, ?> said = run(scheme, settings, Map.of(), false, "settings");
+        final Path adapter =
+                java.util.Objects.requireNonNull(
+                        transports.find(scheme), "a transport that answered is installed");
         final List<String> refused = strings(said.get("refused"));
         if (!refused.isEmpty()) {
             // Settings it refuses name no instance to lend at or register at, whatever else it
             // said.
-            return new SettingsCheck(refused, strings(said.get("warnings")), Map.of(), null);
+            return new SettingsCheck(refused, strings(said.get("warnings")), Map.of(), null, null);
         }
+        final String person = personInstance(scheme, said.get("person"));
         return new SettingsCheck(
                 refused,
                 strings(said.get("warnings")),
                 lentInstances(scheme, adapter, said.get("lent")),
-                personInstance(scheme, said.get("person")));
+                person,
+                accountName(scheme, said));
+    }
+
+    /** The transport's raw answer to a settings call, or {@code null} if it offers none. */
+    private @Nullable Map<?, ?> settingsSaid(String scheme, Map<String, Object> settings)
+            throws Refused {
+        final Path adapter = transports.find(scheme);
+        if (adapter == null || !TransportDescription.of(verbs, adapter).offers("settings")) {
+            return null;
+        }
+        return run(scheme, settings, Map.of(), false, "settings");
+    }
+
+    /**
+     * Names where the account for one server is kept: the address's host and its port when that is
+     * not the scheme's own, lower-cased, and every character outside letters, digits, dot and
+     * hyphen as its percent-encoded bytes, so that two servers never share a name and a name reads
+     * back as its server.
+     */
+    private static @Nullable String accountName(String scheme, Map<?, ?> said) throws Refused {
+        final Object named = said.get("instance");
+        if (named != null) {
+            if (!(named instanceof String text)
+                    || text.isEmpty()
+                    || text.length() > MAX_INSTANCE
+                    || text.chars().anyMatch(Character::isISOControl)) {
+                throw new Refused(
+                        "the "
+                                + scheme
+                                + " transport's instance is not a text of 1 to "
+                                + MAX_INSTANCE
+                                + " characters without control characters",
+                        70);
+            }
+            // Its own prefix, so no name the transport chooses is a person-derived one.
+            return "i-" + encoded(text);
+        }
+        final String person = personInstance(scheme, said.get("person"));
+        if (person == null) {
+            return null;
+        }
+        final String scoped =
+                said.get("person") instanceof String address
+                        ? GitCredentialNames.helperScopeOf(address)
+                        : null;
+        String key = (scoped == null ? person : scoped).toLowerCase(java.util.Locale.ROOT);
+        if (key.startsWith("https://") && key.endsWith(":443")) {
+            key = key.substring(0, key.length() - ":443".length());
+        }
+        return encoded(key);
+    }
+
+    /** The longest instance a transport may name. */
+    private static final int MAX_INSTANCE = 128;
+
+    /** Every character outside letters, digits, dot and hyphen as its percent-encoded bytes. */
+    private static String encoded(String text) {
+        final StringBuilder name = new StringBuilder();
+        for (final byte each : text.getBytes(StandardCharsets.UTF_8)) {
+            final char one = (char) (each & 0xff);
+            if (one >= 'a' && one <= 'z'
+                    || one >= 'A' && one <= 'Z'
+                    || one >= '0' && one <= '9'
+                    || one == '.'
+                    || one == '-') {
+                name.append(one);
+            } else {
+                name.append('%').append(String.format("%02X", each & 0xff));
+            }
+        }
+        return name.toString();
     }
 
     /**
@@ -1839,7 +1931,7 @@ public final class TransportLifecycle {
         return run(
                 scheme,
                 settings,
-                given(scheme, project),
+                given(scheme, project, settings),
                 false,
                 "admit",
                 "--project",
@@ -1867,7 +1959,7 @@ public final class TransportLifecycle {
         return run(
                 scheme,
                 settings,
-                given(scheme, project),
+                given(scheme, project, settings),
                 false,
                 "dismiss",
                 "--project",
@@ -2437,6 +2529,59 @@ public final class TransportLifecycle {
         update(scheme, all -> all.put(entry(scheme, scope), entry));
     }
 
+    /** Runs the transport's clear once with these secrets, adding what it says it removed. */
+    private void clearOnce(
+            String scheme,
+            Map<String, Object> settings,
+            Map<String, String> given,
+            @Nullable String project,
+            List<String> removed)
+            throws Refused {
+        final Map<?, ?> said =
+                project == null
+                        ? run(scheme, settings, given, false, "clear")
+                        : run(scheme, settings, given, false, "clear", "--project", project);
+        if (said.get("removed") instanceof List<?> listed) {
+            listed.forEach(each -> removed.add(String.valueOf(each)));
+        }
+    }
+
+    /**
+     * Every account kept for a transport, by its scope: {@code account} for one made for the whole
+     * transport, {@code account/<server>} for one made for a server. Empty when the vault is
+     * locked.
+     */
+    private Map<String, Map<String, String>> accountRecords(String scheme) {
+        final Optional<VaultFile.Opener> opener = context.opener();
+        if (opener.isEmpty() || !context.vault().exists()) {
+            return Map.of();
+        }
+        final String own = entry(scheme, "account");
+        final Map<String, Map<String, String>> found = new java.util.TreeMap<>();
+        try {
+            VaultCache.read(context.vault(), opener.get())
+                    .forEach(
+                            (name, held) -> {
+                                if (name.equals(own) || name.startsWith(own + "/")) {
+                                    found.put(
+                                            name.substring(entry(scheme, "").length()),
+                                            parsed(held));
+                                }
+                            });
+        } catch (org.fuin.porelo.vault.VaultException ex) {
+            return Map.of();
+        }
+        return found;
+    }
+
+    /** Forgets every account kept for a transport, whatever the instance. */
+    private void forgetAccounts(String scheme) throws Refused {
+        final String own = entry(scheme, "account");
+        update(
+                scheme,
+                all -> all.keySet().removeIf(key -> key.equals(own) || key.startsWith(own + "/")));
+    }
+
     private void forget(String scheme, String scope) throws Refused {
         update(scheme, all -> all.remove(entry(scheme, scope)));
     }
@@ -2513,10 +2658,40 @@ public final class TransportLifecycle {
     }
 
     /** The secrets a lifecycle verb about a project is given: the account's and the project's. */
-    private Map<String, String> given(String scheme, String project) {
-        final Map<String, String> given = new LinkedHashMap<>(secrets(scheme, "account"));
+    private Map<String, String> given(String scheme, String project, Map<String, Object> settings)
+            throws Refused {
+        return given(scheme, project, accountScope(scheme, settings));
+    }
+
+    /** The same, for an account scope that was already worked out. */
+    private Map<String, String> given(String scheme, String project, String accountScope) {
+        final Map<String, String> given = new LinkedHashMap<>(secrets(scheme, accountScope));
         given.putAll(secrets(scheme, "project/" + project));
         return given;
+    }
+
+    /**
+     * Where the account a transport registered is kept: one per instance the settings name, so a
+     * project on another server is never handed the account of the first. A transport that names no
+     * instance keeps one for all.
+     */
+    private String accountScope(String scheme, Map<String, Object> settings) throws Refused {
+        final Map<?, ?> said = settingsSaid(scheme, settings);
+        if (said == null) {
+            return "account";
+        }
+        final List<String> refused = strings(said.get("refused"));
+        if (!refused.isEmpty()) {
+            throw new Refused(
+                    "the "
+                            + scheme
+                            + " transport refused the project's settings, so no account is chosen"
+                            + " for them: "
+                            + String.join("; ", refused),
+                    70);
+        }
+        final String name = accountName(scheme, said);
+        return name == null ? "account" : "account/" + name;
     }
 
     private static String entry(String scheme, String scope) {

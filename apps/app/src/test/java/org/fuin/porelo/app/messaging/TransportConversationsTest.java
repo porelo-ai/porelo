@@ -80,10 +80,12 @@ class TransportConversationsTest {
                     if (line.contains(" settings") && command.input() != null) {
                         final Object read = org.fuin.porelo.wire.Json.parse(command.input());
                         final Map<?, ?> top = read instanceof Map<?, ?> map ? map : Map.of();
+                        final Map<?, ?> named =
+                                top.get("settings") instanceof Map<?, ?> inner ? inner : top;
                         final Object given =
-                                top.get("settings") instanceof Map<?, ?> named
+                                named.get("homeserver") != null
                                         ? named.get("homeserver")
-                                        : top.get("homeserver");
+                                        : named.get("server");
                         final String instance =
                                 org.fuin.porelo.app.base.LentEntry.invitationInstance(given);
                         answering(
@@ -1138,6 +1140,307 @@ class TransportConversationsTest {
         } finally {
             other.shutdownNow();
         }
+    }
+
+    /**
+     * A transport whose account is made per server: it refuses another server's account as a reset,
+     * answers a settings call with the server as the person's instance, and records the account
+     * each clear was handed.
+     */
+    private org.fuin.porelo.core.process.CommandRunner serversTransport(
+            final List<String> cleared, final List<String> asked) {
+        return command -> {
+            final List<String> arguments = command.arguments();
+            final Object read =
+                    command.input() == null
+                            ? Map.of()
+                            : org.fuin.porelo.wire.Json.parse(command.input());
+            final Map<?, ?> top = read instanceof Map<?, ?> map ? map : Map.of();
+            final Object server =
+                    top.get("settings") instanceof Map<?, ?> named
+                            ? named.get("homeserver")
+                            : top.get("homeserver");
+            if (arguments.contains("describe")) {
+                return new org.fuin.porelo.core.process.CommandResult(
+                        command,
+                        0,
+                        "{"
+                                + TransportFixture.named(command)
+                                + "\"scheme\":\"room\",\"poll\":true,"
+                                + "\"lifecycle\":[\"setup\",\"enroll\",\"settings\",\"clear\"]}",
+                        "");
+            }
+            if (arguments.contains("settings")) {
+                asked.add(String.valueOf(server));
+                if ("refused".equals(server)) {
+                    return new org.fuin.porelo.core.process.CommandResult(
+                            command, 0, "{\"refused\":[\"no such server\"]}", "");
+                }
+                final String text = String.valueOf(server);
+                return new org.fuin.porelo.core.process.CommandResult(
+                        command,
+                        0,
+                        text.startsWith("inst:")
+                                ? "{\"instance\":\"" + text.substring(5) + "\"}"
+                                : "{\"person\":\"" + server + "\"}",
+                        "");
+            }
+            if (arguments.contains("clear")) {
+                cleared.add(String.valueOf(command.environment().get("ADMIN")));
+                return new org.fuin.porelo.core.process.CommandResult(
+                        command, 0, "{\"removed\":[\"gone\"]}", "");
+            }
+            final String own = "acct-" + server;
+            final String held = command.environment().get("ADMIN");
+            if (held != null && !held.equals(own)) {
+                return new org.fuin.porelo.core.process.CommandResult(
+                        command,
+                        78,
+                        "",
+                        "the homeserver was reset: its provisioning account is gone");
+            }
+            return new org.fuin.porelo.core.process.CommandResult(
+                    command,
+                    0,
+                    arguments.contains("setup")
+                            ? "{\"account\":{\"ADMIN\":\""
+                                    + own
+                                    + "\"},\"secrets\":{\"POLLER\":\"p-"
+                                    + server
+                                    + "\"},\"conversation\":\"!room\","
+                                    + "\"reaches\":[\"127.0.0.1\"]}"
+                            : "{\"secrets\":{\"TASK\":\"t-" + server + "\"}}",
+                    "");
+        };
+    }
+
+    // Harm: the account one server made is handed to a project on another server, which refuses
+    // it as a reset, so the second project can never be set up or started until a person removes
+    // the account by hand.
+    @Test
+    void twoProjectsOnTwoServersOfOneAccountAreEachSetUpAndStartedWithTheirOwnServersAccount()
+            throws Exception {
+        final org.fuin.porelo.core.process.CommandRunner transport =
+                serversTransport(new java.util.ArrayList<>(), new java.util.ArrayList<>());
+        final PoreloContext context = context(transport).asking(prompt -> PASSPHRASE.clone());
+        Files.createDirectories(context.vault().path().getParent());
+        emptyVault(context);
+        assertThat(
+                        context.openerAsking(
+                                false, new java.io.PrintWriter(java.io.Writer.nullWriter())))
+                .as("the fixture opens its vault without a kernel keyring")
+                .isPresent();
+        final TransportLifecycle lifecycle =
+                new TransportLifecycle(context, context.paths().messaging().transportDirectory());
+        final Map<String, Object> central = Map.of("homeserver", "https://central.example/");
+        final Map<String, Object> own = Map.of("homeserver", "https://own.example/");
+
+        lifecycle.setup("room", "a", central);
+        lifecycle.setup("room", "b", own);
+        LegacyTaskFixture.record(context, "porelo-a-unit", "a", "a".repeat(64));
+        LegacyTaskFixture.record(context, "porelo-b-unit", "b", "b".repeat(64));
+        lifecycle.enroll("room", "a", "porelo-a-unit", central);
+        lifecycle.enroll("room", "b", "porelo-b-unit", own);
+
+        assertThat(lifecycle.secrets("room", "project/b"))
+                .as("the project on its own server was set up")
+                .containsEntry("POLLER", "p-https://own.example/");
+        assertThat(lifecycle.secrets("room", "task/porelo-b-unit"))
+                .as("and its task was started")
+                .containsEntry("TASK", "t-https://own.example/");
+    }
+
+    private PoreloContext serving;
+
+    /** The names of the account records the transport has in the vault. */
+    private java.util.Set<String> accounts() {
+        VaultCache.drop();
+        final java.util.Set<String> found = new java.util.TreeSet<>();
+        VaultCache.read(serving.vault(), serving.opener().orElseThrow())
+                .keySet()
+                .forEach(
+                        name -> {
+                            if (name.startsWith("transport/room/account")) {
+                                found.add(name.substring("transport/room/".length()));
+                            }
+                        });
+        return found;
+    }
+
+    /** Puts a record in the vault where an account for the whole transport was once kept. */
+    private void keepOldAccount(final String json) {
+        serving.vault()
+                .update(
+                        serving.opener().orElseThrow(),
+                        all -> {
+                            all.put(
+                                    "transport/room/account",
+                                    org.fuin.porelo.vault.VaultEntry.of(json));
+                            return all;
+                        });
+        VaultCache.drop();
+    }
+
+    /** A lifecycle over the stand-in, with an opened empty vault. */
+    private TransportLifecycle serversLifecycle(
+            final org.fuin.porelo.core.process.CommandRunner transport) throws Exception {
+        final PoreloContext context = context(transport).asking(prompt -> PASSPHRASE.clone());
+        Files.createDirectories(context.vault().path().getParent());
+        emptyVault(context);
+        assertThat(
+                        context.openerAsking(
+                                false, new java.io.PrintWriter(java.io.Writer.nullWriter())))
+                .as("the fixture opens its vault without a kernel keyring")
+                .isPresent();
+        serving = context;
+        return new TransportLifecycle(context, context.paths().messaging().transportDirectory());
+    }
+
+    // Harm: a whole clear asked no project's settings, fell back to the one account and forgot the
+    // others, so the accounts of other servers were orphaned with their credentials lost.
+    @Test
+    void aWholeClearHandsTheTransportEveryAccountKeptAndForgetsEachAfterIt() throws Exception {
+        final List<String> cleared = new java.util.ArrayList<>();
+        final List<String> asked = new java.util.ArrayList<>();
+        final TransportLifecycle lifecycle = serversLifecycle(serversTransport(cleared, asked));
+        lifecycle.setup("room", "a", Map.of("homeserver", "https://central.example/"));
+        lifecycle.setup("room", "b", Map.of("homeserver", "https://own.example/"));
+        asked.clear();
+
+        assertThat(accounts()).hasSize(2);
+        keepOldAccount("{\"ADMIN\":\"old\"}");
+        final List<String> said = lifecycle.clear("room", null, Map.of());
+
+        assertThat(cleared)
+                .as("the transport's own clear was handed every account's secret once")
+                .containsExactlyInAnyOrder(
+                        "acct-https://central.example/", "acct-https://own.example/", "old");
+        assertThat(asked).as("a whole clear asks no settings").isEmpty();
+        assertThat(said).as("what each clear removed is said").hasSize(3);
+        assertThat(accounts()).as("each is forgotten after").isEmpty();
+    }
+
+    @Test
+    void aWholeClearThatFailsForOneAccountKeepsItAndForgetsTheOnesClearedBefore() throws Exception {
+        final List<String> cleared = new java.util.ArrayList<>();
+        final org.fuin.porelo.core.process.CommandRunner inner =
+                serversTransport(cleared, new java.util.ArrayList<>());
+        final org.fuin.porelo.core.process.CommandRunner failing =
+                command -> {
+                    if (command.arguments().contains("clear")
+                            && "acct-https://own.example/"
+                                    .equals(command.environment().get("ADMIN"))) {
+                        return new org.fuin.porelo.core.process.CommandResult(
+                                command, 1, "", "unreachable");
+                    }
+                    return inner.run(command);
+                };
+        final TransportLifecycle lifecycle = serversLifecycle(failing);
+        lifecycle.setup("room", "a", Map.of("homeserver", "https://central.example/"));
+        lifecycle.setup("room", "b", Map.of("homeserver", "https://own.example/"));
+
+        assertThatThrownBy(() -> lifecycle.clear("room", null, Map.of()))
+                .isInstanceOf(TransportLifecycle.Refused.class);
+
+        assertThat(accounts())
+                .as("the account whose clear failed is kept, for the retry")
+                .contains("account/https%3A%2F%2Fown.example");
+    }
+
+    @Test
+    void sameHostOnTwoPortsAndTwoHostsThatSanitizedAlikeAreFourAccounts() throws Exception {
+        final TransportLifecycle lifecycle =
+                serversLifecycle(
+                        serversTransport(new java.util.ArrayList<>(), new java.util.ArrayList<>()));
+
+        lifecycle.setup("room", "a", Map.of("homeserver", "https://h.example/"));
+        lifecycle.setup("room", "b", Map.of("homeserver", "https://h.example:8448/"));
+        lifecycle.setup("room", "c", Map.of("homeserver", "https://[::1]/"));
+        lifecycle.setup("room", "d", Map.of("homeserver", "https://1/"));
+
+        assertThat(accounts())
+                .containsExactlyInAnyOrder(
+                        "account/https%3A%2F%2Fh.example",
+                        "account/https%3A%2F%2Fh.example%3A8448",
+                        "account/https%3A%2F%2F%5B%3A%3A1%5D",
+                        "account/https%3A%2F%2F1");
+    }
+
+    // Harm: servers that give no person (a socket, the account's own server) all shared one
+    // account, which the second refused as a reset.
+    @Test
+    void serversThatNameOnlyAnInstanceEachKeepTheirOwnAccount() throws Exception {
+        final List<String> cleared = new java.util.ArrayList<>();
+        final TransportLifecycle lifecycle =
+                serversLifecycle(serversTransport(cleared, new java.util.ArrayList<>()));
+
+        lifecycle.setup("room", "a", Map.of("homeserver", "inst:unix:/run/x/gate.sock"));
+        lifecycle.setup("room", "b", Map.of("homeserver", "inst:own"));
+        lifecycle.setup("room", "c", Map.of("homeserver", "inst:https://h.example:443/"));
+
+        assertThat(accounts())
+                .containsExactlyInAnyOrder(
+                        "account/i-unix%3A%2Frun%2Fx%2Fgate.sock",
+                        "account/i-own", "account/i-https%3A%2F%2Fh.example%3A443%2F");
+        assertThat(lifecycle.secrets("room", "account/i-own"))
+                .containsEntry("ADMIN", "acct-inst:own");
+        lifecycle.clear("room", null, Map.of());
+        assertThat(cleared)
+                .containsExactlyInAnyOrder(
+                        "acct-inst:unix:/run/x/gate.sock",
+                        "acct-inst:own",
+                        "acct-inst:https://h.example:443/");
+    }
+
+    @Test
+    void anInstanceOfNoTextOrTooLongRefusesTheVerbNamingTheTransport() throws Exception {
+        for (final String server : List.of("inst:", "inst:" + "x".repeat(129))) {
+            final TransportLifecycle lifecycle =
+                    serversLifecycle(
+                            serversTransport(
+                                    new java.util.ArrayList<>(), new java.util.ArrayList<>()));
+
+            assertThatThrownBy(() -> lifecycle.setup("room", "a", Map.of("homeserver", server)))
+                    .isInstanceOf(TransportLifecycle.Refused.class)
+                    .hasMessageContaining("room transport's instance");
+        }
+    }
+
+    // A function a transport leaves out of its description is never called, so a transport that
+    // offers no settings keeps the one account for the whole transport.
+    @Test
+    void aTransportThatOffersNoSettingsIsNeverAskedThemAndKeepsOneAccount() throws Exception {
+        final TransportLifecycle lifecycle = room();
+
+        lifecycle.enroll("room", "p", "porelo-p-unit", Map.of());
+
+        assertThat(runner.lines()).noneMatch(line -> line.contains(" settings"));
+        assertThat(lifecycle.secrets("room", "account")).containsEntry("ADMIN", "a-1");
+    }
+
+    @Test
+    void settingsTheTransportRefusesRefuseTheVerbInsteadOfTakingTheSharedAccount()
+            throws Exception {
+        final TransportLifecycle lifecycle =
+                serversLifecycle(
+                        serversTransport(new java.util.ArrayList<>(), new java.util.ArrayList<>()));
+
+        assertThatThrownBy(() -> lifecycle.setup("room", "a", Map.of("homeserver", "refused")))
+                .isInstanceOf(TransportLifecycle.Refused.class)
+                .hasMessageContaining("room transport")
+                .hasMessageContaining("no such server");
+        assertThat(accounts()).as("nothing was kept").isEmpty();
+    }
+
+    @Test
+    void aSetupAsksTheTransportItsSettingsOnce() throws Exception {
+        final List<String> asked = new java.util.ArrayList<>();
+        final TransportLifecycle lifecycle =
+                serversLifecycle(serversTransport(new java.util.ArrayList<>(), asked));
+
+        lifecycle.setup("room", "a", Map.of("homeserver", "https://central.example/"));
+
+        assertThat(asked).as("one settings run for one setup").hasSize(1);
     }
 
     @Test

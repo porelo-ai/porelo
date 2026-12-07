@@ -1,0 +1,2 @@
+title: The account a transport registers is kept for each server of that transport, so a project on its own server is no longer handed the account of a project on another and refused as a reset; an account kept before for the whole transport is ignored and the next setup makes the one for its server; a transport whose settings answer names the server instance, as a socket or the account's own server, gets its account kept apart by that name too
+type: fixed
