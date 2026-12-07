@@ -396,4 +396,66 @@ class NeedCredentialsTest {
 
         assertThat(needs.reviewInstance(NOWHERE, null).adapter()).isEqualTo("forgejo");
     }
+
+    // Harm: with two adapters installed that serve any host, a task whose upstream is an ssh
+    // repository on a host nothing names is refused as ambiguous at its upstream check.
+    @Test
+    void anAddressNothingNamesIsPorelosOwnGitBesideTwoAdaptersForAnyHost() {
+        final NeedCredentials needs =
+                new NeedCredentials(context())
+                        .describedBy(
+                                List.of(
+                                        reviewing("forgejo", "https://<host>/"),
+                                        reviewing("github", "ssh://git@<host>/")));
+
+        final String address = "ssh://core@127.0.0.1/tmp/r.git";
+        final CredentialNeed need = needs.gitNeed(address, "fetch");
+
+        assertThat(java.util.Objects.requireNonNull(need).instance())
+                .isEqualTo(Credential.Instance.at("git", address));
+    }
+
+    @Test
+    void anAddressOneAdapterNamesIsThatAdaptersBesideTwoAdaptersForAnyHost() {
+        final NeedCredentials needs =
+                new NeedCredentials(context())
+                        .describedBy(
+                                List.of(
+                                        reviewing("forgejo", "https://forge.example/"),
+                                        reviewing("github", "https://<host>/"),
+                                        reviewing("third", "ssh://git@<host>/")));
+
+        final CredentialNeed need = needs.gitNeed("ssh://git@forge.example/team/r.git", "fetch");
+
+        assertThat(java.util.Objects.requireNonNull(need).instance().adapter())
+                .isEqualTo("forgejo");
+    }
+
+    @Test
+    void anAddressTwoAdaptersNameIsStillAmbiguous() {
+        final NeedCredentials needs =
+                new NeedCredentials(context())
+                        .describedBy(
+                                List.of(
+                                        reviewing("forgejo", "https://forge.example/"),
+                                        reviewing("github", "https://forge.example/")));
+
+        assertThatThrownBy(() -> needs.gitNeed("https://forge.example/team/r.git", "fetch"))
+                .isInstanceOfSatisfying(
+                        CredentialRefusal.class,
+                        refusal -> assertThat(refusal.outcome()).isEqualTo("INSTANCE_AMBIGUOUS"))
+                .hasMessageContaining("forgejo and github");
+    }
+
+    @Test
+    void anAddressOneAdapterForAnyHostCoversIsThatAdapters() {
+        final NeedCredentials needs =
+                new NeedCredentials(context())
+                        .describedBy(List.of(reviewing("forgejo", "https://<host>/")));
+
+        final CredentialNeed need = needs.gitNeed("https://forge.example/team/r.git", "fetch");
+
+        assertThat(java.util.Objects.requireNonNull(need).instance().adapter())
+                .isEqualTo("forgejo");
+    }
 }

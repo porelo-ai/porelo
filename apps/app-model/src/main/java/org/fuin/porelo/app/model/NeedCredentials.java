@@ -188,10 +188,19 @@ public final class NeedCredentials {
 
     /**
      * Finds the instance an address belongs to: the one whose adapter's git addresses cover it, and
-     * for an address none covers Porelo's own git at the address's host.
+     * for an address none covers Porelo's own git at the address's host. Several adapters that only
+     * serve any host do not claim an address whose host none of them names: it is Porelo's own git
+     * there too, and only adapters naming the host can make it ambiguous.
      */
     private Credential.Instance instanceOf(final String url) {
         final AddressInstance.Found found = AddressInstance.of(descriptions(), url);
+        if (found.ambiguous()
+                && !AddressInstance.of(
+                                descriptions().stream().map(NeedCredentials::namingHosts).toList(),
+                                url)
+                        .ambiguous()) {
+            return Credential.Instance.at("git", url);
+        }
         if (found.ambiguous()) {
             throw new CredentialRefusal(
                     "INSTANCE_AMBIGUOUS",
