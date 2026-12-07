@@ -114,7 +114,7 @@ class OfferTest {
 
     @Test
     void aChoiceIsAskedByNumberAndRefusedWhereNobodyAnswers() {
-        final List<String> agents = List.of("claude", "omp", "pi");
+        final List<String> agents = List.of("agent-a", "agent-b", "pi");
 
         assertThat(
                         offer(question -> "2", false, false)
@@ -122,9 +122,9 @@ class OfferTest {
                                         "several agents are installed",
                                         agents,
                                         "porelo task start --agent <name>"))
-                .isEqualTo("omp");
+                .isEqualTo("agent-b");
         assertThat(asked).singleElement().asString().contains("[1-3]");
-        assertThat(err.toString()).contains("1  claude").contains("3  pi");
+        assertThat(err.toString()).contains("1  agent-a").contains("3  pi");
 
         assertThat(
                         offer(question -> "7", false, false)
@@ -159,15 +159,15 @@ class OfferTest {
                         new PrintWriter(err, true));
         final String[] chosen = {null};
 
-        assertThat(TaskLaunch.agentName(List.of("claude", "pi"), null, once, chosen))
-                .isEqualTo("claude");
-        assertThat(TaskLaunch.agentName(List.of("claude", "pi"), null, once, chosen))
-                .isEqualTo("claude");
+        assertThat(TaskLaunch.agentName(List.of("agent-a", "pi"), null, once, chosen))
+                .isEqualTo("agent-a");
+        assertThat(TaskLaunch.agentName(List.of("agent-a", "pi"), null, once, chosen))
+                .isEqualTo("agent-a");
         assertThat(askedTimes[0]).isEqualTo(1);
-        assertThat(TaskLaunch.agentName(List.of("claude", "pi"), "pi", once, new String[1]))
+        assertThat(TaskLaunch.agentName(List.of("agent-a", "pi"), "pi", once, new String[1]))
                 .as("named")
                 .isEqualTo("pi");
-        assertThat(TaskLaunch.agentName(List.of("claude"), null, once, new String[1]))
+        assertThat(TaskLaunch.agentName(List.of("agent-a"), null, once, new String[1]))
                 .as("only one")
                 .isNull();
     }

@@ -10,8 +10,7 @@ machine through the [kit](../kit/README.md).
 ```
 
 Without `porelo.acceptance.host` the module is skipped, so an ordinary build is unaffected. The
-report lands in `acceptance/suite/target/acceptance.html`, and on GitHub as inline annotations and
-a job summary - see the kit's README for both. `acceptance/suite/target/acceptance-timeline/index.html`
+report lands in `acceptance/suite/target/acceptance.html`. `acceptance/suite/target/acceptance-timeline/index.html`
 shows which thread ran which feature and when; a leg keeps its parallel pass's as a job artifact.
 
 ## What it covers

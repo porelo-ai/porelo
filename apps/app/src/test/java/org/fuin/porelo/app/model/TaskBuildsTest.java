@@ -203,10 +203,10 @@ class TaskBuildsTest {
     void saysWhichReaderFollowsTheBuildsAndWhatKeepsItFromDoingSo() throws IOException {
         assertThat(builds.view(TASK)).as("nothing follows them").isEqualTo(TaskBuilds.View.none());
 
-        builds.reader(TASK, "github", "");
-        assertThat(builds.view(TASK)).isEqualTo(new TaskBuilds.View("github", "", List.of()));
+        builds.reader(TASK, "forge", "");
+        assertThat(builds.view(TASK)).isEqualTo(new TaskBuilds.View("forge", "", List.of()));
 
-        builds.reader(TASK, "github", "no build reader for 'github' is installed");
+        builds.reader(TASK, "forge", "no build reader for 'forge' is installed");
         assertThat(builds.view(TASK).problem()).contains("is installed");
     }
 

@@ -55,21 +55,21 @@ class ArrivalRecordsTest {
     }
 
     @Test
-    void theIssueJudgesRefusalHoldsWithOrWithoutACertificate() throws Exception {
-        // Most tasks have no certificate: their push still leaves only with its issue named.
-        final GitHttpServer.Arrivals byIssue = (old, commit) -> "commit " + commit + " lacks it";
+    void theTrailerJudgesRefusalHoldsWithOrWithoutACertificate() throws Exception {
+        // Most tasks have no certificate: their push still leaves only with its trailers named.
+        final GitHttpServer.Arrivals byTrailers = (old, commit) -> "commit " + commit + " lacks it";
         final List<String> signedAsked = new ArrayList<>();
 
         assertThat(
                         ArrivalRecords.unjudged(
-                                        byIssue, "demo", "porelo-demo-fix", this::record, clock)
+                                        byTrailers, "demo", "porelo-demo-fix", this::record, clock)
                                 .judge("a1", "b2"))
                 .as("refused without a certificate")
                 .isEqualTo("commit b2 lacks it");
         assertThat(recorded.getLast()).as("recorded as refused").contains("refused, commit b2");
         assertThat(
                         ArrivalRecords.inOrder(
-                                        byIssue,
+                                        byTrailers,
                                         (old, commit) -> {
                                             signedAsked.add(commit);
                                             return null;

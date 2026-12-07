@@ -13,8 +13,8 @@
 # helper writes its pid, so the helper never records it - which the start waits on.
 #
 # Run it as the test account on the test machine, never as a person's own account:
-#     bash -l st53.sh --test-account [--expect-fail ISSUES]
-# --expect-fail names the issues not yet in Review, comma-separated ('none' for none); a point waiting on
+#     bash -l st53.sh --test-account [--expect-fail ITEMS]
+# --expect-fail names the items not yet in Review, comma-separated ('none' for none); a point waiting on
 # one of them is listed as an expected failure; default none. Exit 0 when nothing failed unexpectedly, 1 otherwise,
 # 64 for wrong use.
 set -u -o pipefail
@@ -51,7 +51,7 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-# ---------------------------------------------------------------- the frame every story script shares
+# ---------------------------------------------------------------- the frame every scenario script shares
 
 HELD=()
 FAILED=()
@@ -67,20 +67,20 @@ expected() {
     case ",$EXPECTED," in *",$1,"*) return 0 ;; esac
     return 1
 }
-# point <0 when it held> <issue it waits on, or ''> <what the story says>
+# point <0 when it held> <item it waits on, or ''> <what the scenario says>
 point() {
-    local ok=$1 issue=$2 text=$3
+    local ok=$1 item=$2 text=$3
     if [ "$ok" = 0 ]; then
         HELD+=("$text")
         printf '   HELD: %s\n' "$text"
-        if [ -n "$issue" ] && expected "$issue"; then
-            printf '   note: expected to wait on %s, and held anyway\n' "$issue"
+        if [ -n "$item" ] && expected "$item"; then
+            printf '   note: expected to wait on %s, and held anyway\n' "$item"
         fi
-    elif [ -n "$issue" ] && expected "$issue"; then
-        WAITING+=("$text (waits on $issue)")
-        printf '   DID NOT HOLD, as expected: waits on %s\n' "$issue"
+    elif [ -n "$item" ] && expected "$item"; then
+        WAITING+=("$text (waits on $item)")
+        printf '   DID NOT HOLD, as expected: waits on %s\n' "$item"
     else
-        FAILED+=("$text${issue:+ ($issue)}")
+        FAILED+=("$text${item:+ ($item)}")
         printf '   DID NOT HOLD: %s\n' "$text"
     fi
 }
@@ -168,7 +168,7 @@ make_vault() {
     VAULT_MADE=yes
     printf '%s\n' "$passphrase" | porelo vault init --passphrase-stdin 2>&1 | shown
     printf '%s\n' "$passphrase" | porelo vault unlock --passphrase-stdin 2>&1 | shown
-    printf '%s' 'sk-porelo-story-not-a-real-key' | porelo vault put anthropic --type api-key 2>&1 | shown
+    printf '%s' 'sk-porelo-scenario-not-a-real-key' | porelo vault put provider-a --type api-key 2>&1 | shown
     # A credential beyond the agent's own, for a declared provider (openrouter): the stub reaches its own over the
     # vault's socket, and only
     # another credential, reached over a URL in the task's namespace, gives a start its relay.
@@ -193,7 +193,7 @@ make_project() {
         printf '%s\n' "$more"
     } >"$dir/project.yml"
     git -C "$dir" add -A &&
-        git -C "$dir" -c user.name=Story -c user.email=story@example.invalid commit -q -m initial &&
+        git -C "$dir" -c user.name=Scenario -c user.email=scenario@example.invalid commit -q -m initial &&
         ln -sfnT -- "$dir" "$PROJECTS_DIR/$name"
 }
 
@@ -219,7 +219,7 @@ alive() {
 
 helpers_left() { pgrep -u "$(id -u)" -f -- "porelo/$1/" 2>/dev/null | wc -l; }
 
-# ---------------------------------------------------------------- the story
+# ---------------------------------------------------------------- the scenario
 
 step "Make a vault of this run's own, with a made-up key for the stub agent's provider"
 make_vault

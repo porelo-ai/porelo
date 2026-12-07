@@ -60,7 +60,7 @@ class ProviderRecordFlowTest {
                 """
                 name: example
                 upstream: https://provider.example.org
-                dialects: {anthropic-messages: ""}
+                dialects: {dialect-a: ""}
                 token_env: {_default: EXAMPLE_API_KEY}
                 """);
         context.vault().write(Map.of(), PASSPHRASE);
@@ -188,7 +188,7 @@ class ProviderRecordFlowTest {
                 """
                 name: example
                 upstream: https://provider.example.org:8443
-                dialects: {anthropic-messages: ""}
+                dialects: {dialect-a: ""}
                 token_env: {_default: EXAMPLE_API_KEY}
                 """);
         final ProviderDefinition moved = context.providers().get("example");

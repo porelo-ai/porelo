@@ -432,7 +432,7 @@ public class VarlinkServer implements AutoCloseable, Runnable {
      * Gives this service the version to report.
      *
      * <p>Not read from anywhere here: {@code wire} is a library and does not know which product it
-     * has been built into. It was a literal until a client had a reason to ask - a frontend
+     * has been built into. It was a literal until a client had a reason to ask - an interface
      * connecting to whichever daemon happens to be installed needs to know which one that is.
      *
      * @param value Version string, as a build produced it.

@@ -577,7 +577,7 @@ class McpTaskEndpointRightsTest {
         at(
                 context,
                 RunPlace.atPullRequest(
-                        ownWorkWith(Right.PUSH), "lead", "https://github.com/acme/uc/pull/7"));
+                        ownWorkWith(Right.PUSH), "lead", "https://forge.example/acme/uc/pull/7"));
         assertThat(pending(socket)).as("at a pull request").isEmpty();
     }
 }

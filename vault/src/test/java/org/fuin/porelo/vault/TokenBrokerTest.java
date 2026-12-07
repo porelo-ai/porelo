@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 class TokenBrokerTest {
 
     private static final Map<String, String> REAL =
-            Map.of("github", "ghp_the_real_one", "gitlab", "glpat_the_real_one");
+            Map.of("forge", "ghp_the_real_one", "forge-b", "glpat_the_real_one");
 
     private final TokenBroker broker = new TokenBroker(() -> REAL);
 
@@ -22,7 +22,7 @@ class TokenBrokerTest {
     @Test
     void exchangesAMintedTokenForTheRealCredential() {
 
-        final PhantomToken token = broker.mint("github", "task-1", Duration.ofHours(1));
+        final PhantomToken token = broker.mint("forge", "task-1", Duration.ofHours(1));
 
         assertThat(broker.exchange(token.value(), now)).contains("ghp_the_real_one");
     }
@@ -30,7 +30,7 @@ class TokenBrokerTest {
     @Test
     void thePhantomLooksNothingLikeTheRealCredential() {
 
-        final PhantomToken token = broker.mint("github", "task-1", Duration.ofHours(1));
+        final PhantomToken token = broker.mint("forge", "task-1", Duration.ofHours(1));
 
         // A leaked token should be recognisable as Porelo's, so whoever finds it knows it is not a
         // provider credential to be panicked about.
@@ -40,7 +40,7 @@ class TokenBrokerTest {
     @Test
     void doesNotPutTheTokenInItsOwnToString() {
 
-        final PhantomToken token = broker.mint("github", "task-1", Duration.ofHours(1));
+        final PhantomToken token = broker.mint("forge", "task-1", Duration.ofHours(1));
 
         // Tokens reach logs and exception messages by accident.
         assertThat(token.toString()).doesNotContain(token.value().substring(20));
@@ -55,7 +55,7 @@ class TokenBrokerTest {
     @Test
     void refusesAnExpiredToken() {
 
-        final PhantomToken token = broker.mint("github", "task-1", Duration.ofMinutes(5));
+        final PhantomToken token = broker.mint("forge", "task-1", Duration.ofMinutes(5));
 
         assertThat(broker.exchange(token.value(), now.plus(Duration.ofHours(1)))).isEmpty();
     }
@@ -63,7 +63,7 @@ class TokenBrokerTest {
     @Test
     void refusesARevokedToken() {
 
-        final PhantomToken token = broker.mint("github", "task-1", Duration.ofHours(1));
+        final PhantomToken token = broker.mint("forge", "task-1", Duration.ofHours(1));
 
         assertThat(broker.revoke(token.value())).isTrue();
         assertThat(broker.exchange(token.value(), now)).isEmpty();
@@ -72,9 +72,9 @@ class TokenBrokerTest {
     @Test
     void revokesEverythingATaskWasGivenWhenItEnds() {
 
-        final PhantomToken first = broker.mint("github", "task-1", Duration.ofHours(1));
-        final PhantomToken second = broker.mint("gitlab", "task-1", Duration.ofHours(1));
-        final PhantomToken other = broker.mint("github", "task-2", Duration.ofHours(1));
+        final PhantomToken first = broker.mint("forge", "task-1", Duration.ofHours(1));
+        final PhantomToken second = broker.mint("forge-b", "task-1", Duration.ofHours(1));
+        final PhantomToken other = broker.mint("forge", "task-2", Duration.ofHours(1));
 
         assertThat(broker.revokeAllFor("task-1")).isEqualTo(2);
         assertThat(broker.exchange(first.value(), now)).isEmpty();
@@ -87,15 +87,15 @@ class TokenBrokerTest {
 
         // Otherwise the failure surfaces inside the agent as an authentication error against the
         // provider, which is the hardest possible place to work out what went wrong.
-        assertThatThrownBy(() -> broker.mint("bitbucket", "task-1", Duration.ofHours(1)))
+        assertThatThrownBy(() -> broker.mint("forge-c", "task-1", Duration.ofHours(1)))
                 .isInstanceOf(VaultException.class)
-                .hasMessageContaining("no credential for scope 'bitbucket'");
+                .hasMessageContaining("no credential for scope 'forge-c'");
     }
 
     @Test
     void aTokenForOneProviderDoesNotOpenAnother() {
 
-        final PhantomToken token = broker.mint("github", "task-1", Duration.ofHours(1));
+        final PhantomToken token = broker.mint("forge", "task-1", Duration.ofHours(1));
 
         assertThat(broker.exchange(token.value(), now)).hasValue("ghp_the_real_one");
         assertThat(broker.exchange(token.value(), now))
@@ -105,8 +105,8 @@ class TokenBrokerTest {
     @Test
     void expiredTokensAreCleanedUp() {
 
-        broker.mint("github", "task-1", Duration.ofMinutes(1));
-        broker.mint("github", "task-2", Duration.ofHours(2));
+        broker.mint("forge", "task-1", Duration.ofMinutes(1));
+        broker.mint("forge", "task-2", Duration.ofHours(2));
 
         assertThat(broker.expire(Instant.now().plus(Duration.ofMinutes(30)))).isEqualTo(1);
         assertThat(broker.outstanding()).isEqualTo(1);
@@ -126,7 +126,7 @@ class TokenBrokerTest {
                             return REAL;
                         });
 
-        final PhantomToken token = counting.mint("github", "task-1", Duration.ofHours(1));
+        final PhantomToken token = counting.mint("forge", "task-1", Duration.ofHours(1));
         counting.exchange(token.value(), now);
         counting.exchange(token.value(), now);
 

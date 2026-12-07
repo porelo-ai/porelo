@@ -36,7 +36,7 @@ class ProjectFileFaultsTest {
             project:
               name: shop
               security_class: online
-              central: git@github.com:you/shop.git
+              central: git@forge.example:you/shop.git
             image:
               from: ubuntu:24.04
             """;
@@ -193,46 +193,46 @@ class ProjectFileFaultsTest {
                         "as an option or a command"),
                 // The class.
                 refused(
-                        BASE + "builds:\n  adapter: github\n  address: https://github.com/\n",
+                        BASE + "builds:\n  adapter: forge-a\n  address: https://forge.example/\n",
                         6,
                         "builds",
                         "'builds' is for online projects only"),
                 refused(
-                        ONLINE + "builds:\n  adapter: Git Hub\n  address: https://github.com/\n",
+                        ONLINE + "builds:\n  adapter: Git Hub\n  address: https://forge.example/\n",
                         8,
                         "builds.adapter",
                         "must name an adapter"),
                 refused(
-                        ONLINE + "builds:\n  adapter: github\n",
+                        ONLINE + "builds:\n  adapter: forge-a\n",
                         7,
                         "builds.address",
                         "must be the instance's https://host[:port]/ address"),
                 refused(
-                        ONLINE + "builds:\n  adapter: github\n  address: https://github.com\n",
+                        ONLINE + "builds:\n  adapter: forge-a\n  address: https://forge.example\n",
                         9,
                         "builds.address",
                         "must be the instance's https://host[:port]/ address"),
                 refused(
                         ONLINE
-                                + "builds:\n  adapter: github\n  address: https://github.com/\n"
+                                + "builds:\n  adapter: forge-a\n  address: https://forge.example/\n"
                                 + "  credential: Not An Id\n",
                         10,
                         "builds.credential",
                         "names a credential by its id"),
                 refused(
-                        ONLINE + "builds:\n  forge: github\n  credential: gh\n",
+                        ONLINE + "builds:\n  forge: forge-a\n  credential: gh\n",
                         8,
                         "builds.forge",
                         "'builds.forge' is now 'builds.adapter' and 'builds.address'"),
                 refused(
                         ONLINE
-                                + "builds:\n  adapter: github\n  address: https://github.com/\n  logs: some\n",
+                                + "builds:\n  adapter: forge-a\n  address: https://forge.example/\n  logs: some\n",
                         10,
                         "builds.logs",
                         "is one of failure, all"),
                 refused(
                         ONLINE
-                                + "builds:\n  adapter: github\n  address: https://github.com/\n  api: http://forge.example/\n",
+                                + "builds:\n  adapter: forge-a\n  address: https://forge.example/\n  api: http://forge.example/\n",
                         10,
                         "builds.api",
                         "must be an https:// address"),
@@ -267,7 +267,7 @@ class ProjectFileFaultsTest {
                         "reviews.ci_paths",
                         "twice"),
                 refused(
-                        ONLINE.replace("  central: git@github.com:you/shop.git\n", ""),
+                        ONLINE.replace("  central: git@forge.example:you/shop.git\n", ""),
                         1,
                         "project.central",
                         "is online, so it needs its central address"),
@@ -279,13 +279,13 @@ class ProjectFileFaultsTest {
                 refused(
                         OFFLINE.replace(
                                 "  security_class: offline\n",
-                                "  security_class: offline\n  central: git@github.com:you/shop.git\n"),
+                                "  security_class: offline\n  central: git@forge.example:you/shop.git\n"),
                         4,
                         "project.central",
                         "is offline, so it names no central address"),
                 refused(
                         OFFLINE
-                                + "repositories:\n  web:\n    central: git@github.com:you/web.git\n",
+                                + "repositories:\n  web:\n    central: git@forge.example:you/web.git\n",
                         8,
                         "repositories.web.central",
                         "names no central address either"),
@@ -307,9 +307,9 @@ class ProjectFileFaultsTest {
                         "repositories.api",
                         "would both go by 'Agent PI'"),
                 refused(
-                        BASE + "repositories:\n  Planner: {}\n",
+                        BASE + "repositories:\n  Lead: {}\n",
                         7,
-                        "repositories.Planner",
+                        "repositories.Lead",
                         "Invalid repository name"),
                 refused(
                         BASE + "repositories:\n  shop: {}\n",
@@ -384,7 +384,7 @@ class ProjectFileFaultsTest {
                 refused(BASE + "limits:\n  reports: -1\n", 7, "limits.reports", "of 0 or more"),
                 // Mail.
                 refused(
-                        BASE + "mail:\n  peers:\n    \"a b\":\n      address: \"matrix:\"\n",
+                        BASE + "mail:\n  peers:\n    \"a b\":\n      address: \"chat:\"\n",
                         8,
                         "mail.peers.a b",
                         "a peer name is letters"),
@@ -400,19 +400,19 @@ class ProjectFileFaultsTest {
                         "'<transport>:<address>'"),
                 refused(
                         BASE
-                                + "mail:\n  peers:\n    reviewer:\n      address: \"matrix:\"\n      trust: friend\n",
+                                + "mail:\n  peers:\n    reviewer:\n      address: \"chat:\"\n      trust: friend\n",
                         10,
                         "mail.peers.reviewer.trust",
                         "is one of vouched, external"),
                 refused(
                         BASE
-                                + "mail:\n  peers:\n    reviewer:\n      address: \"matrix:\"\n      per_day: 0\n",
+                                + "mail:\n  peers:\n    reviewer:\n      address: \"chat:\"\n      per_day: 0\n",
                         10,
                         "mail.peers.reviewer.per_day",
                         "at least 1"),
                 refused(
                         BASE
-                                + "mail:\n  peers:\n    reviewer:\n      address: \"matrix:\"\n      mode: maybe\n",
+                                + "mail:\n  peers:\n    reviewer:\n      address: \"chat:\"\n      mode: maybe\n",
                         10,
                         "mail.peers.reviewer.mode",
                         "is one of allow, deny, off, prompt"),
@@ -433,10 +433,10 @@ class ProjectFileFaultsTest {
                         "is not a transport's name"),
                 refused(
                         BASE
-                                + "mail:\n  transports:\n    matrix:\n      homeserver:\n        url: x\n",
+                                + "mail:\n  transports:\n    chat:\n      homeserver:\n        url: x\n",
                         9,
                         // At its key's line, not the line of what stands under it.
-                        "mail.transports.matrix.homeserver",
+                        "mail.transports.chat.homeserver",
                         "must be a single value"),
                 // Parameters.
                 refused(
@@ -612,7 +612,7 @@ class ProjectFileFaultsTest {
         final String yaml =
                 BASE
                         + "  run: |\n"
-                        + ("COPY --from=ghcr.io/matrix-construct/tuwunel@"
+                        + ("COPY --from=ghcr.io/chat-construct/tuwunel@"
                                         + DIGEST
                                         + " /usr/bin/tuwunel /usr/local/bin/tuwunel\n"
                                         + "copy --chmod=0755 \\\n"
@@ -627,7 +627,7 @@ class ProjectFileFaultsTest {
                                 .image()
                                 .run())
                 .as("the run lines taken from:\n" + yaml)
-                .contains("COPY --from=ghcr.io/matrix-construct/tuwunel@" + DIGEST)
+                .contains("COPY --from=ghcr.io/chat-construct/tuwunel@" + DIGEST)
                 .contains("/usr/bin/jq /usr/local/bin/jq");
     }
 
@@ -706,7 +706,7 @@ class ProjectFileFaultsTest {
                   security_class: "guarded"
                 repositories:
                   porelo:
-                    upstream: "git@github.com:you/porelo.git"
+                    upstream: "git@forge.example:you/porelo.git"
                     image:
                       from: "ubuntu:24.04"
                 image:
@@ -879,7 +879,7 @@ class ProjectFileFaultsTest {
 
     @ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = {"velocity", "tracker", "readings"})
-    void aKeyOfWhatThePlannerKeepsIsRefusedByName(final String key) {
+    void aKeyOfWhatTheServiceKeepsIsRefusedByName(final String key) {
         assertThat(faults(BASE + key + ":\n  x: y\n"))
                 .as("the refusal of '%s' at the top level", key)
                 .singleElement()

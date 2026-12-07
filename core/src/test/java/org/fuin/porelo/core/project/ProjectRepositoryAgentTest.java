@@ -114,12 +114,12 @@ class ProjectRepositoryAgentTest {
         assertThatThrownBy(
                         () ->
                                 read(
-                                        "  core:\n    nickname: \"Sea\"\n  frontend:\n    nickname: \"sea Lion\"\n"))
+                                        "  core:\n    nickname: \"Sea\"\n  web:\n    nickname: \"sea Lion\"\n"))
                 .isInstanceOf(ProjectException.class)
                 .hasMessageContaining("'Agent sea Lion'")
                 .hasMessageContaining("'Agent Sea'")
                 .hasMessageContaining("core")
-                .hasMessageContaining("frontend");
+                .hasMessageContaining("web");
     }
 
     @Test
@@ -127,7 +127,7 @@ class ProjectRepositoryAgentTest {
         assertThatThrownBy(
                         () ->
                                 read(
-                                        "  core:\n    nickname: \"Sea Lion\"\n  frontend:\n    nickname: \"Sea\"\n"))
+                                        "  core:\n    nickname: \"Sea Lion\"\n  web:\n    nickname: \"Sea\"\n"))
                 .isInstanceOf(ProjectException.class)
                 .as("the order in the file does not decide which of the two is refused")
                 .hasMessageContaining("'Agent Sea'")
@@ -149,7 +149,7 @@ class ProjectRepositoryAgentTest {
     @Test
     void takesANameThatAnothersStartsWithWithoutASpace() {
         final Project project =
-                read("  core:\n    nickname: \"Seal\"\n  frontend:\n    nickname: \"Sea\"\n");
+                read("  core:\n    nickname: \"Seal\"\n  web:\n    nickname: \"Sea\"\n");
 
         assertThat(project.repository("core").goesBy())
                 .as("'Agent Seal' is no phrase 'Agent Sea' begins")
@@ -172,14 +172,14 @@ class ProjectRepositoryAgentTest {
                                         """
                   core:
                     nickname: "Ledger"
-                  frontend:
+                  web:
                     nickname: "lEDGER"
                 """))
                 .isInstanceOf(ProjectException.class)
                 .as("the name and both repositories named")
                 .hasMessageContaining("'Agent lEDGER'")
                 .hasMessageContaining("core")
-                .hasMessageContaining("frontend");
+                .hasMessageContaining("web");
     }
 
     @Test
@@ -191,12 +191,12 @@ class ProjectRepositoryAgentTest {
                                 read(
                                         """
                   core:
-                    nickname: "Frontend"
-                  frontend:
+                    nickname: "Web"
+                  web:
                     agent: "worker"
                 """))
                 .isInstanceOf(ProjectException.class)
-                .hasMessageContaining("'Agent Frontend'")
+                .hasMessageContaining("'Agent Web'")
                 .hasMessageContaining("core");
     }
 

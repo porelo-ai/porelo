@@ -59,7 +59,7 @@ class RsaKeyTest {
     @Test
     void signsWithTheHashTheClientAsksFor(@TempDir final Path dir) throws Exception {
 
-        // The part that fails silently: GitHub stopped accepting SHA-1 signatures in 2022, so an
+        // The part that fails silently: Forge stopped accepting SHA-1 signatures in 2022, so an
         // agent that ignores the flags answers something the forge rejects without saying why.
         final Path file = keygen(dir, "id_rsa", "-t", "rsa", "-b", "2048", "-m", "PEM");
         final AgentKey key = StoredKey.of(Files.readString(file), "daily@work");

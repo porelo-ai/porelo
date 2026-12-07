@@ -34,7 +34,7 @@ class TaskInventoryEndedTest {
     void onlyAnUnfinishedRunDerivesAnOutcomeWhenNothingWasDeclared(boolean finished)
             throws Exception {
         // Treating a failed run as finished, or a successful run as declared done, misdirects a
-        // planner.
+        // service.
         final XdgPaths xdg =
                 XdgPaths.of(
                         name ->
@@ -78,7 +78,7 @@ class TaskInventoryEndedTest {
                     .doesNotContainKey("ended");
         } else {
             assertThat(task.get("ended"))
-                    .as("the planner reads the run's failure without parsing its answer")
+                    .as("the service reads the run's failure without parsing its answer")
                     .isEqualTo(Map.of("outcome", "FAILED", "why", error, "at", at.toString()));
         }
         new TaskDone(context.paths()).record(TASK, TaskDone.Outcome.BLOCKED, "Waiting for review");

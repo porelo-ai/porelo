@@ -53,7 +53,7 @@ public final class PoreloDaemon {
      * the interface only ever grows: methods, optional parameters and reply fields may be added,
      * and nothing that exists may be removed, renamed, retyped or made to mean something else. A
      * change that cannot be made that way gets the next number and is served <em>beside</em> this
-     * one, so a frontend built against either keeps working while a fleet is upgraded piecemeal.
+     * one, so a client built against either keeps working while a fleet is upgraded piecemeal.
      *
      * <p>{@code GetInfo} lists what a daemon offers, so a client picks the newest name it
      * understands rather than comparing version numbers. The rest is per-method: calling something

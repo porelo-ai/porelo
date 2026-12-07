@@ -65,11 +65,11 @@ class DestructiveOfferTest {
     void vaultRemoveOffersToForgetATokenTheServiceMustRevokeOnlyOnAnExplicitYes() {
         assertThat(
                         VaultRemoveCommand.withoutRevokingAfterAll(
-                                "copilot", "at github.com", answering("", false)))
+                                "copilot", "at forge.example", answering("", false)))
                 .isFalse();
         assertThat(
                         VaultRemoveCommand.withoutRevokingAfterAll(
-                                "copilot", "at github.com", answering("y", false)))
+                                "copilot", "at forge.example", answering("y", false)))
                 .isTrue();
         assertThat(said.toString()).contains("works there until it is revoked");
         assertThat(VaultRemoveCommand.withoutRevokingAfterAll("copilot", "x", Offer.NOBODY))

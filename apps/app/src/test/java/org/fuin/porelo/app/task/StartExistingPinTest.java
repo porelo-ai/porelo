@@ -57,7 +57,7 @@ class StartExistingPinTest {
             """;
 
     private static final String HOST_KEY =
-            "github.com ssh-ed25519"
+            "forge.example ssh-ed25519"
                     + " AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
 
     private static final String FINGERPRINT = "SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU";
@@ -643,16 +643,16 @@ class StartExistingPinTest {
 
         assertThat(err.toString())
                 .isEqualTo(
-                        "porelo: github.com offers:\n"
+                        "porelo: forge.example offers:\n"
                                 + "    ssh-ed25519          "
                                 + FINGERPRINT
                                 + "\n"
-                                + "porelo: this machine has never met github.com; run 'porelo"
-                                + " credentials trust-host github.com'\n");
+                                + "porelo: this machine has never met forge.example; run 'porelo"
+                                + " credentials trust-host forge.example'\n");
         assertThat(asked)
                 .as("--yes does not answer a trust question")
                 .containsExactly(
-                        "this machine has never met github.com. Trust its ssh-ed25519 key "
+                        "this machine has never met forge.example. Trust its ssh-ed25519 key "
                                 + FINGERPRINT
                                 + ", as its owner publishes it? [y/N]");
     }
@@ -667,13 +667,13 @@ class StartExistingPinTest {
 
         assertThat(err.toString())
                 .isEqualTo(
-                        "porelo: github.com offers:\n"
+                        "porelo: forge.example offers:\n"
                                 + "    ssh-ed25519          "
                                 + FINGERPRINT
                                 + "\n");
         assertThat(asked)
                 .containsExactly(
-                        "this machine has never met github.com. Trust its ssh-ed25519 key "
+                        "this machine has never met forge.example. Trust its ssh-ed25519 key "
                                 + FINGERPRINT
                                 + ", as its owner publishes it? [y/N]");
     }
@@ -697,7 +697,7 @@ class StartExistingPinTest {
                                         yes,
                                         null));
         return launch.trustUnmet(
-                "github.com",
+                "forge.example",
                 new PrintedNotices(
                         new PrintWriter(java.io.Writer.nullWriter()), new PrintWriter(err, true)));
     }

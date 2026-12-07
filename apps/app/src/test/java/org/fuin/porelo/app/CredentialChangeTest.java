@@ -123,7 +123,7 @@ class CredentialChangeTest {
 
     @Test
     void anEntryUnderTheProvidersNameIsBorrowedByATaskServedByIt() {
-        openVault(Map.of("anthropic", VaultEntry.of(VALUE)));
+        openVault(Map.of("provider-a", VaultEntry.of(VALUE)));
         final CredentialChange change =
                 new CredentialChange(
                         context,
@@ -135,18 +135,20 @@ class CredentialChangeTest {
                                                         true,
                                                         "example",
                                                         Map.of()),
-                                                "anthropic")));
+                                                "provider-a")));
 
         final CredentialChange.Refused refused =
                 catchThrowableOfType(
-                        CredentialChange.Refused.class, () -> change.remove("anthropic"));
+                        CredentialChange.Refused.class, () -> change.remove("provider-a"));
 
         assertThat(refused)
                 .as("a remove of what a running task borrows is refused")
                 .isNotNull()
                 .extracting(CredentialChange.Refused::reason)
                 .isEqualTo(CredentialChange.Reason.BORROWED);
-        assertThat(context.vault().read(PASSPHRASE)).as("the entry stays").containsKey("anthropic");
+        assertThat(context.vault().read(PASSPHRASE))
+                .as("the entry stays")
+                .containsKey("provider-a");
     }
 
     private void grant(final String refresh, final String access, final java.time.Duration ends) {

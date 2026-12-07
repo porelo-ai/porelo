@@ -933,7 +933,7 @@ class ClearingTest {
         project("uc");
         Files.writeString(
                 dir.resolve("uc-project.yml"),
-                "mail:\n  transports:\n    matrix: {}\n",
+                "mail:\n  transports:\n    chat: {}\n",
                 StandardCharsets.UTF_8,
                 java.nio.file.StandardOpenOption.APPEND);
         OrganizationProjects.of(context)
@@ -953,7 +953,7 @@ class ClearingTest {
         Files.copy(dir.resolve("uc-project.yml"), clone.resolve("project.yml"));
         assertThat(GateSupport.byName(context, "uc").mail().conversations())
                 .as("the project reads, and has a conversation to look at")
-                .containsExactly("matrix");
+                .containsExactly("chat");
 
         final Clearing.Result result = new Clearing(context).project("uc", false, false);
 

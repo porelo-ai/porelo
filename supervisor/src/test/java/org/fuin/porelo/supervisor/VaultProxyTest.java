@@ -420,7 +420,7 @@ class VaultProxyTest {
     @Test
     void asksTheProviderForAnAnswerTheScanCanRead(@TempDir Path dir) throws IOException {
 
-        // Reported from the VM: Claude Code sends 'accept-encoding: gzip, deflate, br', the
+        // Reported from the VM: An agent sends 'accept-encoding: gzip, deflate, br', the
         // provider answered every request compressed, and the proxy withheld each answer as one it
         // could not read - so the agent saw an API error on a request that had succeeded.
         final Path socket = dir.resolve("vault.sock");
@@ -483,7 +483,7 @@ class VaultProxyTest {
 
             send(
                     socket,
-                    "POST /backend-api/codex/responses HTTP/1.1\r\nauthorization: Bearer "
+                    "POST /backend-api/agent-a/responses HTTP/1.1\r\nauthorization: Bearer "
                             + PHANTOM
                             + "\r\nchatgpt-account-id: account-the-container-chose"
                             + "\r\ncontent-length: 0\r\n\r\n");
@@ -1054,7 +1054,7 @@ class VaultProxyTest {
     @Test
     void anUntypedStreamOfEventsReachesTheAgent(@TempDir Path dir) throws IOException {
 
-        // What chatgpt.com answered a Codex turn with: without this, every answer of that provider
+        // What chatgpt.com answered an agent turn with: without this, every answer of that provider
         // was withheld and no reply ever reached the agent.
         final Path socket = dir.resolve("vault.sock");
         responseType.set(null);

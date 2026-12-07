@@ -10,8 +10,8 @@ class ShellWordsTest {
 
     @Test
     void quotesEveryWord() {
-        assertThat(ShellWords.quote(List.of("claude", "--dangerously-skip-permissions")))
-                .isEqualTo("'claude' '--dangerously-skip-permissions'");
+        assertThat(ShellWords.quote(List.of("agent-a", "--dangerously-skip-permissions")))
+                .isEqualTo("'agent-a' '--dangerously-skip-permissions'");
     }
 
     @Test

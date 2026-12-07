@@ -18,11 +18,11 @@ class GitCredentialNamesTest {
 
     @Test
     void theSchemeDecidesTheKind() {
-        assertThat(GitCredentialNames.kindOf("git@github.com:acme/x.git"))
+        assertThat(GitCredentialNames.kindOf("git@forge.example:acme/x.git"))
                 .isEqualTo(GitCredentialNames.Kind.KEY);
-        assertThat(GitCredentialNames.kindOf("ssh://git@gitlab.company.example/acme/x.git"))
+        assertThat(GitCredentialNames.kindOf("ssh://git@forge-b.examplepany.example/acme/x.git"))
                 .isEqualTo(GitCredentialNames.Kind.KEY);
-        assertThat(GitCredentialNames.kindOf("https://github.com/acme/x.git"))
+        assertThat(GitCredentialNames.kindOf("https://forge.example/acme/x.git"))
                 .isEqualTo(GitCredentialNames.Kind.TOKEN);
         // A directory on this machine is opened by neither, and saying otherwise would send
         // somebody to store a credential that changes nothing.
@@ -32,9 +32,10 @@ class GitCredentialNamesTest {
 
     @Test
     void theHostIsReadOffEitherShapeOfUrl() {
-        assertThat(GitCredentialNames.hostOf("git@github.com:acme/x.git")).isEqualTo("github.com");
-        assertThat(GitCredentialNames.hostOf("https://gitlab.company.example/acme/x.git"))
-                .isEqualTo("gitlab.company.example");
+        assertThat(GitCredentialNames.hostOf("git@forge.example:acme/x.git"))
+                .isEqualTo("forge.example");
+        assertThat(GitCredentialNames.hostOf("https://forge-b.examplepany.example/acme/x.git"))
+                .isEqualTo("forge-b.examplepany.example");
         assertThat(GitCredentialNames.hostOf("https://someone@forge.example:8443/x.git"))
                 .isEqualTo("forge.example");
         assertThat(GitCredentialNames.hostOf("/home/alice/git/acme")).isNull();
@@ -56,25 +57,26 @@ class GitCredentialNamesTest {
 
     @Test
     void anAtInThePathNeverNamesAnotherHostsCredential() {
-        // The host is the authority's: read past the first '/', this address took github.com's key,
+        // The host is the authority's: read past the first '/', this address took forge.example's
+        // key,
         // and the agent the key was lent through answered forge.example.org with it.
-        assertThat(GitCredentialNames.hostOf("https://forge.example.org/x/@github.com/y.git"))
+        assertThat(GitCredentialNames.hostOf("https://forge.example.org/x/@forge.example/y.git"))
                 .isEqualTo("forge.example.org");
     }
 
     @Test
     void whatItTellsSomebodyToTypeIsWhatItWouldThenRead() {
         // The commonest way to waste an afternoon is a message naming a name nothing looks in.
-        final String url = "https://gitlab.company.example/acme/x.git";
+        final String url = "https://forge-b.examplepany.example/acme/x.git";
         assertThat(GitCredentialNames.storeCommandFor(url))
                 .isEqualTo(
                         "porelo credentials declare --id <name> --instance"
-                                + " git@https://gitlab.company.example/ --holder PERSON --kind token");
+                                + " git@https://forge-b.examplepany.example/ --holder PERSON --kind token");
 
-        final String ssh = "git@github.com:acme/x.git";
+        final String ssh = "git@forge.example:acme/x.git";
         assertThat(GitCredentialNames.storeCommandFor(ssh))
                 .startsWith(
-                        "porelo credentials declare --id <name> --instance git@ssh://github.com/")
+                        "porelo credentials declare --id <name> --instance git@ssh://forge.example/")
                 // A key is a file, and the commonest mistake is pasting its public half.
                 .contains("< <the private key file>");
     }
@@ -258,9 +260,12 @@ class GitCredentialNamesTest {
 
     @ParameterizedTest
     @ValueSource(
-            strings = {"https://evil.example#@github.com/x", "https://evil.example?@github.com/x"})
+            strings = {
+                "https://evil.example#@forge.example/x",
+                "https://evil.example?@forge.example/x"
+            })
     void aFragmentOrQueryEndsTheHost(final String url) {
-        // git and libcurl connect to evil.example; read past the '#' or '?', it was github.com.
+        // git and libcurl connect to evil.example; read past the '#' or '?', it was forge.example.
         assertThat(GitCredentialNames.hostOf(url))
                 .as("the host of the parsed authority")
                 .isEqualTo("evil.example");
@@ -269,10 +274,10 @@ class GitCredentialNamesTest {
     @ParameterizedTest
     @ValueSource(
             strings = {
-                "https://evil.example#@github.com/x",
-                "https://evil.example?@github.com/x",
+                "https://evil.example#@forge.example/x",
+                "https://evil.example?@forge.example/x",
                 "https://someone@forge.example/x.git",
-                "https://forge.example.org/x/@github.com/y.git"
+                "https://forge.example.org/x/@forge.example/y.git"
             })
     void anHttpsAddressHoldingAnAtNamesNoToken(final String url) {
         // A user part or an '@' outside the authority makes two readers take two hosts; no token
@@ -286,9 +291,14 @@ class GitCredentialNamesTest {
     void anSshAddressKeepsItsUserAndItsHostsKey() {}
 
     @ParameterizedTest
-    @ValueSource(strings = {"ssh://evil.example#@github.com/x", "ssh://evil.example?@github.com/x"})
+    @ValueSource(
+            strings = {
+                "ssh://evil.example#@forge.example/x",
+                "ssh://evil.example?@forge.example/x"
+            })
     void anSshAddressWithAFragmentOrQueryInItsHostNamesNoHostToLendTo(final String url) {
-        // git ends an ssh host only at '/', so ssh connects to github.com while the key is chosen
+        // git ends an ssh host only at '/', so ssh connects to forge.example while the key is
+        // chosen
         // for evil.example.
         assertThat(GitCredentialNames.namesOneHost(url)).as("two hosts in one address").isFalse();
     }
@@ -320,19 +330,23 @@ class GitCredentialNamesTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"ssh://evil.example#@github.com/x", "ssh://evil.example?@github.com/x"})
+    @ValueSource(
+            strings = {
+                "ssh://evil.example#@forge.example/x",
+                "ssh://evil.example?@forge.example/x"
+            })
     void anSshHostEndsOnlyAtItsFirstSlash(final String url) {
         // git hands ssh all before the first '/', and ssh takes the host after its last '@'.
         assertThat(GitCredentialNames.hostOf(url))
                 .as("the host ssh connects to")
-                .isEqualTo("github.com");
+                .isEqualTo("forge.example");
     }
 
     @ParameterizedTest
     @ValueSource(
             strings = {
-                "ssh://evil.example#@github.com/x",
-                "ssh://evil.example?@github.com/x",
+                "ssh://evil.example#@forge.example/x",
+                "ssh://evil.example?@forge.example/x",
                 "ssh://forge.example%2F@other.example/x.git",
                 "git@forge.example:x@[other.example]:r.git"
             })

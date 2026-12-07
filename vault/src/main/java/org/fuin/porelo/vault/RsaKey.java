@@ -14,7 +14,7 @@ import java.util.Base64;
  *
  * <p><strong>The hash is the client's choice, and getting it wrong is silent.</strong> An ssh agent
  * is asked to sign with flags that say SHA-256 or SHA-512; plain {@code ssh-rsa} means SHA-1, which
- * GitHub stopped accepting in 2022. An agent that ignores the flags therefore answers with a
+ * A forge stopped accepting in 2022. An agent that ignores the flags therefore answers with a
  * signature the forge rejects, and the forge does not say why. So the flags are read, and the
  * algorithm the blob names is the one that was used.
  */

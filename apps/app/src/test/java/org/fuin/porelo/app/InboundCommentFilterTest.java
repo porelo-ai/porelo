@@ -81,7 +81,7 @@ class InboundCommentFilterTest {
                                 Json.write(
                                         Map.of(
                                                 "messageId",
-                                                "sluice-1",
+                                                "relay-1",
                                                 "metadata",
                                                 Map.of(
                                                         "inReplyToMessageId",
@@ -122,7 +122,7 @@ class InboundCommentFilterTest {
                                                 "rejected",
                                                 "decidingRule",
                                                 "PROFILE/UNKNOWN_FIELD")))
-                        .refuse("github.com", PAGE);
+                        .refuse("forge.example", PAGE);
 
         assertThat(rule).as("the filter's deciding rule").contains("PROFILE/UNKNOWN_FIELD");
     }
@@ -138,7 +138,7 @@ class InboundCommentFilterTest {
                                                 "rejected",
                                                 "findings",
                                                 List.of(Map.of("ruleId", "ENCODING/BASE64")))))
-                        .refuse("github.com", PAGE);
+                        .refuse("forge.example", PAGE);
 
         assertThat(rule).as("the first finding's rule").contains("ENCODING/BASE64");
     }
@@ -147,7 +147,7 @@ class InboundCommentFilterTest {
     void aRefusalNamingNoRuleThatCanBeShownGivesTheUnnamedRule() throws IOException {
         // A refusal is still a refusal, and a rule id with a line feed is never shown.
         final Optional<String> unnamed =
-                filter(filterThat("rejected", null)).refuse("github.com", PAGE);
+                filter(filterThat("rejected", null)).refuse("forge.example", PAGE);
         final Optional<String> hostile =
                 new InboundCommentFilter(
                                 filterThat(
@@ -156,7 +156,7 @@ class InboundCommentFilterTest {
                                 FILTER,
                                 LimitFactors.DEFAULT,
                                 area())
-                        .refuse("github.com", PAGE);
+                        .refuse("forge.example", PAGE);
 
         assertThat(unnamed).as("no answer").contains(InboundFilter.UNNAMED_RULE);
         assertThat(hostile).as("a rule that cannot be shown").contains(InboundFilter.UNNAMED_RULE);
@@ -165,7 +165,7 @@ class InboundCommentFilterTest {
     @Test
     void aPassGivesNoRule() throws IOException {
         final Optional<String> rule =
-                filter(filterThat("accepted", null)).refuse("github.com", PAGE);
+                filter(filterThat("accepted", null)).refuse("forge.example", PAGE);
 
         assertThat(rule).as("it may be delivered").isEmpty();
         assertThat(new Mailbox(area()).checkAccepted())
@@ -176,13 +176,13 @@ class InboundCommentFilterTest {
     @Test
     void thePageGoesAsTheOneDataPartOfACommentFromTheForgesHost() throws IOException {
         // The filter judges it as it judges a message from a peer this machine does not vouch for.
-        filter(filterThat("accepted", null)).refuse("github.com", PAGE);
+        filter(filterThat("accepted", null)).refuse("forge.example", PAGE);
 
         assertThat(messages).as("one message checked").hasSize(1);
         final Map<?, ?> message = messages.get(0);
         assertThat(message.get("metadata"))
                 .as("a comment from the forge's host")
-                .isEqualTo(Map.of("from", "github.com", "kind", "comment"));
+                .isEqualTo(Map.of("from", "forge.example", "kind", "comment"));
         assertThat(message.get("parts"))
                 .as("the page as its one data part")
                 .isEqualTo(
@@ -195,7 +195,7 @@ class InboundCommentFilterTest {
 
     @Test
     void theFilterRunsInboundAndBlockingOnTheCheckArea() throws IOException {
-        filter(filterThat("accepted", null)).refuse("github.com", PAGE);
+        filter(filterThat("accepted", null)).refuse("forge.example", PAGE);
 
         assertThat(commands)
                 .as("one run of the filter")
@@ -219,7 +219,7 @@ class InboundCommentFilterTest {
 
     @Test
     void theCheckAreaIsTheOwnersAlone() throws IOException {
-        filter(filterThat("accepted", null)).refuse("github.com", PAGE);
+        filter(filterThat("accepted", null)).refuse("forge.example", PAGE);
 
         for (final Path each : List.of(area(), check(), new Mailbox(area()).checkIncoming())) {
             assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(each)))
@@ -232,7 +232,7 @@ class InboundCommentFilterTest {
     void aFilterThatCrashesThrows() {
         final CommandRunner crashing = command -> new CommandResult(command, 134, "", "aborted");
 
-        assertThatThrownBy(() -> filter(crashing).refuse("github.com", PAGE))
+        assertThatThrownBy(() -> filter(crashing).refuse("forge.example", PAGE))
                 .as("a crash is no verdict")
                 .isInstanceOf(IOException.class);
     }
@@ -244,7 +244,7 @@ class InboundCommentFilterTest {
                     throw new IllegalStateException("timed out after 600 s");
                 };
 
-        assertThatThrownBy(() -> filter(failing).refuse("github.com", PAGE))
+        assertThatThrownBy(() -> filter(failing).refuse("forge.example", PAGE))
                 .as("a run that did not end is no verdict")
                 .isInstanceOf(IOException.class);
     }
@@ -261,10 +261,10 @@ class InboundCommentFilterTest {
                 new InboundCommentFilter(
                         filterThat("accepted", null), null, LimitFactors.DEFAULT, area());
 
-        assertThatThrownBy(() -> missing.refuse("github.com", PAGE))
+        assertThatThrownBy(() -> missing.refuse("forge.example", PAGE))
                 .as("a binary that is not there")
                 .isInstanceOf(IOException.class);
-        assertThatThrownBy(() -> none.refuse("github.com", PAGE))
+        assertThatThrownBy(() -> none.refuse("forge.example", PAGE))
                 .as("no filter installed")
                 .isInstanceOf(IOException.class);
     }
@@ -293,7 +293,7 @@ class InboundCommentFilterTest {
                         pool.submit(
                                 () -> {
                                     go.await();
-                                    return each.refuse("github.com", PAGE);
+                                    return each.refuse("forge.example", PAGE);
                                 }));
             }
             go.countDown();
@@ -305,7 +305,7 @@ class InboundCommentFilterTest {
 
     @Test
     void everyDirectoryOfTheCheckLayoutIsMadeOwnerOnly() throws IOException {
-        filter(filterThat("accepted", null)).refuse("github.com", PAGE);
+        filter(filterThat("accepted", null)).refuse("forge.example", PAGE);
 
         for (final Path each : new Mailbox(area()).checkLayout()) {
             assertThat(Files.isDirectory(each, java.nio.file.LinkOption.NOFOLLOW_LINKS))
@@ -322,7 +322,7 @@ class InboundCommentFilterTest {
         final Path elsewhere = Files.createDirectory(dir.resolve("elsewhere"));
         Files.createSymbolicLink(area(), elsewhere);
 
-        assertThatThrownBy(() -> filter(filterThat("accepted", null)).refuse("github.com", PAGE))
+        assertThatThrownBy(() -> filter(filterThat("accepted", null)).refuse("forge.example", PAGE))
                 .as("an area reached through a link")
                 .isInstanceOf(IOException.class);
         assertThat(Files.list(elsewhere).toList()).as("nothing written through it").isEmpty();
@@ -334,7 +334,7 @@ class InboundCommentFilterTest {
         Files.createDirectories(check());
         Files.createSymbolicLink(check().resolve("sent"), elsewhere);
 
-        assertThatThrownBy(() -> filter(filterThat("accepted", null)).refuse("github.com", PAGE))
+        assertThatThrownBy(() -> filter(filterThat("accepted", null)).refuse("forge.example", PAGE))
                 .as("a directory of the area reached through a link")
                 .isInstanceOf(IOException.class);
         assertThat(Files.list(elsewhere).toList()).as("nothing written through it").isEmpty();
@@ -357,7 +357,7 @@ class InboundCommentFilterTest {
                     return result;
                 };
 
-        final Optional<String> rule = filter(unlistable).refuse("github.com", PAGE);
+        final Optional<String> rule = filter(unlistable).refuse("forge.example", PAGE);
 
         assertThat(rule)
                 .as("the refusal stands, its rule unnamed")
@@ -366,7 +366,7 @@ class InboundCommentFilterTest {
 
     @Test
     void aMessageTheFilterCouldNotReadThrows() {
-        assertThatThrownBy(() -> filter(filterThat("error", null)).refuse("github.com", PAGE))
+        assertThatThrownBy(() -> filter(filterThat("error", null)).refuse("forge.example", PAGE))
                 .as("an unread message is no verdict")
                 .isInstanceOf(IOException.class);
     }

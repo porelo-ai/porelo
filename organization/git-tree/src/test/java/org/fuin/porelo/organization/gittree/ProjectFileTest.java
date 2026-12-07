@@ -37,7 +37,7 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class ProjectFileTest {
 
-    private static final String UPSTREAM = "git@github.com:acme/app.git";
+    private static final String UPSTREAM = "git@forge.example:acme/app.git";
 
     private static final String TEXT =
             """
@@ -45,14 +45,14 @@ class ProjectFileTest {
               name: "demo"
               description: "A project"
               security_class: "online"
-              upstream: "git@github.com:acme/demo.git"
+              upstream: "git@forge.example:acme/demo.git"
 
             image:
               from: "ubuntu:24.04"
 
             repositories:
               first:
-                upstream: "git@github.com:acme/first.git"
+                upstream: "git@forge.example:acme/first.git"
             """;
 
     @TempDir private Path dir;

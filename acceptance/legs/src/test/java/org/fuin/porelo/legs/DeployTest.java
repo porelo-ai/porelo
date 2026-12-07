@@ -584,11 +584,11 @@ class DeployTest {
     @Test
     void theBuildReadersAHandoverCarriesGoIntoTheAccountToo() throws IOException {
 
-        // A handover's builds/github and builds/stub-forge were left out, and each walk had them
+        // A handover's builds/forge and builds/stub-forge were left out, and each walk had them
         // put in by hand.
         final Path deb = deb();
         final Path builds = Files.createDirectories(repository.resolve("builds"));
-        for (final String reader : java.util.List.of("github", "stub-forge")) {
+        for (final String reader : java.util.List.of("forge", "stub-forge")) {
             Files.writeString(builds.resolve(reader), "");
             builds.resolve(reader).toFile().setExecutable(true);
         }
@@ -609,14 +609,14 @@ class DeployTest {
                 .isZero();
 
         assertThat(machine.uploads)
-                .containsKeys(builds.resolve("github"), builds.resolve("stub-forge"))
+                .containsKeys(builds.resolve("forge"), builds.resolve("stub-forge"))
                 .doesNotContainKey(builds.resolve("README.md"));
         assertThat(machine.commands)
                 .anyMatch(
                         command ->
                                 command.contains("install -D -m 0755")
                                         && command.contains(
-                                                "\"${XDG_DATA_HOME:-$HOME/.local/share}/porelo/adapters/github/adapter\""))
+                                                "\"${XDG_DATA_HOME:-$HOME/.local/share}/porelo/adapters/forge/adapter\""))
                 .anyMatch(
                         command ->
                                 command.contains(

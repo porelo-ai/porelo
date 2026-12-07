@@ -163,11 +163,11 @@ class InstalledBuildReaderTest {
         assertThatThrownBy(
                         () ->
                                 new InstalledBuildReader(
-                                        "github",
-                                        Catalogs.of(java(FakeReader.class), "github"),
+                                        "forge",
+                                        Catalogs.of(java(FakeReader.class), "forge"),
                                         socket()))
                 .isInstanceOf(BuildReaderException.class)
-                .hasMessageContaining("The adapter github is refused")
+                .hasMessageContaining("The adapter forge is refused")
                 .hasMessageContaining("is the adapter 'fake'");
     }
 
@@ -273,9 +273,9 @@ class InstalledBuildReaderTest {
         assertThat(InstalledBuildReader.find("fake", List.of(own, packaged)))
                 .as("the account's own first")
                 .isEqualTo(own.resolve("fake").resolve("adapter"));
-        assertThatThrownBy(() -> InstalledBuildReader.find("github", List.of(own, packaged)))
+        assertThatThrownBy(() -> InstalledBuildReader.find("forge", List.of(own, packaged)))
                 .isInstanceOf(BuildReaderException.class)
-                .hasMessageContaining("No build reader for 'github'")
+                .hasMessageContaining("No build reader for 'forge'")
                 .hasMessageContaining(own.toString())
                 .hasMessageContaining(packaged.toString());
         assertThatThrownBy(() -> InstalledBuildReader.find("../fake", List.of(own)))
@@ -621,7 +621,7 @@ class InstalledBuildReaderTest {
         final Path root = directory.resolve("adapters");
         Files.writeString(root, "a file where the directory belongs");
 
-        assertThatThrownBy(() -> InstalledBuildReader.find("github", List.of(root)))
+        assertThatThrownBy(() -> InstalledBuildReader.find("forge", List.of(root)))
                 .isInstanceOf(BuildReaderException.class)
                 .hasMessageContaining("Cannot list " + root);
     }

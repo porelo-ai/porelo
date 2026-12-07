@@ -1,2 +1,2 @@
-title: porelod's VerifySignature checks a task's signature over a request to the planner, on the person's own socket alone, with a typed refusal and a typed answer where the check cannot run
+title: porelod's VerifySignature checks a task's signature over a request to a service, on the person's own socket alone, with a typed refusal and a typed answer where the check cannot run
 type: added

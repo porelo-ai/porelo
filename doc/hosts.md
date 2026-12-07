@@ -29,10 +29,10 @@ The person owns the machine file and keeps it on their mounted drive:
 ```yaml
 project:
     name: porelo
-    url: "git@github.com:porelo-ai/porelo-project.git"
+    url: "git@forge.example:acme/project.git"
     signed_by: "SHA256:WQGwmhyDCFLwcZ6bK2mzCOXfex1G7vUPdPOVkjtrsfY"
 keys:
-    - { name: github-deploy, path: keys/github-deploy }
+    - { name: forge-deploy, path: keys/forge-deploy }
 access:
     bundle: bundles/access.bundle
 ```
@@ -55,7 +55,7 @@ access:
 
 - A card's login starts with a lowercase letter, followed by up to 31 lowercase letters, digits or dashes.
 - `root`, `porelo` and any `porelo-...` are refused.
-- GitHub logins are normalized to lowercase. A login longer than 32 characters cannot have a card.
+- Forge logins are normalized to lowercase. A login longer than 32 characters cannot have a card.
 
 The host uses this login as the Linux account name.
 
@@ -138,7 +138,7 @@ Commands acting for their caller still use only `SUDO_USER`, checking `SUDO_UID`
 ### Loss of admission and purge eligibility
 
 - Losing admission removes SSH, group, session and forge access and stops the person's tasks.
-  Matrix accounts remain available for readmission.
+  Transport accounts remain available for readmission.
 - Absence from every applied project listing and the host admins starts the seven-day purge clock.
   A listed locked member has no deadline.
 - The follow purges on its first successful pass at or after the deadline. Explicit `person purge`
@@ -148,7 +148,7 @@ Commands acting for their caller still use only `SUDO_USER`, checking `SUDO_UID`
 
 ### Purge sequence and failure
 
-1. Expel Matrix identities and delete forge identities and tokens.
+1. Expel transport identities and delete forge identities and tokens.
 2. Stop tasks, then clear the vault as the person. Only a transport account kept elsewhere may remain.
 3. Stop the user manager before removing the OS account and home.
 4. Release subordinate IDs and reserve the login in root's private purged list.
@@ -302,7 +302,7 @@ central's `main` by itself where the copy's `main` is an ancestor of it.
 For a repository other than the project's
 own, root reads central's `main` with the host's read key for that repository into a private scratch repository
 seeded with the copy's `main`, so only what the copy lacks travels, and fast-forwards the copy's `main` unless a file
-under `.forgejo/workflows`, `.gitea/workflows` or `.github/workflows` changed on the way; such a change waits for a
+under any forge's workflow directory (`.<forge>/workflows`) changed on the way; such a change waits for a
 person's pull request from `central/main`.
 
 The project's own repository follows central's tip the same way, through
@@ -655,7 +655,7 @@ porelo task check-certificate --task <task> --login <login> --keys <file> [--krl
   passes its own `certificate_days` from [`host.yml`](configuration-details.md#the-hosts-settings), never a person's.
 - **Standard input** is one line of at most 16 KiB, ending in at most one line end; anything longer, a second line
   or no line is refused before anything parses it.
-- **Accepted** only as `porelo task start` issues it: one `ssh-ed25519-cert-v01@openssh.com` user certificate,
+- **Accepted** only as `porelo task start` gives it: one `ssh-ed25519-cert-v01@openssh.com` user certificate,
   signed by exactly one of `--keys`' lines, an Ed25519 key, neither that key nor the task's key revoked by the
   list; exactly one principal, `task:<project>:<task>`, of that task and a project name or `default`; the key id
   `porelo task <task> by <login>`; valid now or within five minutes from now, and valid before at most `--most-days`

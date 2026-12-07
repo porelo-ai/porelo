@@ -28,7 +28,7 @@ class HostPushRepositoryTest {
                             repositories:
                               core:
                                 central: "git@github.com:porelo-ai/porelo.git"
-                              github:
+                              forge:
                                 central: "git@github.com:porelo-ai/porelo-adapters.git"
                               host:
                                 central: "git@github.com:porelo-ai/porelo-host.git"
@@ -52,7 +52,7 @@ class HostPushRepositoryTest {
 
         assertThat(TaskLaunch.hostPushRepository(placed, row(placed, "core")))
                 .isEqualTo("porelo/porelo");
-        assertThat(TaskLaunch.hostPushRepository(placed, row(placed, "github")))
+        assertThat(TaskLaunch.hostPushRepository(placed, row(placed, "forge")))
                 .isEqualTo("porelo/porelo-adapters");
         assertThat(TaskLaunch.hostPushRepository(placed, row(placed, "host")))
                 .isEqualTo("porelo/porelo-host");

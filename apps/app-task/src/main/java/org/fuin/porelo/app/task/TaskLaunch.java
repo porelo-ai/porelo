@@ -2170,7 +2170,7 @@ public final class TaskLaunch {
                             + " was started with the files it was given, which stay as they were;"
                             + " start it again without --given, or remove it and start a new task");
         }
-        // Its gate judges the issue it was made with, and its record keeps the work.
+        // Its gate judges the trailers it was made with, and its record keeps the work.
         if (launchState.request.work() != null) {
             final String workRefused = launchState.request.work().refusal();
             if (workRefused != null) {
@@ -2183,14 +2183,15 @@ public final class TaskLaunch {
                         workRefused);
             }
             final TaskWorkList keptWork = keptWork(container);
-            final String keptIssue =
-                    keptWork != null ? keptWork.first().issue() : recordedGate(container).issue();
-            // A task made before its record kept the work has only its gate's issue to compare.
+            final java.util.List<String> keptTrailers = recordedGate(container).trailers();
+            // A task made before its record kept the work has only its gate's trailers to compare.
             final boolean same =
                     keptWork != null
                             ? keptWork.equals(launchState.request.work())
                             : launchState.request.work().pairs().size() == 1
-                                    && launchState.request.work().first().issue().equals(keptIssue);
+                                    && java.util.List.of(
+                                                    launchState.request.work().first().trailer())
+                                            .equals(keptTrailers);
             if (!same) {
                 return existingRefused(
                         reporter,
@@ -2199,12 +2200,13 @@ public final class TaskLaunch {
                         StartRefusal.TASK_KEPT_AS_MADE,
                         null,
                         container
-                                + (keptIssue == null
+                                + (keptWork == null && keptTrailers.isEmpty()
                                         ? " was started without --work"
                                         : " was started with "
                                                 + (keptWork != null
                                                         ? keptWork.options()
-                                                        : "--work " + keptIssue))
+                                                        : "the trailers "
+                                                                + String.join(", ", keptTrailers)))
                                 + ", which stays as it was; start it again without --work, or"
                                 + " remove it and start a new task");
             }
@@ -5472,10 +5474,11 @@ public final class TaskLaunch {
             if (!gate().reviewer(ReviewerStart.reviewing(launchState.startParts.parts()))
                     .pushing(ReviewerStart.pushing(launchState.startParts.parts()))
                     .reading(launchState.reads)
-                    .forIssue(
+                    .requiring(
                             launchState.request.work() == null
-                                    ? null
-                                    : launchState.request.work().first().issue())
+                                    ? java.util.List.of()
+                                    : java.util.List.of(
+                                            launchState.request.work().first().trailer()))
                     .followingBuilds(BuildsWiring.follows(project, hostBuilds))
                     .watchingBuilds(buildsWatched)
                     .startGate(
@@ -7211,7 +7214,7 @@ public final class TaskLaunch {
         }
         final String variable = credentials().tokenVariable(agent);
         final String named = variable == null ? null : environment.get(variable);
-        // An empty token rather than an early return. Two of the three files Claude Code declares
+        // An empty token rather than an early return. Two of the three files an agent declares
         // - onboarding done, this folder is trusted - have nothing to do with a credential, and
         // returning here withheld those too: somebody who starts a task without one and logs in
         // inside it met every dialog this requirement exists to remove. What to write without a
@@ -9037,7 +9040,7 @@ public final class TaskLaunch {
         try {
             return new TaskWorkRecords(context).work(container);
         } catch (java.io.IOException ex) {
-            // Its recorded gate still names the issue it judges by.
+            // Its recorded gate still names the trailers it judges by.
             return null;
         }
     }
@@ -9050,12 +9053,13 @@ public final class TaskLaunch {
     }
 
     /**
-     * What a task's recorded gate judges by: whether it has one, and the issue on its command line.
+     * What a task's recorded gate judges by: whether it has one, and the trailers on its command
+     * line.
      *
      * @param gated Whether the task was started with a gate.
-     * @param issue The issue its gate refuses pushes without, or {@code null} for none.
+     * @param trailers The trailers its gate refuses pushes without, empty for none.
      */
-    record RecordedGate(boolean gated, @Nullable String issue) {}
+    record RecordedGate(boolean gated, java.util.List<String> trailers) {}
 
     /**
      * Reads the task's gate from the helpers its start recorded, as a resume starts it again: the
@@ -9073,7 +9077,7 @@ public final class TaskLaunch {
      * Reads a gate from recorded helpers.
      *
      * @param saved The helpers a start recorded.
-     * @return Whether a gate is among them, and the issue its command line names.
+     * @return Whether a gate is among them, and the trailers its command line names.
      */
     static RecordedGate recordedGate(final TaskHelpers saved) {
         return saved.helpers().stream()
@@ -9084,11 +9088,10 @@ public final class TaskLaunch {
                                 new RecordedGate(
                                         true,
                                         gate.command().stream()
-                                                .filter(each -> each.startsWith("--issue="))
-                                                .map(each -> each.substring("--issue=".length()))
-                                                .findFirst()
-                                                .orElse(null)))
-                .orElse(new RecordedGate(false, null));
+                                                .filter(each -> each.startsWith("--trailer="))
+                                                .map(each -> each.substring("--trailer=".length()))
+                                                .toList()))
+                .orElse(new RecordedGate(false, java.util.List.of()));
     }
 
     private void informed(final Project project, final String container, final boolean created)
@@ -9132,12 +9135,13 @@ public final class TaskLaunch {
             // what it has now.
             // A new task's from its start; one brought back is told what its recorded gate judges
             // by.
-            final String issue =
+            final java.util.List<String> trailers =
                     created
                             ? (launchState.request.work() != null && gatedAtStart()
-                                    ? launchState.request.work().first().issue()
-                                    : null)
-                            : recordedGate(container).issue();
+                                    ? java.util.List.of(
+                                            launchState.request.work().first().trailer())
+                                    : java.util.List.<String>of())
+                            : recordedGate(container).trailers();
             TaskGuideText.write(
                     guide,
                     mailbox.exists(),
@@ -9148,7 +9152,7 @@ public final class TaskLaunch {
                     result.hasBox(container) ? result.name(container) : null,
                     files.names(container),
                     McpWiring.told(context, container, project.name()),
-                    issue);
+                    trailers);
         }
         if (!mailbox.exists()) {
             return;

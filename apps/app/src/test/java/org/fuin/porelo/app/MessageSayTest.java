@@ -26,9 +26,7 @@ class MessageSayTest {
 
         // A task of the project may run on another machine, so in a conversation a name is not
         // refused here.
-        assertThat(
-                        MessageSay.refusal(
-                                new Mail(java.util.List.of(), Map.of("matrix", Map.of())), "b"))
+        assertThat(MessageSay.refusal(new Mail(java.util.List.of(), Map.of("chat", Map.of())), "b"))
                 .isNull();
     }
 

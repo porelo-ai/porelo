@@ -20,7 +20,7 @@ import picocli.CommandLine;
 class TrustHostJsonTest {
 
     private static final String ED25519 =
-            "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
+            "forge.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
 
     @TempDir private Path dir;
 
@@ -72,7 +72,7 @@ class TrustHostJsonTest {
         assertThat(String.valueOf(key.get("fingerprint"))).startsWith("SHA256:");
         assertThat(String.valueOf(key.get("key")))
                 .startsWith("ssh-ed25519 AAAA")
-                .doesNotContain("github");
+                .doesNotContain("forge");
         assertThat(looked().get("known")).as("still nothing recorded").isEqualTo(false);
     }
 

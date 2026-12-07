@@ -106,7 +106,7 @@ class FileEdgesTest {
                         mail:
                           peers:
                             a:
-                              address: 'matrix:'
+                              address: 'chat:'
                             a.address: {}
                         """;
 

@@ -18,10 +18,10 @@
 #
 # Run it as the test account on the test machine, never as a person's own account:
 #     bash -l project-proposed.sh --test-account --checkout DIR --adapter-deb FILE --adapter-sha256 HEX
-#         --parent-pom FILE [--expect-fail ISSUES]
+#         --parent-pom FILE [--expect-fail ITEMS]
 # DIR is a Maven checkout whose own porelo.yml says its tools; FILE for --parent-pom is the parent pom that
 # checkout names, put into the local Maven repository as an install would put it. --expect-fail names the
-# issues not yet in Review, comma-separated ('none' for none); default none.
+# items not yet in Review, comma-separated ('none' for none); default none.
 # Exit 0 when nothing failed unexpectedly, 1 otherwise, 64 for wrong use.
 
 set -u -o pipefail
@@ -66,7 +66,7 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-# ---------------------------------------------------------------- the frame every story script shares
+# ---------------------------------------------------------------- the frame every scenario script shares
 
 HELD=()
 FAILED=()
@@ -82,20 +82,20 @@ expected() {
     case ",$EXPECTED," in *",$1,"*) return 0 ;; esac
     return 1
 }
-# point <0 when it held> <issue it waits on, or ''> <what the story says>
+# point <0 when it held> <item it waits on, or ''> <what the scenario says>
 point() {
-    local ok=$1 issue=$2 text=$3
+    local ok=$1 item=$2 text=$3
     if [ "$ok" = 0 ]; then
         HELD+=("$text")
         printf '   HELD: %s\n' "$text"
-        if [ -n "$issue" ] && expected "$issue"; then
-            printf '   note: expected to wait on %s, and held anyway\n' "$issue"
+        if [ -n "$item" ] && expected "$item"; then
+            printf '   note: expected to wait on %s, and held anyway\n' "$item"
         fi
-    elif [ -n "$issue" ] && expected "$issue"; then
-        WAITING+=("$text (waits on $issue)")
-        printf '   DID NOT HOLD, as expected: waits on %s\n' "$issue"
+    elif [ -n "$item" ] && expected "$item"; then
+        WAITING+=("$text (waits on $item)")
+        printf '   DID NOT HOLD, as expected: waits on %s\n' "$item"
     else
-        FAILED+=("$text${issue:+ ($issue)}")
+        FAILED+=("$text${item:+ ($item)}")
         printf '   DID NOT HOLD: %s\n' "$text"
     fi
 }
@@ -221,7 +221,7 @@ init() {
 answered() { [ -s "$1" ] && jq -e '.draft | type == "string"' "$1" >/dev/null 2>&1; }
 # a commit of everything in a checkout, so a start takes it and the tracked files can be compared
 commit_all() {
-    git -C "$1" add -A && git -C "$1" -c user.name=Story -c user.email=story@example.invalid \
+    git -C "$1" add -A && git -C "$1" -c user.name=Scenario -c user.email=scenario@example.invalid \
         -c commit.gpgsign=false commit -q -m "$2"
 }
 tracked() { git -C "$1" ls-files -s | sha256sum | cut -d' ' -f1; }
@@ -331,7 +331,7 @@ point "$(yes_if test "$(tracked "$REAL")" = "$BEFORE" -a -z "$(git -C "$REAL" st
 # ---------------------------------------------------------------- rules: whose host is whose, no password
 
 step "Write the person's settings.xml: a mirror of everything and a server holding a password"
-PASSWORD="story-$RUN_ID-not-a-real-password"
+PASSWORD="scenario-$RUN_ID-not-a-real-password"
 cat >"$M2/settings.xml" <<SETTINGS
 <settings>
   <mirrors>
@@ -344,7 +344,7 @@ cat >"$M2/settings.xml" <<SETTINGS
   <servers>
     <server>
       <id>corp</id>
-      <username>story</username>
+      <username>scenario</username>
       <password>$PASSWORD</password>
     </server>
   </servers>
@@ -356,7 +356,7 @@ git init -q -b main "$RULES"
 cat >"$RULES/pom.xml" <<'POM'
 <project xmlns="http://maven.apache.org/POM/4.0.0">
   <modelVersion>4.0.0</modelVersion>
-  <groupId>org.example.story</groupId>
+  <groupId>org.example.scenario</groupId>
   <artifactId>rules</artifactId>
   <version>1</version>
   <properties>
@@ -418,7 +418,7 @@ sed 's/<artifactId>rules</<artifactId>extensions</' "$RULES/pom.xml" >"$EXT/pom.
 cat >"$EXT/.mvn/extensions.xml" <<'EXTENSIONS'
 <extensions>
   <extension>
-    <groupId>org.example.story</groupId>
+    <groupId>org.example.scenario</groupId>
     <artifactId>never-there</artifactId>
     <version>1</version>
   </extension>
@@ -439,7 +439,7 @@ point "$(yes_if jq -e '[.values[]?, .not_placed[]?, .unplaced[]? | select(((.fil
 
 step "Read a pom with an external entity naming a local file, and one with nested entities"
 SECRET_FILE="$WORK/a-local-file"
-printf 'story-%s-local-content\n' "$RUN_ID" >"$SECRET_FILE"
+printf 'scenario-%s-local-content\n' "$RUN_ID" >"$SECRET_FILE"
 XXE="$WORK/xxe"
 mkdir -p "$XXE"
 git init -q -b main "$XXE"
@@ -448,7 +448,7 @@ cat >"$XXE/pom.xml" <<POM
 <!DOCTYPE project [ <!ENTITY local SYSTEM "file://$SECRET_FILE"> ]>
 <project xmlns="http://maven.apache.org/POM/4.0.0">
   <modelVersion>4.0.0</modelVersion>
-  <groupId>org.example.story</groupId>
+  <groupId>org.example.scenario</groupId>
   <artifactId>xxe</artifactId>
   <version>1</version>
   <properties><maven.compiler.release>&local;</maven.compiler.release></properties>
@@ -462,7 +462,7 @@ cat "$WORK/xxe.json.err" | tail -n 3 | shown
 # Read into the Java release it would be reported; an answer must come, or a refusal said, for the check to count.
 entity_said() { grep -q -i -E 'entit|doctype|dtd' "$1"; }
 xxe_answered() { answered "$WORK/xxe.json" || entity_said "$WORK/xxe.json.err"; }
-point "$(holds xxe_answered -- test -z "$(grep -h -F "story-$RUN_ID-local-content" "$WORK/xxe.json" "$WORK/xxe.json.err")")" "" \
+point "$(holds xxe_answered -- test -z "$(grep -h -F "scenario-$RUN_ID-local-content" "$WORK/xxe.json" "$WORK/xxe.json.err")")" "" \
     "an external entity's file is not read into the answer"
 NEST="$WORK/nested"
 mkdir -p "$NEST"
@@ -477,7 +477,7 @@ git init -q -b main "$NEST"
         printf '">\n'
     done
     printf ']>\n<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion>'
-    printf '<groupId>org.example.story</groupId><artifactId>nested</artifactId><version>1</version>'
+    printf '<groupId>org.example.scenario</groupId><artifactId>nested</artifactId><version>1</version>'
     printf '<description>&i;</description></project>\n'
 } >"$NEST/pom.xml"
 commit_all "$NEST" initial
@@ -507,7 +507,7 @@ VAULT_MADE=yes
 {
     printf '%s\n' "$passphrase" | porelo vault init --passphrase-stdin
     printf '%s\n' "$passphrase" | porelo vault unlock --passphrase-stdin
-    printf '%s' 'sk-porelo-story-not-a-real-key' | porelo vault put anthropic --type api-key
+    printf '%s' 'sk-porelo-scenario-not-a-real-key' | porelo vault put provider-a --type api-key
 } 2>&1 | shown
 unset passphrase
 started=()

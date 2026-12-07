@@ -107,9 +107,9 @@ class TransportDescriptionTest {
                                 TransportDescription.read(
                                         ADAPTER,
                                         described("[\"send\"]", "")
-                                                .replace("\"room\"", "\"matrix\"")))
+                                                .replace("\"room\"", "\"chat\"")))
                 .isInstanceOf(AdapterRefused.class)
-                .hasMessageContaining("matrix")
+                .hasMessageContaining("chat")
                 .hasMessageContaining("room");
     }
 

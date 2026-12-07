@@ -530,7 +530,7 @@ class TransportRoomMembersTest {
                         + "  from: ubuntu:24.04\n"
                         + "mail:\n"
                         + "  transports:\n"
-                        + "    matrix: {}\n");
+                        + "    chat: {}\n");
         OrganizationProjects.of(context)
                 .write(
                         new OrganizationProjects.Placed(

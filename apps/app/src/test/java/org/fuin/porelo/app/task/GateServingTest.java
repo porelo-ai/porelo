@@ -167,10 +167,10 @@ class GateServingTest {
     }
 
     @Test
-    void aTaskGivenWorkHasItsGateJudgeTheIssueOnItsRecordedCommandLine() {
+    void aTaskGivenTrailersHasItsGateJudgeThemOnItsRecordedCommandLine() {
 
         // Recorded, so a resumed task's gate refuses as the first one did; joined to its option, so
-        // no issue is read as an option of its own.
+        // no value is read as an option of its own.
         final java.util.List<String> command =
                 GateWiring.serving(
                         project("online"),
@@ -184,10 +184,14 @@ class GateServingTest {
                         java.util.List.of(),
                         true,
                         true,
-                        "owner/repo#7");
+                        java.util.List.of("Customer: acme-1", "Customer: acme-2", "Ledger: books"));
 
-        assertThat(command).as("the gate is given the issue").contains("--issue=owner/repo#7");
-        // A task brought back is told the issue its gate judges by, read from the same line.
+        assertThat(command)
+                .as("the gate is given each trailer")
+                .contains("--trailer=Customer: acme-1", "--trailer=Customer: acme-2")
+                .contains("--trailer=Ledger: books")
+                .noneMatch(each -> each.startsWith("--issue"));
+        // A task brought back is told the trailers its gate judges by, read from the same lines.
         assertThat(
                         TaskLaunch.recordedGate(
                                 new TaskHelpers(
@@ -197,10 +201,14 @@ class GateServingTest {
                                                         command,
                                                         java.util.Map.of(),
                                                         TaskHelpers.BEFORE)))))
-                .isEqualTo(new TaskLaunch.RecordedGate(true, "owner/repo#7"));
+                .isEqualTo(
+                        new TaskLaunch.RecordedGate(
+                                true,
+                                java.util.List.of(
+                                        "Customer: acme-1", "Customer: acme-2", "Ledger: books")));
         assertThat(TaskLaunch.recordedGate(new TaskHelpers(java.util.List.of())))
                 .as("a task without a gate is told nothing of it")
-                .isEqualTo(new TaskLaunch.RecordedGate(false, null));
+                .isEqualTo(new TaskLaunch.RecordedGate(false, java.util.List.of()));
     }
 
     @Test

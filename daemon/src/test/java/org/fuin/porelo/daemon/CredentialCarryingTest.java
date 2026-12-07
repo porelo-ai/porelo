@@ -114,13 +114,13 @@ class CredentialCarryingTest {
 
     @Test
     void anEntryCarriedSealedIsStoredOnTheHostAsItWasHere() throws Exception {
-        here = unlocked("here", Map.of("anthropic", ENTRY));
+        here = unlocked("here", Map.of("provider-a", ENTRY));
         host = unlocked("host", Map.of());
         final CredentialCarrying.Receiving receiving = receiving();
 
         final Map<String, Object> key = receiving.receiver(host);
         final Map<String, Object> sealed =
-                CredentialCarrying.seal(here, Map.of("key", key.get("key"), "name", "anthropic"));
+                CredentialCarrying.seal(here, Map.of("key", key.get("key"), "name", "provider-a"));
         final Map<String, Object> received =
                 receiving.receive(
                         host,
@@ -133,28 +133,28 @@ class CredentialCarryingTest {
         assertThat(key.get("until")).isEqualTo("2026-11-14T16:05:00Z");
         assertThat(sealed)
                 .containsEntry("outcome", "SEALED")
-                .containsEntry("name", "anthropic")
+                .containsEntry("name", "provider-a")
                 .containsEntry("kind", "api-key");
         assertThat(sealed.toString()).doesNotContain(VALUE);
         assertThat(received).containsEntry("outcome", "STORED");
         assertThat(received.toString()).doesNotContain(VALUE);
-        assertThat(host.vault().read(PASSPHRASE)).containsEntry("anthropic", ENTRY);
+        assertThat(host.vault().read(PASSPHRASE)).containsEntry("provider-a", ENTRY);
     }
 
     @Test
     void aKeyOpensOneBlobOnceAndAStrangeBlobEndsNoKey() throws Exception {
-        here = unlocked("here", Map.of("anthropic", ENTRY));
+        here = unlocked("here", Map.of("provider-a", ENTRY));
         host = unlocked("host", Map.of());
         final CredentialCarrying.Receiving receiving = receiving();
         final Object key = receiving.receiver(host).get("key");
         final Map<String, Object> sealed =
-                CredentialCarrying.seal(here, Map.of("key", key, "name", "anthropic"));
+                CredentialCarrying.seal(here, Map.of("key", key, "name", "provider-a"));
         final Map<String, Object> carried =
                 Map.of(
                         "sealed",
                         sealed.get("sealed"),
                         "name",
-                        "anthropic",
+                        "provider-a",
                         "kind",
                         "api-key",
                         "replace",
@@ -167,7 +167,7 @@ class CredentialCarryingTest {
                                         "sealed",
                                         "AAAA",
                                         "name",
-                                        "anthropic",
+                                        "provider-a",
                                         "kind",
                                         "api-key",
                                         "replace",
@@ -179,12 +179,12 @@ class CredentialCarryingTest {
 
     @Test
     void aReceivingKeyAtItsFiveMinutesIsGone() throws Exception {
-        here = unlocked("here", Map.of("anthropic", ENTRY));
+        here = unlocked("here", Map.of("provider-a", ENTRY));
         host = unlocked("host", Map.of());
         final CredentialCarrying.Receiving receiving = receiving();
         final Object key = receiving.receiver(host).get("key");
         final Map<String, Object> sealed =
-                CredentialCarrying.seal(here, Map.of("key", key, "name", "anthropic"));
+                CredentialCarrying.seal(here, Map.of("key", key, "name", "provider-a"));
         clock = Clock.fixed(now.plus(Duration.ofMinutes(5)), ZoneOffset.UTC);
 
         assertThat(
@@ -194,7 +194,7 @@ class CredentialCarryingTest {
                                         "sealed",
                                         sealed.get("sealed"),
                                         "name",
-                                        "anthropic",
+                                        "provider-a",
                                         "kind",
                                         "api-key",
                                         "replace",
@@ -204,12 +204,12 @@ class CredentialCarryingTest {
 
     @Test
     void aBlobCarriedUnderAnotherNameIsRefusedAndStoresNothing() throws Exception {
-        here = unlocked("here", Map.of("anthropic", ENTRY));
+        here = unlocked("here", Map.of("provider-a", ENTRY));
         host = unlocked("host", Map.of());
         final CredentialCarrying.Receiving receiving = receiving();
         final Object key = receiving.receiver(host).get("key");
         final Map<String, Object> sealed =
-                CredentialCarrying.seal(here, Map.of("key", key, "name", "anthropic"));
+                CredentialCarrying.seal(here, Map.of("key", key, "name", "provider-a"));
 
         assertThat(
                         receiving.receive(
@@ -230,14 +230,14 @@ class CredentialCarryingTest {
     @Test
     void anEntryAlreadyOnTheHostIsKeptUnlessReplaced() throws Exception {
         final VaultEntry older = new VaultEntry("older-value", "api-key", Map.of());
-        here = unlocked("here", Map.of("anthropic", ENTRY));
-        host = unlocked("host", Map.of("anthropic", older));
+        here = unlocked("here", Map.of("provider-a", ENTRY));
+        host = unlocked("host", Map.of("provider-a", older));
         final CredentialCarrying.Receiving receiving = receiving();
 
         for (final boolean replace : new boolean[] {false, true}) {
             final Object key = receiving.receiver(host).get("key");
             final Map<String, Object> sealed =
-                    CredentialCarrying.seal(here, Map.of("key", key, "name", "anthropic"));
+                    CredentialCarrying.seal(here, Map.of("key", key, "name", "provider-a"));
             final Map<String, Object> received =
                     receiving.receive(
                             host,
@@ -245,20 +245,20 @@ class CredentialCarryingTest {
                                     "sealed",
                                     sealed.get("sealed"),
                                     "name",
-                                    "anthropic",
+                                    "provider-a",
                                     "kind",
                                     "api-key",
                                     "replace",
                                     replace));
             assertThat(received).containsEntry("outcome", replace ? "STORED" : "EXISTS");
-            assertThat(host.vault().read(PASSPHRASE).get("anthropic"))
+            assertThat(host.vault().read(PASSPHRASE).get("provider-a"))
                     .isEqualTo(replace ? ENTRY : older);
         }
     }
 
     @Test
     void aSealOfAnEntryThatIsNotThereOrToNoKeySaysSo() throws Exception {
-        here = unlocked("here", Map.of("anthropic", ENTRY));
+        here = unlocked("here", Map.of("provider-a", ENTRY));
         host = unlocked("host", Map.of());
         final Object key = receiving().receiver(host).get("key");
 
@@ -267,7 +267,7 @@ class CredentialCarryingTest {
                 .containsEntry("sealed", "");
         assertThat(
                         CredentialCarrying.seal(
-                                here, Map.of("key", "bm90IGEga2V5", "name", "anthropic")))
+                                here, Map.of("key", "bm90IGEga2V5", "name", "provider-a")))
                 .containsEntry("outcome", "BAD_KEY")
                 .containsEntry("sealed", "");
     }
@@ -276,7 +276,7 @@ class CredentialCarryingTest {
     void aLockedVaultMakesNoKeyAndSealsNothing() throws Exception {
         here = context("here");
         Files.createDirectories(here.vault().path().getParent());
-        here.vault().write(Map.of("anthropic", ENTRY), PASSPHRASE);
+        here.vault().write(Map.of("provider-a", ENTRY), PASSPHRASE);
         host = context("host");
         Files.createDirectories(host.vault().path().getParent());
         host.vault().write(Map.of(), PASSPHRASE);
@@ -289,7 +289,7 @@ class CredentialCarryingTest {
                                         "key",
                                         org.fuin.porelo.vault.CredentialSeal.receiver().publicKey(),
                                         "name",
-                                        "anthropic")))
+                                        "provider-a")))
                 .containsEntry("outcome", "VAULT_LOCKED");
     }
 
@@ -555,13 +555,13 @@ class CredentialCarryingTest {
 
     @Test
     void aNameAndAnAgentTogetherAreRefusedAndSealNothing() throws Exception {
-        here = unlocked("here", Map.of("anthropic", ENTRY));
+        here = unlocked("here", Map.of("provider-a", ENTRY));
         host = unlocked("host", Map.of());
         final Object key = receiving().receiver(host).get("key");
 
         final Map<String, Object> sealed =
                 CredentialCarrying.seal(
-                        here, Map.of("key", key, "name", "anthropic", "agent", "holder"));
+                        here, Map.of("key", key, "name", "provider-a", "agent", "holder"));
 
         assertThat(sealed).containsEntry("outcome", "FAILED").containsEntry("sealed", "");
         assertThat(sealed.get("detail")).asString().contains("not both");

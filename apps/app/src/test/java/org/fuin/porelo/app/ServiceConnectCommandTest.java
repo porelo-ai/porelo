@@ -59,15 +59,15 @@ class ServiceConnectCommandTest {
     @BeforeEach
     void layOutTheHostsSockets() throws IOException {
         Files.createDirectories(dir.resolve("run/porelo-forge"));
-        Files.createDirectories(dir.resolve("run/porelo-matrix"));
+        Files.createDirectories(dir.resolve("run/porelo-chat"));
         // As systemd makes them (DirectoryMode=0755), whatever the umask the build runs under.
-        for (final String each : List.of("", "run", "run/porelo-forge", "run/porelo-matrix")) {
+        for (final String each : List.of("", "run", "run/porelo-forge", "run/porelo-chat")) {
             Files.setPosixFilePermissions(
                     dir.resolve(each), PosixFilePermissions.fromString("rwxr-xr-x"));
         }
         sockets.put("forge-web", dir.resolve("run/porelo-forge/web.sock"));
         sockets.put("forge-git", dir.resolve("run/porelo-forge/git.sock"));
-        sockets.put("transport", dir.resolve("run/porelo-matrix/client.sock"));
+        sockets.put("transport", dir.resolve("run/porelo-chat/client.sock"));
     }
 
     /**
@@ -117,7 +117,7 @@ class ServiceConnectCommandTest {
     void reachesTheSocketOfTheRoleNamedAndNoOther() throws Exception {
         try (Server web = Server.answering(sockets.get("forge-web"), "web\n");
                 Server git = Server.answering(sockets.get("forge-git"), "git\n");
-                Server matrix = Server.answering(sockets.get("transport"), "matrix\n")) {
+                Server chat = Server.answering(sockets.get("transport"), "chat\n")) {
 
             assertThat(connect("forge-git", "")).as("err: %s", err).isZero();
             assertThat(out.toString(StandardCharsets.UTF_8))
@@ -127,7 +127,7 @@ class ServiceConnectCommandTest {
             assertThat(connect("transport", "")).as("err: %s", err).isZero();
             assertThat(out.toString(StandardCharsets.UTF_8))
                     .as("transport is the transport's socket")
-                    .isEqualTo("matrix\n");
+                    .isEqualTo("chat\n");
             assertThat(web.accepted()).as("the web socket was never reached").isZero();
         }
     }

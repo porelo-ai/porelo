@@ -192,9 +192,9 @@ class MailboxGuideTest {
                 mailbox,
                 new Mail(
                         List.of(
-                                new Mail.Peer("people", "matrix:", Mail.Peer.EXTERNAL),
+                                new Mail.Peer("people", "chat:", Mail.Peer.EXTERNAL),
                                 new Mail.Peer("ops", "mail:ops@example.org", Mail.Peer.EXTERNAL),
-                                new Mail.Peer("api", "matrix:", Mail.Peer.VOUCHED)),
+                                new Mail.Peer("api", "chat:", Mail.Peer.VOUCHED)),
                         Map.of()),
                 new MailboxGuide.Self("t", List.of(), "porelo-p-t"));
 
@@ -206,7 +206,7 @@ class MailboxGuideTest {
                 .contains("\"api\"")
                 .contains("another task of your project")
                 .doesNotContain("ops@example.org")
-                .doesNotContain("matrix:");
+                .doesNotContain("chat:");
         for (final Path file : List.of(mailbox.guide(), mailbox.card())) {
             assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(file)))
                     .isEqualTo("rw-r--r--");

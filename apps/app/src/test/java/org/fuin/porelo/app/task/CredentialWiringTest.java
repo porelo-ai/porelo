@@ -24,7 +24,7 @@ import org.junit.jupiter.api.Test;
 class CredentialWiringTest {
 
     private static final Map<String, VaultEntry> HOLDING =
-            Map.of("anthropic", VaultEntry.of("sk-test-value"));
+            Map.of("provider-a", VaultEntry.of("sk-test-value"));
 
     @Test
     void aLockedVaultSaysSoRatherThanClaimingTheCredentialIsMissing() {
@@ -32,14 +32,15 @@ class CredentialWiringTest {
         // The bug this replaced: a locked vault reads as an empty set, so the credential sitting in
         // it was reported absent. That sent somebody to store a credential they already had, and it
         // is the one confusion the interface asked never to be shown.
-        assertThat(CredentialWiring.credentialUnavailable(Optional.empty(), "anthropic"))
+        assertThat(CredentialWiring.credentialUnavailable(Optional.empty(), "provider-a"))
                 .isEqualTo(StartCredentials.State.VAULT_LOCKED);
     }
 
     @Test
     void anUnlockedVaultWithoutThisCredentialNamesTheOneItWouldNeed() {
 
-        // The name, not the category: 'anthropic is not in the vault' is something somebody can act
+        // The name, not the category: 'provider-a is not in the vault' is something somebody can
+        // act
         // on, 'a credential is missing' is not.
         assertThat(CredentialWiring.credentialUnavailable(Optional.of(HOLDING), "openai"))
                 .isEqualTo(StartCredentials.State.MISSING);
@@ -48,7 +49,7 @@ class CredentialWiringTest {
     @Test
     void anUnlockedVaultHoldingItSaysNothing() {
 
-        assertThat(CredentialWiring.credentialUnavailable(Optional.of(HOLDING), "anthropic"))
+        assertThat(CredentialWiring.credentialUnavailable(Optional.of(HOLDING), "provider-a"))
                 .isEqualTo(StartCredentials.State.PRESENT);
     }
 
@@ -57,7 +58,7 @@ class CredentialWiringTest {
 
         // The case the fix turns on. Both are "nothing to authenticate with", and only one of them
         // is fixed by unlocking - so an empty vault must not borrow the locked wording.
-        assertThat(CredentialWiring.credentialUnavailable(Optional.of(Map.of()), "anthropic"))
+        assertThat(CredentialWiring.credentialUnavailable(Optional.of(Map.of()), "provider-a"))
                 .isEqualTo(StartCredentials.State.MISSING);
     }
 
@@ -89,21 +90,21 @@ class CredentialWiringTest {
 
     @Test
     void namesTheOneCommandThatGetsTheCredential() {
-        // On 2026-10-09 a start said only that the vault held nothing for 'github-copilot'.
-        final org.fuin.porelo.agent.api.ProviderDefinition copilot =
+        // On 2026-10-09 a start said only that the vault held nothing for 'provider-a'.
+        final org.fuin.porelo.agent.api.ProviderDefinition providerA =
                 org.fuin.porelo.agent.api.ProviderDefinitionReader.read(
                         new java.io.StringReader(
                                 """
-                        name: github-copilot
-                        upstream: https://api.githubcopilot.com
+                        name: provider-a
+                        upstream: https://api.provider-a.example
                         dialects:
                           openai: ""
                         grant:
                           kind: oauth-device
-                          device_authorization_url: https://github.com/login/device/code
-                          token_url: https://github.com/login/oauth/access_token
+                          device_authorization_url: https://forge.example/login/device/code
+                          token_url: https://forge.example/login/oauth/access_token
                         """),
-                        "github-copilot.yaml");
+                        "provider-a.yaml");
         final org.fuin.porelo.agent.api.ProviderDefinition openrouter =
                 org.fuin.porelo.agent.api.ProviderDefinitionReader.read(
                         new java.io.StringReader(
@@ -115,10 +116,10 @@ class CredentialWiringTest {
                         """),
                         "openrouter.yaml");
 
-        assertThat(TaskLaunch.nextStep(null, false, copilot, "github-copilot"))
-                .isEqualTo("Grant it first with 'porelo vault authorize github-copilot'; ");
-        assertThat(TaskLaunch.nextStep("claude", true, null, "anthropic"))
-                .isEqualTo("Sign in first with 'porelo vault login claude'; ");
+        assertThat(TaskLaunch.nextStep(null, false, providerA, "provider-a"))
+                .isEqualTo("Grant it first with 'porelo vault authorize provider-a'; ");
+        assertThat(TaskLaunch.nextStep("agent-a", true, null, "provider-a"))
+                .isEqualTo("Sign in first with 'porelo vault login agent-a'; ");
         assertThat(TaskLaunch.nextStep("pi", false, openrouter, "openrouter"))
                 .isEqualTo("Store its key first with 'porelo vault put openrouter'; ");
     }
@@ -152,7 +153,7 @@ class CredentialWiringTest {
                           default: google
                           dialect: google-generative-ai
                           endpoint: url
-                          base_url_env: GOOGLE_GEMINI_BASE_URL
+                          base_url_env: PROVIDER_B_BASE_URL
                           adds_path: true
                         """),
                         "adds-path.yaml");
@@ -171,28 +172,28 @@ class CredentialWiringTest {
                           default: google
                           dialect: google-generative-ai
                           endpoint: url
-                          base_url_env: GOOGLE_GEMINI_BASE_URL
+                          base_url_env: PROVIDER_B_BASE_URL
                         """),
                         "takes-path.yaml");
 
         assertThat(
                         CredentialWiring.agentEnvironment(
                                         addsItself,
-                                        "GEMINI_API_KEY",
+                                        "PROVIDER_B_API_KEY",
                                         "porelo_pt_test",
                                         org.fuin.porelo.agent.api.ProviderRoute.of(
                                                 google, addsItself.provider()))
-                                .get("GOOGLE_GEMINI_BASE_URL"))
+                                .get("PROVIDER_B_BASE_URL"))
                 .as("adds_path: true gets the broker's bare address in base_url_env")
                 .isEqualTo(TaskWiring.VAULT_URL);
         assertThat(
                         CredentialWiring.agentEnvironment(
                                         takesPath,
-                                        "GEMINI_API_KEY",
+                                        "PROVIDER_B_API_KEY",
                                         "porelo_pt_test",
                                         org.fuin.porelo.agent.api.ProviderRoute.of(
                                                 google, takesPath.provider()))
-                                .get("GOOGLE_GEMINI_BASE_URL"))
+                                .get("PROVIDER_B_BASE_URL"))
                 .as("without adds_path, base_url_env includes the dialect's path")
                 .isEqualTo(TaskWiring.VAULT_URL + "/v1beta");
         assertThat(
@@ -252,7 +253,7 @@ class CredentialWiringTest {
                           default: google
                           dialect: google-generative-ai
                           endpoint: url
-                          base_url_env: GEMINI_API_BASE_URL
+                          base_url_env: PROVIDER_B_API_BASE_URL
                           adds_path: false
                           dialects:
                             cloud-code:
@@ -270,7 +271,7 @@ class CredentialWiringTest {
                 .as(
                         "the chosen secondary dialect's variable carries the bare origin when adds_path is true")
                 .containsEntry("CLOUDCODE_URL", TaskWiring.VAULT_URL)
-                .doesNotContainKey("GEMINI_API_BASE_URL");
+                .doesNotContainKey("PROVIDER_B_API_BASE_URL");
         assertThat(CredentialWiring.endpointFor(signInRoute, signInRoute.addsPath(), signInEnv))
                 .as("endpointFor uses the chosen secondary dialect's adds_path")
                 .isEqualTo(TaskWiring.VAULT_URL);
@@ -279,10 +280,10 @@ class CredentialWiringTest {
                 org.fuin.porelo.agent.api.ProviderRoute.of(google, agent.provider());
         final java.util.Map<String, String> googleEnv =
                 CredentialWiring.agentEnvironment(
-                        agent, "GEMINI_API_KEY", "porelo_pt_test", googleRoute);
+                        agent, "PROVIDER_B_API_KEY", "porelo_pt_test", googleRoute);
         assertThat(googleEnv)
                 .as("the primary dialect's variable carries the path when its adds_path is false")
-                .containsEntry("GEMINI_API_BASE_URL", TaskWiring.VAULT_URL + "/v1beta")
+                .containsEntry("PROVIDER_B_API_BASE_URL", TaskWiring.VAULT_URL + "/v1beta")
                 .doesNotContainKey("CLOUDCODE_URL");
         assertThat(CredentialWiring.endpointFor(googleRoute, googleRoute.addsPath(), googleEnv))
                 .as("endpointFor uses the primary dialect's adds_path")

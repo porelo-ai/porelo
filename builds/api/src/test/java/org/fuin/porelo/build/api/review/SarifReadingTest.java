@@ -132,12 +132,12 @@ class SarifReadingTest {
 
     @Test
     void aStringPastItsBoundIsRefusedAndAMessageTextHasTheWrittenFormsBound() throws Exception {
-        final String url = "https://github.com/" + "x".repeat(16384 - 19);
+        final String url = "https://forge.example/" + "x".repeat(16384 - 22);
         assertThat(
                         SarifReading.read(
                                         utf8(
                                                 reply().replace(
-                                                                "https://github.com/shop/app/pull/42",
+                                                                "https://forge.example/shop/app/pull/42",
                                                                 url)))
                                 .getRuns())
                 .as("a string of 16384 characters")

@@ -35,7 +35,7 @@ class EgressReportTest {
                 .imageSnippet(null)
                 .upstream(
                         securityClass == SecurityClass.ONLINE
-                                ? "git@github.com:you/demo.git"
+                                ? "git@git.example:you/demo.git"
                                 : null)
                 .limits(org.fuin.porelo.core.project.Limits.defaults())
                 .egress(egress)
@@ -148,8 +148,8 @@ class EgressReportTest {
                         project(SecurityClass.GUARDED, Egress.none()),
                         new java.util.LinkedHashMap<>(Map.of()) {
                             {
-                                put("platform.claude.com", "agent claude");
-                                put("api.anthropic.com", "provider anthropic");
+                                put("platform.agent-a.example", "agent agent-a");
+                                put("api.provider-a.example", "provider provider-a");
                                 put("repo.maven.apache.org", "set maven");
                                 put("nexus.corp.example", "project");
                             }
@@ -159,8 +159,8 @@ class EgressReportTest {
         // Padded to the longest host, so the pairing is asserted rather than the spacing.
         assertThat(report.lines().map(line -> line.replaceAll("\\s+", " ").strip()))
                 .contains(
-                        "reachable platform.claude.com agent claude",
-                        "api.anthropic.com provider anthropic",
+                        "reachable platform.agent-a.example agent agent-a",
+                        "api.provider-a.example provider provider-a",
                         "repo.maven.apache.org set maven",
                         "nexus.corp.example project");
         assertThat(report).contains("ports 80 and 443");
@@ -194,10 +194,10 @@ class EgressReportTest {
                 report(
                         project(SecurityClass.GUARDED, Egress.none()),
                         Map.of(
-                                "github.com", "project",
-                                "raw.github.com", "project",
-                                "notgithub.com", "project"),
-                        Map.of("github.com", "agent stub"));
+                                "git.example", "project",
+                                "raw.git.example", "project",
+                                "notgit.example", "project"),
+                        Map.of("git.example", "agent stub"));
 
         assertThat(
                         report.lines()
@@ -206,7 +206,7 @@ class EgressReportTest {
                                 .map(line -> line.replaceFirst("^reachable ", ""))
                                 .toList())
                 .as("refused by its own name only; the one under it is reached")
-                .containsExactlyInAnyOrder("raw.github.com project", "notgithub.com project");
+                .containsExactlyInAnyOrder("raw.git.example project", "notgit.example project");
         assertThat(report).contains("refused on purpose by agent stub");
     }
 

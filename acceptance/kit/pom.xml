@@ -13,7 +13,7 @@
 
     <artifactId>porelo-acceptance-kit</artifactId>
     <name>Porelo Acceptance Kit</name>
-    <description>Porelo - Drives a real machine over ssh from a Cucumber scenario, and reports where GitHub shows it (ACCEPTANCE-KIT)</description>
+    <description>Porelo - Drives a real machine over ssh from a Cucumber scenario, and reports where a forge shows it (ACCEPTANCE-KIT)</description>
 
     <properties>
         <!-- Deployed to Central, like the agent API: an agent in its own repository resolves
@@ -113,6 +113,21 @@
     </dependencies>
 
     <build>
+
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
+            <!-- The review profile's fixtures, read in place rather than copied, so a pull request's pages
+                 in a scenario are the ones the profile's own tests hold. -->
+            <resource>
+                <directory>${project.basedir}/../../builds/api/src/test/resources/org/fuin/porelo/build/api/review/fixtures</directory>
+                <targetPath>org/fuin/porelo/acceptance/review</targetPath>
+                <includes>
+                    <include>*.sarif.json</include>
+                </includes>
+            </resource>
+        </resources>
 
         <plugins>
 

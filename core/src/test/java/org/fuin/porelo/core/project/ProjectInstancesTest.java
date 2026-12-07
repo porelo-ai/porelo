@@ -109,9 +109,9 @@ class ProjectInstancesTest {
                           adapter: "acme"
                           address: "https://forge.example/"
                         reviews:
-                          adapter: "github"
-                          address: "https://github.com/"
-                          credential: "robin-github"
+                          adapter: "forge-a"
+                          address: "https://forge.example/"
+                          credential: "robin-forge"
                         """;
         final var file = ProjectFileReader.read(new StringReader(text), "test.yml");
         final String written = org.fuin.porelo.core.project.file.ProjectFileWriter.write(file);

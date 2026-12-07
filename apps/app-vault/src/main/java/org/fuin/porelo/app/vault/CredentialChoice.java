@@ -158,7 +158,7 @@ public final class CredentialChoice {
      * Returns the variable this task's credential belongs in.
      *
      * <p>The agent's own answer if it gives one, otherwise the provider's. Most agents no longer
-     * give one: which variable an Anthropic key goes in is Anthropic's fact, and an agent that
+     * give one: which variable a provider's key goes in is that provider's fact, and an agent that
      * restated it could disagree with the agent beside it.
      *
      * @param agent The agent.

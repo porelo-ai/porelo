@@ -325,13 +325,14 @@ public final class CredentialRegistry {
     /**
      * Writes a URL the way the instance prefix is compared against.
      *
-     * <p>{@code git@github.com:acme/x.git} and {@code ssh://git@github.com/acme/x.git} are the same
-     * destination written two ways, and a person should not have to write a record for each.
+     * <p>{@code git@forge.example:acme/x.git} and {@code ssh://git@forge.example/acme/x.git} are
+     * the same destination written two ways, and a person should not have to write a record for
+     * each.
      *
      * <p>A user part is dropped only inside the authority, up to its last {@code @}: an http(s)
      * authority ends at the first {@code /}, {@code ?} or {@code #}, where libcurl ends it, and any
      * other at the first {@code /}, where git ends what it hands to ssh. So {@code
-     * https://evil.example#@github.com/x} stays an address on evil.example.
+     * https://evil.example#@forge.example/x} stays an address on evil.example.
      *
      * @param url Any git-style URL.
      * @return The normalised form, lower-cased in its host.

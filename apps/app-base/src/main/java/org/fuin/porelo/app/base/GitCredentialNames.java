@@ -83,13 +83,13 @@ public final class GitCredentialNames {
      * <p>The host is the one the address's reader connects to, so the scheme decides where the
      * authority ends. Of an {@code http://} or {@code https://} address, as libcurl reads it: the
      * authority as {@link URI} parses it, ending at the first {@code /}, {@code ?} or {@code #},
-     * and the host after its last {@code @}, so {@code https://evil.example#@github.com/x} names
+     * and the host after its last {@code @}, so {@code https://evil.example#@forge.example/x} names
      * evil.example. Only the scheme and authority are parsed, so a character a URI may not hold in
      * its path still leaves the host; an authority the parser refuses names none. Of any other
      * {@code scheme://} address, as git hands it to ssh: all before the first {@code /}, and the
-     * host after its last {@code @}, so {@code ssh://evil.example#@github.com/x} names github.com;
-     * a host that cannot stand there names none. Of {@code user@host:path}, the host between the
-     * {@code @} and the colon. The host is kept as written, in its case.
+     * host after its last {@code @}, so {@code ssh://evil.example#@forge.example/x} names
+     * forge.example; a host that cannot stand there names none. Of {@code user@host:path}, the host
+     * between the {@code @} and the colon. The host is kept as written, in its case.
      *
      * @param url The repository.
      * @return The host, or {@code null} when the URL names none.

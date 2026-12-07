@@ -78,7 +78,7 @@ class OrganizationProjectsHostTest {
                         "builds",
                         Map.of(
                                 "adapter",
-                                "forgejo",
+                                "forge-a",
                                 "address",
                                 "http://127.0.0.1:3000/",
                                 "api",
@@ -91,7 +91,7 @@ class OrganizationProjectsHostTest {
                 .extracting(OrganizationProjects.Placed::builds)
                 .isEqualTo(
                         new Builds(
-                                "forgejo",
+                                "forge-a",
                                 "http://127.0.0.1:3000/",
                                 "http://127.0.0.1:3000/api/v1",
                                 Builds.FAILURE,

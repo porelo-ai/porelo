@@ -627,8 +627,7 @@ public final class FollowCredential implements AutoCloseable {
      * <p><strong>A leading {@code !}.</strong> git runs a helper value as a shell snippet only when
      * it starts with {@code !}, and as a program only when it is an absolute path; anything else
      * names a {@code git credential-<name>} command. The quoted path was the third kind, so git
-     * never ran it and no token reached a forge over https (found on the sprint-5 host,
-     * 2026-10-27).
+     * never ran it and no token reached a forge over https (found on a test host, 2026-10-27).
      *
      * <p><strong>The key is the address fetched, not the record's match.</strong> git matches it
      * against the address's whole authority, and a record for a host also covers that host's ports,

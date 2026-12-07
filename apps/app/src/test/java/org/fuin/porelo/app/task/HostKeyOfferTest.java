@@ -31,7 +31,7 @@ class HostKeyOfferTest {
     private final StringWriter err = new StringWriter();
 
     private static final String ED25519 =
-            "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
+            "forge.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
 
     private TaskLaunch launch(final Offer.Asker asker, final boolean yes) {
         final XdgPaths xdg =
@@ -80,7 +80,7 @@ class HostKeyOfferTest {
         assertThat(
                         launch(question -> "y", false)
                                 .trustUnmet(
-                                        "github.com",
+                                        "forge.example",
                                         new PrintedNotices(
                                                 new PrintWriter(java.io.Writer.nullWriter()),
                                                 new PrintWriter(err, true))))
@@ -89,7 +89,7 @@ class HostKeyOfferTest {
         assertThat(asked)
                 .singleElement()
                 .asString()
-                .contains("github.com")
+                .contains("forge.example")
                 .contains("SHA256:")
                 .endsWith("[y/N]");
     }
@@ -99,11 +99,11 @@ class HostKeyOfferTest {
         assertThat(
                         launch(question -> "", true)
                                 .trustUnmet(
-                                        "github.com",
+                                        "forge.example",
                                         new PrintedNotices(
                                                 new PrintWriter(java.io.Writer.nullWriter()),
                                                 new PrintWriter(err, true))))
                 .isFalse();
-        assertThat(err.toString()).contains("porelo credentials trust-host github.com");
+        assertThat(err.toString()).contains("porelo credentials trust-host forge.example");
     }
 }

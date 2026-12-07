@@ -321,12 +321,12 @@ class CredentialRecordUseTest {
                         CredentialDeclarations.sshAddress(
                                 record(
                                         "key",
-                                        "github",
-                                        "https://github.com:8443/",
+                                        "forge",
+                                        "https://forge.example:8443/",
                                         Credential.Source.AGENT,
                                         null)))
                 .as("the web address names the host, not its port")
-                .isEqualTo("ssh://github.com/");
+                .isEqualTo("ssh://forge.example/");
         assertThat(
                         CredentialDeclarations.sshAddress(
                                 record(

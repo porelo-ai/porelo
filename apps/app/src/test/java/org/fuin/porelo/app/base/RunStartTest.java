@@ -48,14 +48,15 @@ class RunStartTest {
 
     private static final String TASK = "porelo-uc-shop-2";
 
-    private static final String PLACE = "https://github.com/uc/shop/pull/7";
+    private static final String PLACE = "https://forge.example/uc/shop/pull/7";
 
-    private static final ForgeAccount OCTOCAT = new ForgeAccount("github.com", "583231", "octocat");
+    private static final ForgeAccount OCTOCAT =
+            new ForgeAccount("forge.example", "583231", "octocat");
 
     private static final ForgeAccount REVIEWER =
-            new ForgeAccount("github.com", "9001", "porelo-review");
+            new ForgeAccount("forge.example", "9001", "porelo-review");
 
-    private static final ForgeCredential LENT = new ForgeCredential("git.token.github.com", "t");
+    private static final ForgeCredential LENT = new ForgeCredential("git.token.forge.example", "t");
 
     private static Kept comment(final String id, final ForgeAccount author, final String text) {
         return new Kept(

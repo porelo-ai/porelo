@@ -41,9 +41,9 @@ class AccountsTest {
 
     @Test
     void withoutSeveralAccountsTheOneAccountServesEveryScenarioAsAlways() {
-        System.setProperty("porelo.acceptance.user", "claude");
+        System.setProperty("porelo.acceptance.user", "agent-a");
 
-        assertThat(Accounts.configured()).containsExactly("claude");
+        assertThat(Accounts.configured()).containsExactly("agent-a");
     }
 
     @Test

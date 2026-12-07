@@ -704,14 +704,14 @@ class OrgWritingCommandsTest {
         // alone could not sign a project's file filed at its https clone address.
         organization();
 
-        assertThat(OrgAccess.reached(context(), "https://github.com/acme/foo-project.git"))
+        assertThat(OrgAccess.reached(context(), "https://git.example/acme/foo-project.git"))
                 .as("the organization is named over ssh on the same forge")
-                .isEqualTo("git@github.com:acme/foo-project.git");
+                .isEqualTo("git@git.example:acme/foo-project.git");
         assertThat(OrgAccess.reached(context(), "https://forge.example/acme/foo-project.git"))
                 .as("another forge is reached as filed")
                 .isEqualTo("https://forge.example/acme/foo-project.git");
-        assertThat(OrgAccess.reached(context(), "git@github.com:acme/foo-project.git"))
-                .isEqualTo("git@github.com:acme/foo-project.git");
+        assertThat(OrgAccess.reached(context(), "git@git.example:acme/foo-project.git"))
+                .isEqualTo("git@git.example:acme/foo-project.git");
     }
 
     @Test
@@ -733,9 +733,9 @@ class OrgWritingCommandsTest {
     void aProjectsRepositoryKeepsItsHttpsAddressWhenTheOrganizationIsNamedOverHttps() {
         assertThat(
                         OrgAccess.reached(
-                                "https://github.com/acme/organization.git",
-                                "https://github.com/acme/foo-project.git"))
-                .isEqualTo("https://github.com/acme/foo-project.git");
+                                "https://git.example/acme/organization.git",
+                                "https://git.example/acme/foo-project.git"))
+                .isEqualTo("https://git.example/acme/foo-project.git");
         assertThat(
                         OrgAccess.reached(
                                 "ssh://git@forge.example:2222/acme/organization.git",
@@ -744,10 +744,10 @@ class OrgWritingCommandsTest {
                 .isEqualTo("ssh://git@forge.example:2222/acme/foo-project.git");
         assertThat(
                         OrgAccess.reached(
-                                "git@github.com:acme/organization.git",
-                                "https://github.com:8443/acme/foo-project.git"))
+                                "git@git.example:acme/organization.git",
+                                "https://git.example:8443/acme/foo-project.git"))
                 .as("an address with a port of its own names another server")
-                .isEqualTo("https://github.com:8443/acme/foo-project.git");
+                .isEqualTo("https://git.example:8443/acme/foo-project.git");
     }
 
     private void organization() throws IOException {
@@ -755,7 +755,7 @@ class OrgWritingCommandsTest {
         Files.createDirectories(file.getParent());
         Files.writeString(
                 file,
-                "adapter: git\nsettings:\n  repository: git@github.com:acme/organization.git\n");
+                "adapter: git\nsettings:\n  repository: git@git.example:acme/organization.git\n");
     }
 
     private int runReal(final String... arguments) {
@@ -845,7 +845,7 @@ class OrgWritingCommandsTest {
         context().vault().write(Map.of(), "test passphrase".toCharArray());
         if (state.equals("settled")) {
             organization();
-            assertThat(run("org", "create", "git@github.com:other/organization.git", "--json"))
+            assertThat(run("org", "create", "git@git.example:other/organization.git", "--json"))
                     .isEqualTo(expected);
             return;
         }
@@ -875,7 +875,7 @@ class OrgWritingCommandsTest {
         }
     }
 
-    private static final String ADDRESS = "git@github.com:acme/organization.git";
+    private static final String ADDRESS = "git@git.example:acme/organization.git";
 
     private void ownCard() throws IOException {
         final Path card = dir.resolve("config/porelo/identity/card");
@@ -891,7 +891,7 @@ class OrgWritingCommandsTest {
     void foundingAtHttpsIsAllowedAndSaysNoMachineCanFollowIt() throws Exception {
         ownCard();
 
-        assertThat(run("org", "create", "https://github.com/acme/organization", "--id", "one"))
+        assertThat(run("org", "create", "https://git.example/acme/organization", "--id", "one"))
                 .as("what it said: %s", err)
                 .isZero();
 
@@ -925,7 +925,7 @@ class OrgWritingCommandsTest {
         assertThat(changes.getFirst().base()).as("nothing was accepted yet").isNull();
         assertThat(answer().get("address"))
                 .as("as org answers it, with nothing of who connects")
-                .isEqualTo("github.com:acme/organization.git");
+                .isEqualTo("git.example:acme/organization.git");
         assertThat(answer().get("of")).isEqualTo("organization");
         assertThat(OrgAccess.repository(context())).contains(ADDRESS);
     }
@@ -941,7 +941,7 @@ class OrgWritingCommandsTest {
                 .as("the forge is asked who owns it with a token, and none is declared")
                 .asString()
                 .contains(
-                        "porelo credentials declare --id ID --instance git@https://github.com/ --holder PERSON --kind token");
+                        "porelo credentials declare --id ID --instance git@https://git.example/ --holder PERSON --kind token");
         assertThat(answer().get("revision"))
                 .as("an empty repository has no revision, and a script reads null as none")
                 .isNull();
@@ -956,7 +956,8 @@ class OrgWritingCommandsTest {
         Files.createDirectories(declared.getParent());
         Files.writeString(
                 declared,
-                TestCredentials.yaml("https://github.com", "token", "file", String.valueOf(token)));
+                TestCredentials.yaml(
+                        "https://git.example", "token", "file", String.valueOf(token)));
         refusing = new Refused(Refused.CANNOT_SAY, "could not say enough", "");
 
         assertThat(run("org", "create", ADDRESS, "--json")).isEqualTo(69);
@@ -997,7 +998,7 @@ class OrgWritingCommandsTest {
         organization();
         final String before = Files.readString(settings());
 
-        assertThat(run("org", "create", "git@github.com:other/organization.git", "--json"))
+        assertThat(run("org", "create", "git@git.example:other/organization.git", "--json"))
                 .isEqualTo(65);
 
         assertThat(answer().get("reason")).isEqualTo("exists");
@@ -1009,7 +1010,7 @@ class OrgWritingCommandsTest {
     void anotherOrganizationIsCreatedInThePlaceOfTheOneHeldWhenAskedTo() throws Exception {
         ownCard();
         organization();
-        final String other = "git@github.com:other/organization.git";
+        final String other = "git@git.example:other/organization.git";
 
         assertThat(run("org", "create", other, "--replace", "--json", "--id", "one")).isZero();
 
@@ -1040,9 +1041,9 @@ class OrgWritingCommandsTest {
 
         for (final String secret :
                 List.of(
-                        "https://mia:hunter2@github.com/acme/organization.git",
-                        "https://hunter2@github.com/acme/organization.git",
-                        "ssh://mia:hunter2@github.com/acme/organization.git")) {
+                        "https://mia:hunter2@git.example/acme/organization.git",
+                        "https://hunter2@git.example/acme/organization.git",
+                        "ssh://mia:hunter2@git.example/acme/organization.git")) {
             out.getBuffer().setLength(0);
             assertThat(run("org", "create", secret, "--json"))
                     .as("settings are handed to hosts, so the secret would travel")
@@ -1054,7 +1055,7 @@ class OrgWritingCommandsTest {
 
     @Test
     void aSshAddressWithItsGitUserAndPortIsNoSecret() {
-        assertThat(OrgAccess.settable("ssh://git@github.com:22/acme/organization.git"))
+        assertThat(OrgAccess.settable("ssh://git@git.example:22/acme/organization.git"))
                 .isNotBlank();
     }
 
@@ -1306,7 +1307,7 @@ class OrgWritingCommandsTest {
     void aPushIsLentTheAgentThatSigns() throws Exception {
         try (var lease =
                 OrganizationAccess.lent(context(), "/run/agent.sock")
-                        .lend("git@github.com:acme/organization.git")) {
+                        .lend("git@git.example:acme/organization.git")) {
             assertThat(lease.environment())
                     .as("over ssh a push has no other way to the person's key")
                     .containsEntry("SSH_AUTH_SOCK", "/run/agent.sock");

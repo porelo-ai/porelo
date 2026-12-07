@@ -57,7 +57,7 @@ class CredentialRecordTest {
     private static Credential token(String id) {
         return new Credential(
                 id,
-                new Credential.Instance("github", "https://github.com/", null),
+                new Credential.Instance("forge", "https://forge.example/", null),
                 null,
                 new Credential.Holder("PERSON", null),
                 new Credential.Account("1", "robin"),
@@ -72,7 +72,7 @@ class CredentialRecordTest {
 
     @Test
     void theBindingCoversWhereASecretGoesAndHowItIsPresentedAndNothingElse() {
-        final Credential base = token("robin-github");
+        final Credential base = token("robin-forge");
         assertThat(
                         new Credential(
                                         base.id(),
@@ -94,7 +94,7 @@ class CredentialRecordTest {
                         new Credential(
                                         base.id(),
                                         new Credential.Instance(
-                                                "github", "https://evil.example/", null),
+                                                "forge", "https://evil.example/", null),
                                         base.exception(),
                                         base.holder(),
                                         base.account(),
@@ -161,7 +161,7 @@ class CredentialRecordTest {
 
     @Test
     void anIdThatIsNotAGivenNameIsRefusedByItsOutcome() {
-        assertThatThrownBy(() -> token("Robin Github"))
+        assertThatThrownBy(() -> token("Robin Forge"))
                 .as("ids are lower-case names the person gives")
                 .isInstanceOfSatisfying(
                         CredentialRefusal.class,
@@ -199,26 +199,26 @@ class CredentialRecordTest {
         assertThatThrownBy(() -> new Credential.Instance("git", "https://forge.example/", "/acme/"))
                 .as("a path never starts with a slash")
                 .isInstanceOf(CredentialException.class);
-        assertThat(Credential.Instance.at("git", "git@github.com:acme/x.git"))
+        assertThat(Credential.Instance.at("git", "git@forge.example:acme/x.git"))
                 .as("an scp address is the instance and the path below it")
-                .isEqualTo(new Credential.Instance("git", "ssh://github.com/", "acme/x.git"));
+                .isEqualTo(new Credential.Instance("git", "ssh://forge.example/", "acme/x.git"));
     }
 
     @Test
     void anAddressIsHttpsOrHttpOnLoopbackAndOnlyPorelosOwnGitAlsoReachesAHostOverSsh() {
-        assertThatThrownBy(() -> Credential.Instance.at("github", "http://forge.example/"))
+        assertThatThrownBy(() -> Credential.Instance.at("forge", "http://forge.example/"))
                 .as("http beyond this machine sends a secret in the clear")
                 .isInstanceOf(CredentialException.class);
-        assertThatThrownBy(() -> Credential.Instance.at("github", "ftp://forge.example/"))
+        assertThatThrownBy(() -> Credential.Instance.at("forge", "ftp://forge.example/"))
                 .as("no other scheme")
                 .isInstanceOf(CredentialException.class);
-        assertThatThrownBy(() -> Credential.Instance.at("github", "ssh://github.com/"))
+        assertThatThrownBy(() -> Credential.Instance.at("forge", "ssh://forge.example/"))
                 .as("an adapter's instance is its web address")
                 .isInstanceOf(CredentialException.class);
-        assertThat(Credential.Instance.at("github", "http://127.0.0.1:8080/").address())
+        assertThat(Credential.Instance.at("forge", "http://127.0.0.1:8080/").address())
                 .as("loopback is a place a test forge lives")
                 .isEqualTo("http://127.0.0.1:8080/");
-        assertThat(Credential.Instance.at("github", "HTTPS://Forge.Example/").address())
+        assertThat(Credential.Instance.at("forge", "HTTPS://Forge.Example/").address())
                 .as("scheme and host are lower case")
                 .isEqualTo("https://forge.example/");
         assertThat(Credential.Instance.at("git", "ssh://forge.example/").address())
@@ -228,7 +228,7 @@ class CredentialRecordTest {
 
     @Test
     void theBindingAlsoCoversTheIdTheAccountIdAndTheSourceOfAVaultRecord() {
-        final Credential base = token("robin-github");
+        final Credential base = token("robin-forge");
         assertThat(
                         new Credential(
                                         "other-id",
@@ -287,7 +287,7 @@ class CredentialRecordTest {
 
     @Test
     void theFileKeepsTheNamesOfCarriedValuesAndTheBindingSurvivesReadingThemBack() {
-        final Credential base = token("robin-github");
+        final Credential base = token("robin-forge");
         final Credential carrying =
                 new Credential(
                         base.id(),

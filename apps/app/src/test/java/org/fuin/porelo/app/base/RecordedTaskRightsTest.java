@@ -50,10 +50,10 @@ class RecordedTaskRightsTest {
 
     private static final String OTHER_HEAD = "b".repeat(40);
 
-    private static final String FORGE = "github.com";
+    private static final String FORGE = "forge.example";
 
     private static final ReviewPlace PULL_REQUEST =
-            new NamedPlace("https://github.com/acme/shop/pull/7");
+            new NamedPlace("https://forge.example/acme/shop/pull/7");
 
     private static final ReviewPlace GATE_PUSH = new NamedPlace("shop/shop-2");
 
@@ -82,7 +82,7 @@ class RecordedTaskRightsTest {
 
     private boolean endUnreadable;
 
-    private static final String UPSTREAM = "https://github.com/shop/app.git";
+    private static final String UPSTREAM = "https://forge.example/shop/app.git";
 
     private static final String BRANCH = "porelo/shop-2";
 
@@ -96,10 +96,10 @@ class RecordedTaskRightsTest {
                     List.of(
                             new ForgeInstance(
                                     FORGE,
-                                    "github",
+                                    "forge",
                                     CommentReading.EXTENDED,
                                     new org.fuin.porelo.core.project.ServiceInstance(
-                                            "github", "https://" + FORGE + "/", null))));
+                                            "forge", "https://" + FORGE + "/", null))));
 
     @BeforeEach
     void fillVault() {
@@ -385,7 +385,7 @@ class RecordedTaskRightsTest {
                 .isEqualTo(PlaceUnreadable.Reason.MISSING_FORGE_TOKEN);
         assertThat(refused.getMessage())
                 .as("the need names the instance, function and holder, never a secret")
-                .contains("review: read", "stub-forge@https://github.com/", "person")
+                .contains("review: read", "stub-forge@https://forge.example/", "person")
                 .doesNotContain(TOKEN_PREFIX);
     }
 
@@ -420,7 +420,7 @@ class RecordedTaskRightsTest {
                     List.of(
                             "https://",
                             "https://git hub.com/acme/shop/pull/7",
-                            "HTTPS://github.com/acme/shop/pull/7")) {
+                            "HTTPS://forge.example/acme/shop/pull/7")) {
                 final ReviewPlace place = new NamedPlace(name);
                 final PlaceUnreadable refused =
                         catchThrowableOfType(

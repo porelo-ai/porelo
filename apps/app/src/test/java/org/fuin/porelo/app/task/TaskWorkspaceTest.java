@@ -579,7 +579,7 @@ class TaskWorkspaceTest {
     }
 
     /**
-     * Runs the script with a remote whose ssh refuses, as GitHub refuses a task holding no key;
+     * Runs the script with a remote whose ssh refuses, as a forge refuses a task holding no key;
      * returns its output.
      */
     private String refusedFetch(final Path workspace) throws Exception {
@@ -953,15 +953,15 @@ class TaskWorkspaceTest {
 
         // Not a URL, and the common shape for a git remote. The firewall and the resolver both need
         // the host, so getting this wrong means an online task cannot reach its upstream.
-        assertThat(TaskRunCommand.upstreamHost("git@github.com:you/repo.git"))
-                .isEqualTo("github.com");
+        assertThat(TaskRunCommand.upstreamHost("git@forge.example:you/repo.git"))
+                .isEqualTo("forge.example");
     }
 
     @Test
     void readsTheHostFromAnHttpsRemote() {
 
-        assertThat(TaskRunCommand.upstreamHost("https://github.com/you/repo.git"))
-                .isEqualTo("github.com");
+        assertThat(TaskRunCommand.upstreamHost("https://forge.example/you/repo.git"))
+                .isEqualTo("forge.example");
         assertThat(TaskRunCommand.upstreamHost("https://user@git.example.com:8443/repo.git"))
                 .isEqualTo("git.example.com");
     }

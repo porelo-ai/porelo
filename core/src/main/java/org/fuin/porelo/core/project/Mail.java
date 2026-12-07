@@ -365,9 +365,9 @@ public record Mail(
      * Returns the transports whose conversation this project has: every one configured under {@code
      * transports}, and every one a peer's address names as {@code <scheme>:}.
      *
-     * <p>Configuring the transport is the decision. A project with {@code matrix: {}} and no peer
-     * at {@code matrix:} had no conversation, said nothing, and its tasks could not reach each
-     * other.
+     * <p>Configuring the transport is the decision. A project with {@code <transport>: {}} and no
+     * peer at {@code <transport>:} had no conversation, said nothing, and its tasks could not reach
+     * each other.
      *
      * @return Their schemes: the configured ones in the file's order, then any only a peer names.
      */

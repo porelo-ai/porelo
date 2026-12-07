@@ -849,7 +849,7 @@ public class TaskRunner {
      * Returns the host part of a git remote, for the firewall and the resolver.
      *
      * <p>Handles the two shapes a git remote actually takes: an SSH one like {@code
-     * git@github.com:you/repo.git}, which is not a URL, and an ordinary {@code https://} URL.
+     * git@forge.example:you/repo.git}, which is not a URL, and an ordinary {@code https://} URL.
      *
      * @param upstream Remote as written in the project file.
      * @return Host, or {@code null} if none can be read.

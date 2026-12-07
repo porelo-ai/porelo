@@ -9,8 +9,8 @@ import org.jspecify.annotations.Nullable;
  * whoever started it and kept as given; a task's whole work is a {@link TaskWorkList}.
  *
  * @param issue The issue, such as {@code ISSUE-1} or a tracker's reference such as {@code
- *     owner/repo#123}; it stands as it is in the trailer {@code Porelo-Issue: <issue>} each of the
- *     task's commits carries, in the task's guide and as an option of its gate's process.
+ *     owner/repo#123}; it stands as it is in the trailer a trailer each of the task's commits
+ *     carries, in the task's guide and as an option of its gate's process.
  * @param phase A working state of the project's workflow, such as {@code Implementing}; Porelo does
  *     not know the set.
  */
@@ -19,8 +19,11 @@ public record TaskWork(String issue, String phase) {
     /** The most characters of a phase. */
     public static final int MOST = 64;
 
+    /** The key of the trailer a task given work has its commits carry. */
+    static final String TRAILER_KEY = "Porelo-Issue";
+
     /** The most characters of an issue. */
-    public static final int ISSUE_MOST = org.fuin.porelo.gate.IssueTrailers.MOST;
+    public static final int ISSUE_MOST = org.fuin.porelo.gate.CommitTrailers.MOST;
 
     /**
      * Reads {@code --work <issue>:<phase>}.
@@ -57,7 +60,27 @@ public record TaskWork(String issue, String phase) {
      * @return The refusal, a usage error, or {@code null}.
      */
     public static @Nullable String issueRefusal(final String issue) {
-        return org.fuin.porelo.gate.IssueTrailers.refusal(issue);
+        if (issue.isEmpty()) {
+            return "the work's issue is missing; it takes <issue>:<phase>";
+        }
+        if (issue.length() > ISSUE_MOST) {
+            return "the work's issue has " + issue.length() + " characters, at most " + ISSUE_MOST;
+        }
+        if (issue.chars().anyMatch(c -> c <= ' ' || c > '~' || c == ':' || c == '`')
+                || issue.startsWith("-")) {
+            return "the work's issue is printable ASCII without a space, ':' or '`', and does not"
+                    + " start with '-', such as owner/repo#123";
+        }
+        return null;
+    }
+
+    /**
+     * Returns the trailer a task's gate holds its commits to for this work.
+     *
+     * @return The trailer line.
+     */
+    public String trailer() {
+        return TRAILER_KEY + ": " + issue;
     }
 
     private static @Nullable String refused(final String what, final String value) {

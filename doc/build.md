@@ -95,14 +95,6 @@ You want to check an upgrade while preserving an existing task.
 Follow the [upgrade test procedure](build-details.md#testing-a-package-upgrade-in-one-account) in a dedicated disposable account.
 For example, that procedure selects `@upgrade` and expects one passing scenario with no undefined steps.
 
-### Testing the pull request conversation on GitHub
-
-You want to check that task comments and replies travel through a real forge.
-Follow the [forge conversation procedure](build-details.md#testing-the-pull-request-conversation-on-github).
-The `@github` example creates a private scratch repository, reads the released replies back, and deletes the repository.
-
-For Forgejo, use the [Forgejo procedure](build-details.md#forgejo-conversation-testing), which selects `@forgejo`.
-
 ## The documentation site
 
 You want to check a documentation change before publishing it.

@@ -43,18 +43,9 @@ final class KeywordExceptions {
                             "a stub-agent provider file feeding the real dialect, which leaves with the stub's dialect",
                             "anthropic"),
                     outside(
-                            "doc/hosts.md",
-                            "the real .github/workflows directory name, among those a host's follow watches",
-                            "github"),
-                    outside(
                             "doc/credentials.md",
                             "page text describing the credentials of outside providers and forges",
-                            "anthropic",
                             "github"),
-                    outside(
-                            "doc/transports.md",
-                            "page text describing an outside transport and its names",
-                            "matrix"),
                     outside(
                             "doc/messages-details.md",
                             "page text describing an outside transport and its names",
@@ -66,7 +57,6 @@ final class KeywordExceptions {
                     outside(
                             "doc/credentials-details.md",
                             "page text describing an outside transport and its names",
-                            "matrix",
                             "anthropic",
                             "codex",
                             "github",
@@ -75,7 +65,6 @@ final class KeywordExceptions {
                     outside(
                             "doc/commands-details.md",
                             "page text describing an outside transport and its names",
-                            "matrix",
                             "claude",
                             "gemini",
                             "forgejo",
@@ -84,6 +73,10 @@ final class KeywordExceptions {
                             "doc/build-details.md",
                             "page text describing an outside message filter and its package",
                             "sluice"),
+                    outside(
+                            "wire/src/main/resources/varlink/org.fuin.porelo.Tasks1/45-messaging.varlink",
+                            "a contract comment naming the settings of the transport it was written against",
+                            "matrix"),
                     outside(
                             "acceptance/kit/src/test/java/org/fuin/porelo/acceptance/MessageFilterTest.java",
                             "the package and tool names of an outside message filter",
@@ -100,10 +93,6 @@ final class KeywordExceptions {
                             "acceptance/kit/README.md",
                             "the package and tool names of an outside message filter",
                             "sluice"),
-                    outside(
-                            "apps/app/src/test/java/org/fuin/porelo/app/InstallablePackagesTest.java",
-                            "the package name of an outside transport service, as an apt query",
-                            "matrix"),
                     outside(
                             "doc/getting-started.md",
                             "the install name of an outside interface package",
@@ -196,11 +185,6 @@ final class KeywordExceptions {
                             "main code's own literal that names a forge host, adapter or data it works with",
                             "github"),
                     outside(
-                            "acceptance/kit/src/main/java/org/fuin/porelo/acceptance/StubReview.java",
-                            "main code's own literal that names a forge host, adapter or data it works with",
-                            "forgejo",
-                            "github"),
-                    outside(
                             "acceptance/legs/README.md",
                             "page text describing an outside forge or provider, or an example that names its host",
                             "github"),
@@ -218,95 +202,13 @@ final class KeywordExceptions {
                             "CI and build environment: GitHub Actions' own variable names and the project's metadata",
                             "github"),
                     outside(
-                            "apps/app-base/src/main/java/org/fuin/porelo/app/base/GitCredentialNames.java",
-                            "main code's own literal that names a forge host, adapter or data it works with",
-                            "github"),
-                    outside(
-                            "apps/app-base/src/main/java/org/fuin/porelo/app/base/TaskRunner.java",
-                            "main code's own literal that names a forge host, adapter or data it works with",
-                            "github"),
-                    outside(
-                            "apps/app-model/src/main/java/org/fuin/porelo/app/model/RepositoryAddress.java",
-                            "main code's own literal that names a forge host, adapter or data it works with",
-                            "github"),
-                    outside(
-                            "apps/app-model/src/main/java/org/fuin/porelo/app/model/TaskNames.java",
-                            "main code's own literal that names a forge host, adapter or data it works with",
-                            "github"),
-                    outside(
                             "apps/app-task/src/main/java/org/fuin/porelo/app/task/PullRequestPins.java",
                             "main code's own literal that names a forge host, adapter or data it works with",
                             "forgejo",
                             "github",
                             "gitlab"),
                     outside(
-                            "apps/app/src/test/java/org/fuin/porelo/app/CredentialListingTest.java",
-                            "a test that mirrors the forge literal of main code, which still names that forge",
-                            "github"),
-                    outside(
-                            "apps/app/src/test/java/org/fuin/porelo/app/ListingJsonTest.java",
-                            "a test that mirrors the forge literal of main code, which still names that forge",
-                            "github"),
-                    outside(
-                            "apps/app/src/test/java/org/fuin/porelo/app/ShieldEgressCommandTest.java",
-                            "a test that mirrors the forge literal of main code, which still names that forge",
-                            "github"),
-                    outside(
-                            "apps/app/src/test/java/org/fuin/porelo/app/TaskLabelTest.java",
-                            "a test that mirrors the forge literal of main code, which still names that forge",
-                            "github"),
-                    outside(
                             "apps/app/src/test/java/org/fuin/porelo/app/base/ReviewTextTest.java",
-                            "a test that mirrors the forge literal of main code, which still names that forge",
-                            "github"),
-                    outside(
-                            "apps/app/src/test/java/org/fuin/porelo/app/base/RunIntakeHoldingTest.java",
-                            "a test that mirrors the forge literal of main code, which still names that forge",
-                            "github"),
-                    outside(
-                            "apps/app/src/test/java/org/fuin/porelo/app/base/RunStartTest.java",
-                            "a test that mirrors the forge literal of main code, which still names that forge",
-                            "github"),
-                    outside(
-                            "apps/app/src/test/java/org/fuin/porelo/app/gate/AdapterForgeReviewTest.java",
-                            "a test that mirrors the forge literal of main code, which still names that forge",
-                            "github"),
-                    outside(
-                            "apps/app/src/test/java/org/fuin/porelo/app/model/CredentialDeclarationsTest.java",
-                            "a test that mirrors the forge literal of main code, which still names that forge",
-                            "github"),
-                    outside(
-                            "apps/app/src/test/java/org/fuin/porelo/app/model/DefaultProjectTest.java",
-                            "a test that mirrors the forge literal of main code, which still names that forge",
-                            "github",
-                            "gitlab"),
-                    outside(
-                            "apps/app/src/test/java/org/fuin/porelo/app/model/HostPushRepositoryTest.java",
-                            "a test that mirrors the forge literal of main code, which still names that forge",
-                            "github"),
-                    outside(
-                            "apps/app/src/test/java/org/fuin/porelo/app/model/NeedCredentialsTest.java",
-                            "a test that mirrors the forge literal of main code, which still names that forge",
-                            "forgejo",
-                            "github"),
-                    outside(
-                            "apps/app/src/test/java/org/fuin/porelo/app/model/OnlineSshKeyTest.java",
-                            "a test that mirrors the forge literal of main code, which still names that forge",
-                            "github"),
-                    outside(
-                            "apps/app/src/test/java/org/fuin/porelo/app/task/CredentialWiringTest.java",
-                            "a test that mirrors the forge literal of main code, which still names that forge",
-                            "github"),
-                    outside(
-                            "apps/app/src/test/java/org/fuin/porelo/app/task/TaskWorkspaceTest.java",
-                            "a test that mirrors the forge literal of main code, which still names that forge",
-                            "github"),
-                    outside(
-                            "apps/app/src/test/java/org/fuin/porelo/app/vault/CredentialSignInTest.java",
-                            "a test that mirrors the forge literal of main code, which still names that forge",
-                            "github"),
-                    outside(
-                            "apps/app/src/test/java/org/fuin/porelo/app/vault/GrantEntryTest.java",
                             "a test that mirrors the forge literal of main code, which still names that forge",
                             "github"),
                     outside(
@@ -330,14 +232,6 @@ final class KeywordExceptions {
                             "issue",
                             "issues"),
                     outside(
-                            "builds/api/src/main/java/org/fuin/porelo/build/api/ReviewReader.java",
-                            "main code's own literal that names a forge host, adapter or data it works with",
-                            "github"),
-                    outside(
-                            "builds/api/src/main/java/org/fuin/porelo/build/api/Target.java",
-                            "main code's own literal that names a forge host, adapter or data it works with",
-                            "github"),
-                    outside(
                             "builds/api/src/main/resources/org/fuin/porelo/build/api/org.fuin.porelo.Admin1.varlink",
                             "a contract comment that names the forges it was written against",
                             "forgejo",
@@ -357,10 +251,6 @@ final class KeywordExceptions {
                             "builds/api/src/main/resources/org/fuin/porelo/build/api/org.fuin.porelo.Review2.varlink",
                             "a contract comment that names the forges it was written against",
                             "forgejo",
-                            "github"),
-                    outside(
-                            "builds/api/src/test/java/org/fuin/porelo/build/api/review/SarifReadingTest.java",
-                            "a test that mirrors the forge literal of main code, which still names that forge",
                             "github"),
                     outside(
                             "changelog/logchange-config.yml",
@@ -399,24 +289,6 @@ final class KeywordExceptions {
                             "CI and build environment: GitHub Actions' own variable names and the project's metadata",
                             "github"),
                     outside(
-                            "core/src/main/java/org/fuin/porelo/core/credential/CredentialRegistry.java",
-                            "main code's own literal that names a forge host, adapter or data it works with",
-                            "github"),
-                    outside(
-                            "core/src/main/java/org/fuin/porelo/core/project/AddressInstance.java",
-                            "main code's own literal that names a forge host, adapter or data it works with",
-                            "github"),
-                    outside(
-                            "core/src/test/java/org/fuin/porelo/core/credential/CredentialRecordTest.java",
-                            "a test that mirrors the forge literal of main code, which still names that forge",
-                            "github"),
-                    outside(
-                            "core/src/test/java/org/fuin/porelo/core/project/AddressInstanceTest.java",
-                            "a test that mirrors the forge literal of main code, which still names that forge",
-                            "forgejo",
-                            "github",
-                            "gitlab"),
-                    outside(
                             "dist/package-check/src/main/java/org/fuin/porelo/packagecheck/Images.java",
                             "CI and build environment: GitHub Actions' own variable names and the project's metadata",
                             "github"),
@@ -442,18 +314,13 @@ final class KeywordExceptions {
                             "page text describing an outside forge or provider, or an example that names its host",
                             "github"),
                     outside(
-                            "doc/how-it-works-details.md",
-                            "page text describing an outside forge or provider, or an example that names its host",
-                            "github"),
-                    outside(
                             "doc/review-profile.md",
                             "page text describing an outside forge or provider, or an example that names its host",
                             "github"),
                     outside(
                             "doc/way-of-working.md",
                             "page text describing an outside forge or provider, or an example that names its host",
-                            "forgejo",
-                            "github"),
+                            "forgejo"),
                     outside(
                             "downloads.yml",
                             "CI and build environment: GitHub Actions' own variable names and the project's metadata",
@@ -464,10 +331,6 @@ final class KeywordExceptions {
                             "bitbucket",
                             "github",
                             "gitlab"),
-                    outside(
-                            "gate/src/main/java/org/fuin/porelo/gate/review/ForgeAccount.java",
-                            "main code's own literal that names a forge host, adapter or data it works with",
-                            "github"),
                     outside(
                             "gate/src/test/java/org/fuin/porelo/gate/review/CommentFieldsTest.java",
                             "a test that mirrors the forge literal of main code, which still names that forge",
@@ -494,33 +357,17 @@ final class KeywordExceptions {
                             "a test that mirrors the forge literal of main code, which still names that forge",
                             "github"),
                     outside(
-                            "shield/src/main/java/org/fuin/porelo/shield/DnsPolicy.java",
-                            "main code's own literal that names a forge host, adapter or data it works with",
-                            "github"),
-                    outside(
-                            "vault/src/main/java/org/fuin/porelo/vault/AgentKey.java",
-                            "main code's own literal that names a forge host, adapter or data it works with",
-                            "github"),
-                    outside(
-                            "vault/src/main/java/org/fuin/porelo/vault/RsaKey.java",
-                            "main code's own literal that names a forge host, adapter or data it works with",
-                            "github"),
-                    outside(
-                            "vault/src/main/java/org/fuin/porelo/vault/SshAgentServer.java",
-                            "main code's own literal that names a forge host, adapter or data it works with",
-                            "github"),
-                    outside(
                             "wire/src/main/java/org/fuin/porelo/wire/CredentialShapes.java",
                             "main code's own literal that names a forge host, adapter or data it works with",
-                            "github"),
-                    outside(
-                            "wire/src/main/resources/varlink/org.fuin.porelo.Tasks1/30-vault.varlink",
-                            "a contract comment that names the forges it was written against",
                             "github"));
 
     /** Files that use a word of the list in another sense. */
     static final List<KeywordFreeTest.Tolerated> OTHER =
             List.of(
+                    sense(
+                            "daemon/src/test/java/org/fuin/porelo/daemon/VerifySignatureMethodTest.java",
+                            "the old fixed signature namespace, named to prove it is refused",
+                            "planner"),
                     sense(
                             "apps/app/src/test/java/org/fuin/porelo/app/task/TaskRunHelpTest.java",
                             "a guard that the help text no longer names the removed work words",
@@ -562,14 +409,11 @@ final class KeywordExceptions {
                             "core/src/test/java/org/fuin/porelo/core/project/file/ProjectFileFaultsTest.java",
                             "removed and outside keys of the project file, named to prove each is refused",
                             "issues",
-                            "tracker",
-                            "planner"),
+                            "tracker"),
                     sense(
                             "core/src/main/java/org/fuin/porelo/core/project/file/Sections.java",
                             "removed and outside keys of the project file, refused by name",
-                            "issues",
-                            "tracker",
-                            "planner"),
+                            "issues"),
                     sense(
                             "wire/src/test/java/org/fuin/porelo/wire/varlink/TasksContractTest.java",
                             "guards that the contract no longer holds the removed field names",
@@ -581,8 +425,7 @@ final class KeywordExceptions {
                     sense(
                             "core/src/test/java/org/fuin/porelo/core/project/McpEndpointTest.java",
                             "the removed project-file key, named to prove it is refused",
-                            "planner",
-                            "tracker"),
+                            "planner"),
                     sense(
                             "apps/app/src/test/java/org/fuin/porelo/app/base/ShownSvgTest.java",
                             "SVG filter element and attribute names such as feColorMatrix, and the matrix transform",
@@ -689,10 +532,6 @@ final class KeywordExceptions {
                             "the verb 'issue' for handing out a credential, token or certificate",
                             "issue"),
                     sense(
-                            "apps/app/src/test/java/org/fuin/porelo/app/gate/ArrivalRecordsTest.java",
-                            "the verb 'issue' for handing out a credential, token or certificate",
-                            "issue"),
-                    sense(
                             "apps/app/src/test/java/org/fuin/porelo/app/task/TaskCheckCertificateCommandTest.java",
                             "the verb 'issue' for handing out a credential, token or certificate",
                             "issue",
@@ -702,52 +541,9 @@ final class KeywordExceptions {
                             "the verb 'issue' for handing out a credential, token or certificate",
                             "issues"),
                     sense(
-                            "changelog/unreleased/host-start-central-reason.yml",
-                            "an unreleased entry describing an option, record or key that is being removed, or a verb 'issue'",
-                            "issue"),
-                    sense(
                             "changelog/unreleased/host-task-accounts-lent-tokens.yml",
                             "an unreleased entry describing an option, record or key that is being removed, or a verb 'issue'",
                             "issues"),
-                    sense(
-                            "changelog/unreleased/keep-work-records.yml",
-                            "an unreleased entry describing an option, record or key that is being removed, or a verb 'issue'",
-                            "issue"),
-                    sense(
-                            "changelog/unreleased/planning-part-removed.yml",
-                            "an unreleased entry describing an option, record or key that is being removed, or a verb 'issue'",
-                            "board"),
-                    sense(
-                            "changelog/unreleased/reading-guide-no-issue-folder.yml",
-                            "an unreleased entry describing an option, record or key that is being removed, or a verb 'issue'",
-                            "issue"),
-                    sense(
-                            "changelog/unreleased/systemd-run-arguments-unexpanded.yml",
-                            "an unreleased entry describing an option, record or key that is being removed, or a verb 'issue'",
-                            "issue"),
-                    sense(
-                            "changelog/unreleased/task-record-sub-agents.yml",
-                            "an unreleased entry describing an option, record or key that is being removed, or a verb 'issue'",
-                            "issue",
-                            "tracker"),
-                    sense(
-                            "changelog/unreleased/task-records.yml",
-                            "an unreleased entry describing an option, record or key that is being removed, or a verb 'issue'",
-                            "issue"),
-                    sense(
-                            "changelog/unreleased/task-work-issue-trailer.yml",
-                            "an unreleased entry describing an option, record or key that is being removed, or a verb 'issue'",
-                            "issue",
-                            "tracker"),
-                    sense(
-                            "changelog/unreleased/task-work-list.yml",
-                            "an unreleased entry describing an option, record or key that is being removed, or a verb 'issue'",
-                            "issue",
-                            "issues"),
-                    sense(
-                            "daemon/src/test/java/org/fuin/porelo/daemon/RecordPagingTest.java",
-                            "the verb 'issue' for handing out a credential, token or certificate",
-                            "issue"),
                     sense(
                             "ecosystems/api/LICENSE",
                             "the licence's own text: 'issue' in its legal sense",

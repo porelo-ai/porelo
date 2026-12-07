@@ -20,34 +20,34 @@ class GateSupportRepositoryTest {
     @ParameterizedTest
     @ValueSource(
             strings = {
-                "https://forge.example.org/team/Message_Sluice.git",
-                "ssh://git@forge.example.org:2222/team/Message_Sluice.git/",
-                "git@forge.example.org:team/Message_Sluice.git",
-                "git@forge.example.org:Message_Sluice.git"
+                "https://forge.example.org/team/Message_Relay.git",
+                "ssh://git@forge.example.org:2222/team/Message_Relay.git/",
+                "git@forge.example.org:team/Message_Relay.git",
+                "git@forge.example.org:Message_Relay.git"
             })
     void aFullNameSelectsTheRepositoryWithoutChangingItsSpelling(String address) {
-        final Repository repository = new Repository("sluice", address);
+        final Repository repository = new Repository("relay", address);
         final Project project = project("shop").withRepositories(List.of(repository));
 
-        assertThat(GateSupport.repository(project, "Message_Sluice"))
+        assertThat(GateSupport.repository(project, "Message_Relay"))
                 .as("the full address name must select the same repository as its key")
                 .isEqualTo(repository);
     }
 
     @Test
     void aKeyWinsEvenWhenOtherRepositoriesHaveThatFullName() {
-        final Repository keyed = new Repository("sluice", "https://forge.example.org/o/other.git");
+        final Repository keyed = new Repository("relay", "https://forge.example.org/o/other.git");
         final Project project =
                 project("shop")
                         .withRepositories(
                                 List.of(
                                         new Repository(
-                                                "first", "git@forge.example.org:a/sluice.git"),
+                                                "first", "git@forge.example.org:a/relay.git"),
                                         keyed,
                                         new Repository(
-                                                "second", "git@forge.example.org:b/sluice.git")));
+                                                "second", "git@forge.example.org:b/relay.git")));
 
-        assertThat(GateSupport.repository(project, "sluice"))
+        assertThat(GateSupport.repository(project, "relay"))
                 .as("adding a matching full name must never redirect an existing key")
                 .isEqualTo(keyed);
     }
@@ -56,43 +56,43 @@ class GateSupportRepositoryTest {
     void theCentralNameTakesPrecedenceOverTheUpstreamName() {
         final Repository repository =
                 new Repository(
-                        "sluice",
+                        "relay",
                         "https://host.example.org/local/mirror.git",
                         "",
                         null,
                         null,
                         null,
                         Repository.REVIEW_REQUIRED,
-                        "git@central.example.org:team/message-sluice.git");
+                        "git@central.example.org:team/message-relay.git");
         final Project project = project("shop").withRepositories(List.of(repository));
 
-        assertThat(GateSupport.repository(project, "message-sluice"))
+        assertThat(GateSupport.repository(project, "message-relay"))
                 .as("a host's address must not replace the central repository's identity")
                 .isEqualTo(repository);
         assertThatThrownBy(() -> GateSupport.repository(project, "mirror"))
                 .as("an upstream alias must not select a repository with a different central name")
                 .isInstanceOf(ProjectException.class)
-                .hasMessageContaining("sluice (message-sluice)");
+                .hasMessageContaining("relay (message-relay)");
     }
 
     @Test
     void aProjectsOwnAddressNeverMakesItsOneWorkRepositoryAmbiguous() {
         // A project of one repository keeps its file in that repository, so both name one address.
-        final Repository sluice =
-                new Repository("sluice", "https://forge.example.org/team/message-sluice.git");
+        final Repository relay =
+                new Repository("relay", "https://forge.example.org/team/message-relay.git");
         final Project project =
                 ProjectReader.read(
                                 new StringReader(
-                                        "project: { name: sluice-project, security_class: guarded,"
+                                        "project: { name: relay-project, security_class: guarded,"
                                                 + " upstream:"
-                                                + " 'https://forge.example.org/team/message-sluice.git' }\n"
+                                                + " 'https://forge.example.org/team/message-relay.git' }\n"
                                                 + "image: { from: 'ubuntu:24.04' }\n"),
                                 "test")
-                        .withRepositories(List.of(sluice));
+                        .withRepositories(List.of(relay));
 
-        assertThat(GateSupport.repository(project, "message-sluice"))
+        assertThat(GateSupport.repository(project, "message-relay"))
                 .as("the full name selects the repository work happens in, not the project's own")
-                .isEqualTo(sluice);
+                .isEqualTo(relay);
     }
 
     @Test
@@ -121,8 +121,8 @@ class GateSupportRepositoryTest {
                         .withRepositories(
                                 List.of(
                                         new Repository(
-                                                "sluice",
-                                                "git@forge.example.org:o/message-sluice.git"),
+                                                "relay",
+                                                "git@forge.example.org:o/message-relay.git"),
                                         new Repository("local", null)));
 
         assertThatThrownBy(() -> GateSupport.repository(project, "missing"))
@@ -131,7 +131,7 @@ class GateSupportRepositoryTest {
                                 + " work")
                 .isInstanceOf(ProjectException.class)
                 .hasMessageContaining("missing")
-                .hasMessageContaining("works in: sluice (message-sluice), local")
+                .hasMessageContaining("works in: relay (message-relay), local")
                 .hasMessageNotContaining(", shop");
     }
 

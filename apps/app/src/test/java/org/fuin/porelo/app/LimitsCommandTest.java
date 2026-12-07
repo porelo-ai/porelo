@@ -19,7 +19,7 @@ import picocli.CommandLine;
 
 /**
  * {@code porelo limits --line} prints what porelod's Limits answers, read from the same file the
- * same way, and refuses to print anything when that file does not read. Harm guarded: a planner
+ * same way, and refuses to print anything when that file does not read. Harm guarded: a service
  * service started at boot with no limits or with the wrong ones, or with the defaults standing in
  * for a setting that is broken.
  */

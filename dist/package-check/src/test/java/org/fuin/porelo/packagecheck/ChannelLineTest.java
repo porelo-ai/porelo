@@ -48,11 +48,11 @@ class ChannelLineTest {
     void aConflictFailsAndSaysWhatAptSaid() {
         ChannelLine.verdict(
                 "snapshots",
-                asked(100, "porelo-build-github : Conflicts: porelo-adapter-github"),
+                asked(100, "porelo-build-forge : Conflicts: porelo-adapter-forge"),
                 report);
 
         assertThat(report.failures()).as("two packages cannot install as one").isEqualTo(1);
-        assertThat(said()).as("what apt said").contains("Conflicts: porelo-adapter-github");
+        assertThat(said()).as("what apt said").contains("Conflicts: porelo-adapter-forge");
     }
 
     @Test

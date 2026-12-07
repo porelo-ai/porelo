@@ -74,7 +74,7 @@ class VaultLockCommandTest {
                 "no kernel keyring here: libkeyutils is missing or the kernel refuses it");
 
         final PoreloContext context = context(dir);
-        context.vault().write(Map.of("anthropic", VaultEntry.of("sk-not-a-real-key")), PASSPHRASE);
+        context.vault().write(Map.of("provider-a", VaultEntry.of("sk-not-a-real-key")), PASSPHRASE);
         try {
             assertThat(
                             execute(
@@ -106,7 +106,7 @@ class VaultLockCommandTest {
                 "no kernel keyring here: libkeyutils is missing or the kernel refuses it");
 
         final PoreloContext context = context(dir);
-        context.vault().write(Map.of("anthropic", VaultEntry.of("sk-not-a-real-key")), PASSPHRASE);
+        context.vault().write(Map.of("provider-a", VaultEntry.of("sk-not-a-real-key")), PASSPHRASE);
         try {
             assertThat(
                             execute(

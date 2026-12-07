@@ -183,7 +183,7 @@ class GateReviewOpenMethodTest {
                         Instant.parse("2026-11-25T11:00:00Z")));
 
         final Map<String, Object> answer =
-                client.call(method("ReviewOpen"), asked(gatePush("shop-2"), "task", "planner-1"));
+                client.call(method("ReviewOpen"), asked(gatePush("shop-2"), "task", "caller-1"));
 
         assertThat(answer)
                 .as("the decision and what went")
@@ -257,7 +257,7 @@ class GateReviewOpenMethodTest {
     @Test
     void theOwnPullRequestWithoutATaskAndAPlaceOfNoneOrTwoFieldsAreInvalidParameters() {
         invalid(asked(Map.of("ownPullRequest", true)), "task");
-        invalid(asked(Map.of("pullRequest", "https://github.com/uc/shop/pull/7")), "task");
+        invalid(asked(Map.of("pullRequest", "https://forge.example/uc/shop/pull/7")), "task");
         invalid(asked(Map.of("pullRequest", "feature"), "task", "shop-2"), "place");
         invalid(asked(Map.of()), "place");
         invalid(

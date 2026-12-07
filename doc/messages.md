@@ -235,10 +235,10 @@ task's gate, as all your work does; the pull request shows only what the gate pa
     "properties": { "porelo/profileVersion": "2", "porelo/documentKind": "submission" },
     "runs": [ {
       "tool": { "driver": { "name": "Porelo" } },
-      "versionControlProvenance": [ { "repositoryUri": "https://github.com/shop/app",
+      "versionControlProvenance": [ { "repositoryUri": "https://forge.example/shop/app",
         "revisionId": "the head commit the conversation names, in full" } ],
       "columnKind": "unicodeCodePoints",
-      "properties": { "porelo/pullRequest": "https://github.com/shop/app/pull/42",
+      "properties": { "porelo/pullRequest": "https://forge.example/shop/app/pull/42",
         "porelo/resolveThreads": [ "the id of a thread you resolve" ] },
       "results": [
         { "kind": "review", "level": "none",

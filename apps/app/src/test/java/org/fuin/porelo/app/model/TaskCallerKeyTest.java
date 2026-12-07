@@ -52,7 +52,7 @@ class TaskCallerKeyTest {
 
     @Test
     void aRowCarriesTheKeyItsStartWasGiven() throws IOException {
-        // The window that handed a planner's offer to this task finds it again by the offer's key.
+        // The window that handed a service's offer to this task finds it again by the offer's key.
         profile(context.paths().tasks().containerState(TASK), "offer 17/a");
         runner.answering("ps", row(true));
 

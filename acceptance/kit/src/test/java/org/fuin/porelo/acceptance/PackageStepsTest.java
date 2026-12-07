@@ -12,7 +12,7 @@ class PackageStepsTest {
             """
             {"bomFormat": "CycloneDX", "specVersion": "1.6",
              "components": [
-               {"name": "porelo-agent-claude", "components": [{"name": "claude-code"}]},
+               {"name": "porelo-agent-a", "components": [{"name": "agent-a-code"}]},
                {"name": "jspecify"}
              ]}""";
 
@@ -20,7 +20,7 @@ class PackageStepsTest {
     void readsEveryComponentNestedOnesIncluded() {
         // The fetched CLI sits inside the agent's own component, not beside it.
         assertThat(PackageSteps.components(BILL))
-                .containsExactly("claude-code", "jspecify", "porelo-agent-claude");
+                .containsExactly("agent-a-code", "jspecify", "porelo-agent-a");
     }
 
     @Test

@@ -23,8 +23,8 @@ class InstallablePackagesTest {
                         Dependencies:
                         Provides:
                         Reverse Provides:
-                        porelo-agent-claude 1.2.3
-                        porelo-agent-omp 0.9.0
+                        porelo-agent-a 1.2.3
+                        porelo-agent-b 0.9.0
                         """)
                 .answering(
                         "apt-cache showpkg porelo-transport",
@@ -38,16 +38,16 @@ class InstallablePackagesTest {
                         """
                         Package: porelo-homeserver
                         Reverse Provides:
-                        porelo-matrix-homeserver 0.1.0
+                        porelo-chat-homeserver 0.1.0
                         """)
                 .answering(
-                        "apt-cache show porelo-matrix-homeserver",
+                        "apt-cache show porelo-chat-homeserver",
                         "Version: 0.1.0\nDescription: The machine's own homeserver for Porelo's conversations\n")
                 .answering(
-                        "apt-cache show porelo-agent-claude",
-                        "Version: 1.2.3\nDescription: Claude Code inside a Porelo task\n")
+                        "apt-cache show porelo-agent-a",
+                        "Version: 1.2.3\nDescription: Agent A inside a Porelo task\n")
                 .answering(
-                        "apt-cache show porelo-agent-omp",
+                        "apt-cache show porelo-agent-b",
                         "Version: 0.9.0\nDescription: oh-my-pi inside a Porelo task\n")
                 .answering(
                         "apt-cache show porelo-message-transport-local",
@@ -58,34 +58,34 @@ class InstallablePackagesTest {
     void lists_what_the_repository_provides() {
         final FakeCommandRunner runner =
                 debian().failing(
-                                "dpkg-query -W -f=${Version} porelo-agent-omp",
+                                "dpkg-query -W -f=${Version} porelo-agent-b",
                                 1,
                                 "no packages found")
-                        .answering("dpkg-query -W -f=${Version} porelo-agent-claude", "1.2.3")
+                        .answering("dpkg-query -W -f=${Version} porelo-agent-a", "1.2.3")
                         .failing(
                                 "dpkg-query -W -f=${Version} porelo-message-transport-local",
                                 1,
                                 "none")
-                        .failing("dpkg-query -W -f=${Version} porelo-matrix-homeserver", 1, "none");
+                        .failing("dpkg-query -W -f=${Version} porelo-chat-homeserver", 1, "none");
 
         final var found = new InstallablePackages(runner).list();
 
         assertThat(found)
                 .extracting(InstallablePackages.Installable::name)
                 .containsExactly(
-                        "porelo-agent-claude",
-                        "porelo-agent-omp",
+                        "porelo-agent-a",
+                        "porelo-agent-b",
                         "porelo-message-transport-local",
-                        "porelo-matrix-homeserver");
+                        "porelo-chat-homeserver");
         // The homeserver a transport's conversation runs on, offered beside it: without it a new
-        // machine that chose Matrix had a first task start that failed for want of one.
+        // machine that chose a chat transport had a first task start that failed for want of one.
         assertThat(found)
                 .extracting(InstallablePackages.Installable::kind)
                 .as("what a person chooses between, not how it was asked for")
                 .containsExactly("agent", "agent", "transport", "homeserver");
         assertThat(found.get(0).installed()).as("what is already here says so").isTrue();
         assertThat(found.get(1).installed()).isFalse();
-        assertThat(found.get(0).description()).isEqualTo("Claude Code inside a Porelo task");
+        assertThat(found.get(0).description()).isEqualTo("Agent A inside a Porelo task");
     }
 
     /**

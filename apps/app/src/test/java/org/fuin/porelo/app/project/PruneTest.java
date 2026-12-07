@@ -609,13 +609,12 @@ class PruneTest {
                 .isTrue();
         assertThat(Prune.orphanedEntry("task/porelo-p-live/gate-token", containers, projects))
                 .isFalse();
-        assertThat(Prune.orphanedEntry("transport/matrix/task/porelo-p-gone", containers, projects))
+        assertThat(Prune.orphanedEntry("transport/chat/task/porelo-p-gone", containers, projects))
                 .isTrue();
-        assertThat(Prune.orphanedEntry("transport/matrix/project/gone", containers, projects))
+        assertThat(Prune.orphanedEntry("transport/chat/project/gone", containers, projects))
                 .isTrue();
-        assertThat(Prune.orphanedEntry("transport/matrix/project/p", containers, projects))
-                .isFalse();
-        assertThat(Prune.orphanedEntry("transport/matrix/account", containers, projects))
+        assertThat(Prune.orphanedEntry("transport/chat/project/p", containers, projects)).isFalse();
+        assertThat(Prune.orphanedEntry("transport/chat/account", containers, projects))
                 .as("the account's, owned by no task or project")
                 .isFalse();
         assertThat(Prune.orphanedEntry("grant/forge-app", containers, projects)).isFalse();

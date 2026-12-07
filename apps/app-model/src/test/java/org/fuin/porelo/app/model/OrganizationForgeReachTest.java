@@ -62,11 +62,11 @@ class OrganizationForgeReachTest {
         final OrganizationAccess.ForgeReach reach =
                 java.util.Objects.requireNonNull(
                         OrganizationAccess.reach(
-                                needs(review("forgejo", "https://forge.example/")),
+                                needs(review("forge-a", "https://forge.example/")),
                                 ORGANIZATION,
                                 "marker"));
 
-        assertThat(reach.adapter()).isEqualTo("forgejo");
+        assertThat(reach.adapter()).isEqualTo("forge-a");
         assertThat(reach.access().api()).isEqualTo("https://forge.example/");
         assertThat(reach.access().token()).isEqualTo("marker");
         assertThat(reach.toString()).as("never the token").doesNotContain("marker");
@@ -76,7 +76,7 @@ class OrganizationForgeReachTest {
     void noTokenAsksNoAdapter() {
         assertThat(
                         OrganizationAccess.reach(
-                                needs(review("forgejo", "https://forge.example/")),
+                                needs(review("forge-a", "https://forge.example/")),
                                 ORGANIZATION,
                                 null))
                 .isNull();
@@ -89,7 +89,7 @@ class OrganizationForgeReachTest {
             assertThatThrownBy(
                             () ->
                                     OrganizationAccess.reach(
-                                            needs(review("forgejo", elsewhere)),
+                                            needs(review("forge-a", elsewhere)),
                                             ORGANIZATION,
                                             "marker"))
                     .as("an adapter declared for %s", elsewhere)
@@ -117,11 +117,11 @@ class OrganizationForgeReachTest {
         assertThat(
                         java.util.Objects.requireNonNull(
                                         OrganizationAccess.reach(
-                                                needs(review("forgejo", "https://forge.example/")),
+                                                needs(review("forge-a", "https://forge.example/")),
                                                 https,
                                                 "marker"))
                                 .adapter())
-                .isEqualTo("forgejo");
+                .isEqualTo("forge-a");
     }
 
     @Test
@@ -133,16 +133,16 @@ class OrganizationForgeReachTest {
                                         OrganizationAccess.reach(
                                                 needs(
                                                         review(
-                                                                "forgejo",
+                                                                "forge-a",
                                                                 "https://forge.example:8443/")),
                                                 https,
                                                 "marker"))
                                 .adapter())
-                .isEqualTo("forgejo");
+                .isEqualTo("forge-a");
         assertThatThrownBy(
                         () ->
                                 OrganizationAccess.reach(
-                                        needs(review("forgejo", "https://forge.example/")),
+                                        needs(review("forge-a", "https://forge.example/")),
                                         https,
                                         "marker"))
                 .isInstanceOf(CredentialRefusal.class);

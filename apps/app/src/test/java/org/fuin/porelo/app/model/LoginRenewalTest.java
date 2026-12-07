@@ -42,7 +42,7 @@ class LoginRenewalTest {
     private VaultFile vault(final Path dir, final Credential credential, final boolean own) {
         final VaultFile vault = new VaultFile(dir.resolve("vault.bin"));
         final Map<String, VaultEntry> entries = new LinkedHashMap<>();
-        LoginCredentials.put(entries, "anthropic", credential, own);
+        LoginCredentials.put(entries, "provider-a", credential, own);
         vault.write(entries, PASSPHRASE);
         return vault;
     }
@@ -55,13 +55,13 @@ class LoginRenewalTest {
         final Map<String, VaultEntry> entries =
                 vault(dir, signIn(NOW.plusSeconds(3600)), true).read(PASSPHRASE);
 
-        assertThat(entries.get("anthropic").value()).isEqualTo("at-1");
-        assertThat(entries.get("anthropic").settings())
+        assertThat(entries.get("provider-a").value()).isEqualTo("at-1");
+        assertThat(entries.get("provider-a").settings())
                 .containsEntry("expires_at", "2026-10-01T13:00:00Z")
                 .containsEntry("token_url", tokenUrl())
                 .containsEntry("client_id", "the-agents-client")
                 .doesNotContainValue("rt-1");
-        assertThat(entries.get(TaskSecrets.GRANT_PREFIX + "anthropic"))
+        assertThat(entries.get(TaskSecrets.GRANT_PREFIX + "provider-a"))
                 .isEqualTo(new VaultEntry("rt-1", "refresh-token", Map.of()));
     }
 
@@ -80,13 +80,13 @@ class LoginRenewalTest {
         final Map<String, VaultEntry> entries = new LinkedHashMap<>();
         LoginCredentials.put(
                 entries,
-                "anthropic",
+                "provider-a",
                 new Credential(signIn.type(), signIn.secret(), attributes),
                 true,
                 java.util.Set.of("account_id", "org_id"));
         vault.write(entries, PASSPHRASE);
 
-        assertThat(vault.read(PASSPHRASE).get("anthropic").settings())
+        assertThat(vault.read(PASSPHRASE).get("provider-a").settings())
                 .as("as stored")
                 .containsEntry("account_id", "the-account")
                 .doesNotContainValue("a-token-nobody-asked-for")
@@ -133,9 +133,9 @@ class LoginRenewalTest {
         final Map<String, VaultEntry> entries =
                 vault(dir, signIn(NOW.plusSeconds(3600)), false).read(PASSPHRASE);
 
-        assertThat(entries.get("anthropic").settings()).containsOnlyKeys("expires_at");
-        assertThat(entries).doesNotContainKey(TaskSecrets.GRANT_PREFIX + "anthropic");
-        assertThat(LoginCredentials.renewable(entries.get("anthropic"))).isFalse();
+        assertThat(entries.get("provider-a").settings()).containsOnlyKeys("expires_at");
+        assertThat(entries).doesNotContainKey(TaskSecrets.GRANT_PREFIX + "provider-a");
+        assertThat(LoginCredentials.renewable(entries.get("provider-a"))).isFalse();
     }
 
     private static void assertNoSecretValues(final String... streams) {

@@ -193,7 +193,7 @@ class InboundCheckTest {
                         }
                         Files.writeString(
                                 mailbox.checkFeedback().resolve("answer.json"),
-                                "{\"messageId\":\"sluice-1\"}");
+                                "{\"messageId\":\"relay-1\"}");
                     } catch (final IOException e) {
                         throw new IllegalStateException(e);
                     }

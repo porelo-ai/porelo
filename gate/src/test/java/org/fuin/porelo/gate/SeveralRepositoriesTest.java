@@ -152,9 +152,9 @@ class SeveralRepositoriesTest {
     void aPushIntoOneRepositoryWaitsThereAndReachesNoUpstream() throws IOException {
 
         final Path backendUpstream = upstream("backend");
-        final Path frontendUpstream = upstream("frontend");
+        final Path webUpstream = upstream("web");
         final GitGate backend = gate("acme", "backend", backendUpstream);
-        final GitGate frontend = gate("acme", "frontend", frontendUpstream);
+        final GitGate web = gate("acme", "web", webUpstream);
 
         pushThroughGate(backend, mirrorOf("acme", "backend"), "task-1", "backend.txt");
 
@@ -172,40 +172,38 @@ class SeveralRepositoriesTest {
     void oneRepositoriesWorkIsInvisibleInAnother() throws IOException {
 
         final Path backendUpstream = upstream("backend");
-        final Path frontendUpstream = upstream("frontend");
+        final Path webUpstream = upstream("web");
         final GitGate backend = gate("acme", "backend", backendUpstream);
-        final GitGate frontend = gate("acme", "frontend", frontendUpstream);
+        final GitGate web = gate("acme", "web", webUpstream);
 
         pushThroughGate(backend, mirrorOf("acme", "backend"), "task-1", "backend.txt");
 
         // The other repository of the same project has nothing waiting. If the two shared a mirror,
-        // 'what is waiting for review' would have two answers and a person approving the frontend
+        // 'what is waiting for review' would have two answers and a person approving the web
         // would be approving the backend's work.
-        assertThat(frontend.pending()).isEmpty();
-        assertThat(branchesOf(frontendUpstream)).containsExactly("main");
+        assertThat(web.pending()).isEmpty();
+        assertThat(branchesOf(webUpstream)).containsExactly("main");
     }
 
     @Test
     void approvingOneRepositoryLeavesTheOtherAlone() throws IOException {
 
         final Path backendUpstream = upstream("backend");
-        final Path frontendUpstream = upstream("frontend");
+        final Path webUpstream = upstream("web");
         final GitGate backend = gate("acme", "backend", backendUpstream);
-        final GitGate frontend = gate("acme", "frontend", frontendUpstream);
+        final GitGate web = gate("acme", "web", webUpstream);
 
         pushThroughGate(backend, mirrorOf("acme", "backend"), "task-1", "backend.txt");
-        pushThroughGate(frontend, mirrorOf("acme", "frontend"), "task-2", "frontend.txt");
+        pushThroughGate(web, mirrorOf("acme", "web"), "task-2", "web.txt");
 
-        // The sharpest version of the claim: the backend's gate cannot approve the frontend's push
+        // The sharpest version of the claim: the backend's gate cannot approve the web's push
         // at all. If the two shared a mirror this would succeed, and one repository's unreviewed
         // work would land on ANOTHER repository's upstream - approved by somebody who was looking
         // at a different project entirely.
         org.assertj.core.api.Assertions.assertThatThrownBy(
                         () ->
                                 backend.approve(
-                                        "task-2",
-                                        "task-2",
-                                        frontend.pendingWork("task-2").commit()))
+                                        "task-2", "task-2", web.pendingWork("task-2").commit()))
                 .isInstanceOf(GateException.class);
 
         backend.approve("task-1", "task-1", backend.pendingWork("task-1").commit());
@@ -214,7 +212,7 @@ class SeveralRepositoriesTest {
         assertThat(branchesOf(backendUpstream)).contains("task-1");
         // ...and the other repository's push is still waiting, unapproved and unsent. One approval,
         // one repository: that is what a task working on exactly one of them is for.
-        assertThat(frontend.pending()).containsExactly("task-2");
-        assertThat(branchesOf(frontendUpstream)).containsExactly("main");
+        assertThat(web.pending()).containsExactly("task-2");
+        assertThat(branchesOf(webUpstream)).containsExactly("main");
     }
 }

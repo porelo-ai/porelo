@@ -11,15 +11,17 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Tests for {@link IssueTrailers}, against git's own reading of real commits: a task given work
- * must not get a commit past its gate that does not name the issue, or work reaches review without
- * saying what it is for.
+ * Tests for {@link CommitTrailers}, against git's own reading of real commits: a task given work
+ * must not get a commit past its gate that lacks a trailer the task was started with.
  */
-class IssueTrailersTest {
+class CommitTrailersTest {
 
-    private static final String ISSUE = "porelo-ai/porelo#123"; // not-a-citation
+    private static final String VALUE = "acme-123";
 
-    private static final String LINE = "Porelo-Issue: " + ISSUE;
+    private static final String LINE = "Customer: " + VALUE;
+
+    private static final java.util.Map<String, List<String>> WANTED =
+            java.util.Map.of("Customer", List.of(VALUE));
 
     @TempDir Path dir;
 
@@ -40,10 +42,9 @@ class IssueTrailersTest {
     }
 
     @Test
-    void aPushWhoseEveryCommitNamesTheIssueIsTaken() throws Exception {
+    void aPushWhoseEveryCommitCarriesTheTrailerIsTaken() throws Exception {
         commit("first\n\n" + LINE + "\n");
-        final String second =
-                commit("second\n\nbody text\n\n" + LINE + "\nPorelo-Issue: other#9\n");
+        final String second = commit("second\n\nbody text\n\n" + LINE + "\nCustomer: other-9\n");
 
         assertThat(judge(base, second)).as("every commit carries the line").isNull();
         assertThat(judge(SignedArrivals.ZERO, second)).as("a first push alike").isNull();
@@ -54,9 +55,9 @@ class IssueTrailersTest {
         for (final String message :
                 List.of(
                         "none\n",
-                        "lower\n\nporelo-issue: " + ISSUE + "\n",
+                        "lower\n\ncustomer: " + VALUE + "\n",
                         "body\n\n" + LINE + "\n\nand more prose after it.\n",
-                        "other\n\nPorelo-Issue: other#9\n",
+                        "other\n\nCustomer: other-9\n",
                         "longer\n\n" + LINE + "4\n",
                         // To git one trailer whose value holds a carriage return, not two lines.
                         "carried\n\nOther: x\r" + LINE + "\n",
@@ -142,7 +143,7 @@ class IssueTrailersTest {
                     }
                 };
 
-        assertThat(new IssueTrailers(mirror, ISSUE, silentLog).judge(base, own))
+        assertThat(new CommitTrailers(mirror, List.of(LINE), silentLog).judge(base, own))
                 .as("a failed walk does not pass")
                 .contains(own);
     }
@@ -170,7 +171,10 @@ class IssueTrailersTest {
                     }
                 };
 
-        assertThatThrownBy(() -> new IssueTrailers(mirror, ISSUE, failingLog).judge(base, own))
+        assertThatThrownBy(
+                        () ->
+                                new CommitTrailers(mirror, List.of(LINE), failingLog)
+                                        .judge(base, own))
                 .as("a walk that ended early answers nothing")
                 .isInstanceOf(java.io.IOException.class);
         assertThatThrownBy(
@@ -189,18 +193,62 @@ class IssueTrailersTest {
     }
 
     @Test
-    void anIssueThatWouldChangeWhatItSaysIsNotTaken() {
-        for (final String issue : List.of("", "a b", "a:b", "a`b", "-a", "a".repeat(201))) {
-            assertThatThrownBy(() -> new IssueTrailers(mirror, issue, new GitSubprocess()))
-                    .as("issue %s", issue)
+    void aTrailerThatWouldChangeWhatItSaysIsNotTaken() {
+        for (final String trailer :
+                List.of(
+                        "",
+                        "Customer",
+                        "Customer:",
+                        "Customer: ",
+                        ": x",
+                        "-Customer: x",
+                        "Cust omer: x",
+                        "Customer: a\nb",
+                        "Customer: a\u0000b",
+                        "Customer: a`b",
+                        "Customer: " + "a".repeat(201),
+                        "a".repeat(65) + ": x")) {
+            assertThatThrownBy(
+                            () -> new CommitTrailers(mirror, List.of(trailer), new GitSubprocess()))
+                    .as("trailer %s", trailer)
                     .isInstanceOf(IllegalArgumentException.class);
+            assertThat(CommitTrailers.refusal(trailer)).as("refusal of %s", trailer).isNotNull();
         }
-        assertThat(IssueTrailers.refusal("a".repeat(200))).isNull();
+        assertThat(CommitTrailers.refusal("Customer: " + "a".repeat(200))).isNull();
+        assertThat(CommitTrailers.refusal("Customer: a b")).as("a value may hold a space").isNull();
+    }
+
+    @Test
+    void severalTrailersAreEachRequiredAndSeveralValuesOfOneKeyAcceptAnyOne() throws Exception {
+        final CommitTrailers both =
+                new CommitTrailers(
+                        mirror,
+                        List.of("Customer: acme-1", "Customer: acme-2", "Ledger: books"),
+                        GitSubprocess.withoutConfig());
+        final String ok = commit("ok\n\nCustomer: acme-2\nLedger: books\n");
+        run(work, "git", "push", "-q", "-f", mirror.toString(), "HEAD:refs/porelo/incoming/fix");
+        assertThat(both.judge(base, ok)).as("one of the values and the other key").isNull();
+
+        final String noLedger = commit("no ledger\n\nCustomer: acme-1\n");
+        run(work, "git", "push", "-q", "-f", mirror.toString(), "HEAD:refs/porelo/incoming/fix");
+        assertThat(both.judge(base, noLedger))
+                .as("a key with no line is refused by name")
+                .contains(noLedger)
+                .contains("Ledger");
+
+        final String wrongValue = commit("wrong\n\nCustomer: acme-3\nLedger: books\n");
+        run(work, "git", "push", "-q", "-f", mirror.toString(), "HEAD:refs/porelo/incoming/fix");
+        assertThat(both.judge(base, wrongValue))
+                .as("a value of none of the accepted ones is refused")
+                .contains("Customer")
+                .contains("acme-1")
+                .contains("acme-2");
     }
 
     private String judge(final String old, final String commit) throws Exception {
         run(work, "git", "push", "-q", "-f", mirror.toString(), "HEAD:refs/porelo/incoming/fix");
-        return new IssueTrailers(mirror, ISSUE, GitSubprocess.withoutConfig()).judge(old, commit);
+        return new CommitTrailers(mirror, List.of(LINE), GitSubprocess.withoutConfig())
+                .judge(old, commit);
     }
 
     private String commit(final String message) throws Exception {

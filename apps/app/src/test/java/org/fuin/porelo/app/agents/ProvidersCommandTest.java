@@ -19,30 +19,30 @@ class ProvidersCommandTest {
                         "authenticated",
                         true,
                         "credentialName",
-                        "claude",
+                        "agent-a",
                         "credentialType",
                         "api-key");
 
         assertThat(ProvidersCommand.credential(underTheAgent, true))
-                .isEqualTo("stored as 'claude' (api-key)");
+                .isEqualTo("stored as 'agent-a' (api-key)");
         assertThat(
                         ProvidersCommand.credential(
                                 Map.of(
                                         "authenticated",
                                         true,
                                         "credentialName",
-                                        "anthropic",
+                                        "provider-a",
                                         "credentialType",
                                         ""),
                                 true))
-                .isEqualTo("stored as 'anthropic'");
+                .isEqualTo("stored as 'provider-a'");
         assertThat(
                         ProvidersCommand.credential(
                                 Map.of(
                                         "authenticated",
                                         false,
                                         "credentialName",
-                                        "anthropic",
+                                        "provider-a",
                                         "credentialType",
                                         ""),
                                 true))

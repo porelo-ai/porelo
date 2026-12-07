@@ -1,7 +1,7 @@
 # Acceptance Kit
 
 Drives a real machine over ssh from a Cucumber scenario - as a person at a terminal, and as a
-script that nobody is watching - and reports where GitHub shows it. Published to Maven Central as
+script that nobody is watching. Published to Maven Central as
 `org.fuin.porelo:porelo-acceptance-kit`, so a repository that is not this one resolves it in test
 scope with no checkout of Porelo.
 
@@ -43,7 +43,6 @@ so an ordinary build is unaffected:
 | `porelo.acceptance.key` | Private key file. Or `PORELO_ACCEPTANCE_KEY` in the environment, holding the key itself - which is how CI does it, so that no key is ever written to a filesystem. |
 | `porelo.acceptance.as` | Whose Porelo to drive, when it is not the connecting user. |
 | `porelo.acceptance.features` | Where feature files live, repository-relative, so an annotation lands on the right line. Default `src/test/resources/`. |
-| `cucumber.plugin` | Include `org.fuin.porelo.acceptance.GitHubReport` for the two GitHub surfaces below. |
 
 ## The message filter in every account
 
@@ -111,7 +110,7 @@ machine.
 Every assertion about a secret is by the **name of the variable** - `the terminal does not show
 the value of "VARIABLE"`, `its output does not contain the value of "VARIABLE"` - and fails with a
 boolean, not a diff. An assertion that failed by printing the expected value would put the
-credential into the run log and into the annotation on the feature file.
+credential into the run log and into the report.
 
 `Given the environment variable "VARIABLE" is set` **skips** a scenario the runner cannot prove, so
 a fork or a machine without the credential gets fewer scenarios rather than a red run that says
@@ -186,9 +185,9 @@ that dependency is here: without it each glue class gets its own instance and tw
 like they share a terminal are typing into different shells.
 
 ```java
-public class ClaudeSteps {
+public class AgentSteps {
     private final World world;
-    public ClaudeSteps(World world) { this.world = world; }
+    public AgentSteps(World world) { this.world = world; }
 
     @Then("the agent answers")
     public void theAgentAnswers() throws IOException {
@@ -198,61 +197,6 @@ public class ClaudeSteps {
 ```
 
 A suite made only of the kit's steps needs no glue class at all.
-
-## The report contract
-
-`GitHubReport` writes two things, and **each has its own switch** - treating them as one is how a
-local run either prints workflow commands nobody can see or silently writes nothing:
-
-- **Inline annotations**, when `GITHUB_ACTIONS` is set. One line per failed scenario:
-
-  ```
-  ::error file=<features>/<path>.feature,line=<scenario line>,title=<scenario>::<message>
-  ```
-
-  The file is repository-relative (`porelo.acceptance.features` plus the classpath path), the line is
-  the **scenario's**, not a step's - the sentence somebody wrote is what they have to change - and
-  the message is the step's own, capped at 900 characters with `... (see the run log)`, because
-  GitHub truncates an uncapped one at a point nobody chose. Newlines, `%`, commas and colons are
-  escaped as workflow commands require.
-
-- **A job summary**, when `GITHUB_STEP_SUMMARY` names a file. Appended, so several modules in one
-  job stack rather than overwrite:
-
-  ```
-  ## Acceptance
-
-  Run against a real machine, over a real terminal.
-
-  | | Feature | Scenario | | Time |
-  |---|---|---|---|---:|
-  | :white_check_mark: | `task/task-commands.feature` | every task command answers for itself | 10/10 | 3120ms |
-  | :x: | `vault/vault-commands.feature` | putting a credential needs a name | | 402ms |
-
-  **41 of 42 passed.**
-  ```
-
-  One row per **scenario**, with `n/m` where an outline has examples: an outline of ten is one
-  sentence somebody wrote, and ten identical rows is a summary nobody reads to the end. Skipped
-  is `:fast_forward:`.
-
-**What must reach the reader, whatever the format.** The frontend found this by making a scenario
-fail on purpose: its annotations and summary were correctly formatted and said only *"Test failed.
-See exception logs above."*, because the expectation, the actual and the author's own reason were
-in an event the report was not reading - and it had been so since the report was written, because
-nobody reads a report of a green run. A report satisfies this contract only if a failure carries
-all three: **what was expected, what was found, and why the author cared** (the `as(...)` on an
-assertion here, the `reason` on an expectation there). Make one fail on purpose before trusting it.
-
-This is the contract the frontend's report follows too, in Dart, from its own test JSON: the same
-two surfaces, the same escaping, one row per unit - theirs is the requirement rather than the
-scenario, because the id on its `Feature:` line is why the file is there.
-
-To see either locally:
-
-```
-GITHUB_ACTIONS=true GITHUB_STEP_SUMMARY=/tmp/summary.md ./mvnw -pl acceptance/suite verify -D...
-```
 
 ## What will not change without a note here
 

@@ -157,7 +157,7 @@ class HostCardTest {
         refused(card.replace("\"forge-web\"", "\"Forge\""), "is not a service name");
         refused(card.replace("\"forge-web\"", "\"forge-git\""), "given twice");
         refused(card.replace("port: 3000", "port: 2222"), "port 2222 is given twice");
-        refused(card.replace("\"messaging\"", "\"matrix\""), "browser, git, messaging");
+        refused(card.replace("\"messaging\"", "\"chat\""), "browser, git, messaging");
         refused(card.replace("port: 3000", "port: 0"), "is not a port");
     }
 

@@ -67,23 +67,23 @@ class DestinationTest {
 
     @Test
     void aProviderIsADestinationToo() {
-        final ProviderDefinition anthropic =
+        final ProviderDefinition providerA =
                 new ProviderDefinition(
-                        "anthropic",
-                        "Anthropic",
-                        "https://api.anthropic.com",
-                        Map.of("anthropic-messages", ""),
+                        "provider-a",
+                        "Provider A",
+                        "https://api.provider-a.com",
+                        Map.of("dialect-a", ""),
                         Map.of("_default", "x-api-key"),
                         Map.of("_default", ""),
                         Map.of(),
                         Map.of());
 
         final Destination resolved =
-                Destination.resolve("anthropic", Map.of(), Map.of("anthropic", anthropic), null);
+                Destination.resolve("provider-a", Map.of(), Map.of("provider-a", providerA), null);
 
         assertThat(resolved).isNotNull();
         assertThat(resolved.authHeader()).isEqualTo("x-api-key");
-        assertThat(Destination.resolve("nobody", Map.of(), Map.of("anthropic", anthropic), null))
+        assertThat(Destination.resolve("nobody", Map.of(), Map.of("provider-a", providerA), null))
                 .isNull();
     }
 

@@ -858,7 +858,7 @@ class AgentLoginTest {
     @Test
     void aDetachedLoginGivesTheTerminalBackBeforeItSaysSo(@TempDir Path dir) {
 
-        // A full-screen login page (Codex's device-code page) leaves the alternate screen, mouse
+        // A full-screen login page (an agent's device-code page) leaves the alternate screen, mouse
         // reporting and a hidden cursor on when it is detached from; the 'cancelled' line said
         // after it was printed into that screen and lost. The finished login reset the terminal,
         // the cancelled one did not.
@@ -1398,12 +1398,12 @@ class AgentLoginTest {
     void aConfigDirectoryIsResolvedInsideTheContainerAndNotOnTheNode() {
 
         // Off by one user, and it would have looked like a login that produced nothing: the agent
-        // runs as 'agent' in the image, so '~/.claude' is /home/agent/.claude there while the
+        // runs as 'agent' in the image, so '~/.agent-a' is /home/agent/.agent-a there while the
         // node's expansion gives whoever is running Porelo. Pinned to the container's path, never
         // compared with this machine's: run as 'agent' in a task, the two are the same.
-        assertThat(AgentLogin.inContainer("~/.claude"))
+        assertThat(AgentLogin.inContainer("~/.agent-a"))
                 .as("the container's home, whoever runs Porelo")
-                .isEqualTo("/home/agent/.claude");
+                .isEqualTo("/home/agent/.agent-a");
         assertThat(AgentLogin.inContainer("/etc/somewhere"))
                 .as("an absolute path as it is")
                 .isEqualTo("/etc/somewhere");
@@ -1422,18 +1422,18 @@ class AgentLoginTest {
     void copiesTheConfigDirectorysContentsRatherThanTheDirectory() {
 
         // Why a login had never stored anything, for any agent whose config directory holds the
-        // credential as a file inside it. 'podman cp container:/home/agent/.claude target' copies
-        // the DIRECTORY, leaving target/.claude/.credentials.json - and the extractor is handed
+        // credential as a file inside it. 'podman cp container:/home/agent/.agent-a target' copies
+        // the DIRECTORY, leaving target/.agent-a/.credentials.json - and the extractor is handed
         // target and looks for target/.credentials.json, one level above the file. So every login
         // found nothing, said "it may have been cancelled", and was believed, because nobody had
         // run one end to end.
         //
         // Measured against podman rather than read: with the trailing "/." the contents land in the
         // target, without it the directory does.
-        assertThat(AgentLogin.contentsOf("~/.claude")).isEqualTo("/home/agent/.claude/.");
+        assertThat(AgentLogin.contentsOf("~/.agent-a")).isEqualTo("/home/agent/.agent-a/.");
         assertThat(AgentLogin.contentsOf("/etc/agent")).isEqualTo("/etc/agent/.");
         // And the plain form is still what names the directory itself, for anything that wants it.
-        assertThat(AgentLogin.inContainer("~/.claude")).isEqualTo("/home/agent/.claude");
+        assertThat(AgentLogin.inContainer("~/.agent-a")).isEqualTo("/home/agent/.agent-a");
     }
 
     @Test

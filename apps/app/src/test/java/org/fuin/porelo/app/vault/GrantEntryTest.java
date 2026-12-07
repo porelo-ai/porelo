@@ -19,21 +19,21 @@ import org.junit.jupiter.api.Test;
  */
 class GrantEntryTest {
 
-    private static final ProviderDefinition COPILOT =
+    private static final ProviderDefinition PROVIDER_A =
             ProviderDefinitionReader.read(
                     new StringReader(
                             """
-            name: github-copilot
-            upstream: https://api.githubcopilot.com
+            name: provider-a
+            upstream: https://api.provider-a.example
             dialects:
               openai: ""
             grant:
               kind: oauth-device
-              device_authorization_url: https://github.com/login/device/code
-              token_url: https://github.com/login/oauth/access_token
+              device_authorization_url: https://forge.example/login/device/code
+              token_url: https://forge.example/login/oauth/access_token
               scopes: read:user
             """),
-                    "github-copilot.yaml");
+                    "provider-a.yaml");
 
     private static final ProviderDefinition OPENROUTER =
             ProviderDefinitionReader.read(
@@ -66,9 +66,9 @@ class GrantEntryTest {
             """
             login:
               grants:
-                github-copilot:
+                provider-a:
                   hosts:
-                    github.com: Ov23-github
+                    forge.example: Ov23-forge
                     "*": Ov23-enterprise
                   owner: another tool's app
             """;
@@ -76,17 +76,18 @@ class GrantEntryTest {
     @Test
     void makesTheEntryFromTheProvidersGrantAndTheAgentsClientId() {
         final GrantEntry.Choice choice =
-                GrantEntry.choose(COPILOT, List.of(agent("omp", SIGNS_IN)), null);
+                GrantEntry.choose(PROVIDER_A, List.of(agent("agent-b", SIGNS_IN)), null);
 
         assertThat(choice.refusal()).isNull();
-        assertThat(choice.agent()).isEqualTo("omp");
+        assertThat(choice.agent()).isEqualTo("agent-b");
         assertThat(choice.entry().type()).isEqualTo("oauth-device");
         assertThat(choice.entry().settings())
                 .containsExactlyInAnyOrderEntriesOf(
                         Map.of(
-                                "client_id", "Ov23-github",
-                                "device_authorization_url", "https://github.com/login/device/code",
-                                "token_url", "https://github.com/login/oauth/access_token",
+                                "client_id", "Ov23-forge",
+                                "device_authorization_url",
+                                        "https://forge.example/login/device/code",
+                                "token_url", "https://forge.example/login/oauth/access_token",
                                 "scopes", "read:user",
                                 "client_owner", "another tool's app"));
     }
@@ -94,37 +95,41 @@ class GrantEntryTest {
     @Test
     void refusesAProviderThatIsGrantedNothing() {
         // A key is stored with 'vault put'; there is nothing to authorize.
-        assertThat(GrantEntry.choose(OPENROUTER, List.of(agent("omp", SIGNS_IN)), null).refusal())
+        assertThat(
+                        GrantEntry.choose(OPENROUTER, List.of(agent("agent-b", SIGNS_IN)), null)
+                                .refusal())
                 .contains("vault put");
     }
 
     @Test
     void refusesWhenNoInstalledAgentSignsInToIt() {
-        assertThat(GrantEntry.choose(COPILOT, List.of(agent("claude", "")), null).refusal())
+        assertThat(GrantEntry.choose(PROVIDER_A, List.of(agent("agent-a", "")), null).refusal())
                 .contains("no installed agent")
-                .contains("github-copilot");
+                .contains("provider-a");
     }
 
     @Test
     void asksWhichAgentWhenSeveralSignInAndTakesTheOneNamed() {
-        final List<AgentDefinition> two = List.of(agent("omp", SIGNS_IN), agent("pi", SIGNS_IN));
+        final List<AgentDefinition> two =
+                List.of(agent("agent-b", SIGNS_IN), agent("pi", SIGNS_IN));
 
-        assertThat(GrantEntry.choose(COPILOT, two, null).refusal())
+        assertThat(GrantEntry.choose(PROVIDER_A, two, null).refusal())
                 .contains("--agent")
-                .contains("omp")
+                .contains("agent-b")
                 .contains("pi");
-        assertThat(GrantEntry.choose(COPILOT, two, "pi").agent()).isEqualTo("pi");
-        assertThat(GrantEntry.choose(COPILOT, two, "claude").refusal()).contains("claude");
+        assertThat(GrantEntry.choose(PROVIDER_A, two, "pi").agent()).isEqualTo("pi");
+        assertThat(GrantEntry.choose(PROVIDER_A, two, "agent-a").refusal()).contains("agent-a");
     }
 
     @Test
     void atATerminalSeveralAgentsAreOfferedByNumberInsteadOfAskingForAgent() {
-        final List<AgentDefinition> two = List.of(agent("omp", SIGNS_IN), agent("pi", SIGNS_IN));
+        final List<AgentDefinition> two =
+                List.of(agent("agent-b", SIGNS_IN), agent("pi", SIGNS_IN));
         final java.io.StringWriter said = new java.io.StringWriter();
 
         assertThat(
                         GrantEntry.choose(
-                                        COPILOT,
+                                        PROVIDER_A,
                                         two,
                                         null,
                                         new Offer(
@@ -134,8 +139,8 @@ class GrantEntryTest {
                                                 new java.io.PrintWriter(said, true)))
                                 .agent())
                 .isEqualTo("pi");
-        assertThat(said.toString()).contains("1  omp").contains("2  pi");
-        assertThat(GrantEntry.choose(COPILOT, two, null, Offer.NOBODY).refusal())
+        assertThat(said.toString()).contains("1  agent-b").contains("2  pi");
+        assertThat(GrantEntry.choose(PROVIDER_A, two, null, Offer.NOBODY).refusal())
                 .contains("--agent");
     }
 }

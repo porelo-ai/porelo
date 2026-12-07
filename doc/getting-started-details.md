@@ -59,7 +59,7 @@ If the configuration cannot be read or interpreted with certainty, Porelo leaves
 
 ## Installation
 
-Two packages: `porelo` is the tool, `porelo-agent-claude` is one agent. Porelo finds agents at
+Two packages: `porelo` is the tool, `porelo-agent-<name>` is one agent. Porelo finds agents at
 runtime, so a new agent needs no new release of Porelo.
 
 `releases` holds released versions. To follow every build of
@@ -92,8 +92,7 @@ The optional window shows tasks and machines. On Linux it comes from the same re
 On Windows it is a ZIP to unpack or an MSIX to install, for a Porelo in a WSL distribution. Both, and how to check
 them before running them, are in [the window's chapter](https://porelo-ai.github.io/frontend/#windows).
 
-**From a local build**, see [building](build.md). It produces Porelo and no agent; the Claude
-Code agent is built in [porelo-claude-code](https://github.com/porelo-ai/porelo-claude-code).
+**From a local build**, see [building](build.md). It produces Porelo and no agent; each agent is built in its own repository.
 
 ## Account setup
 
@@ -169,7 +168,7 @@ part of the key. Never pass a credential as a command-line argument.
 
 ### Credential kinds
 
-**Which kind.** Claude Code takes an API key (`--type api-key`) or a subscription token
+**Which kind.** An agent takes an API key (`--type api-key`) or a subscription token
 (`--type oauth`); the wrong one fails like a wrong key. The kind is stored with the
 credential, so no task repeats it. The name is the provider's: `porelo providers` lists them.
 
@@ -373,5 +372,5 @@ manager installs whichever is newer: the latest build, and a release on the day 
 
 - **Going back to releases only:** remove the snapshot line or section. That installs nothing older
   by itself: `0.4.2~snapshot.267` stays until a release above it comes. To go back at once:
-  `sudo apt install --allow-downgrades porelo=<release> porelo-agent-claude=<release>`, or
-  `sudo dnf downgrade porelo porelo-agent-claude`.
+  `sudo apt install --allow-downgrades porelo=<release> porelo-agent-<name>=<release>`, or
+  `sudo dnf downgrade porelo porelo-agent-<name>`.

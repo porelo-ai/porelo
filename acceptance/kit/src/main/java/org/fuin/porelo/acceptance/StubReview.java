@@ -1,4 +1,4 @@
-package org.fuin.porelo.acceptance.suite;
+package org.fuin.porelo.acceptance;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -15,10 +15,10 @@ import org.jspecify.annotations.Nullable;
  * open thread it is given. Submissions are the review profile's fixtures, at the scenario's pull
  * request.
  */
-final class StubReview {
+public final class StubReview {
 
     /** The file's name at the root of the pull request's head. */
-    static final String FILE = ".porelo-stub-review";
+    public static final String FILE = ".porelo-stub-review";
 
     /** Where the stub puts an open thread's native id in a reply. */
     static final String THREAD = "PORELO_STUB_THREAD";
@@ -41,7 +41,7 @@ final class StubReview {
      * @param field A property the profile does not have, added to every result, or {@code null}.
      * @return The file's text.
      */
-    static String submit(String fixture, String url, String base, @Nullable String field) {
+    public static String submit(String fixture, String url, String base, @Nullable String field) {
         final Map<String, Object> document = at(ForgeStub.fixture(fixture), url, base);
         if (field != null) {
             final Map<String, Object> run = first(document);
@@ -74,7 +74,7 @@ final class StubReview {
      * @param text What the comment says.
      * @return The file's text.
      */
-    static String singleLine(String url, String base, String text) {
+    public static String singleLine(String url, String base, String text) {
         final String fixture = "submitted-comment.sarif.json";
         final Map<String, Object> document = at(ForgeStub.fixture(fixture), url, base);
         final Map<String, Object> run = first(document);
@@ -104,7 +104,7 @@ final class StubReview {
      * @param base The pull request's base commit.
      * @return The file's text.
      */
-    static String replies(String url, String base) {
+    public static String replies(String url, String base) {
         final Map<String, Object> document =
                 at(ForgeStub.fixture("submitted-reply.sarif.json"), url, base);
         final Map<String, Object> run = first(document);
@@ -145,8 +145,8 @@ final class StubReview {
      * @param url The pull request.
      * @return The repository's https address.
      */
-    static String repositoryOf(String url) {
-        // GitHub's pull request lies under /pull/, Forgejo's under /pulls/.
+    public static String repositoryOf(String url) {
+        // A forge's pull request lies under /pull/ or /pulls/, by the forge.
         final int pull = Math.max(url.lastIndexOf("/pull/"), url.lastIndexOf("/pulls/"));
         if (pull < 0) {
             throw new AssertionError("not a pull request's address: " + url);

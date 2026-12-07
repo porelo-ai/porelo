@@ -344,7 +344,6 @@ class RecordPagingTest {
                     "command",
                     "git status --short && ./mvnw -q verify -pl apps/app 2>&1 | tail -40");
             call.put("background", false);
-            call.put("issue", null);
             call.put("tokens", null);
             entries.add(call);
         }

@@ -74,7 +74,7 @@ class VaultStatusCommandTest {
     void aVaultNothingOpensAnswersThree(@TempDir Path dir) {
 
         final PoreloContext context = context(dir);
-        context.vault().write(Map.of("anthropic", VaultEntry.of("sk-not-a-real-key")), PASSPHRASE);
+        context.vault().write(Map.of("provider-a", VaultEntry.of("sk-not-a-real-key")), PASSPHRASE);
 
         assertThat(execute(context, "vault", "status")).as("exit code").isEqualTo(3);
         assertThat(out.toString()).as("the line for a person").startsWith("shut");
@@ -88,7 +88,7 @@ class VaultStatusCommandTest {
                 "no kernel keyring here: libkeyutils is missing or the kernel refuses it");
 
         final PoreloContext context = context(dir);
-        context.vault().write(Map.of("anthropic", VaultEntry.of("sk-not-a-real-key")), PASSPHRASE);
+        context.vault().write(Map.of("provider-a", VaultEntry.of("sk-not-a-real-key")), PASSPHRASE);
         try {
             keyring(context).store(PASSPHRASE.clone(), null);
 
@@ -108,7 +108,7 @@ class VaultStatusCommandTest {
                 "no kernel keyring here: libkeyutils is missing or the kernel refuses it");
 
         final PoreloContext context = context(dir);
-        context.vault().write(Map.of("anthropic", VaultEntry.of("sk-not-a-real-key")), PASSPHRASE);
+        context.vault().write(Map.of("provider-a", VaultEntry.of("sk-not-a-real-key")), PASSPHRASE);
         try {
             keyring(context).store("an old passphrase".toCharArray(), null);
 
@@ -139,7 +139,7 @@ class VaultStatusCommandTest {
 
         // The names are the contract a playbook reads; a rename has to fail here, not in a play.
         final PoreloContext context = context(dir);
-        context.vault().write(Map.of("anthropic", VaultEntry.of("sk-not-a-real-key")), PASSPHRASE);
+        context.vault().write(Map.of("provider-a", VaultEntry.of("sk-not-a-real-key")), PASSPHRASE);
 
         assertThat(execute(context, "vault", "status", "--json")).as("exit code").isEqualTo(3);
         assertThat(out.toString().strip())

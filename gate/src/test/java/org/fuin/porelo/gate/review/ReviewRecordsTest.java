@@ -12,14 +12,14 @@ class ReviewRecordsTest {
     @Test
     void aPullRequestsFactsCarryADecisionTimeExactlyWhenMergedOrClosed() {
         final PullRequestRef ref =
-                PullRequestRef.of(java.net.URI.create("https://github.com/shop/app/pull/1"));
+                PullRequestRef.of(java.net.URI.create("https://forge.example/shop/app/pull/1"));
         final String sha = "a".repeat(40);
         final java.time.Instant decided = java.time.Instant.parse("2026-11-20T10:15:30Z");
         assertThatThrownBy(
                         () ->
                                 new PullRequestFacts(
                                         ref,
-                                        "https://github.com/shop/app",
+                                        "https://forge.example/shop/app",
                                         sha,
                                         sha,
                                         sha,
@@ -35,7 +35,7 @@ class ReviewRecordsTest {
                         () ->
                                 new PullRequestFacts(
                                         ref,
-                                        "https://github.com/shop/app",
+                                        "https://forge.example/shop/app",
                                         sha,
                                         sha,
                                         sha,
@@ -50,7 +50,7 @@ class ReviewRecordsTest {
         assertThat(
                         new PullRequestFacts(
                                         ref,
-                                        "https://github.com/shop/app",
+                                        "https://forge.example/shop/app",
                                         sha,
                                         sha,
                                         sha,

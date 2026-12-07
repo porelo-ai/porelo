@@ -114,6 +114,13 @@ class ProfileTranslationBoundaryTest {
     private static final String WRITER =
             "gate/src/main/java/org/fuin/porelo/gate/review/ReviewSarif.java";
 
+    /**
+     * Acceptance test support that writes profile pages of a stub forge for a scenario: published
+     * only as the acceptance kit, never part of Porelo, so its pages are not Porelo's documents.
+     */
+    private static final String TEST_SUPPORT =
+            "acceptance/kit/src/main/java/org/fuin/porelo/acceptance/ForgeStub.java";
+
     /** A call of the hardened reader or of the profile's check, from outside their own class. */
     private static final DescribedPredicate<JavaAccess<?>> READS =
             DescribedPredicate.describe(
@@ -174,7 +181,10 @@ class ProfileTranslationBoundaryTest {
                 .hasMessageContaining(Checks.class.getSimpleName());
     }
 
-    /** Every module's main source that writes a profile document, by its path in the repository. */
+    /**
+     * Every module's main source that writes a profile document, by its path in the repository, but
+     * the acceptance test support.
+     */
     private static List<String> writers() throws IOException {
         final Path root = RepositoryFiles.root();
         try (Stream<Path> files = Files.walk(root)) {
@@ -186,6 +196,7 @@ class ProfileTranslationBoundaryTest {
                                     !path.contains("/target/")
                                             && !path.startsWith("target/")
                                             && !path.startsWith("."))
+                    .filter(path -> !path.equals(TEST_SUPPORT))
                     .filter(path -> WRITES.matcher(text(root.resolve(path))).find())
                     .sorted()
                     .toList();

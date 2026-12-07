@@ -31,7 +31,7 @@ class ServiceSignerTest {
      * A test vector: a service's request form, and what {@code ssh-keygen -Y sign -f task-cert.pub
      * -n porelo-service-ledger} wrote over it with the task's throwaway key, made for the vector
      * alone. Ed25519 signs the same bytes alike, so porelod's signature is that one, byte for byte,
-     * and the planner and porelo-mcp are held to the same form.
+     * and the service and porelo-mcp are held to the same form.
      */
     @Test
     void theSignatureOverTheVectorIsTheOneSshKeygenWrote() throws Exception {
@@ -297,7 +297,7 @@ class ServiceSignerTest {
         final ByteArrayOutputStream out = new ByteArrayOutputStream();
         out.writeBytes(ServiceSigner.label(SERVICE).getBytes(StandardCharsets.US_ASCII));
         out.write(0);
-        for (final String field : new String[] {method, "/issues/7", "127.0.0.1:4711", ""}) {
+        for (final String field : new String[] {method, "/items/7", "127.0.0.1:4711", ""}) {
             final byte[] bytes = field.getBytes(StandardCharsets.US_ASCII);
             out.write(bytes.length >>> 24);
             out.write(bytes.length >>> 16);

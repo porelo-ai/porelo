@@ -234,8 +234,8 @@ class MessageReleaseTest {
                 new org.fuin.porelo.core.project.Mail(
                         java.util.List.of(
                                 new org.fuin.porelo.core.project.Mail.Peer(
-                                        "alice", "matrix:", "external")),
-                        java.util.Map.of("matrix", java.util.Map.of()));
+                                        "alice", "chat:", "external")),
+                        java.util.Map.of("chat", java.util.Map.of()));
 
         final MessageRelease.Result result =
                 new MessageRelease()
@@ -245,13 +245,13 @@ class MessageReleaseTest {
         assertThat(result.outcome()).isEqualTo(MessageRelease.Outcome.NOT_DELIVERABLE);
         assertThat(result.code()).isEqualTo(MessageRelease.NotDeliverable.NOT_IN_CONVERSATION);
         assertThat(result.detail())
-                .contains("not in the project's matrix conversation")
+                .contains("not in the project's chat conversation")
                 .contains("start it again");
         assertThat(mailbox.hold().resolve("m-1.json")).as("still there to decide about").exists();
 
         assertThat(
                         new MessageRelease()
-                                .enrolledIn(java.util.Set.of("matrix"))
+                                .enrolledIn(java.util.Set.of("chat"))
                                 .decide(mailbox, "m-1", false, mail)
                                 .outcome())
                 .isEqualTo(MessageRelease.Outcome.RELEASED);

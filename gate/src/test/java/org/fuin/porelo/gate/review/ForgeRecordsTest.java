@@ -23,13 +23,13 @@ class ForgeRecordsTest {
     @Test
     void aForgeAccountWithoutAnIdIsRefusedAndOneWithItIsShownByName() {
         // An account without its id could be any account of that name, renamed or not.
-        assertThatThrownBy(() -> new ForgeAccount("github.com", "", "octocat"))
+        assertThatThrownBy(() -> new ForgeAccount("forge.example", "", "octocat"))
                 .as("an empty account id")
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new ForgeAccount("github.com", "583231", "octo\ncat"))
+        assertThatThrownBy(() -> new ForgeAccount("forge.example", "583231", "octo\ncat"))
                 .as("a name that would break the line it is shown on")
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThat(new ForgeAccount("github.com", "583231", "octocat").words())
+        assertThat(new ForgeAccount("forge.example", "583231", "octocat").words())
                 .as("how it is shown")
                 .isEqualTo("forge account octocat");
     }
@@ -60,21 +60,23 @@ class ForgeRecordsTest {
     @Test
     void aPullRequestWhoseAddressIsNotHttpsIsRefused() {
         // Its address is handed to an adapter that reads with a lent token; never over plain http.
-        assertThatThrownBy(() -> PullRequestRef.of(URI.create("http://github.com/o/r/pull/12")))
+        assertThatThrownBy(() -> PullRequestRef.of(URI.create("http://forge.example/o/r/pull/12")))
                 .as("http")
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> PullRequestRef.of(URI.create("https://me@github.com/o/r/pull/12")))
+        assertThatThrownBy(
+                        () -> PullRequestRef.of(URI.create("https://me@forge.example/o/r/pull/12")))
                 .as("a user in the address")
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(
                         () ->
                                 new PullRequestRef(
-                                        "gitlab.com", URI.create("https://github.com/o/r/pull/12")))
+                                        "forge-b.example",
+                                        URI.create("https://forge.example/o/r/pull/12")))
                 .as("a forge other than the address's host")
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThat(PullRequestRef.of(URI.create("https://github.com/o/r/pull/12")).forge())
+        assertThat(PullRequestRef.of(URI.create("https://forge.example/o/r/pull/12")).forge())
                 .as("the forge is the address's host")
-                .isEqualTo("github.com");
+                .isEqualTo("forge.example");
     }
 
     @Test
@@ -89,16 +91,17 @@ class ForgeRecordsTest {
                         "/o//r/pull/12",
                         "/o/../r/pull/12",
                         "/o/./pull/12")) {
-            assertThatThrownBy(() -> PullRequestRef.of(URI.create("https://github.com" + path)))
+            assertThatThrownBy(() -> PullRequestRef.of(URI.create("https://forge.example" + path)))
                     .as(path)
                     .isInstanceOf(IllegalArgumentException.class);
         }
         assertThat(
                         PullRequestRef.of(
-                                        URI.create("https://gitlab.com/g/s/r/-/merge_requests/42"))
+                                        URI.create(
+                                                "https://forge-b.example/g/s/r/-/merge_requests/42"))
                                 .forge())
                 .as("a forge with a longer pull request path")
-                .isEqualTo("gitlab.com");
+                .isEqualTo("forge-b.example");
     }
 
     @Test
@@ -127,7 +130,7 @@ class ForgeRecordsTest {
                 new Kept(
                         "g1",
                         "1001",
-                        Origin.of(new ForgeAccount("github.com", "583231", "octocat")),
+                        Origin.of(new ForgeAccount("forge.example", "583231", "octocat")),
                         REPLY);
         assertThat(forge.thread()).as("a forge reply kept in its own thread").isEqualTo("1001");
         assertThatThrownBy(() -> new Kept("g2", "1002", Origin.of(new OwnerAccount()), REPLY))
@@ -141,7 +144,7 @@ class ForgeRecordsTest {
                 Direction.OUTGOING,
                 "review-1",
                 1,
-                "https://github.com/o/r/pull/12",
+                "https://forge.example/o/r/pull/12",
                 commit,
                 REPLY,
                 null,
@@ -156,11 +159,11 @@ class ForgeRecordsTest {
     void aForgeAccountNameThatWouldMisleadWhereItIsShownIsRefused() {
         // The name is the forge's text, shown to the owner account deciding what reaches a run.
         for (final String name : List.of("octo\u202Ecat", "octo\u200Bcat", "octo\u2028cat")) {
-            assertThatThrownBy(() -> new ForgeAccount("github.com", "583231", name))
+            assertThatThrownBy(() -> new ForgeAccount("forge.example", "583231", name))
                     .as("a name with U+" + Integer.toHexString(name.codePointAt(4)))
                     .isInstanceOf(IllegalArgumentException.class);
         }
-        assertThatThrownBy(() -> new ForgeAccount("github.com", "1".repeat(65), "octocat"))
+        assertThatThrownBy(() -> new ForgeAccount("forge.example", "1".repeat(65), "octocat"))
                 .as("an id over 64 characters")
                 .isInstanceOf(IllegalArgumentException.class);
     }
@@ -168,7 +171,7 @@ class ForgeRecordsTest {
     @Test
     void anIncomingHeldItemCarriesItsForgeAccountAndAnOutgoingOneNone() {
         // A passed comment is delivered with its producer, so the hold keeps what the place gave.
-        final ForgeAccount octocat = new ForgeAccount("github.com", "583231", "octocat");
+        final ForgeAccount octocat = new ForgeAccount("forge.example", "583231", "octocat");
         final Kept received = new Kept("c-7", "1001", Origin.of(octocat), REPLY, null);
         final Held incoming =
                 new Held(
@@ -176,7 +179,7 @@ class ForgeRecordsTest {
                         Direction.INCOMING,
                         "review-1",
                         1,
-                        "https://github.com/o/r/pull/12",
+                        "https://forge.example/o/r/pull/12",
                         COMMIT,
                         REPLY,
                         received,
@@ -199,7 +202,7 @@ class ForgeRecordsTest {
                 new Kept(
                         "c-7",
                         "1001",
-                        Origin.of(new ForgeAccount("github.com", "583231", "octocat")),
+                        Origin.of(new ForgeAccount("forge.example", "583231", "octocat")),
                         REPLY,
                         null);
         final Held incoming = incoming(received, "unknown-author");
@@ -250,7 +253,7 @@ class ForgeRecordsTest {
                 new Kept(
                         "c-7",
                         "1001",
-                        Origin.of(new ForgeAccount("github.com", "583231", "octocat")),
+                        Origin.of(new ForgeAccount("forge.example", "583231", "octocat")),
                         REPLY,
                         null);
         for (final String rule : java.util.Arrays.asList(null, "", " ")) {
@@ -278,7 +281,7 @@ class ForgeRecordsTest {
                 Direction.INCOMING,
                 "review-1",
                 1,
-                "https://github.com/o/r/pull/12",
+                "https://forge.example/o/r/pull/12",
                 COMMIT,
                 REPLY,
                 received,
@@ -321,7 +324,7 @@ class ForgeRecordsTest {
                                         new ReviewReply(opened.thread(), new Body("Agreed.")),
                                         Origin.of(
                                                 new ForgeAccount(
-                                                        "github.com", "583231", "octocat")),
+                                                        "forge.example", "583231", "octocat")),
                                         null))
                 .as("a forge account's reply")
                 .isInstanceOf(IllegalArgumentException.class);
@@ -349,7 +352,7 @@ class ForgeRecordsTest {
                                         "t1",
                                         Origin.of(
                                                 new ForgeAccount(
-                                                        "github.com", "583231", "octocat")),
+                                                        "forge.example", "583231", "octocat")),
                                         root,
                                         null)));
         final Push push = new Push("shop", "shop", "shop-2", COMMIT, null, "c".repeat(12));

@@ -19,8 +19,8 @@
 #   8. removes everything it made and lists what held and what did not.
 #
 # Run it as the test account on the test machine, never as a person's own account:
-#     bash -l st39.sh --test-account [--expect-fail ISSUES] [--pass-on DURATION]
-# --expect-fail names the issues not yet in Review, comma-separated ('none' for none); default none.
+#     bash -l st39.sh --test-account [--expect-fail ITEMS] [--pass-on DURATION]
+# --expect-fail names the items not yet in Review, comma-separated ('none' for none); default none.
 # --pass-on writes limits.pass_on into the project file, such as 30s, and takes it as the bound; without
 # it the file sets none and the bound is the default, two minutes. Exit 0 when nothing failed
 # unexpectedly, 1 otherwise, 64 for wrong use.
@@ -70,7 +70,7 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-# ---------------------------------------------------------------- the frame every story script shares
+# ---------------------------------------------------------------- the frame every scenario script shares
 
 HELD=()
 FAILED=()
@@ -86,20 +86,20 @@ expected() {
     case ",$EXPECTED," in *",$1,"*) return 0 ;; esac
     return 1
 }
-# point <0 when it held> <issue it waits on, or ''> <what the story says>
+# point <0 when it held> <item it waits on, or ''> <what the scenario says>
 point() {
-    local ok=$1 issue=$2 text=$3
+    local ok=$1 item=$2 text=$3
     if [ "$ok" = 0 ]; then
         HELD+=("$text")
         printf '   HELD: %s\n' "$text"
-        if [ -n "$issue" ] && expected "$issue"; then
-            printf '   note: expected to wait on %s, and held anyway\n' "$issue"
+        if [ -n "$item" ] && expected "$item"; then
+            printf '   note: expected to wait on %s, and held anyway\n' "$item"
         fi
-    elif [ -n "$issue" ] && expected "$issue"; then
-        WAITING+=("$text (waits on $issue)")
-        printf '   DID NOT HOLD, as expected: waits on %s\n' "$issue"
+    elif [ -n "$item" ] && expected "$item"; then
+        WAITING+=("$text (waits on $item)")
+        printf '   DID NOT HOLD, as expected: waits on %s\n' "$item"
     else
-        FAILED+=("$text${issue:+ ($issue)}")
+        FAILED+=("$text${item:+ ($item)}")
         printf '   DID NOT HOLD: %s\n' "$text"
     fi
 }
@@ -225,7 +225,7 @@ make_project() {
         printf '%s\n' "$more"
     } >"$dir/project.yml"
     git -C "$dir" add -A &&
-        git -C "$dir" -c user.name=Story -c user.email=story@example.invalid commit -q -m initial &&
+        git -C "$dir" -c user.name=Scenario -c user.email=scenario@example.invalid commit -q -m initial &&
         ln -sfnT -- "$dir" "$PROJECTS_DIR/$name"
 }
 
@@ -263,7 +263,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "GIT_PROJECT_ROOT": root,
                "GIT_HTTP_EXPORT_ALL": "1", "REQUEST_METHOD": self.command, "PATH_INFO": path,
                "QUERY_STRING": query, "CONTENT_TYPE": self.headers.get("Content-Type", ""),
-               "CONTENT_LENGTH": str(len(body)), "REMOTE_ADDR": "127.0.0.1", "REMOTE_USER": "story"}
+               "CONTENT_LENGTH": str(len(body)), "REMOTE_ADDR": "127.0.0.1", "REMOTE_USER": "scenario"}
         for header, name in (("Content-Encoding", "HTTP_CONTENT_ENCODING"), ("Git-Protocol", "GIT_PROTOCOL")):
             if self.headers.get(header):
                 env[name] = self.headers.get(header)
@@ -359,7 +359,7 @@ VAULT_MADE=yes
 {
     printf '%s\n' "$passphrase" | porelo vault init --passphrase-stdin
     printf '%s\n' "$passphrase" | porelo vault unlock --passphrase-stdin
-    printf '%s' 'sk-porelo-story-not-a-real-key' | porelo vault put anthropic --type api-key
+    printf '%s' 'sk-porelo-scenario-not-a-real-key' | porelo vault put provider-a --type api-key
 } 2>&1 | shown
 unset passphrase
 point "$(
@@ -527,7 +527,7 @@ read_ "the task's status names its repository: '${named:-none}'"
 point "$(yes_if test "$named" = "$PROJECT")" "" "the task's status names its repository"
 
 step "Bring the forge back, push to the project's repository as the person, and fetch in the task"
-git -C "$HOME/$PROJECT" -c user.name=Story -c user.email=story@example.invalid commit -q --allow-empty \
+git -C "$HOME/$PROJECT" -c user.name=Scenario -c user.email=scenario@example.invalid commit -q --allow-empty \
     -m "st39: the person's change"
 PERSON=$(git -C "$HOME/$PROJECT" rev-parse HEAD)
 git -C "$HOME/$PROJECT" push -q "$CENTRAL" main >"$WORK/person.out" 2>&1

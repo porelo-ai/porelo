@@ -567,7 +567,7 @@ class McpTaskSocketsTest {
                 Map.of(),
                 "org.varlink.service.MethodNotFound",
                 Map.of("method", PoreloDaemon.INTERFACE + ".Panic"));
-        // What is open at a place is the person's planner's to read, never a task's.
+        // What is open at a place is the person's service's to read, never a task's.
         refused(
                 socket,
                 "ReviewOpen",
@@ -774,7 +774,7 @@ class McpTaskSocketsTest {
 
     @Test
     void aTasksStartIsNotOfferedToReadOneRepositoryOrToGiveFiles() {
-        // A task's own start reads no repository read only and gives no file: the planner does.
+        // A task's own start reads no repository read only and gives no file: the service does.
         final String cut = IdlCutter.cut(PoreloDaemon.description(), Set.of("Start"));
 
         assertThat(PoreloDaemon.description())
@@ -813,14 +813,14 @@ class McpTaskSocketsTest {
         asked.put("project", "uc");
         asked.put("repository", "uc");
         asked.put("readOnly", true);
-        asked.put("given", Map.of("the-issue.md", "# The issue\n"));
+        asked.put("given", Map.of("the-item.md", "# The item\n"));
 
         final org.fuin.porelo.app.task.TaskLaunch.Request reading =
                 TaskRequestMapper.request(asked, context);
 
         assertThat(reading.readOnly()).isTrue();
-        assertThat(reading.given()).containsExactly(Map.entry("the-issue.md", "# The issue\n"));
-        asked.put("given", Map.of("the-issue.md", 7));
+        assertThat(reading.given()).containsExactly(Map.entry("the-item.md", "# The item\n"));
+        asked.put("given", Map.of("the-item.md", 7));
         assertThatThrownBy(() -> TaskRequestMapper.request(asked, context))
                 .as("a file's text is text")
                 .isInstanceOf(org.fuin.porelo.wire.varlink.VarlinkException.class);

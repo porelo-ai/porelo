@@ -194,7 +194,7 @@ class PullRequestPagingTest {
 
     @Test
     void aWatchSnapshotAboveOneMessageSendsItsFirstRowsAndPagesTheRest() throws Exception {
-        // The frontend reads open reviews only through the watch: a large project must reach it.
+        // The interface reads open reviews only through the watch: a large project must reach it.
         final List<HostPullRequestReader.Pull> open = pulls(1, 15_000, "open");
         final List<HostPullRequestReader.Pull> ended = pulls(15_001, 5_000, "merged");
         final var large = new HostPullRequestReader.Round(open, ended);

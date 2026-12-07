@@ -242,7 +242,7 @@ running after you disconnect, the account needs lingering.
   default base image, these differences remain:
 
 - **Scrolling back.** The session's history is tmux's, not your terminal's: your terminal's own scrollback holds
-  nothing of it. The wheel and Shift+PageUp scroll tmux's history wherever the agent writes into it, as Claude Code
+  nothing of it. The wheel and Shift+PageUp scroll tmux's history wherever the agent writes into it, as a full-screen agent
   does, and Shift+PageDown scrolls back down. While scrolled back, keys go to tmux rather than to the agent, until
   you scroll to the bottom or press `q`.
   An agent that draws its own screen, as Oh My Pi does, gets the wheel and PageUp itself and scrolls its own view.
@@ -675,7 +675,7 @@ creation of its name; `porelo prune` removes one a removed task left.
 ## A task that only reads, and files it is given
 
 A planning stage that only thinks, such as an analysis or an estimate, runs as a task that reads its project's code,
-reads what its planner gives it, writes one result file, and changes nothing in any repository. The planner, not the
+reads what its service gives it, writes one result file, and changes nothing in any repository. The service, not the
 agent, keeps what it found.
 
 - `--read-only` (the daemon's `Start` takes `readOnly`) gives the task the repository `-r` names, to read
@@ -696,7 +696,7 @@ agent, keeps what it found.
 - The host keeps them owner-only and forgets them when the task is removed or its name made anew; a task
   brought back keeps them, and refuses `--given`.
 - Porelo never reads what they hold, nor what a result file holds: `analysis.json` and `estimate.json` are
-  the planner's to check. `porelo task start --host` takes no `--given`, since a file's text goes there only
+  the service's to check. `porelo task start --host` takes no `--given`, since a file's text goes there only
   on the start's input, never as arguments, and a task's own MCP start offers neither option.
 - A window that starts a task on a host calls that host's own daemon's `Start`, over a forwarded socket or
   `porelo daemon connect`, and its `given` is taken there as on this machine.
@@ -759,14 +759,14 @@ The worked guide text is in [This task's MCP endpoint](running.md#this-tasks-mcp
 
 Two things are called "the agent", and they live in different places:
 
-- **The agent package** (for example `porelo-agent-claude`) installs **on the host**, as
+- **The agent package** (for example `porelo-agent-<name>`) installs **on the host**, as
   `/usr/libexec/porelo/adapters/<name>/adapter`. It is Porelo's adapter: it knows the agent's flags, where it keeps its
   credentials and how to read its output.
-- **The agent's CLI** (for example `claude`) runs **inside the task image**.
+- **The agent's CLI** (for example `agent-a`) runs **inside the task image**.
 
 ### Agent distribution
 
-- How the CLI gets into the image is up to the agent package. Claude Code's package (about 6 MB) carries a
+- How the CLI gets into the image is up to the agent package. An agent's package (about 6 MB) carries a
   pinned URL and SHA-256, which Porelo puts into the generated `Containerfile`; podman's layer cache then
   downloads the CLI (about 320 MB) once per pinned version.
 - Pi's package (about 70 MB) carries the tool itself, verified once where the package is built against a
@@ -847,7 +847,7 @@ http.version=HTTP/1.1 clone …`), not at the vault.
 
 ## Porelo in your own MCP client
 
-`porelo-mcp stdio` offers Porelo's API as MCP tools to an MCP client you run on this machine, such as Claude Code, over
+`porelo-mcp stdio` offers Porelo's API as MCP tools to an MCP client you run on this machine, such as an agent, over
 your own daemon socket. Which methods it offers comes from the daemon's interface description and `McpMethods`:
 
 - **Each method says whether it is meant for agents**, in the last comment line above it: `# x-mcp: true`, or

@@ -356,7 +356,7 @@ class RunPlacesTest {
         assertThat(adapter.asked)
                 .as("the forge's adapter, asked with its lent credential about the task's branch")
                 .containsExactly(
-                        "forgejo "
+                        "forge-a "
                                 + ENTRY
                                 + " https://forge.example.org/uc/web-app.git porelo/fix");
     }
@@ -491,7 +491,7 @@ class RunPlacesTest {
         assertThat(adapter.asked)
                 .as("the recorded repository's upstream, not the project's")
                 .containsExactly(
-                        "forgejo "
+                        "forge-a "
                                 + ENTRY
                                 + " https://forge.example.org/uc/web-app.git porelo/fix");
         assertThat(started).as("nothing is started").isEmpty();
@@ -508,7 +508,7 @@ class RunPlacesTest {
         assertThat(adapter.asked)
                 .as("the recorded repository's upstream, whatever the call names")
                 .containsExactly(
-                        "forgejo "
+                        "forge-a "
                                 + ENTRY
                                 + " https://forge.example.org/uc/web-app.git porelo/fix");
     }
@@ -523,7 +523,7 @@ class RunPlacesTest {
         assertThat(adapter.asked)
                 .as("no row, no recorded repository: the call's own")
                 .containsExactly(
-                        "forgejo "
+                        "forge-a "
                                 + ENTRY
                                 + " https://forge.example.org/uc/api-app.git porelo/fix");
     }
@@ -784,7 +784,7 @@ class RunPlacesTest {
                 .as("names the instance, review function and holder that need a credential")
                 .contains(
                         "review: read",
-                        "forgejo@https://forge.example.org/uc/web-app/pull/7",
+                        "forge-a@https://forge.example.org/uc/web-app/pull/7",
                         "person");
         forges.holds = Optional.empty();
         assertThat(refusedAt(pullRequest()).getParameters())
@@ -1077,10 +1077,10 @@ class RunPlacesTest {
                                 "forge.example.org",
                                 new ForgeInstance(
                                         "forge.example.org",
-                                        "forgejo",
+                                        "forge-a",
                                         CommentReading.EXTENDED,
                                         new org.fuin.porelo.core.project.ServiceInstance(
-                                                "forgejo",
+                                                "forge-a",
                                                 "https://" + "forge.example.org" + "/",
                                                 null))));
 

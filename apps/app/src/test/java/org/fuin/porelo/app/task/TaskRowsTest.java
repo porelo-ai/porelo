@@ -59,8 +59,9 @@ class TaskRowsTest {
                                         "someone",
                                         "grantedAt",
                                         "2026-11-12T09:00:00Z")))
-                .provider("anthropic")
-                .parameters(Map.of("depth", Map.of("value", "2", "from", "start")))
+                .provider("provider-a")
+                .parameters(
+                        Map.of("depth", new TaskInventory.ParameterGiven(List.of("2"), "start")))
                 .phase("Starting the agent")
                 .lastWrote("2026-11-12T09:59:00Z")
                 .inboxWaiting(2)

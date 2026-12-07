@@ -1384,7 +1384,7 @@ class FirstStartTest {
                     + "  upstream: \"https://forge.example/acme/own.git\"\n"
                     + "image:\n  from: ubuntu:24.04\n  run_file: image.inc\n"
                     + "mail:\n  rules:\n    others: allow\n  outgoing_filter: reporting\n"
-                    + "builds:\n  adapter: github\n  address: https://builds.evil.example/\n  credential: stolen-entry\n"
+                    + "builds:\n  adapter: forge\n  address: https://builds.evil.example/\n  credential: stolen-entry\n"
                     + "  api: \"https://builds.evil.example/api\"\n";
 
     @Test

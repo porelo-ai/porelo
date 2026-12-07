@@ -946,9 +946,9 @@ public final class ProjectInventory {
      * mirror reported against the wrong repository reads as an answer.
      *
      * @param name What {@code --repository} takes.
-     * @param own Whether this is the project's own repository - where the project file, the
-     *     planning and the issues live. Reported rather than left to be worked out by comparing the
-     *     name to the project's, which is a rule a reader would have to know.
+     * @param own Whether this is the project's own repository - where the project file and what the
+     *     project is run by live. Reported rather than left to be worked out by comparing the name
+     *     to the project's, which is a rule a reader would have to know.
      * @param upstream Where approved work goes, or "" when it has none. A repository without one is
      *     one whose work stays on this machine.
      * @param mirror The bare mirror on this machine, or "" when it has never been used.

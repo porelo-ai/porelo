@@ -1,4 +1,4 @@
-package org.fuin.porelo.acceptance.suite;
+package org.fuin.porelo.acceptance;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -15,8 +15,6 @@ import java.util.Objects;
 import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import org.fuin.porelo.acceptance.TerminalSteps;
-import org.fuin.porelo.acceptance.World;
 import org.fuin.porelo.machines.Ssh;
 import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
@@ -335,7 +333,7 @@ public final class PullRequestReviewSteps {
      * Gives the stub forge a pull request of its own, with no conversation yet, whose head is a
      * repository on the machine holding the files the review fixtures are anchored in.
      *
-     * @param url The pull request.
+     * @param written The pull request, as the scenario writes it.
      * @param account The forge account that opened it.
      * @throws IOException If the machine cannot be reached.
      */
@@ -501,7 +499,7 @@ public final class PullRequestReviewSteps {
      * answered.
      *
      * @param account The forge account.
-     * @param url The pull request.
+     * @param written The pull request, as the scenario writes it.
      * @param text What it says.
      * @throws IOException If the machine cannot be reached.
      */
@@ -1017,7 +1015,7 @@ public final class PullRequestReviewSteps {
      * @return {@code porelo gate held}'s output, with the scenario's secrets replaced.
      * @throws IOException If the machine cannot be reached.
      */
-    String heldNow(String task) throws IOException {
+    public String heldNow(String task) throws IOException {
         final Ssh.Output output =
                 world.run("porelo gate held " + quote(containerOf(task, project)) + " --json");
         final String container = containerOf(task, project);

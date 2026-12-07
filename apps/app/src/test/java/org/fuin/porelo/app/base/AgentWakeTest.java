@@ -47,12 +47,12 @@ class AgentWakeTest {
         return context;
     }
 
-    private static final AgentDefinition CLAUDE =
+    private static final AgentDefinition AGENT_A =
             AgentDefinitionReader.read(
                     new StringReader(
                             """
-            name: claude
-            binary: claude
+            name: agent-a
+            binary: agent-a
             git_identity: { name: C, email: c@example.com }
             headless: { prompt_flag: "-p" }
             session:
@@ -63,7 +63,7 @@ class AgentWakeTest {
                 screen:
                   - { contains: "Esc to cancel", for: "a choice" }
             """),
-                    "claude.yaml");
+                    "agent-a.yaml");
 
     private boolean typed() {
         return runner.invocations().stream()
@@ -108,7 +108,7 @@ class AgentWakeTest {
     void anAgentAtRestIsWokenWithPorelosOwnLine() {
         runner.answering("capture-pane", ">\n  bypass permissions on (shift+tab)\n");
 
-        assertThat(taking(context()).wake("porelo-p-writer", CLAUDE)).isTrue();
+        assertThat(taking(context()).wake("porelo-p-writer", AGENT_A)).isTrue();
 
         assertThat(runner.invocations())
                 .anySatisfy(
@@ -120,7 +120,7 @@ class AgentWakeTest {
         runner.answering(
                 "capture-pane", "* Thinking (esc to interrupt)\n  bypass permissions on\n");
 
-        assertThat(new AgentWake(context()).wake("porelo-p-writer", CLAUDE)).isFalse();
+        assertThat(new AgentWake(context()).wake("porelo-p-writer", AGENT_A)).isFalse();
         assertThat(typed()).isFalse();
     }
 
@@ -131,7 +131,7 @@ class AgentWakeTest {
                 "Do you want to proceed?\n 1. Yes\n Enter to select · Esc to cancel\n"
                         + "  bypass permissions on\n");
 
-        assertThat(new AgentWake(context()).wake("porelo-p-writer", CLAUDE)).isFalse();
+        assertThat(new AgentWake(context()).wake("porelo-p-writer", AGENT_A)).isFalse();
         assertThat(typed()).isFalse();
     }
 
@@ -530,7 +530,7 @@ class AgentWakeTest {
                                 mailbox,
                                 "porelo-p-writer",
                                 "p",
-                                () -> waker.wake("porelo-p-writer", CLAUDE)))
+                                () -> waker.wake("porelo-p-writer", AGENT_A)))
                 .as("at work: not now")
                 .isFalse();
 
@@ -540,7 +540,7 @@ class AgentWakeTest {
                                 mailbox,
                                 "porelo-p-writer",
                                 "p",
-                                () -> waker.wake("porelo-p-writer", CLAUDE)))
+                                () -> waker.wake("porelo-p-writer", AGENT_A)))
                 .as("at rest at the next pass")
                 .isTrue();
         assertThat(
@@ -548,7 +548,7 @@ class AgentWakeTest {
                                 mailbox,
                                 "porelo-p-writer",
                                 "p",
-                                () -> waker.wake("porelo-p-writer", CLAUDE)))
+                                () -> waker.wake("porelo-p-writer", AGENT_A)))
                 .as("told once")
                 .isFalse();
         assertThat(

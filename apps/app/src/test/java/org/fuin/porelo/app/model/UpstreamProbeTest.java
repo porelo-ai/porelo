@@ -305,7 +305,7 @@ class UpstreamProbeTest {
 
     @Test
     void aKeyIsNotOfferedForAHostTheAddressDoesNotReach(@TempDir final Path dir) throws Exception {
-        // ssh connects to github.com, so a key stored as git.ssh.evil.example would be offered
+        // ssh connects to forge.example, so a key stored as git.ssh.evil.example would be offered
         // there.
         final var questions = new java.util.ArrayList<String>();
         final var launch =
@@ -318,7 +318,7 @@ class UpstreamProbeTest {
                                         .providerName(null)
                                         .credentialType(null)
                                         .tokenHours(8)
-                                        .upstream("ssh://evil.example#@github.com/x")
+                                        .upstream("ssh://evil.example#@forge.example/x")
                                         .noGate(false)
                                         .dryRun(false)
                                         .clearance("deny")
@@ -368,7 +368,7 @@ class UpstreamProbeTest {
         final PoreloContext context = context(dir).asking(prompt -> passphrase.clone());
         final org.fuin.porelo.core.credential.Credential record =
                 TestCredentials.of(
-                        "forgejo-git",
+                        "forge-a-git",
                         "token",
                         "https://192.0.2.10:3443/",
                         null,

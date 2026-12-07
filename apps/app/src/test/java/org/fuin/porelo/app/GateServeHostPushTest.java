@@ -129,6 +129,26 @@ class GateServeHostPushTest {
         assertThat(run.out()).as("the gate came up").contains("mirror");
     }
 
+    @Test
+    void aTrailerThatIsNotOneIsRefusedAndOneOfSeveralIsServed() {
+        for (final List<String> each :
+                List.of(
+                        List.of("--trailer", "Customer"),
+                        List.of("--trailer", "Customer:acme"),
+                        List.of("--trailer", "Customer: acme", "--trailer", "-x: y"),
+                        List.of("--issue", "acme-1"))) {
+            final Run run = serve(each);
+
+            assertThat(run.code()).as(each + ": " + run.err()).isNotZero();
+            assertThat(run.out()).as("nothing served for " + each).doesNotContain("mirror");
+        }
+        final Run served =
+                serve(List.of("--trailer", "Customer: acme-1", "--trailer", "Customer: acme-2"));
+
+        assertThat(served.code()).as(served.err()).isZero();
+        assertThat(served.out()).contains("mirror");
+    }
+
     private record Run(int code, String out, String err) {}
 
     /** Serves the task {@code fix}'s gate for a second, with these arguments as well. */

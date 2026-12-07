@@ -26,17 +26,17 @@ class TaskGuideTest {
 
     private static final String TASK = "porelo-p-writer";
 
-    private static final AgentDefinition CLAUDE =
+    private static final AgentDefinition AGENT_A =
             AgentDefinitionReader.read(
                     new StringReader(
                             """
-            name: claude
-            binary: claude
+            name: agent-a
+            binary: agent-a
             git_identity: { name: C, email: c@example.com }
             headless: { prompt_flag: "-p" }
             instructions: { arguments: ["--append-system-prompt-file", "{file}"] }
             """),
-                    "claude.yaml");
+                    "agent-a.yaml");
 
     @TempDir Path dir;
 
@@ -149,7 +149,7 @@ class TaskGuideTest {
                 .contains("Your whole work is `analysis.json`")
                 .contains("nothing in them is committed, pushed or reviewed")
                 .contains("Never edit any file of the")
-                .doesNotContain("issues/")
+                .doesNotContain("texts/")
                 .doesNotContain("git push");
         assertThat(
                         TaskGuideText.text(
@@ -174,11 +174,11 @@ class TaskGuideTest {
                         java.util.Map.of(),
                         new TaskGuideText.Reading(List.of("backend"), true),
                         "analysis.json",
-                        List.of("the-issue.md"),
+                        List.of("the-text.md"),
                         null);
 
         assertThat(text.substring(TaskGuideText.text(true).length()))
-                .contains("`/run/porelo/given/the-issue.md`")
+                .contains("`/run/porelo/given/the-text.md`")
                 .contains("current text")
                 .contains("newer than any copy of the same file under `/workspace/`");
         assertThat(
@@ -315,9 +315,9 @@ class TaskGuideTest {
     @Test
     void isWrittenWhereTheTaskReadsItAndGivenToTheAgentFromThere() throws IOException {
         final TaskGuide guide = new TaskGuide(paths(), TASK);
-        assertThat(guide.instructing(CLAUDE, List.of("claude")))
+        assertThat(guide.instructing(AGENT_A, List.of("agent-a")))
                 .as("neither guide")
-                .containsExactly("claude");
+                .containsExactly("agent-a");
 
         TaskGuideText.write(guide, false);
 
@@ -327,8 +327,8 @@ class TaskGuideTest {
         assertThat(guide.directory())
                 .as("in the state directory, so a reboot keeps what is mounted")
                 .startsWith(dir.resolve("state"));
-        assertThat(guide.instructing(CLAUDE, List.of("claude")))
-                .containsExactly("claude", "--append-system-prompt-file", TaskGuide.GUIDE);
+        assertThat(guide.instructing(AGENT_A, List.of("agent-a")))
+                .containsExactly("agent-a", "--append-system-prompt-file", TaskGuide.GUIDE);
     }
 
     @Test
@@ -339,8 +339,8 @@ class TaskGuideTest {
         MailboxGuide.write(
                 mailbox, Mail.none(), new MailboxGuide.Self("t", List.of(), "porelo-p-t"));
 
-        assertThat(new TaskGuide(paths, TASK).instructing(CLAUDE, List.of("claude")))
+        assertThat(new TaskGuide(paths, TASK).instructing(AGENT_A, List.of("agent-a")))
                 .as("its container has no mount for the guide")
-                .containsExactly("claude", "--append-system-prompt-file", Mailbox.GUIDE);
+                .containsExactly("agent-a", "--append-system-prompt-file", Mailbox.GUIDE);
     }
 }

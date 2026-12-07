@@ -43,7 +43,7 @@ public interface AgentKey {
      *
      * @param data What to sign.
      * @param flags What the client sent. For RSA these choose the hash, and choosing wrongly is not
-     *     a local matter: GitHub stopped accepting SHA-1 signatures in 2022, so an agent that
+     *     a local matter: a forge stopped accepting SHA-1 signatures in 2022, so an agent that
      *     ignores them answers with something the forge rejects for reasons it does not explain.
      * @return The OpenSSH signature blob, naming the algorithm actually used.
      */

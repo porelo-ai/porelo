@@ -30,7 +30,7 @@ import org.junit.jupiter.params.provider.ValueSource;
  * daemon's Java, which is only worth anything if it cannot drift. A method registered and not
  * described is one no interface author will know exists; a method described and not registered is
  * one they will call and be refused by. Both are caught here rather than by whoever is building the
- * frontend.
+ * client.
  *
  * <p>Deliberately not a parser: varlink's grammar is not what is at risk. What is at risk is the
  * list of names, and that is what this compares.
@@ -402,7 +402,7 @@ class InterfaceDescriptionTest {
 
     @Test
     void aTasksReportsAreDeclaredWithBothMethodsTheRowAndTheirFields() {
-        // The planner and the window read each report by these names and keep the last number.
+        // The service and the window read each report by these names and keep the last number.
         final String description = PoreloDaemon.description();
         assertThat(description)
                 .as("the task reports back and is told its number; the person reads after one")
@@ -547,8 +547,8 @@ class InterfaceDescriptionTest {
     }
 
     @Test
-    void aRunsPartsPlaceAndWhatIsOpenThereAreDeclaredAsThePlannerReadsThem() {
-        // The planner reads these names as the contract gives them; a renamed field is a planner
+    void aRunsPartsPlaceAndWhatIsOpenThereAreDeclaredAsTheServiceReadsThem() {
+        // The service reads these names as the contract gives them; a renamed field is a service
         // that reads nothing.
         final String description = PoreloDaemon.description();
         assertThat(description)
@@ -624,7 +624,7 @@ class InterfaceDescriptionTest {
 
     @Test
     void heldItemsForgeInstancesAndAPullRequestsReasonsAreDeclaredAsTheirClientsReadThem() {
-        // The window, the IDE plugin and the planner build against these names before the
+        // The window, the IDE plugin and the service build against these names before the
         // methods answer; a renamed field is a client that reads nothing.
         final String description = PoreloDaemon.description();
         assertThat(description)
@@ -1011,7 +1011,7 @@ class InterfaceDescriptionTest {
     void namesItselfWithAVersionAndReportsTheBuildItIs(@TempDir Path dir) throws Exception {
         // Two different versions, deliberately. The digit on the interface name is the
         // compatibility promise a client picks by; the build version is what it shows a person.
-        // Confusing them is how a frontend ends up gating a feature on a release number.
+        // Confusing them is how a client ends up gating a feature on a release number.
         assertThat(PoreloDaemon.INTERFACE)
                 .as("varlink interfaces carry their compatibility number, as Clearance1 does")
                 .matches(".*[0-9]$");

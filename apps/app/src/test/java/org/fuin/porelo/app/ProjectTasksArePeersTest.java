@@ -57,7 +57,7 @@ class ProjectTasksArePeersTest {
                   from: "ubuntu:24.04"
                 repositories:
                   backend:
-                  frontend:
+                  web:
                 """
                                 + extra),
                 "test");

@@ -1,4 +1,4 @@
-package org.fuin.porelo.acceptance.suite;
+package org.fuin.porelo.acceptance;
 
 import java.util.LinkedHashMap;
 import java.util.List;

@@ -26,10 +26,10 @@ import org.jspecify.annotations.Nullable;
  * Runs an agent's own login, in a throwaway container, and puts what it produces in the vault.
  *
  * <p><strong>Why this has to exist.</strong> An agent's tooling is installed into the task image,
- * not onto the node - {@code porelo-agent-claude} puts an agent definition in {@code /usr/libexec}
- * and nothing else. So on a machine that has never had that agent installed by hand there is no
- * binary to log in with, and {@code porelo vault put <provider> --type oauth} asks for a value with
- * no source. That was reported by somebody following the getting-started guide on a clean machine.
+ * not onto the node - {@code porelo-agent-a} puts an agent definition in {@code /usr/libexec} and
+ * nothing else. So on a machine that has never had that agent installed by hand there is no binary
+ * to log in with, and {@code porelo vault put <provider> --type oauth} asks for a value with no
+ * source. That was reported by somebody following the getting-started guide on a clean machine.
  *
  * <p><strong>Why a container rather than the node.</strong> The image already contains the agent,
  * because Porelo built it. Installing the agent on the node as well would mean two copies that can
@@ -1262,7 +1262,8 @@ public final class AgentLogin {
             }
             if (credential.isEmpty()) {
                 // BOTH paths: what the agent declares and where that actually was looked for. "no
-                // credential in ~/.claude" reads as though this machine's home was searched, and an
+                // credential in ~/.agent-a" reads as though this machine's home was searched, and
+                // an
                 // hour went into asking which of the two it meant.
                 final String where =
                         configDirectory
@@ -1838,8 +1839,8 @@ public final class AgentLogin {
      *
      * <p><strong>Not {@code VaultImportCommand.expand}.</strong> That resolves {@code ~} against
      * this machine's home, which is right when reading a directory on the node and wrong here by
-     * one user: the agent runs as {@code agent} inside the image, so {@code ~/.claude} is {@code
-     * /home/agent/.claude} there and {@code /home/somebody/.claude} on the node. Copying from the
+     * one user: the agent runs as {@code agent} inside the image, so {@code ~/.agent-a} is {@code
+     * /home/agent/.agent-a} there and {@code /home/somebody/.agent-a} on the node. Copying from the
      * second would find nothing and report a login that produced no credential.
      *
      * @param declared The directory as the agent's manifest writes it.
@@ -1853,8 +1854,8 @@ public final class AgentLogin {
      * Returns what to hand {@code podman cp} so the config directory's CONTENTS are copied.
      *
      * <p><strong>This is why a login has never stored anything.</strong> {@code podman cp
-     * container:/home/agent/.claude target} copies the directory itself, leaving {@code
-     * target/.claude/.credentials.json} - while the extractor is handed {@code target} and looks
+     * container:/home/agent/.agent-a target} copies the directory itself, leaving {@code
+     * target/.agent-a/.credentials.json} - while the extractor is handed {@code target} and looks
      * for {@code target/.credentials.json}, one level up from where the file is. So every login
      * found nothing, said "it may have been cancelled", and was believed.
      *

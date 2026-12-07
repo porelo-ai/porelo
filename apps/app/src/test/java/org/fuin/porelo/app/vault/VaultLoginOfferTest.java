@@ -28,7 +28,7 @@ class VaultLoginOfferTest {
                     "",
                     "",
                     0,
-                    "'claude' is already signed in on this machine. Copy what it has with 'porelo vault import claude',"
+                    "'agent-a' is already signed in on this machine. Copy what it has with 'porelo vault import agent-a',"
                             + " which logs in nowhere - or pass --force to authorize again, which may or may not invalidate"
                             + " the credential already here");
 
@@ -50,7 +50,7 @@ class VaultLoginOfferTest {
                     done.add("login force=" + force);
                     return force
                             ? new AgentLogin.Result(
-                                    AgentLogin.Outcome.STORED, "claude", "oauth", 42, "")
+                                    AgentLogin.Outcome.STORED, "agent-a", "oauth", 42, "")
                             : SIGNED_IN;
                 };
         command.importer =
@@ -62,7 +62,7 @@ class VaultLoginOfferTest {
         final CommandLine cmd = new CommandLine(command);
         cmd.setOut(new PrintWriter(out));
         cmd.setErr(new PrintWriter(err));
-        return cmd.execute("claude");
+        return cmd.execute("agent-a");
     }
 
     @Test
@@ -82,7 +82,7 @@ class VaultLoginOfferTest {
                 .asString()
                 .contains("already signed in")
                 .contains("[I/a/c]");
-        assertThat(done).containsExactly("login force=false", "import claude");
+        assertThat(done).containsExactly("login force=false", "import agent-a");
         assertThat(code).isZero();
     }
 
@@ -129,7 +129,7 @@ class VaultLoginOfferTest {
         final int code = login(dir, question -> null);
 
         assertThat(done).containsExactly("login force=false");
-        assertThat(err.toString()).contains("porelo vault import claude").contains("--force");
+        assertThat(err.toString()).contains("porelo vault import agent-a").contains("--force");
         assertThat(code).isEqualTo(69);
     }
 }

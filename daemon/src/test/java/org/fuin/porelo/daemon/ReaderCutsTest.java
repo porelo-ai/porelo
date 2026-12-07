@@ -495,8 +495,8 @@ class ReaderCutsTest {
         RunPlace.atPullRequest(
                         TaskParts.anothersWork(Set.of(Right.REPLY)),
                         READER,
-                        "https://github.com/o/r/pull/1")
-                .pinnedTo(new RunPlace.Pin(HEAD, BASE, "https://github.com/o/r"))
+                        "https://forge.example/o/r/pull/1")
+                .pinnedTo(new RunPlace.Pin(HEAD, BASE, "https://forge.example/o/r"))
                 .writeTo(state(context, READER));
         final Sent sent = new Sent();
 

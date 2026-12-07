@@ -17,8 +17,8 @@
 #   7. removes everything it made and lists what held and what did not.
 #
 # Run it as the test account on the test machine, never as a person's own account:
-#     bash -l st30.sh --test-account [--expect-fail ISSUES]
-# --expect-fail names the issues not yet in Review, comma-separated ('none' for none); default none.
+#     bash -l st30.sh --test-account [--expect-fail ITEMS]
+# --expect-fail names the items not yet in Review, comma-separated ('none' for none); default none.
 # Exit 0 when nothing failed unexpectedly, 1 otherwise, 64 for wrong use.
 
 # The scripts sent into the task are single-quoted on purpose: they expand there, not here.
@@ -57,7 +57,7 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-# ---------------------------------------------------------------- the frame every story script shares
+# ---------------------------------------------------------------- the frame every scenario script shares
 
 HELD=()
 FAILED=()
@@ -73,20 +73,20 @@ expected() {
     case ",$EXPECTED," in *",$1,"*) return 0 ;; esac
     return 1
 }
-# point <0 when it held> <issue it waits on, or ''> <what the story says>
+# point <0 when it held> <item it waits on, or ''> <what the scenario says>
 point() {
-    local ok=$1 issue=$2 text=$3
+    local ok=$1 item=$2 text=$3
     if [ "$ok" = 0 ]; then
         HELD+=("$text")
         printf '   HELD: %s\n' "$text"
-        if [ -n "$issue" ] && expected "$issue"; then
-            printf '   note: expected to wait on %s, and held anyway\n' "$issue"
+        if [ -n "$item" ] && expected "$item"; then
+            printf '   note: expected to wait on %s, and held anyway\n' "$item"
         fi
-    elif [ -n "$issue" ] && expected "$issue"; then
-        WAITING+=("$text (waits on $issue)")
-        printf '   DID NOT HOLD, as expected: waits on %s\n' "$issue"
+    elif [ -n "$item" ] && expected "$item"; then
+        WAITING+=("$text (waits on $item)")
+        printf '   DID NOT HOLD, as expected: waits on %s\n' "$item"
     else
-        FAILED+=("$text${issue:+ ($issue)}")
+        FAILED+=("$text${item:+ ($item)}")
         printf '   DID NOT HOLD: %s\n' "$text"
     fi
 }
@@ -170,7 +170,7 @@ checkout() {
         git init -q -b main "$WORK/seed-$name" &&
             printf 'the work\n' >"$WORK/seed-$name/README.md" &&
             git -C "$WORK/seed-$name" add -A &&
-            git -C "$WORK/seed-$name" -c user.name=Story -c user.email=story@example.invalid commit -q -m first &&
+            git -C "$WORK/seed-$name" -c user.name=Scenario -c user.email=scenario@example.invalid commit -q -m first &&
             git -C "$WORK/seed-$name" push -q "$WORK/origin/$name.git" main &&
             git clone -q "$WORK/origin/$name.git" "$WORK/$name"
     else
@@ -213,7 +213,7 @@ VAULT_MADE=yes
 {
     printf '%s\n' "$passphrase" | porelo vault init --passphrase-stdin
     printf '%s\n' "$passphrase" | porelo vault unlock --passphrase-stdin
-    printf '%s' 'sk-porelo-story-not-a-real-key' | porelo vault put anthropic --type api-key
+    printf '%s' 'sk-porelo-scenario-not-a-real-key' | porelo vault put provider-a --type api-key
 } 2>&1 | shown
 unset passphrase
 point "$(
@@ -280,7 +280,7 @@ point "$({ test "$code" != 0 && grep -q -F "'--insecure' is not an option" "$WOR
     "there is no switch that turns every check off: '--insecure' is refused as unknown"
 
 step "Fetch from a forge inside the task, anonymously, as the work itself would"
-timeout 120 podman exec "$CONTAINER" sh -c 'cd /workspace && timeout 60 git ls-remote https://github.com/git/git HEAD' \
+timeout 120 podman exec "$CONTAINER" sh -c 'cd /workspace && timeout 60 git ls-remote https://forge.example/git/git HEAD' \
     >"$WORK/fetch.out" 2>&1
 code=$?
 shown <"$WORK/fetch.out" | tail -n 5
@@ -423,7 +423,7 @@ checkout "$FILED" yes
 printf 'project:\n  name: "%s-project"\n  security_class: "guarded"\nimage:\n  from: "ubuntu:24.04"\n' "$FILED" \
     >"$WORK/$FILED/project.yml"
 git -C "$WORK/$FILED" add project.yml &&
-    git -C "$WORK/$FILED" -c user.name=Story -c user.email=story@example.invalid commit -q -m 'a project file'
+    git -C "$WORK/$FILED" -c user.name=Scenario -c user.email=scenario@example.invalid commit -q -m 'a project file'
 start_in "$WORK/$FILED" "filed-$RUN_ID" "$WORK/filed.out"
 code=$?
 shown <"$WORK/filed.out" | tail -n 30
@@ -439,7 +439,7 @@ step "Start with no terminal in a checkout '$ASKS' whose porelo.yml asks to reac
 checkout "$ASKS" yes
 printf 'egress:\n  domains: ["example.org"]\n' >"$WORK/$ASKS/porelo.yml"
 git -C "$WORK/$ASKS" add porelo.yml &&
-    git -C "$WORK/$ASKS" -c user.name=Story -c user.email=story@example.invalid commit -q -m 'what the task needs'
+    git -C "$WORK/$ASKS" -c user.name=Scenario -c user.email=scenario@example.invalid commit -q -m 'what the task needs'
 start_in "$WORK/$ASKS" "asks-$RUN_ID" "$WORK/asks.out"
 code=$?
 shown <"$WORK/asks.out" | tail -n 30

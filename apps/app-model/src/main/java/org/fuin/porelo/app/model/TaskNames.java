@@ -118,7 +118,7 @@ public final class TaskNames {
      */
     public static Chosen choose(
             final PoreloContext context, final String project, final String repository) {
-        // A leading '.' or '_' (GitHub's '.github') is neither a container name nor a peer name.
+        // A leading '.' or '_' (such as '.config') is neither a container name nor a peer name.
         // Nor is a leading 'porelo-', which begins a container's name, a task's.
         String base =
                 repository

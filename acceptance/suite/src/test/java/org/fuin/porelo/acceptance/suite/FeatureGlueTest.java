@@ -15,8 +15,8 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * Every step of every feature has exactly one glue, checked by a dry run here rather than minutes
- * into a run on the machine. No tag filter: the features a leg never runs, on GitHub, on Forgejo or
- * for a package upgrade, are dry-run as well.
+ * into a run on the machine. No tag filter: the features a leg never runs, on Forge, on HostedForge
+ * or for a package upgrade, are dry-run as well.
  */
 class FeatureGlueTest {
 
@@ -27,7 +27,7 @@ class FeatureGlueTest {
      * How many features the module holds. A feature added or removed changes it here, so a walk
      * that stopped finding them cannot pass on an empty set.
      */
-    private static final int FEATURES = 65;
+    private static final int FEATURES = 63;
 
     private static final Set<String> RAN = ConcurrentHashMap.newKeySet();
 

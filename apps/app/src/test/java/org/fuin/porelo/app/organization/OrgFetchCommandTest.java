@@ -35,7 +35,7 @@ import picocli.CommandLine;
 class OrgFetchCommandTest {
 
     private static final String SETTINGS =
-            "adapter: git\nsettings:\n  repository: git@github.com:acme/organization.git\n";
+            "adapter: git\nsettings:\n  repository: git@forge.example:acme/organization.git\n";
 
     private static final String SINCE = "a".repeat(40);
 
@@ -61,7 +61,7 @@ class OrgFetchCommandTest {
     void files() throws Exception {
         Files.writeString(dir.resolve("settings"), SETTINGS);
         Files.writeString(dir.resolve("key"), "the deploy key\n");
-        Files.writeString(dir.resolve("known"), "github.com ssh-ed25519 AAAA\n");
+        Files.writeString(dir.resolve("known"), "forge.example ssh-ed25519 AAAA\n");
         Files.writeString(dir.resolve("pin"), "hank " + key + "\n");
     }
 
@@ -113,7 +113,7 @@ class OrgFetchCommandTest {
                                                 new ProcessCommandRunner(),
                                                 dir.resolve("gone").toString(),
                                                 "acme",
-                                                "github.com",
+                                                "forge.example",
                                                 FetchAccess.NONE,
                                                 dir.resolve("gone-state"))
                                         .read(new NoForge());
@@ -193,7 +193,7 @@ class OrgFetchCommandTest {
     void settingsNamingACredentialOfTheirOwnAreRefused() throws Exception {
         Files.writeString(
                 dir.resolve("settings"),
-                "adapter: git\nsettings:\n  repository: git@github.com:acme/o.git\n  token: t\n");
+                "adapter: git\nsettings:\n  repository: git@forge.example:acme/o.git\n  token: t\n");
 
         assertThat(run()).isEqualTo(64);
 
@@ -205,7 +205,7 @@ class OrgFetchCommandTest {
     void anAddressAKeyCannotReachIsRefused() throws Exception {
         Files.writeString(
                 dir.resolve("settings"),
-                "adapter: git\nsettings:\n  repository: https://github.com/acme/o.git\n");
+                "adapter: git\nsettings:\n  repository: https://forge.example/acme/o.git\n");
 
         assertThat(run()).isEqualTo(64);
     }
@@ -268,7 +268,7 @@ class OrgFetchCommandTest {
     void theForgesPinnedHostKeyFileIsNeverRewritten() throws Exception {
         assertThat(run()).isZero();
 
-        try (FetchAccess.Lease lease = accesses.get(0).lend("git@github.com:acme/org.git")) {
+        try (FetchAccess.Lease lease = accesses.get(0).lend("git@forge.example:acme/org.git")) {
             assertThat(lease.environment().toString() + lease.arguments())
                     .contains("UpdateHostKeys=no");
         }

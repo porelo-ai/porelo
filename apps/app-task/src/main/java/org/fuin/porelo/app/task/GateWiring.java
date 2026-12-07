@@ -44,18 +44,18 @@ final class GateWiring {
         return this;
     }
 
-    /** The issue the task was started for, or {@code null} for a task given no work. */
-    private @Nullable String issue;
+    /** The trailers each of the task's commits carries, empty for none. */
+    private java.util.List<String> trailers = java.util.List.of();
 
     /**
-     * Has the task's gate refuse a push whose commits do not each carry the trailer {@code
-     * Porelo-Issue: <issue>}.
+     * Has the task's gate refuse a push whose commits do not each carry the trailers.
      *
-     * @param worked The issue the task was started for, or {@code null} for none.
+     * @param required Each {@code <key>: <value>}, several of one key accepting any one of their
+     *     values; empty for none.
      * @return This wiring.
      */
-    GateWiring forIssue(final @Nullable String worked) {
-        this.issue = worked;
+    GateWiring requiring(final java.util.List<String> required) {
+        this.trailers = java.util.List.copyOf(required);
         return this;
     }
 
@@ -344,7 +344,7 @@ final class GateWiring {
      * @param reads The tasks whose landed work it reads; none for every other task.
      * @param followsBuilds Whether the project follows the builds of what it passes on.
      * @param watched Whether the task's build watch started.
-     * @param issue The issue the task was started for, or {@code null} for none.
+     * @param trailers The trailers its commits carry, empty for none.
      * @return The command.
      */
     static java.util.List<String> serving(
@@ -359,7 +359,7 @@ final class GateWiring {
             final java.util.List<String> reads,
             final boolean followsBuilds,
             final boolean watched,
-            final @Nullable String issue) {
+            final java.util.List<String> trailers) {
         final java.util.List<String> command =
                 new java.util.ArrayList<>(
                         java.util.List.of(
@@ -421,10 +421,10 @@ final class GateWiring {
             command.add("--reads");
             command.add(String.join(",", reads));
         }
-        if (issue != null) {
+        for (final String trailer : trailers) {
             // On the recorded command line too, so a resumed task's gate judges as it did; joined
             // to its option, so the value is never read as an option of its own.
-            command.add("--issue=" + issue);
+            command.add("--trailer=" + trailer);
         }
         if (repository != null) {
             // On the recorded command line, so that resuming the task brings back a gate on the
@@ -476,7 +476,7 @@ final class GateWiring {
                 reads,
                 followsBuilds,
                 watched,
-                null);
+                java.util.List.of());
     }
 
     /**
@@ -598,7 +598,7 @@ final class GateWiring {
                                 reads,
                                 followsBuilds,
                                 watchesBuilds,
-                                issue);
+                                trailers);
         if (!reviewer && !pushes) {
             // On the recorded command line too: a resumed task's gate refuses as it did.
             command.add(NO_PUSH);

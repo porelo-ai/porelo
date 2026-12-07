@@ -115,7 +115,7 @@ class VaultClearingTest {
         final PoreloContext context = context();
         Files.createDirectories(context.vault().path().getParent());
         final Map<String, VaultEntry> entries = new LinkedHashMap<>();
-        entries.put("github", VaultEntry.of("not-a-real-token"));
+        entries.put("forge", VaultEntry.of("not-a-real-token"));
         entries.put(VaultNames.GRANT_PREFIX + "mail", VaultEntry.of("not-a-real-refresh-token"));
         entries.put(VaultNames.CLIENT_SECRET_PREFIX + "mail", VaultEntry.of("not-a-real-secret"));
         entries.put(
@@ -216,7 +216,7 @@ class VaultClearingTest {
         assertThat(names(listed, "lock", lock(context).toString(), Clearing.Status.WOULD_REMOVE))
                 .isTrue();
         assertThat(names(listed, "keyring", "passphrase", Clearing.Status.WOULD_REMOVE)).isTrue();
-        assertThat(names(listed, "credential", "github", Clearing.Status.WOULD_REMOVE)).isTrue();
+        assertThat(names(listed, "credential", "forge", Clearing.Status.WOULD_REMOVE)).isTrue();
         assertThat(names(listed, "grant", "mail", Clearing.Status.WOULD_REMOVE)).isTrue();
         assertThat(names(listed, "client secret", "mail", Clearing.Status.WOULD_REMOVE))
                 .as("a sign-in's client secret is named for what it is, not as a credential")
@@ -499,7 +499,7 @@ class VaultClearingTest {
     void aLockedVaultOrATaskHoldingATokenIsKeptForItsOwnNamedReason() throws IOException {
         final PoreloContext locked = context();
         Files.createDirectories(locked.vault().path().getParent());
-        locked.vault().write(Map.of("github", VaultEntry.of("not-a-real-token")), PASSPHRASE);
+        locked.vault().write(Map.of("forge", VaultEntry.of("not-a-real-token")), PASSPHRASE);
 
         assertThat(new VaultClearing(locked).clear(false, false).kept())
                 .as("a locked vault is kept as locked, which --force clears")
@@ -531,7 +531,7 @@ class VaultClearingTest {
         // Said removed, it sent the person to 'vault init' over a vault still on disk.
         final PoreloContext context = context();
         Files.createDirectories(context.vault().path().getParent());
-        context.vault().write(Map.of("github", VaultEntry.of("not-a-real-token")), PASSPHRASE);
+        context.vault().write(Map.of("forge", VaultEntry.of("not-a-real-token")), PASSPHRASE);
         org.fuin.porelo.wire.Sidecar.recordId(
                 context.paths().tasks().containerState("porelo-p-shell-1"), "111111111111");
         runner.answering("ps", "111111111111\trunning\n");
@@ -549,7 +549,7 @@ class VaultClearingTest {
     void aLockedVaultIsClearedOnlyWithForceBecauseWhatItHoldsCannotBeNamed() throws IOException {
         final PoreloContext context = context();
         Files.createDirectories(context.vault().path().getParent());
-        context.vault().write(Map.of("github", VaultEntry.of("not-a-real-token")), PASSPHRASE);
+        context.vault().write(Map.of("forge", VaultEntry.of("not-a-real-token")), PASSPHRASE);
 
         final Clearing.Result refused = new VaultClearing(context).clear(false, false);
 

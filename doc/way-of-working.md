@@ -7,7 +7,7 @@ model provider (which still receives prompts regardless of class), and a Git des
 | Way | Class | Model provider | Git destination | For | Advice |
 |---|---|---|---|---|---|
 | Highest security | `offline` | a model on this machine (an organization's network keeps prompts in the organization, not on the machine) | none: history in and work out as a bundle carried by hand | confidential code, regulated settings | only tight with a model on this machine; a cloud provider still sees the prompts |
-| Straight to the central forge | `guarded` | cloud or local | GitHub or a company forge | one person, a few agents, no porelo-host | the gate's approval is a code review; the first independent build runs on the forge after it |
+| Straight to the central forge | `guarded` | cloud or local | a hosted forge or a company forge | one person, a few agents, no porelo-host | the gate's approval is a code review; the first independent build runs on the forge after it |
 | With the host's own forge | `online` | cloud or local | the host's Forgejo (porelo-host) | many agents, builds before any approval | Porelo's own way; see porelo-host's [`doc/local-forge.md`](https://github.com/porelo-ai/porelo-host/blob/main/doc/local-forge.md) |
 | Against a private company forge | `online` | cloud or local | a private company forge with its own review rules | teams with a forge of their own | the company's merge rules are the approval |
 | Not to use | `online` | - | a public repository | - | unreviewed work becomes public at once |
@@ -46,7 +46,7 @@ keeps prompts in the organization (not on the machine), and a cloud provider sti
 
 ## Straight to the central forge
 
-You want one person running a few agents on a machine, reviewing every push yourself before it reaches GitHub or a
+You want one person running a few agents on a machine, reviewing every push yourself before it reaches a hosted forge or a
 company forge.
 
 A `guarded` project's gate holds every push from the agent until you approve it, then forwards it to the
@@ -155,7 +155,7 @@ You want to see how Porelo's approach compares with other AI coding tools.
 
 | Center | Metaphor | What it optimizes for | Where it falls short |
 |---|---|---|---|
-| **The project** | The factory | Autonomous cloud runs from an issue to a pull request | Review bottleneck; no view across several repositories on your own machine |
+| **The project** | The factory | Autonomous cloud runs from a task description to a pull request | Review bottleneck; no view across several repositories on your own machine |
 | **The agent** | The cockpit | Watching and steering several agents live in a terminal or editor | The person's attention is the bottleneck; agents run with the developer's own credentials and network |
 | **The person** | The control tower | Letting agents work unattended inside hard boundaries per project, with explicit decisions at the gate or on the forge | Requires container isolation and declared project rules |
 

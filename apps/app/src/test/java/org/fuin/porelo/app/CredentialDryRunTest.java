@@ -52,7 +52,7 @@ class CredentialDryRunTest {
                         TestCredentials.of(
                                 "k",
                                 "ssh-key",
-                                "https://github.com/acme/",
+                                "https://forge.example/acme/",
                                 null,
                                 "git",
                                 Credential.Source.FILE));
@@ -119,9 +119,9 @@ class CredentialDryRunTest {
 
         final Credential declared =
                 TestCredentials.of(
-                        "github-key",
+                        "forge-key",
                         "ssh-key",
-                        "ssh://github.com",
+                        "ssh://forge.example",
                         null,
                         "git",
                         Credential.Source.VAULT);
@@ -130,8 +130,8 @@ class CredentialDryRunTest {
                         CredentialDeclarations.storeCommandFor(
                                 CredentialDeclarations.named(declared), key.toString()))
                 .isEqualTo(
-                        "porelo credentials declare --id github-key --instance"
-                                + " git@ssh://github.com/ --holder PERSON --kind ssh-key"
+                        "porelo credentials declare --id forge-key --instance"
+                                + " git@ssh://forge.example/ --holder PERSON --kind ssh-key"
                                 + " --service git --from-file "
                                 + key
                                 + " --json");
@@ -146,8 +146,8 @@ class CredentialDryRunTest {
 
         // One field, one rule. A username is not a secret, but on a CI runner it arrives the same
         // way the token does, and a second field for it would be one more thing to keep in step.
-        assertThat(ForgeIdentity.userIn("git@github.com:acme/x.git")).isEqualTo("git");
-        assertThat(ForgeIdentity.userIn("ssh://github.com/acme/x.git")).isNull();
+        assertThat(ForgeIdentity.userIn("git@forge.example:acme/x.git")).isEqualTo("git");
+        assertThat(ForgeIdentity.userIn("ssh://forge.example/acme/x.git")).isNull();
         assertThat(ForgeIdentity.userIn("https://someone@forge.example/x.git"))
                 .isEqualTo("someone");
     }

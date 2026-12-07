@@ -85,15 +85,15 @@ class RepositoriesTest {
                         HEAD
                                 + """
                 repositories:
-                  frontend:
-                    upstream: "git@example.com:acme/frontend.git"
+                  web:
+                    upstream: "git@example.com:acme/web.git"
                   backend:
                     upstream: "git@example.com:acme/backend.git"
                 """);
         // Its own first, then the file's own order - not sorted. Somebody who wrote the backend
         // first meant something by it, and a listing that reordered them would be a listing they
         // have to read twice.
-        assertThat(project.repositoryNames()).containsExactly("acme", "frontend", "backend");
+        assertThat(project.repositoryNames()).containsExactly("acme", "web", "backend");
     }
 
     @Test
@@ -212,7 +212,7 @@ class RepositoriesTest {
                                                 + """
                 repositories:
                   - backend
-                  - frontend
+                  - web
                 """))
                 .isInstanceOf(ProjectException.class)
                 .hasMessageContaining("'repositories' must be a mapping");

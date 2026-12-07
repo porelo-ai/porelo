@@ -678,7 +678,7 @@ class CardHostCommandTest {
                 "chat=65536:messaging",
                 "chat=-1:messaging",
                 "chat=x:messaging",
-                "chat=8448:matrix",
+                "chat=8448:chat",
                 "chat=8448",
                 "Chat=8448:messaging",
                 "8448",

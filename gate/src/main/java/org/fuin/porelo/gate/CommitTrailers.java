@@ -7,9 +7,10 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Judges a task's push by the issue the task was started for: every commit it brings carries the
- * trailer {@code Porelo-Issue: <issue>}, so no work reaches review that does not say which issue it
- * is for. A commit may name further issues by further lines.
+ * Judges a task's push by the trailers the task was started with: every commit it brings carries,
+ * for each trailer key, a line {@code <key>: <value>} with one of the values given for that key. A
+ * trailer is what the project file declares for a task's commits, so no work reaches review that
+ * lacks what the project asks of it.
  *
  * <p>The commits judged are those the pushed commit reaches that no branch, tag or landed read of
  * another task holds, as {@link SignedArrivals} walks them: what central's main or another task's
@@ -17,17 +18,21 @@ import org.jspecify.annotations.Nullable;
  * message, with the separator set on the command line, which no configuration of the account
  * overrides.
  */
-public final class IssueTrailers {
+public final class CommitTrailers {
 
-    /** The trailer's key. */
-    public static final String KEY = "Porelo-Issue";
-
-    /** The most characters of an issue: a forge's owner and repository alone take up to 140. */
+    /** The most characters of a trailer's value. */
     public static final int MOST = 200;
+
+    /** The most characters of a trailer's key. */
+    public static final int MOST_KEY = 64;
+
+    private static final java.util.regex.Pattern KEY =
+            java.util.regex.Pattern.compile("[A-Za-z0-9][A-Za-z0-9-]{0,63}");
 
     private final Path mirror;
 
-    private final String issue;
+    /** The accepted lines by key, in the order the keys were first given. */
+    private final java.util.Map<String, List<String>> accepted = new java.util.LinkedHashMap<>();
 
     private final GitHttpServer.GitProcess git;
 
@@ -37,17 +42,25 @@ public final class IssueTrailers {
      * Constructor.
      *
      * @param mirror The bare mirror the push went to.
-     * @param issue The issue the task was started for; one {@link #refusal(String)} takes.
+     * @param trailers The trailers, each {@code <key>: <value>}; one {@link #refusal(String)}
+     *     takes. Several of one key accept any one of their values.
      * @param git Runs git.
      */
-    public IssueTrailers(Path mirror, String issue, GitHttpServer.GitProcess git) {
-        final String refused = refusal(issue);
-        if (refused != null) {
-            throw new IllegalArgumentException(refused);
+    public CommitTrailers(Path mirror, List<String> trailers, GitHttpServer.GitProcess git) {
+        for (final String trailer : trailers) {
+            final String refused = refusal(trailer);
+            if (refused != null) {
+                throw new IllegalArgumentException(refused);
+            }
+            accepted.computeIfAbsent(keyOf(trailer), key -> new java.util.ArrayList<>())
+                    .add(trailer);
         }
         this.mirror = mirror;
-        this.issue = issue;
         this.git = git;
+    }
+
+    private static String keyOf(final String trailer) {
+        return trailer.substring(0, trailer.indexOf(':'));
     }
 
     /**
@@ -56,7 +69,7 @@ public final class IssueTrailers {
      * @param size How many commits one window holds.
      * @return This judge.
      */
-    IssueTrailers walkingBy(final int size) {
+    CommitTrailers walkingBy(final int size) {
         this.window = size;
         return this;
     }
@@ -82,36 +95,36 @@ public final class IssueTrailers {
     }
 
     /**
-     * Says why text cannot be a task's issue, or {@code null}: 1 to {@value #MOST} characters of
-     * printable ASCII without a space, a colon or a backtick, and not led by {@code -}. It stands
-     * as it is in a commit's trailer, a markdown code span and a process's option, where each of
-     * those would change what it says.
+     * Says why text cannot be a trailer, or {@code null}: {@code <key>: <value>}, the key 1 to
+     * {@value #MOST_KEY} letters, digits and hyphens not led by a hyphen, the value 1 to {@value
+     * #MOST} characters of printable ASCII, a space inside it allowed, not led or ended by one.
+     * Such a line stands as it is in a commit's trailer and a process's option.
      *
-     * @param issue The issue.
+     * @param trailer The trailer.
      * @return The refusal, or {@code null}.
      */
-    public static @Nullable String refusal(final String issue) {
-        if (issue.isEmpty()) {
-            return "the work's issue is missing; it takes <issue>:<phase>";
+    public static @Nullable String refusal(final String trailer) {
+        final int colon = trailer.indexOf(':');
+        if (colon < 0 || !KEY.matcher(trailer.substring(0, colon)).matches()) {
+            return "a trailer is '<key>: <value>', the key of 1 to "
+                    + MOST_KEY
+                    + " letters, digits and hyphens, not starting with a hyphen, such as"
+                    + " 'Customer: acme-1'";
         }
-        if (issue.length() > MOST) {
-            return "the work's issue has " + issue.length() + " characters, at most " + MOST;
+        if (!trailer.startsWith(": ", colon)) {
+            return "a trailer has a space after its colon, such as 'Customer: acme-1'";
         }
-        if (issue.chars().anyMatch(c -> c <= ' ' || c > '~' || c == ':' || c == '`')
-                || issue.startsWith("-")) {
-            return "the work's issue is printable ASCII without a space, ':' or '`', and does not"
-                    + " start with '-', such as owner/repo#123";
+        final String value = trailer.substring(colon + 2);
+        if (value.isEmpty() || value.length() > MOST) {
+            return "a trailer's value has 1 to " + MOST + " characters, not " + value.length();
+        }
+        if (value.chars().anyMatch(c -> c < ' ' || c > '~' || c == '`')
+                || value.startsWith(" ")
+                || value.endsWith(" ")) {
+            return "a trailer's value is printable ASCII without a backtick, and neither starts nor"
+                    + " ends with a space";
         }
         return null;
-    }
-
-    /**
-     * Returns the trailer line each of the task's commits carries.
-     *
-     * @return {@code Porelo-Issue: <issue>}.
-     */
-    public String line() {
-        return KEY + ": " + issue;
     }
 
     /**
@@ -144,7 +157,6 @@ public final class IssueTrailers {
         final ArrivalWalk walk =
                 ArrivalWalk.excluding(
                         git, mirror, window, List.of("refs/heads/", "refs/tags/", GitGate.LANDED));
-        final String line = line();
         long skip = 0;
         while (true) {
             final List<String> records =
@@ -171,7 +183,7 @@ public final class IssueTrailers {
                 // would pass.
                 return "commit " + commit + " could not be judged; push again";
             }
-            final String refused = refused(records, line);
+            final String refused = refused(records);
             if (refused != null) {
                 return refused;
             }
@@ -182,7 +194,7 @@ public final class IssueTrailers {
         }
     }
 
-    private @Nullable String refused(final List<String> records, final String line) {
+    private @Nullable String refused(final List<String> records) {
         for (final String record : records) {
             // On '\n' alone, as git splits a message: a '\r' is the agent's, inside a line.
             final List<String> lines =
@@ -192,14 +204,15 @@ public final class IssueTrailers {
             if (lines.isEmpty()) {
                 continue;
             }
-            if (lines.stream().skip(1).noneMatch(line::equals)) {
-                return "commit "
-                        + lines.getFirst()
-                        + " does not carry the trailer '"
-                        + line
-                        + "'; this task works on "
-                        + issue
-                        + ", and each of its commits names it in that line below the subject";
+            for (final List<String> wanted : accepted.values()) {
+                if (lines.stream().skip(1).noneMatch(wanted::contains)) {
+                    return "commit "
+                            + lines.getFirst()
+                            + " does not carry the trailer "
+                            + String.join(" or ", wanted.stream().map(w -> "'" + w + "'").toList())
+                            + ", which each of this task's commits names in a line below the"
+                            + " subject";
+                }
             }
         }
         return null;

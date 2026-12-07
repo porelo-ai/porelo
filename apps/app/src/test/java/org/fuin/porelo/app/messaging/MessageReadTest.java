@@ -178,7 +178,7 @@ class MessageReadTest {
                 MessageLookup.answers(mailbox).resolve("answer.json"),
                 """
                 {"messageId":"f-1","role":"ROLE_AGENT","parts":[{"text":"refused: secret.aws-key in part 1"},
-                 {"data":{"verdict":"refused","rejectedMessageId":"m-1","tool":{"name":"porelo-message-sluice-filter"}}}]}
+                 {"data":{"verdict":"refused","rejectedMessageId":"m-1","tool":{"name":"porelo-message-relay-filter"}}}]}
                 """);
 
         final MessageRead.Held held = new MessageRead().read(mailbox, "m-1");
@@ -229,7 +229,7 @@ class MessageReadTest {
                 MessageLookup.answers(mailbox).resolve("filter.json"),
                 """
                 {"messageId":"f-1","role":"ROLE_AGENT","parts":[{"text":"refused: secret.aws-key in part 1"},
-                 {"data":{"verdict":"refused","rejectedMessageId":"m-1","tool":{"name":"porelo-message-sluice-filter"}}}]}
+                 {"data":{"verdict":"refused","rejectedMessageId":"m-1","tool":{"name":"porelo-message-relay-filter"}}}]}
                 """);
         Files.writeString(
                 MessageLookup.answers(mailbox).resolve("porelo.json"),
@@ -255,7 +255,7 @@ class MessageReadTest {
         final String real =
                 """
                 {"messageId":"f-1","role":"ROLE_AGENT","parts":[{"text":"refused: secret.aws-key in part 1"},
-                 {"data":{"verdict":"refused","rejectedMessageId":"m-1","tool":{"name":"porelo-message-sluice-filter"}}}]}
+                 {"data":{"verdict":"refused","rejectedMessageId":"m-1","tool":{"name":"porelo-message-relay-filter"}}}]}
                 """;
         final Path delivered = mailbox.inboxNew().resolve("20261002T120000000Z--f-1.json");
         Files.writeString(delivered, real);
@@ -388,9 +388,9 @@ class MessageReadTest {
         // it.
         Files.createDirectories(MessageLookup.answers(mailbox));
         Files.writeString(
-                MessageLookup.answers(mailbox).resolve("20261002T120000000Z--sluice-1.json"),
+                MessageLookup.answers(mailbox).resolve("20261002T120000000Z--relay-1.json"),
                 """
-                {"messageId":"sluice-1","role":"ROLE_AGENT","metadata":{"inReplyToMessageId":"m-1"},
+                {"messageId":"relay-1","role":"ROLE_AGENT","metadata":{"inReplyToMessageId":"m-1"},
                  "parts":[{"text":"Your message was accepted..."},
                   {"data":{"decision":"approved","mode":"reporting","wouldReject":true,"decidingRule":"ENCODING/BASE64",
                    "findings":[{"ruleId":"ENCODING/BASE64","severity":"high","reason":"base64",
@@ -416,9 +416,9 @@ class MessageReadTest {
                 .append(MessageRecord.HELD, "m-1.json", "m-1", "reviewer", "held for a person");
         Files.createDirectories(MessageLookup.answers(mailbox));
         Files.writeString(
-                MessageLookup.answers(mailbox).resolve("20261002T120000000Z--sluice-1.json"),
+                MessageLookup.answers(mailbox).resolve("20261002T120000000Z--relay-1.json"),
                 """
-                {"messageId":"sluice-1","metadata":{"inReplyToMessageId":"m-1"},
+                {"messageId":"relay-1","metadata":{"inReplyToMessageId":"m-1"},
                  "parts":[{"text":"accepted"},{"data":{"decision":"approved","mode":"blocking","wouldReject":false}}]}
                 """);
 

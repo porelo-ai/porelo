@@ -118,7 +118,7 @@ how they add up.
 
 ## The gate: work leaves only after review
 
-The agent does not push its work to GitHub. It pushes to the **gate**: a copy of your repository on
+The agent does not push its work to the forge. It pushes to the **gate**: a copy of your repository on
 your own machine, the **Git mirror**. In a `guarded` project, pushes land in a holding area, not on
 any branch, so nothing you are looking at changes under your feet; an `online` project's gate passes
 the task's own branch on to its `upstream` at once. The gate listens on your machine's loopback
@@ -306,7 +306,7 @@ every project. `domains` is for a host no set covers. **Declaring nothing reache
 new Porelo release with more sets does not quietly widen a project.
 
 The refusal happens one step early, at the **resolver**, the phone book that turns a name like
-`github.com` into an address. It answers "no such host" for every name you did not declare, so no
+`forge.example` into an address. It answers "no such host" for every name you did not declare, so no
 connection is even attempted:
 
 ```

@@ -3,7 +3,7 @@
 This technical reference bounds what a task can **reach**, **hold**, **spend** and **produce**.
 It assumes an agent follows hostile instructions from something it read.
 
-**Porelo does not detect that.** Any useful task reads text outsiders wrote: the repository, issues,
+**Porelo does not detect that.** Any useful task reads text outsiders wrote: the repository, tickets,
 release notes, build logs. Nothing reliably separates instructions from content. The bounds below describe what that agent can do.
 
 Each guard is one of two kinds:

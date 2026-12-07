@@ -448,13 +448,13 @@ class PodmanTest {
         // value arrives byte for byte, spaces and padding included.
         podman.create(
                 new ContainerSpec("porelo-uc-shell-1", "porelo/uc")
-                        .environment("ANTHROPIC_API_KEY", "porelo_pt_phantom"));
+                        .environment("PROVIDER_A_API_KEY", "porelo_pt_phantom"));
 
         assertThat(runner.only("create").describe())
-                .contains("--env ANTHROPIC_API_KEY")
+                .contains("--env PROVIDER_A_API_KEY")
                 .doesNotContain("porelo_pt_phantom");
         assertThat(runner.only("create").environment())
-                .containsEntry("ANTHROPIC_API_KEY", "porelo_pt_phantom");
+                .containsEntry("PROVIDER_A_API_KEY", "porelo_pt_phantom");
     }
 
     @Test
@@ -464,14 +464,14 @@ class PodmanTest {
         // phantom token was on that command line as well.
         podman.ask(
                 "porelo-uc-shell-1",
-                Map.of("ANTHROPIC_API_KEY", "porelo_pt_phantom"),
-                List.of("printenv", "ANTHROPIC_API_KEY"));
+                Map.of("PROVIDER_A_API_KEY", "porelo_pt_phantom"),
+                List.of("printenv", "PROVIDER_A_API_KEY"));
 
         assertThat(runner.only("exec").describe())
-                .contains("--env ANTHROPIC_API_KEY")
+                .contains("--env PROVIDER_A_API_KEY")
                 .doesNotContain("porelo_pt_phantom");
         assertThat(runner.only("exec").environment())
-                .containsEntry("ANTHROPIC_API_KEY", "porelo_pt_phantom");
+                .containsEntry("PROVIDER_A_API_KEY", "porelo_pt_phantom");
     }
 
     @Test
@@ -936,8 +936,8 @@ class PodmanTest {
     @Test
     void anUnattendedRunNeverGetsAnInteractiveStdin() {
 
-        // Measured against the shipped agents on 2026-09-12: pi and omp BLOCK at startup when stdin
-        // is an open pipe - omp sat in 'readPipedInput' past 150 s, pi produced nothing for 180 s -
+        // Measured against the shipped agents on 2026-09-12: two BLOCK at startup when stdin
+        // is an open pipe - one sat in 'readPipedInput' past 150 s, pi produced nothing for 180 s -
         // and both run normally with stdin closed. Without '-i' podman attaches nothing to the
         // container's stdin, so the agent sees it closed.
         //
@@ -947,8 +947,8 @@ class PodmanTest {
         final List<String> arguments =
                 podman.executeArguments(
                         "box",
-                        java.util.Map.of("ANTHROPIC_API_KEY", "x"),
-                        List.of("claude", "-p", "do it"));
+                        java.util.Map.of("PROVIDER_A_API_KEY", "x"),
+                        List.of("agent-a", "-p", "do it"));
 
         assertThat(arguments).doesNotContain("--interactive").doesNotContain("-i");
         assertThat(arguments).doesNotContain("--tty").doesNotContain("-t");
@@ -991,7 +991,7 @@ class PodmanTest {
         final List<List<String>> starts =
                 List.of(
                         podman.executeArguments(
-                                "box", Map.of("ANTHROPIC_API_KEY", "x"), List.of("agent-cli")),
+                                "box", Map.of("PROVIDER_A_API_KEY", "x"), List.of("agent-cli")),
                         podman.sessionArguments("box", "agent-cli", List.of()),
                         podman.attachArguments("box", List.of("/bin/bash"), List.of()),
                         podman.attachArguments("box", "/bin/bash", "agent-cli", "p/t", List.of()));
@@ -1410,10 +1410,10 @@ class PodmanTest {
         final List<String> arguments =
                 podman.confining("porelo-task")
                         .executeArguments(
-                                "box", Map.of("ANTHROPIC_API_KEY", "x"), List.of("claude", "-p"));
+                                "box", Map.of("PROVIDER_A_API_KEY", "x"), List.of("agent-a", "-p"));
 
         assertThat(arguments.subList(arguments.indexOf("box") + 1, arguments.size()))
-                .isEqualTo(entering(List.of("claude", "-p")));
+                .isEqualTo(entering(List.of("agent-a", "-p")));
     }
 
     @Test
@@ -1493,8 +1493,8 @@ class PodmanTest {
     void leavesEveryStartAsItWasWhereTheProfileDoesNotHold() {
         final Podman unconfined = podman.confining(null);
 
-        assertThat(unconfined.executeArguments("box", Map.of(), List.of("claude", "-p")))
-                .isEqualTo(podman.executeArguments("box", Map.of(), List.of("claude", "-p")))
+        assertThat(unconfined.executeArguments("box", Map.of(), List.of("agent-a", "-p")))
+                .isEqualTo(podman.executeArguments("box", Map.of(), List.of("agent-a", "-p")))
                 .doesNotContain(Podman.ENTER);
         assertThat(unconfined.sessionArguments("box", "agent-cli", List.of()))
                 .isEqualTo(podman.sessionArguments("box", "agent-cli", List.of()));

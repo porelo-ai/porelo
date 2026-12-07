@@ -477,7 +477,7 @@ class TransportVerbsTest {
                 "describe",
                 "{" + TransportFixture.SERVICES + "\"scheme\":\"room\",\"lifecycle\":[\"join\"]}");
         runner.answering(" join ", "{}");
-        remember(context, "p", List.of("/run/porelo-matrix/client.sock", "192.0.2.10"));
+        remember(context, "p", List.of("/run/porelo-chat/client.sock", "192.0.2.10"));
         register(context, "guarded");
 
         lifecycle.join("room", "p", "alice", false, Map.of());

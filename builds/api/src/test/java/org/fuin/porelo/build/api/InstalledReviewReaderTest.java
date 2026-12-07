@@ -265,12 +265,12 @@ class InstalledReviewReaderTest {
         assertThatThrownBy(
                         () ->
                                 new InstalledReviewReader(
-                                        "github",
-                                        Catalogs.of(java(FakeReviewReader.class), "github"),
+                                        "forge",
+                                        Catalogs.of(java(FakeReviewReader.class), "forge"),
                                         socket()))
                 .as("the forge it reads is the one asked for")
                 .isInstanceOf(BuildReaderException.class)
-                .hasMessageContaining("The adapter github is refused")
+                .hasMessageContaining("The adapter forge is refused")
                 .hasMessageContaining("is the adapter 'fake'");
     }
 

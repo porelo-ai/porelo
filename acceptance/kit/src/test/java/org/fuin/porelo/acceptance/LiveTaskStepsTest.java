@@ -16,9 +16,9 @@ class LiveTaskStepsTest {
 
     @Test
     void startsATaskThatIsLeftRunningAndAsksNobody() {
-        assertThat(LiveTaskSteps.startCommand("live", "claude", "openrouter"))
+        assertThat(LiveTaskSteps.startCommand("live", "agent-a", "openrouter"))
                 .isEqualTo(
-                        "timeout 900 porelo task start --project 'live' --repository 'live' --agent 'claude'"
+                        "timeout 900 porelo task start --project 'live' --repository 'live' --agent 'agent-a'"
                                 + " --provider 'openrouter' --detach --clearance deny");
     }
 
@@ -165,17 +165,17 @@ class LiveTaskStepsTest {
         final String supplyChain =
                 """
                 NAME         BINARY           LABEL                  FROM
-                claude       claude           Claude Code            /usr/lib/porelo/agents/porelo-agent-claude
+                agent-a      agent-a          Agent A                /usr/lib/porelo/agents/porelo-agent-a
                              installs: 2.1.267
-                               /usr/local/bin/claude
-                omp          omp              Oh My Pi               /usr/lib/porelo/agents/porelo-agent-omp
+                               /usr/local/bin/agent-a
+                agent-b      agent-b          Agent B                /usr/lib/porelo/agents/porelo-agent-b
                              installs: 18.1.16
                 pi           pi               Pi                     /usr/lib/porelo/agents/porelo-agent-pi
                              installs: nothing
                 """;
 
-        assertThat(LiveTaskSteps.installs(supplyChain, "omp")).contains("18.1.16");
-        assertThat(LiveTaskSteps.installs(supplyChain, "claude")).contains("2.1.267");
+        assertThat(LiveTaskSteps.installs(supplyChain, "agent-b")).contains("18.1.16");
+        assertThat(LiveTaskSteps.installs(supplyChain, "agent-a")).contains("2.1.267");
         assertThat(LiveTaskSteps.installs(supplyChain, "pi"))
                 .as("'nothing' is not a version")
                 .isEmpty();
@@ -192,7 +192,7 @@ class LiveTaskStepsTest {
                         + "[{\"name\":\"pi-coding-agent\",\"version\":\"0.85.1\"}]}]}";
 
         assertThat(LiveTaskSteps.versionIn(bill, "pi-coding-agent")).contains("0.85.1");
-        assertThat(LiveTaskSteps.versionIn(bill, "claude-code")).isEmpty();
+        assertThat(LiveTaskSteps.versionIn(bill, "agent-a-code")).isEmpty();
     }
 
     @Test

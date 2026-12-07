@@ -123,7 +123,7 @@ class CommentIntakeTest {
         // channel Porelo stamps there.
         final String thread = store.opened(SHOP, Origin.of(new OwnerAccount()), COMMENT);
         final int before = store.kept.size();
-        final ForgeAccount octocat = new ForgeAccount("github.com", "583231", "octocat");
+        final ForgeAccount octocat = new ForgeAccount("forge.example", "583231", "octocat");
 
         for (final ReviewItem item : List.of(COMMENT, reply(thread))) {
             assertThatThrownBy(() -> intake.take(octocat, SHOP, item, null))

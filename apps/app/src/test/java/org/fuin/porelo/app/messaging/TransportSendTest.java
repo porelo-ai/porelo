@@ -483,7 +483,7 @@ class TransportSendTest {
                                         List.of(
                                                 "porelo-p-t".equals(container)
                                                         ? "gone.example"
-                                                        : "matrix.example"),
+                                                        : "chat.example"),
                                         false),
                         org.fuin.porelo.wire.LimitFactors.DEFAULT);
 
@@ -543,7 +543,7 @@ class TransportSendTest {
                                         java.util.Map.of("TOKEN", "t"),
                                         null,
                                         java.util.Map.of(),
-                                        List.of("matrix.example"),
+                                        List.of("chat.example"),
                                         false),
                         org.fuin.porelo.wire.LimitFactors.DEFAULT);
 

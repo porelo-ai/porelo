@@ -43,7 +43,7 @@ class KeyslotsTest {
 
     private PoreloContext withVault(final Path dir) {
         final PoreloContext context = context(dir);
-        context.vault().write(Map.of("github.token", VaultEntry.of("ghp_example")), PASSPHRASE);
+        context.vault().write(Map.of("forge.token", VaultEntry.of("ghp_example")), PASSPHRASE);
         return context;
     }
 
@@ -148,7 +148,7 @@ class KeyslotsTest {
                     .isNotEmpty();
             assertThat(context.readableCredentials())
                     .as("open, with nothing typed")
-                    .hasValueSatisfying(entries -> assertThat(entries).containsKey("github.token"));
+                    .hasValueSatisfying(entries -> assertThat(entries).containsKey("forge.token"));
         } finally {
             VaultShare.forget(context.paths());
         }

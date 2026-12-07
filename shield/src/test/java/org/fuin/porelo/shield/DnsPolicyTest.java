@@ -81,14 +81,14 @@ class DnsPolicyTest {
         final DnsPolicy policy =
                 new DnsPolicy(SecurityClass.GUARDED)
                         .upstream("8.8.8.8")
-                        .allow("github.com")
+                        .allow("forge.example")
                         .allow("pypi.org");
 
         // The names live in the servers file, which is the only part dnsmasq re-reads.
         assertThat(policy.renderServers())
-                .contains("server=/github.com/8.8.8.8")
+                .contains("server=/forge.example/8.8.8.8")
                 .contains("server=/pypi.org/8.8.8.8")
-                .doesNotContain("server=/gitlab.com/");
+                .doesNotContain("server=/forge-b.example/");
         assertThat(policy.render(SERVERS))
                 .contains("address=/#/")
                 .contains("servers-file=" + SERVERS);
@@ -99,9 +99,9 @@ class DnsPolicyTest {
 
         // The class decides, not the list. Adding a domain to an offline project must not open it.
         final DnsPolicy policy =
-                new DnsPolicy(SecurityClass.OFFLINE).upstream("8.8.8.8").allow("github.com");
+                new DnsPolicy(SecurityClass.OFFLINE).upstream("8.8.8.8").allow("forge.example");
 
-        assertThat(policy.renderServers()).doesNotContain("server=/github.com/");
+        assertThat(policy.renderServers()).doesNotContain("server=/forge.example/");
         assertThat(policy.render(SERVERS)).contains("address=/#/");
     }
 
@@ -110,9 +110,9 @@ class DnsPolicyTest {
 
         // A forwarder with nowhere to forward to must fail closed, not fall back to the host's
         // resolvers - which is exactly what dnsmasq would do without 'no-resolv'.
-        final DnsPolicy policy = new DnsPolicy(SecurityClass.ONLINE).allow("github.com");
+        final DnsPolicy policy = new DnsPolicy(SecurityClass.ONLINE).allow("forge.example");
 
-        assertThat(policy.renderServers()).doesNotContain("server=/github.com/");
+        assertThat(policy.renderServers()).doesNotContain("server=/forge.example/");
         assertThat(policy.render(SERVERS)).contains("no-resolv");
     }
 
@@ -164,14 +164,15 @@ class DnsPolicyTest {
         final java.nio.file.Path config = dir.resolve("dnsmasq.conf");
         new DnsPolicy(SecurityClass.GUARDED)
                 .upstream("8.8.8.8")
-                .allow("github.com")
+                .allow("forge.example")
                 .writeTo(config);
 
         final java.nio.file.Path servers = dir.resolve(DnsPolicy.SERVERS_FILE);
-        assertThat(java.nio.file.Files.readString(servers)).contains("server=/github.com/8.8.8.8");
+        assertThat(java.nio.file.Files.readString(servers))
+                .contains("server=/forge.example/8.8.8.8");
         assertThat(java.nio.file.Files.readString(config))
                 .contains("servers-file=" + servers)
-                .doesNotContain("server=/github.com/");
+                .doesNotContain("server=/forge.example/");
     }
 
     @Test
@@ -222,15 +223,15 @@ class DnsPolicyTest {
         final DnsPolicy policy =
                 new DnsPolicy(SecurityClass.GUARDED)
                         .upstream("8.8.8.8")
-                        .autoAllow("claude.ai")
-                        .refuse("downloads.claude.ai");
+                        .autoAllow("provider-a.example")
+                        .refuse("downloads.provider-a.example");
 
         // In the configuration, which a widening never rewrites: a refusal a running task cannot
         // lose.
-        assertThat(policy.render(SERVERS)).contains("address=/downloads.claude.ai/");
+        assertThat(policy.render(SERVERS)).contains("address=/downloads.provider-a.example/");
         assertThat(policy.renderServers())
-                .contains("server=/claude.ai/8.8.8.8")
-                .doesNotContain("downloads.claude.ai");
+                .contains("server=/provider-a.example/8.8.8.8")
+                .doesNotContain("downloads.provider-a.example");
     }
 
     @Test

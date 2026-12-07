@@ -1,13 +1,10 @@
-package org.fuin.porelo.acceptance.suite;
+package org.fuin.porelo.acceptance;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.security.MessageDigest;
-import java.util.Base64;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -18,16 +15,11 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * What the step helpers keep from the test machine, which no scenario can show because it passes
- * either way: a token stays out of every argument, file and text, a name from a step that is more
- * than a name is refused before a command is built, and every other value goes in quoted as one
- * word. The input is harmless throughout.
+ * What the shared review step helpers keep from the test machine: a name from a step that is more
+ * than a name is refused before a command is built, every other value goes in quoted as one word,
+ * and the stub forge's answers never hold a token. The input is harmless throughout.
  */
-class StepGuardsTest {
-
-    private static final String TOKEN = "github-test-value-never-shown";
-
-    private static final String ORGANIZATION = "example-org";
+class ReviewStepGuardsTest {
 
     private static final String URL = "https://review.stub.invalid/shop/app/pull/42";
 
@@ -100,78 +92,6 @@ class StepGuardsTest {
                 .as("a reviewer's task and its rights, each one word")
                 .contains("t=" + QUOTED + ";")
                 .contains(" --right 'reply' --place '" + URL + "' --prompt review");
-        assertThat(ForgejoReviewSteps.certificateCommand("add", APOSTROPHE))
-                .as("the CA's operation and receipt, each one word")
-                .endsWith(" 'add' " + QUOTED);
-    }
-
-    @Test
-    void aMissingTokenOrBlankOrganizationFailsNamingItsVariableNeverTheToken() {
-        assertThatThrownBy(
-                        () ->
-                                GitHubScratch.Identity.of(
-                                        Map.of("PORELO_GITHUB_TEST_ORG", ORGANIZATION)::get,
-                                        "PORELO_GITHUB_TEST_TOKEN",
-                                        "PORELO_GITHUB_TEST_ORG"))
-                .as("the identity without a token")
-                .isInstanceOf(AssertionError.class)
-                .hasMessageContaining("PORELO_GITHUB_TEST_TOKEN");
-        assertThatThrownBy(
-                        () ->
-                                GitHubScratch.Identity.of(
-                                        Map.of(
-                                                        "PORELO_GITHUB_TEST_TOKEN",
-                                                        TOKEN,
-                                                        "PORELO_GITHUB_TEST_ORG",
-                                                        " ")
-                                                ::get,
-                                        "PORELO_GITHUB_TEST_TOKEN",
-                                        "PORELO_GITHUB_TEST_ORG"))
-                .as("the identity with a blank organization")
-                .isInstanceOf(AssertionError.class)
-                .hasMessageContaining("PORELO_GITHUB_TEST_ORG")
-                .hasMessageNotContaining(TOKEN);
-    }
-
-    @Test
-    void theGitHubIdentityAndItsHelperNeverShowTheToken() {
-        final GitHubScratch.Identity identity = new GitHubScratch.Identity(TOKEN, ORGANIZATION);
-
-        assertThat(identity.toString()).as("the identity's text").doesNotContain(TOKEN);
-        assertThat(new GitHubScratch(identity, Path.of("target", "unused")).toString())
-                .as("the helper's text")
-                .doesNotContain(TOKEN);
-    }
-
-    @Test
-    void gitIsGivenTheTokenInItsEnvironmentAndAFailureShowsNeitherItNorItsHeader() {
-        final Map<String, String> environment = GitHubScratch.gitEnvironment(TOKEN);
-        final List<String> command =
-                GitHubScratch.gitCommand(
-                        Path.of("target", "checkout"),
-                        List.of(
-                                "push",
-                                "-q",
-                                "https://github.com/example-org/scratch.git",
-                                "main"));
-
-        assertThat(command)
-                .as("git's arguments")
-                .noneMatch(one -> one.contains(TOKEN) || one.contains(basic()));
-        assertThat(environment)
-                .as("git's environment")
-                .containsEntry("GIT_CONFIG_KEY_0", "http.https://github.com/.extraHeader")
-                .containsEntry("GIT_CONFIG_VALUE_0", "Authorization: Basic " + basic())
-                .containsEntry("GIT_TERMINAL_PROMPT", "0")
-                .containsEntry("GIT_CONFIG_KEY_1", "credential.helper")
-                .containsEntry("GIT_CONFIG_VALUE_1", "");
-        assertThat(
-                        GitHubScratch.hide(
-                                "fatal: header Authorization: Basic " + basic() + " and " + TOKEN,
-                                TOKEN))
-                .as("the failure shown")
-                .doesNotContain(TOKEN)
-                .doesNotContain(basic());
     }
 
     @Test
@@ -205,10 +125,5 @@ class StepGuardsTest {
         assertThat(account.get("porelo/forgeAccountName"))
                 .as("the account the token stands for, by its digest")
                 .isEqualTo("porelo-author");
-    }
-
-    private static String basic() {
-        return Base64.getEncoder()
-                .encodeToString(("x-access-token:" + TOKEN).getBytes(StandardCharsets.UTF_8));
     }
 }

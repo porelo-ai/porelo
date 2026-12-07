@@ -17,7 +17,7 @@
 
     <properties>
         <!-- Where the suite reports; a leg's second pass names its own, or it writes over the first's. -->
-        <porelo.acceptance.report>pretty, html:target/acceptance.html, json:target/acceptance.json, timeline:target/acceptance-timeline, org.fuin.porelo.acceptance.GitHubReport</porelo.acceptance.report>
+        <porelo.acceptance.report>pretty, html:target/acceptance.html, json:target/acceptance.json, timeline:target/acceptance-timeline</porelo.acceptance.report>
         <!-- Nothing here runs without a machine to run it against, so the suite is off unless a
              host is given. Naming one is what turns it on: see the module's README. -->
         <porelo.acceptance.host/>
@@ -34,9 +34,8 @@
         <porelo.acceptance.parallel>false</porelo.acceptance.parallel>
         <!-- true ends the run at its first failed scenario; the legs set it, a run by hand wants every fault. -->
         <porelo.acceptance.failFast>false</porelo.acceptance.failFast>
-        <!-- Package replacement has its own disposable account and pinned inputs, and the pull request on
-             GitHub or Forgejo a test identity; select each explicitly. -->
-        <cucumber.filter.tags>not @upgrade and not @github and not @forgejo</cucumber.filter.tags>
+        <!-- Package replacement has its own disposable account and pinned inputs; select it explicitly. -->
+        <cucumber.filter.tags>not @upgrade</cucumber.filter.tags>
         <!-- Nothing to publish: this module is a test harness. -->
         <maven.deploy.skip>true</maven.deploy.skip>
         <maven.install.skip>true</maven.install.skip>
@@ -60,17 +59,19 @@
             <testResource>
                 <directory>src/test/resources</directory>
             </testResource>
-            <!-- The review profile's fixtures, read in place rather than copied, so a pull request's pages
-                 in a scenario are the ones the profile's own tests hold. -->
-            <testResource>
-                <directory>${project.basedir}/../../builds/api/src/test/resources/org/fuin/porelo/build/api/review/fixtures</directory>
-                <targetPath>org/fuin/porelo/acceptance/suite/review</targetPath>
-                <includes>
-                    <include>*.sarif.json</include>
-                </includes>
-            </testResource>
         </testResources>
         <plugins>
+            <!-- Surefire runs the unit tests alone: given cucumber.features on the command line it
+                 would find the scenarios too, and they need a machine. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <excludeJUnit5Engines>
+                        <engine>cucumber</engine>
+                    </excludeJUnit5Engines>
+                </configuration>
+            </plugin>
             <!-- Failsafe, not surefire: these need a machine, so they are integration tests and
                  they run at 'verify'. A unit test that cannot run without a rented server would
                  make 'mvn test' mean something different in this module than in every other. -->

@@ -211,7 +211,7 @@ class GitTreeStoreTest {
 
     private GitTreeStore store(final String address) {
         return new GitTreeStore(
-                runner, address, ORGANISATION, "github.com", FetchAccess.NONE, null);
+                runner, address, ORGANISATION, "forge.example", FetchAccess.NONE, null);
     }
 
     private OrganizationQuestions read() throws IOException {
@@ -1295,7 +1295,7 @@ class GitTreeStoreTest {
                         runner,
                         dir.resolve("absent").toString(),
                         ORGANISATION,
-                        "github.com",
+                        "forge.example",
                         access,
                         null);
 
@@ -1595,11 +1595,11 @@ class GitTreeStoreTest {
     @Test
     void aProjectAdminKeepsTheAddress() throws Exception {
         listed();
-        write("projects/demo/repository.yml", "address: git@github.com:acme/demo.git\n");
+        write("projects/demo/repository.yml", "address: git@forge.example:acme/demo.git\n");
         commit("alice");
         assertThat(read().getProjectRepository("demo")).isPresent();
 
-        write("projects/demo/repository.yml", "address: git@github.com:acme/other.git\n");
+        write("projects/demo/repository.yml", "address: git@forge.example:acme/other.git\n");
         commit("carol");
         assertThat(refusedPaths(read())).containsExactly("projects/demo/repository.yml");
     }
@@ -2184,19 +2184,19 @@ class GitTreeStoreTest {
     void aProjectsAdminFilesItsAddress() throws Exception {
         founded();
         project();
-        write("projects/demo/repository.yml", "address: git@github.com:acme/demo.git\n");
+        write("projects/demo/repository.yml", "address: git@forge.example:acme/demo.git\n");
         commit("alice");
 
-        assertThat(read().getProjectRepository("demo")).contains("git@github.com:acme/demo.git");
+        assertThat(read().getProjectRepository("demo")).contains("git@forge.example:acme/demo.git");
     }
 
     @Test
     void anAddressFromADeveloperOrAnOwnerIsRefused() throws Exception {
         founded();
         project();
-        write("projects/demo/repository.yml", "address: git@github.com:acme/demo.git\n");
+        write("projects/demo/repository.yml", "address: git@forge.example:acme/demo.git\n");
         commit("bob");
-        write("projects/demo/repository.yml", "address: git@github.com:acme/other.git\n");
+        write("projects/demo/repository.yml", "address: git@forge.example:acme/other.git\n");
         commit("mia");
 
         final OrganizationQuestions answers = read();
@@ -2230,14 +2230,14 @@ class GitTreeStoreTest {
     void aFiledAddressCannotBeRemovedWhileItsProjectStands() throws Exception {
         founded();
         project();
-        write("projects/demo/repository.yml", "address: git@github.com:acme/demo.git\n");
+        write("projects/demo/repository.yml", "address: git@forge.example:acme/demo.git\n");
         commit("alice");
         Files.delete(repo.resolve("projects/demo/repository.yml"));
         commit("alice");
 
         assertThat(read().getProjectRepository("demo"))
                 .as("a change of address replaces it")
-                .contains("git@github.com:acme/demo.git");
+                .contains("git@forge.example:acme/demo.git");
     }
 
     @Test
@@ -2246,7 +2246,7 @@ class GitTreeStoreTest {
         project();
         host();
         carried();
-        write("projects/demo/repository.yml", "address: git@github.com:acme/demo.git\n");
+        write("projects/demo/repository.yml", "address: git@forge.example:acme/demo.git\n");
         commit("alice");
         Files.delete(repo.resolve("projects/demo/card"));
         Files.delete(repo.resolve("projects/demo/members.yml"));
@@ -2267,7 +2267,7 @@ class GitTreeStoreTest {
         project();
         host();
         carried();
-        write("projects/demo/repository.yml", "address: git@github.com:acme/demo.git\n");
+        write("projects/demo/repository.yml", "address: git@forge.example:acme/demo.git\n");
         commit("alice");
         Files.delete(repo.resolve("projects/demo/card"));
         Files.delete(repo.resolve("projects/demo/members.yml"));
@@ -2332,7 +2332,7 @@ class GitTreeStoreTest {
 
     private GitTreeStore keeping() {
         return new GitTreeStore(
-                runner, repo.toString(), ORGANISATION, "github.com", FetchAccess.NONE, state());
+                runner, repo.toString(), ORGANISATION, "forge.example", FetchAccess.NONE, state());
     }
 
     // Staged copies must not leave trusted organization data readable or half-published.
@@ -2612,7 +2612,7 @@ class GitTreeStoreTest {
         carried();
         write("hosts/build/card", hostCard("build", "alice"));
         commit("alice");
-        write("projects/demo/repository.yml", "address: git@github.com:acme/demo.git\n");
+        write("projects/demo/repository.yml", "address: git@forge.example:acme/demo.git\n");
         commit("alice");
         write("owners.yml", owners("mallory"));
         commit("mallory");
@@ -2631,7 +2631,7 @@ class GitTreeStoreTest {
         assertThat(last.isHostAdmin("build", "alice")).isTrue();
         assertThat(last.hostOf("demo")).contains("build");
         assertThat(last.reach("build")).isEqualTo(read.reach("build")).isPresent();
-        assertThat(last.getProjectRepository("demo")).contains("git@github.com:acme/demo.git");
+        assertThat(last.getProjectRepository("demo")).contains("git@forge.example:acme/demo.git");
         assertThat(last.getRefusals()).isEqualTo(read.getRefusals()).isNotEmpty();
     }
 
@@ -2664,7 +2664,7 @@ class GitTreeStoreTest {
         commit("alice");
         write("hosts/build/card", hostCard("build", "alice"));
         commit("alice");
-        write("projects/demo/repository.yml", "address: git@github.com:acme/demo.git\n");
+        write("projects/demo/repository.yml", "address: git@forge.example:acme/demo.git\n");
         commit("alice");
         write("people/bob.card", card("bob", "alice-new"));
         commit("mia");
@@ -3026,7 +3026,7 @@ class GitTreeStoreTest {
         project();
         host();
         carried();
-        write("projects/demo/repository.yml", "address: git@github.com:acme/demo.git\n");
+        write("projects/demo/repository.yml", "address: git@forge.example:acme/demo.git\n");
         commit("alice");
         write(
                 "projects/demo/members.yml",
@@ -3122,7 +3122,9 @@ class GitTreeStoreTest {
         assertThat(read().describe())
                 .isEqualTo(
                         new OrganizationQuestions.Description(
-                                ORGANISATION, "the GitHub organization acme", "GitHub"));
+                                ORGANISATION,
+                                "the forge.example organization acme",
+                                "forge.example"));
     }
 
     @Test
@@ -3893,7 +3895,7 @@ class GitTreeStoreTest {
     @org.junit.jupiter.params.provider.ValueSource(
             strings = {
                 "ERROR: Repository not found.",
-                "remote: Forgejo: Cannot find repository: acme/demo",
+                "remote: Forge-a: Cannot find repository: acme/demo",
                 "fatal: repository 'https://forge.example/acme/demo/' not found",
                 "fatal: '/none' does not appear to be a git repository"
             })

@@ -201,7 +201,7 @@ class DeviceGrantTest {
 
     @Test
     void aTokenThatNeverExpiresIsGrantedWithNoExpiryRatherThanAGuessedOne() throws Exception {
-        // GitHub's device flow for an OAuth app: an access token, no refresh token, no expiry. A
+        // Forge's device flow for an OAuth app: an access token, no refresh token, no expiry. A
         // guessed expiry made it look like an hour's token with nothing to renew it, which is
         // refused.
         tokenAnswers.add(

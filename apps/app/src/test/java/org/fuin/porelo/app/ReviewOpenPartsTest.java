@@ -60,19 +60,19 @@ class ReviewOpenPartsTest {
     @Test
     void aKnownForgeWhoseAdapterIsInstalledIsReadThroughIt() throws IOException {
         final PoreloContext context = context();
-        installed(context, "github");
+        installed(context, "forge");
 
         assertThat(
                         ReviewOpen.Parts.of(context)
                                 .adapters()
                                 .of(
                                         new ForgeInstance(
-                                                "github.com",
-                                                "github",
+                                                "forge.example",
+                                                "forge",
                                                 CommentReading.EXTENDED,
                                                 new org.fuin.porelo.core.project.ServiceInstance(
-                                                        "github",
-                                                        "https://" + "github.com" + "/",
+                                                        "forge",
+                                                        "https://" + "forge.example" + "/",
                                                         null))))
                 .as("the machine's reader of a pull request there")
                 .isPresent();

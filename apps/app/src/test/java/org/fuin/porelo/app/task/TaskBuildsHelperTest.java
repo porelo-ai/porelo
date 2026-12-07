@@ -54,7 +54,7 @@ class TaskBuildsHelperTest {
                 image:
                   from: "ubuntu:24.04"
                 builds:
-                  adapter: "github"
+                  adapter: "forge"
                   address: https://forge.example/
                   credential: "forge-token"
                 """);
@@ -84,8 +84,8 @@ class TaskBuildsHelperTest {
                                 "bugfix/porelo/builds",
                                 "https://forge.example/p.git",
                                 new org.fuin.porelo.core.project.Builds(
-                                        "github",
-                                        "https://github.com/",
+                                        "forge",
+                                        "https://forge.example/",
                                         "",
                                         org.fuin.porelo.core.project.Builds.FAILURE,
                                         "forge-read")))
@@ -99,14 +99,14 @@ class TaskBuildsHelperTest {
         // builds - neither the reader nor why there was none.
         final TaskBuilds.View view = view(context());
 
-        assertThat(view.reader()).isEqualTo("github");
+        assertThat(view.reader()).isEqualTo("forge");
         assertThat(view.problem()).contains("has not started");
     }
 
     @Test
     void aHelperThatEndedWhileTheTaskRunsSaysSoAndOneThatRunsSaysNothing() throws Exception {
         final PoreloContext context = context();
-        new TaskBuilds(context.paths().tasks()).reader(TASK, "github", "");
+        new TaskBuilds(context.paths().tasks()).reader(TASK, "forge", "");
 
         assertThat(view(context).problem())
                 .as("no helper's process at all")

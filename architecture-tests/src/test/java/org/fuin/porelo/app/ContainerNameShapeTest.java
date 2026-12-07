@@ -36,6 +36,10 @@ class ContainerNameShapeTest {
                             "acceptance/kit/src/main/java/org/fuin/porelo/acceptance/TerminalSteps.java",
                             "the prompt 'porelo[<task>]' a task's shell shows"),
                     Map.entry(
+                            "acceptance/kit/src/main/java/org/fuin/porelo/acceptance/PullRequestReviewSteps.java",
+                            "a scenario's task given in full or by its short name on the test"
+                                    + " machine; the kit does not depend on Porelo's runtime"),
+                    Map.entry(
                             "runtime/src/main/java/org/fuin/porelo/runtime/Podman.java",
                             "the prompt 'porelo[<task>]' it sets in a task's shell"),
                     Map.entry(

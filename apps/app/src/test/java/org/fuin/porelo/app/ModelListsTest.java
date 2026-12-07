@@ -33,13 +33,13 @@ class ModelListsTest {
     }
 
     /** Pages by the last id, with the headers a key and a sign-in each take. */
-    private static final ProviderDefinition ANTHROPIC =
+    private static final ProviderDefinition PAGED =
             provider(
                     """
-                    name: anthropic
-                    upstream: https://api.anthropic.example
+                    name: provider-a
+                    upstream: https://api.provider-a.example
                     dialects:
-                      anthropic-messages: ""
+                      dialect-a: ""
                     auth_header:
                       _default: x-api-key
                       oauth: Authorization
@@ -51,7 +51,7 @@ class ModelListsTest {
                       format: last-id-pages
                       headers:
                         _default:
-                          anthropic-version: "2023-06-01"
+                          x-version-a: "2023-06-01"
                     """);
 
     /** One data list, under the path of its own dialect. */
@@ -62,7 +62,7 @@ class ModelListsTest {
                     upstream: https://openrouter.example
                     dialects:
                       openai: /api/v1
-                      anthropic-messages: /api
+                      dialect-a: /api
                     auth_header:
                       _default: Authorization
                     auth_prefix:
@@ -177,35 +177,35 @@ class ModelListsTest {
     }
 
     @Test
-    void anAnthropicListIsReadAcrossItsPagesWithTheKeyInItsHeader() throws Exception {
+    void anPagedListIsReadAcrossItsPagesWithTheKeyInItsHeader() throws Exception {
         final ModelLists lists =
                 lists(
                         target ->
-                                target.contains("after_id=claude-b")
+                                target.contains("after_id=model-b")
                                         ? new Answer(
                                                 200,
                                                 """
-                                                {"data":[{"type":"model","id":"claude-c","display_name":"Claude C"}],
-                                                 "has_more":false,"first_id":"claude-c","last_id":"claude-c"}""")
+                                                {"data":[{"type":"model","id":"model-c","display_name":"Model C"}],
+                                                 "has_more":false,"first_id":"model-c","last_id":"model-c"}""")
                                         : new Answer(
                                                 200,
                                                 """
-                                                {"data":[{"type":"model","id":"claude-a","display_name":"Claude A"},
-                                                         {"type":"model","id":"claude-b","display_name":"Claude B"}],
-                                                 "has_more":true,"first_id":"claude-a","last_id":"claude-b"}"""));
+                                                {"data":[{"type":"model","id":"model-a","display_name":"Model A"},
+                                                         {"type":"model","id":"model-b","display_name":"Model B"}],
+                                                 "has_more":true,"first_id":"model-a","last_id":"model-b"}"""));
 
-        final ModelLists.Listing listing = lists.list(ANTHROPIC, () -> stored("anthropic"), false);
+        final ModelLists.Listing listing = lists.list(PAGED, () -> stored("provider-a"), false);
 
         assertThat(listing.from()).as("the provider's own list answered").isEqualTo("provider");
         assertThat(listing.models())
                 .as("every page is read, in the provider's order, with its labels")
                 .extracting(ModelLists.Model::id, ModelLists.Model::label)
                 .containsExactly(
-                        org.assertj.core.groups.Tuple.tuple("claude-a", "Claude A"),
-                        org.assertj.core.groups.Tuple.tuple("claude-b", "Claude B"),
-                        org.assertj.core.groups.Tuple.tuple("claude-c", "Claude C"));
+                        org.assertj.core.groups.Tuple.tuple("model-a", "Model A"),
+                        org.assertj.core.groups.Tuple.tuple("model-b", "Model B"),
+                        org.assertj.core.groups.Tuple.tuple("model-c", "Model C"));
         assertThat(listing.models())
-                .as("Anthropic's list says no efforts")
+                .as("Provider A's list says no efforts")
                 .allSatisfy(model -> assertThat(model.efforts()).isNull());
         assertThat(asked)
                 .as("the declared path, then the next page after the last id")
@@ -215,7 +215,7 @@ class ModelListsTest {
                 .as("the key goes in the provider's api-key header, as the broker puts it")
                 .containsEntry("x-api-key", KEY)
                 .as("beside the headers the provider declares for a key")
-                .containsEntry("anthropic-version", "2023-06-01")
+                .containsEntry("x-version-a", "2023-06-01")
                 .doesNotContainKey("authorization");
     }
 
@@ -273,7 +273,7 @@ class ModelListsTest {
                                                 + KEY
                                                 + "\"}}"));
 
-        assertThatThrownBy(() -> lists.list(ANTHROPIC, () -> stored("anthropic"), false))
+        assertThatThrownBy(() -> lists.list(PAGED, () -> stored("provider-a"), false))
                 .as("a refusal is a failure, never an empty list")
                 .isInstanceOf(ModelLists.Failed.class)
                 .hasMessageContaining("401")

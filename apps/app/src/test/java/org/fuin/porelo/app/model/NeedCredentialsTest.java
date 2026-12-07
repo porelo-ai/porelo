@@ -215,7 +215,7 @@ class NeedCredentialsTest {
         final PoreloContext context = context();
         final org.fuin.porelo.wire.adapter.AdapterDescription forge =
                 org.fuin.porelo.wire.adapter.AdapterDescription.of(
-                        "forgejo",
+                        "forge-a",
                         List.of("https://<host>/"),
                         org.fuin.porelo.wire.adapter.AdapterDescription.Service.of(
                                 org.fuin.porelo.build.api.ForgeContracts.REVIEW,
@@ -224,7 +224,7 @@ class NeedCredentialsTest {
                                 "account"));
         final org.fuin.porelo.wire.adapter.AdapterDescription other =
                 org.fuin.porelo.wire.adapter.AdapterDescription.of(
-                        "github",
+                        "forge-b",
                         List.of("https://<host>/", "ssh://git@<host>/"),
                         org.fuin.porelo.wire.adapter.AdapterDescription.Service.of(
                                 org.fuin.porelo.build.api.ForgeContracts.REVIEW,
@@ -235,9 +235,9 @@ class NeedCredentialsTest {
                 List.of(
                         new ForgeAdapters.Described(
                                 "git", true, org.fuin.porelo.build.api.ForgeContracts.GIT, null),
-                        new ForgeAdapters.Described("forgejo", false, forge, null),
-                        new ForgeAdapters.Described("github", false, other, null));
-        for (final String host : List.of("192.0.2.10:3443", "github.com")) {
+                        new ForgeAdapters.Described("forge-a", false, forge, null),
+                        new ForgeAdapters.Described("forge-b", false, other, null));
+        for (final String host : List.of("192.0.2.10:3443", "forge.example")) {
             final String id = "git-" + host.replaceAll("[^a-z0-9]", "-");
             new CredentialDeclarations(context)
                     .recordOnly(
@@ -263,7 +263,7 @@ class NeedCredentialsTest {
     void anAdapterThatServesNoForgeServiceIsNoInstanceOfAGitUse() {
         final org.fuin.porelo.wire.adapter.AdapterDescription forge =
                 org.fuin.porelo.wire.adapter.AdapterDescription.of(
-                        "forgejo",
+                        "forge-a",
                         List.of("https://<host>/"),
                         org.fuin.porelo.wire.adapter.AdapterDescription.Service.of(
                                 org.fuin.porelo.build.api.ForgeContracts.REVIEW,
@@ -282,7 +282,7 @@ class NeedCredentialsTest {
                 List.of(
                         new ForgeAdapters.Described(
                                 "git", true, org.fuin.porelo.build.api.ForgeContracts.GIT, null),
-                        new ForgeAdapters.Described("forgejo", false, forge, null),
+                        new ForgeAdapters.Described("forge-a", false, forge, null),
                         new ForgeAdapters.Described("people", false, directory, null));
 
         assertThat(
@@ -295,7 +295,7 @@ class NeedCredentialsTest {
                                 .instance()
                                 .adapter())
                 .as("the forge adapter, never the directory one")
-                .isEqualTo("forgejo");
+                .isEqualTo("forge-a");
     }
 
     private static ForgeAdapters.Described reviewing(final String name, final String form) {
@@ -323,8 +323,8 @@ class NeedCredentialsTest {
                 new NeedCredentials(context())
                         .describedBy(
                                 List.of(
-                                        reviewing("forgejo", "https://<host>/"),
-                                        reviewing("github", "https://<host>/")));
+                                        reviewing("forge-a", "https://<host>/"),
+                                        reviewing("forge-b", "https://<host>/")));
 
         assertThatThrownBy(() -> needs.reviewInstance(NOWHERE, null))
                 .isInstanceOfSatisfying(
@@ -333,22 +333,22 @@ class NeedCredentialsTest {
                 .hasMessageContaining(
                         "no installed adapter describes a review service at"
                                 + " https://unknown.stub.invalid/")
-                .hasMessageContaining("forgejo or github could serve")
-                .hasMessageContaining("--instance forgejo@https://unknown.stub.invalid/");
+                .hasMessageContaining("forge-a or forge-b could serve")
+                .hasMessageContaining("--instance forge-a@https://unknown.stub.invalid/");
     }
 
     @Test
     void aHostNothingNamesIsAnUnknownForgeWithOneAdapterForAnyHost() {
         final NeedCredentials needs =
                 new NeedCredentials(context())
-                        .describedBy(List.of(reviewing("forgejo", "https://<host>/")));
+                        .describedBy(List.of(reviewing("forge-a", "https://<host>/")));
 
         assertThatThrownBy(() -> needs.reviewInstance(NOWHERE, null))
                 .isInstanceOfSatisfying(
                         CredentialRefusal.class,
                         refusal -> assertThat(refusal.outcome()).isEqualTo("INSTANCE_UNKNOWN"))
                 .hasMessageContaining("no installed adapter describes a review service")
-                .hasMessageContaining("forgejo could serve");
+                .hasMessageContaining("forge-a could serve");
     }
 
     @Test
@@ -357,22 +357,22 @@ class NeedCredentialsTest {
                 new NeedCredentials(context())
                         .describedBy(
                                 List.of(
-                                        reviewing("forgejo", "https://<host>/"),
-                                        reviewing("github", "https://github.com/")));
+                                        reviewing("forge-a", "https://<host>/"),
+                                        reviewing("forge-b", "https://forge.example/")));
 
         final var instance =
-                needs.reviewInstance(URI.create("https://github.com/shop/app/pull/7"), null);
+                needs.reviewInstance(URI.create("https://forge.example/shop/app/pull/7"), null);
 
-        assertThat(instance.adapter()).isEqualTo("github");
-        assertThat(instance.address()).isEqualTo("https://github.com/");
+        assertThat(instance.adapter()).isEqualTo("forge-b");
+        assertThat(instance.address()).isEqualTo("https://forge.example/");
     }
 
     @Test
     void aHostACredentialNamesIsServedWithAdaptersForAnyHost() {
         final Credential recorded =
                 new Credential(
-                        "forgejo-token",
-                        new Credential.Instance("forgejo", "https://unknown.stub.invalid/", null),
+                        "forge-a-token",
+                        new Credential.Instance("forge-a", "https://unknown.stub.invalid/", null),
                         null,
                         NeedCredentials.PERSON,
                         null,
@@ -391,10 +391,10 @@ class NeedCredentialsTest {
                                                 List.of(recorded)))
                         .describedBy(
                                 List.of(
-                                        reviewing("forgejo", "https://<host>/"),
-                                        reviewing("github", "https://<host>/")));
+                                        reviewing("forge-a", "https://<host>/"),
+                                        reviewing("forge-b", "https://<host>/")));
 
-        assertThat(needs.reviewInstance(NOWHERE, null).adapter()).isEqualTo("forgejo");
+        assertThat(needs.reviewInstance(NOWHERE, null).adapter()).isEqualTo("forge-a");
     }
 
     // Harm: with two adapters installed that serve any host, a task whose upstream is an ssh
@@ -405,8 +405,8 @@ class NeedCredentialsTest {
                 new NeedCredentials(context())
                         .describedBy(
                                 List.of(
-                                        reviewing("forgejo", "https://<host>/"),
-                                        reviewing("github", "ssh://git@<host>/")));
+                                        reviewing("forge-a", "https://<host>/"),
+                                        reviewing("forge-b", "ssh://git@<host>/")));
 
         final String address = "ssh://core@127.0.0.1/tmp/r.git";
         final CredentialNeed need = needs.gitNeed(address, "fetch");
@@ -421,14 +421,14 @@ class NeedCredentialsTest {
                 new NeedCredentials(context())
                         .describedBy(
                                 List.of(
-                                        reviewing("forgejo", "https://forge.example/"),
-                                        reviewing("github", "https://<host>/"),
+                                        reviewing("forge-a", "https://forge.example/"),
+                                        reviewing("forge-b", "https://<host>/"),
                                         reviewing("third", "ssh://git@<host>/")));
 
         final CredentialNeed need = needs.gitNeed("ssh://git@forge.example/team/r.git", "fetch");
 
         assertThat(java.util.Objects.requireNonNull(need).instance().adapter())
-                .isEqualTo("forgejo");
+                .isEqualTo("forge-a");
     }
 
     @Test
@@ -437,25 +437,25 @@ class NeedCredentialsTest {
                 new NeedCredentials(context())
                         .describedBy(
                                 List.of(
-                                        reviewing("forgejo", "https://forge.example/"),
-                                        reviewing("github", "https://forge.example/")));
+                                        reviewing("forge-a", "https://forge.example/"),
+                                        reviewing("forge-b", "https://forge.example/")));
 
         assertThatThrownBy(() -> needs.gitNeed("https://forge.example/team/r.git", "fetch"))
                 .isInstanceOfSatisfying(
                         CredentialRefusal.class,
                         refusal -> assertThat(refusal.outcome()).isEqualTo("INSTANCE_AMBIGUOUS"))
-                .hasMessageContaining("forgejo and github");
+                .hasMessageContaining("forge-a and forge-b");
     }
 
     @Test
     void anAddressOneAdapterForAnyHostCoversIsThatAdapters() {
         final NeedCredentials needs =
                 new NeedCredentials(context())
-                        .describedBy(List.of(reviewing("forgejo", "https://<host>/")));
+                        .describedBy(List.of(reviewing("forge-a", "https://<host>/")));
 
         final CredentialNeed need = needs.gitNeed("https://forge.example/team/r.git", "fetch");
 
         assertThat(java.util.Objects.requireNonNull(need).instance().adapter())
-                .isEqualTo("forgejo");
+                .isEqualTo("forge-a");
     }
 }

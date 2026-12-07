@@ -699,23 +699,23 @@ class MachineTransportsTest {
     @Test
     void onTheHostsHomeserverAnAdmittedPersonIsTakenThoughTheTransportOffersNoMembers()
             throws Exception {
-        // As the Matrix transport describes itself since the host keeps the room's persons: their
+        // As the Chat transport describes itself since the host keeps the room's persons: their
         // words handed over, and no members verb (porelo-move-3, 2026-11-08).
         final PoreloContext context = unlockedVault();
         final Mailbox review = hostsRoom(context, null);
-        saidIn(context, "matrix", "t1--matrix-person-one.json", "@bob:hs", "bob");
-        saidIn(context, "matrix", "t2--matrix-person-two.json", "@eve:hs", "eve");
+        saidIn(context, "chat", "t1--chat-person-one.json", "@bob:hs", "bob");
+        saidIn(context, "chat", "t2--chat-person-two.json", "@eve:hs", "eve");
 
         final TransportConversations.Outcome outcome =
                 conversations(context)
-                        .pass(List.of(member("porelo-p-review", review, "p", "matrix")));
+                        .pass(List.of(member("porelo-p-review", review, "p", "chat")));
 
         assertThat(fromIn(review)).as("bob is admitted, eve is not").containsExactly("bob");
         assertThat(outcome.failures())
                 .anySatisfy(
                         each ->
                                 assertThat(each)
-                                        .contains("t2--matrix-person-two.json")
+                                        .contains("t2--chat-person-two.json")
                                         .contains("not in the project's conversation"));
     }
 
@@ -724,9 +724,9 @@ class MachineTransportsTest {
         // There anybody with its registration token could make an account named bob.
         final PoreloContext context = unlockedVault();
         final Mailbox review = hostsRoom(context, "https://elsewhere.example");
-        saidIn(context, "matrix", "t1--matrix-person-one.json", "@bob:hs", "bob");
+        saidIn(context, "chat", "t1--chat-person-one.json", "@bob:hs", "bob");
 
-        conversations(context).pass(List.of(member("porelo-p-review", review, "p", "matrix")));
+        conversations(context).pass(List.of(member("porelo-p-review", review, "p", "chat")));
 
         assertThat(fromIn(review)).isEmpty();
     }
@@ -737,24 +737,24 @@ class MachineTransportsTest {
         // never wrote one; the account's own record, which it may write itself, still names the
         // host's homeserver and bob's key. Neither makes bob's line be taken by its account.
         final PoreloContext context = unlockedVault();
-        final Mailbox review = hostsRoom(context, null, "matrix", false);
-        saidIn(context, "matrix", "t1--matrix-person-one.json", "@bob:hs", "bob");
+        final Mailbox review = hostsRoom(context, null, "chat", false);
+        saidIn(context, "chat", "t1--chat-person-one.json", "@bob:hs", "bob");
 
         final TransportConversations.Outcome outcome =
                 conversations(context)
-                        .pass(List.of(member("porelo-p-review", review, "p", "matrix")));
+                        .pass(List.of(member("porelo-p-review", review, "p", "chat")));
 
         assertThat(fromIn(review)).as("only the host's file admits by account").isEmpty();
         assertThat(outcome.failures())
                 .anySatisfy(
                         each ->
                                 assertThat(each)
-                                        .contains("t1--matrix-person-one.json")
+                                        .contains("t1--chat-person-one.json")
                                         .contains("not in the project's conversation"));
     }
 
     @Test
-    void onATransportOtherThanMatrixTheHostsFileTakesNoPerson() throws Exception {
+    void onATransportOtherThanChatTheHostsFileTakesNoPerson() throws Exception {
         // Scenario: the host placed the project with its homeserver, but the room is on another
         // transport that hands over persons' words without a members verb; the host keeps no room
         // there, so nobody is taken by their account.
@@ -768,13 +768,13 @@ class MachineTransportsTest {
     }
 
     /**
-     * A project placed by a host that runs its homeserver, with a matrix transport that hands over
+     * A project placed by a host that runs its homeserver, with a chat transport that hands over
      * persons' words and offers no members verb; the project names a homeserver of its own when one
      * is given.
      */
     private Mailbox hostsRoom(final PoreloContext context, final @Nullable String own)
             throws Exception {
-        return hostsRoom(context, own, "matrix", true);
+        return hostsRoom(context, own, "chat", true);
     }
 
     /**
@@ -813,10 +813,10 @@ class MachineTransportsTest {
                         null,
                         List.of(row("bob", BOB), row("alice", ALICE)),
                         new OrganizationProjects.Transport(
-                                "matrix",
+                                "chat",
                                 Map.of(
                                         "homeserver",
-                                        "unix:/run/porelo-matrix/client.sock",
+                                        "unix:/run/porelo-chat/client.sock",
                                         "room",
                                         "!r")),
                         null);

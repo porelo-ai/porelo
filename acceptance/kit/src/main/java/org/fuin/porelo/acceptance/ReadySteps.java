@@ -29,7 +29,7 @@ public class ReadySteps {
 
     /**
      * The most an agent may declare for reaching work, counted from its session existing: about
-     * four times the slowest measured. Measured on 2026-10-17 at most 31.0 s (Claude Code, on a
+     * four times the slowest measured. Measured on 2026-10-17 at most 31.0 s (a shipped agent, on a
      * rented two-CPU machine) and 36.1 s (the stub, on a rented eight-CPU one); 300 s let five
      * stuck scenarios fill a 30-minute step. A bound that grew is refused here, not waited out.
      */
@@ -37,7 +37,7 @@ public class ReadySteps {
 
     /**
      * The most an unattended run may be given to end: about four times the slowest measured, 28.1 s
-     * (Claude Code, two CPUs) and 32.2 s (the stub, eight CPUs), both on 2026-10-17.
+     * (a shipped agent, two CPUs) and 32.2 s (the stub, eight CPUs), both on 2026-10-17.
      */
     static final int UNATTENDED_CAP = 120;
 

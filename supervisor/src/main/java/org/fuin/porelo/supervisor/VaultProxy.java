@@ -106,7 +106,7 @@ public class VaultProxy implements AutoCloseable, Runnable {
 
     /**
      * Largest request body accepted, in bytes - and so the most one request to the provider can
-     * carry out: 2 GiB, the largest asset a GitHub release takes.
+     * carry out: 2 GiB, the largest asset a forge release takes.
      *
      * <p>Passed on as it arrives, never held whole; see {@link ScannedBody} for what one request
      * holds instead, and how every byte is still read for a token grant before the request is let
@@ -728,7 +728,7 @@ public class VaultProxy implements AutoCloseable, Runnable {
                             "{\"type\":\"error\",\"error\":{\"type\":\"authentication_error\","
                                     + "\"message\":\"porelo: this task's token expired at "
                                     + expired.when()
-                                    + "; resume the task to issue it again, or start tasks with a longer"
+                                    + "; resume the task to mint it again, or start tasks with a longer"
                                     + " --token-hours\"}}"));
             out.flush();
             return;
@@ -939,9 +939,9 @@ public class VaultProxy implements AutoCloseable, Runnable {
 
     /**
      * The answer to a withheld body. The same request is withheld again and a client retries a 5xx
-     * or a 403 (measured with Codex CLI 0.163.0: 30 requests for a 502, 6 for a 403, 1 for a 400),
-     * so it is a 400 - unless the provider itself failed for now, which a client is right to back
-     * off from and retry.
+     * or a 403 (measured with an agent CLI 0.163.0: 30 requests for a 502, 6 for a 403, 1 for a
+     * 400), so it is a 400 - unless the provider itself failed for now, which a client is right to
+     * back off from and retry.
      */
     private static byte[] withheld(final int upstream, final String message) {
         final boolean forNow = upstream >= 500 || upstream == 429;
@@ -1419,7 +1419,7 @@ public class VaultProxy implements AutoCloseable, Runnable {
      * that actually arrived rather than on a declared length - a chunked answer declares none, and
      * an empty one would have been refused for saying nothing about a body it does not have.
      *
-     * <p>An answer that declares no type is read by its first bytes: chatgpt.com answers a Codex
+     * <p>An answer that declares no type is read by its first bytes: a provider answers an agent
      * turn so. A body that opens as neither JSON nor events stays refused; one that opens as events
      * is held to {@link EventFraming} as it streams, since its opening says nothing about the rest.
      *

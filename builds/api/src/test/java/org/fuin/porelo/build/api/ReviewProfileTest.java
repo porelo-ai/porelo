@@ -220,9 +220,9 @@ class ReviewProfileTest {
 
         for (final String url :
                 List.of(
-                        "http://github.com/shop/app/pull/42",
-                        "https://token@github.com/shop/app/pull/42",
-                        "https://github.com/shop/app/pull/42?x=1",
+                        "http://forge.example/shop/app/pull/42",
+                        "https://token@forge.example/shop/app/pull/42",
+                        "https://forge.example/shop/app/pull/42?x=1",
                         "file:///srv/app")) {
             final Map<String, Object> doc = parse(fixture("fixtures/forge-page.sarif.json"));
             map(run(doc).get("properties")).put("porelo/pullRequest", url);
@@ -257,7 +257,7 @@ class ReviewProfileTest {
         insertedContent(results(longFix).get(0)).put("text", "x\n".repeat(4096) + "x");
         assertThat(violations(longFix)).as("a replacement of 8193 characters").isNotEmpty();
 
-        final String host = "https://github.com/";
+        final String host = "https://forge.example/";
         final Map<String, Object> longUrl = parse(fixture("fixtures/forge-page.sarif.json"));
         map(run(longUrl).get("properties"))
                 .put("porelo/pullRequest", host + "x".repeat(16384 - host.length()));
@@ -273,11 +273,11 @@ class ReviewProfileTest {
         final SoftAssertions soft = new SoftAssertions();
         final Map<String, Object> url = parse(fixture("fixtures/forge-page.sarif.json"));
         map(run(url).get("properties"))
-                .put("porelo/pullRequest", "https://github.com/shop/app/pull/42\n");
+                .put("porelo/pullRequest", "https://forge.example/shop/app/pull/42\n");
         soft.assertThat(violations(url)).as("a pull request URL").isNotEmpty();
 
         final Map<String, Object> repository = parse(fixture("fixtures/forge-page.sarif.json"));
-        provenance(repository).put("repositoryUri", "https://github.com/shop/app\n");
+        provenance(repository).put("repositoryUri", "https://forge.example/shop/app\n");
         soft.assertThat(violations(repository)).as("a repository URL").isNotEmpty();
 
         final Map<String, Object> commit = parse(fixture("fixtures/forge-page.sarif.json"));

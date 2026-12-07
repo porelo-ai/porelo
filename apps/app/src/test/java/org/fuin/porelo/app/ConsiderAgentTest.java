@@ -25,13 +25,13 @@ class ConsiderAgentTest {
     void anAgentThatIsInstalledButDidNotStartIsSaidAsSuchNeverAsNoneFound(@TempDir final Path dir)
             throws IOException {
 
-        // "No agent named 'claude' is installed. Found: none" while it was installed: its adapter
+        // "No agent named 'agent-a' is installed. Found: none" while it was installed: its adapter
         // had not started, and the reason was left out.
         final Path agents = Files.createDirectories(dir.resolve("adapters"));
-        final Path adapter = org.fuin.porelo.testing.Adapters.file(agents, "claude");
+        final Path adapter = org.fuin.porelo.testing.Adapters.file(agents, "agent-a");
         Files.writeString(
                 adapter,
-                AgentFixture.describing("claude") + "echo 'cannot bind its socket' >&2\nexit 3\n");
+                AgentFixture.describing("agent-a") + "echo 'cannot bind its socket' >&2\nexit 3\n");
         Files.setPosixFilePermissions(adapter, PosixFilePermissions.fromString("rwx------"));
 
         final AgentChoice.Choice choice =
@@ -44,11 +44,11 @@ class ConsiderAgentTest {
                                 command -> 0),
                         new InstalledAgents(
                                 new AgentDirectory(List.of(agents)), dir.resolve("run")),
-                        "claude",
+                        "agent-a",
                         null);
 
         assertThat(choice.detail())
-                .contains("'claude' is installed but did not start")
+                .contains("'agent-a' is installed but did not start")
                 .doesNotContain("Found: none");
     }
 }

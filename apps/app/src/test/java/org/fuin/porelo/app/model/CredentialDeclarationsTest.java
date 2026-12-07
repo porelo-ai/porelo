@@ -59,20 +59,21 @@ class CredentialDeclarationsTest {
 
         declarations.recordOnly(
                 TestCredentials.of(
-                        "github-work",
+                        "forge-work",
                         "ssh-key",
-                        "ssh://github.com",
+                        "ssh://forge.example",
                         null,
                         "git",
                         Credential.Source.VAULT));
 
         // Through the reader, not through the object it was given: the file is the interface.
-        final Credential read = new NeedCredentials(context).git("git@github.com:acme/x.git", null);
+        final Credential read =
+                new NeedCredentials(context).git("git@forge.example:acme/x.git", null);
         assertThat(read).isNotNull();
-        assertThat(read.id()).isEqualTo("github-work");
+        assertThat(read.id()).isEqualTo("forge-work");
         assertThat(read.kind()).isEqualTo("ssh-key");
         // git@host:path and ssh://host/path are one destination written two ways.
-        assertThat(read.prefix()).isEqualTo("ssh://github.com/");
+        assertThat(read.prefix()).isEqualTo("ssh://forge.example/");
     }
 
     @Test
@@ -101,9 +102,9 @@ class CredentialDeclarationsTest {
                         Credential.Source.VAULT));
         declarations.recordOnly(
                 TestCredentials.of(
-                        "github-work",
+                        "forge-work",
                         "ssh-key",
-                        "ssh://github.com",
+                        "ssh://forge.example",
                         null,
                         "git",
                         Credential.Source.VAULT));
@@ -111,7 +112,7 @@ class CredentialDeclarationsTest {
         assertThat(context.credentialRegistry().all())
                 .as("every record, through the reader")
                 .extracting(Credential::id)
-                .containsExactly("forge", "quoted-name", "github-work");
+                .containsExactly("forge", "quoted-name", "forge-work");
         final Credential forge =
                 new NeedCredentials(context).git("https://forge.corp.example/x.git", null);
         assertThat(forge).isNotNull();
@@ -141,9 +142,9 @@ class CredentialDeclarationsTest {
                                 new CredentialDeclarations(context)
                                         .recordOnly(
                                                 TestCredentials.of(
-                                                        "github-work",
+                                                        "forge-work",
                                                         "ssh-key",
-                                                        "ssh://github.com",
+                                                        "ssh://forge.example",
                                                         null,
                                                         "git",
                                                         Credential.Source.VAULT)))
@@ -166,7 +167,7 @@ class CredentialDeclarationsTest {
                 TestCredentials.of(
                         "forge",
                         "token",
-                        "https://gitlab.example",
+                        "https://forge-b.example",
                         null,
                         "git",
                         Credential.Source.VAULT));
@@ -174,16 +175,19 @@ class CredentialDeclarationsTest {
                 TestCredentials.of(
                         "acme-only",
                         "token",
-                        "https://gitlab.example/acme/",
+                        "https://forge-b.example/acme/",
                         null,
                         "git",
                         Credential.Source.VAULT));
 
-        assertThat(new NeedCredentials(context).git("https://gitlab.example/acme/x.git", null).id())
+        assertThat(
+                        new NeedCredentials(context)
+                                .git("https://forge-b.example/acme/x.git", null)
+                                .id())
                 .isEqualTo("acme-only");
         assertThat(
                         new NeedCredentials(context)
-                                .git("https://gitlab.example/other/x.git", null)
+                                .git("https://forge-b.example/other/x.git", null)
                                 .id())
                 .isEqualTo("forge");
     }
@@ -202,13 +206,13 @@ class CredentialDeclarationsTest {
                         TestCredentials.of(
                                 key.toString(),
                                 "ssh-key",
-                                "ssh://github.com",
+                                "ssh://forge.example",
                                 null,
                                 "git",
                                 Credential.Source.FILE));
 
         final CredentialDeclarations.Check check =
-                new NeedCredentials(context).checkGit("git@github.com:acme/x.git");
+                new NeedCredentials(context).checkGit("git@forge.example:acme/x.git");
 
         assertThat(check.outcome()).isEqualTo(CredentialDeclarations.Outcome.READY);
         assertThat(check.credential().protectedHere()).isFalse();
@@ -228,13 +232,13 @@ class CredentialDeclarationsTest {
                         TestCredentials.of(
                                 dir.resolve("went-away").toString(),
                                 "ssh-key",
-                                "ssh://github.com",
+                                "ssh://forge.example",
                                 null,
                                 "git",
                                 Credential.Source.FILE));
 
         final CredentialDeclarations.Check check =
-                new NeedCredentials(context).checkGit("git@github.com:acme/x.git");
+                new NeedCredentials(context).checkGit("git@forge.example:acme/x.git");
 
         assertThat(check.outcome()).isEqualTo(CredentialDeclarations.Outcome.MISSING_VALUE);
         assertThat(check.detail()).contains("cannot be read");
@@ -258,19 +262,19 @@ class CredentialDeclarationsTest {
         new CredentialDeclarations(context)
                 .recordOnly(
                         TestCredentials.of(
-                                "github-work",
+                                "forge-work",
                                 "ssh-key",
-                                "ssh://github.com",
+                                "ssh://forge.example",
                                 null,
                                 "git",
                                 Credential.Source.VAULT));
 
-        final String left = new CredentialDeclarations(context).forget("github-work");
+        final String left = new CredentialDeclarations(context).forget("forge-work");
 
-        assertThat(left).contains("still in the vault").contains("github-work");
-        assertThat(new NeedCredentials(context).git("git@github.com:acme/x.git", null)).isNull();
+        assertThat(left).contains("still in the vault").contains("forge-work");
+        assertThat(new NeedCredentials(context).git("git@forge.example:acme/x.git", null)).isNull();
         // Forgetting one that was never there is not an error, and says nothing was forgotten.
-        assertThat(new CredentialDeclarations(context).forget("github-work")).isNull();
+        assertThat(new CredentialDeclarations(context).forget("forge-work")).isNull();
     }
 
     @Test
@@ -354,7 +358,7 @@ class CredentialDeclarationsTest {
                                         TestCredentials.of(
                                                 key.toString(),
                                                 "ssh-key",
-                                                "https://github.com/acme/",
+                                                "https://forge.example/acme/",
                                                 null,
                                                 "git",
                                                 Credential.Source.FILE),
@@ -370,7 +374,7 @@ class CredentialDeclarationsTest {
                                         TestCredentials.of(
                                                 key.toString(),
                                                 "token",
-                                                "ssh://github.com",
+                                                "ssh://forge.example",
                                                 null,
                                                 "git",
                                                 Credential.Source.FILE),
@@ -395,36 +399,36 @@ class CredentialDeclarationsTest {
 
     @Test
     void aFragmentBeforeAnAtNamesNoOtherHostsToken(@TempDir final Path dir) {
-        // git connects to evil.example; read past the '#', this address took github.com's token.
+        // git connects to evil.example; read past the '#', this address took forge.example's token.
         final PoreloContext context =
                 holding(
                         dir,
                         java.util.Map.of(
-                                "git.token.github.com", VaultEntry.of("github-test-value"),
+                                "git.token.forge.example", VaultEntry.of("forge-test-value"),
                                 "git.token", VaultEntry.of("plain-test-value")));
 
         final CredentialDeclarations.Check check =
-                new NeedCredentials(context).checkGit("https://evil.example#@github.com/x");
+                new NeedCredentials(context).checkGit("https://evil.example#@forge.example/x");
 
         assertThat(check.outcome())
-                .as("neither github.com's token nor the plain one reaches evil.example")
+                .as("neither forge.example's token nor the plain one reaches evil.example")
                 .isNotEqualTo(CredentialDeclarations.Outcome.READY);
         assertThat(check.credential()).as("no entry is chosen for it").isNull();
     }
 
     @Test
     void anSshAddressItsReadersTakeForTwoHostsIsReachedByNoKey(@TempDir final Path dir) {
-        // ssh connects to github.com; a key chosen for evil.example would be offered there.
+        // ssh connects to forge.example; a key chosen for evil.example would be offered there.
         final PoreloContext context =
                 holding(
                         dir,
                         java.util.Map.of(
                                 "git.ssh.evil.example", VaultEntry.of("evil-test-value"),
-                                "git.ssh.github.com", VaultEntry.of("github-test-value"),
+                                "git.ssh.forge.example", VaultEntry.of("forge-test-value"),
                                 "git.ssh", VaultEntry.of("plain-test-value")));
 
         final CredentialDeclarations.Check check =
-                new NeedCredentials(context).checkGit("ssh://evil.example#@github.com/x");
+                new NeedCredentials(context).checkGit("ssh://evil.example#@forge.example/x");
 
         assertThat(check.outcome())
                 .as("no key reaches an address two readers take for two hosts")
@@ -436,25 +440,25 @@ class CredentialDeclarationsTest {
     @Test
     void aDeclarationForTheHostAfterAFragmentDoesNotReachTheAddress(@TempDir final Path dir)
             throws IOException {
-        // The record's match was read up to the first '/', so github.com's record covered an
+        // The record's match was read up to the first '/', so forge.example's record covered an
         // address git takes to evil.example.
         final PoreloContext context =
-                holding(dir, java.util.Map.of("forge", VaultEntry.of("github-test-value")));
+                holding(dir, java.util.Map.of("forge", VaultEntry.of("forge-test-value")));
         new CredentialDeclarations(context)
                 .recordOnly(
                         TestCredentials.of(
                                 "forge",
                                 "token",
-                                "https://github.com",
+                                "https://forge.example",
                                 null,
                                 "git",
                                 Credential.Source.VAULT));
 
         final CredentialDeclarations.Check check =
-                new NeedCredentials(context).checkGit("https://evil.example#@github.com/x");
+                new NeedCredentials(context).checkGit("https://evil.example#@forge.example/x");
 
         assertThat(check.outcome())
-                .as("github.com's record does not reach evil.example")
+                .as("forge.example's record does not reach evil.example")
                 .isNotEqualTo(CredentialDeclarations.Outcome.READY);
         assertThat(check.credential()).as("no record is chosen for it").isNull();
     }

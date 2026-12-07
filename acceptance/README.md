@@ -4,7 +4,7 @@ What a person does at a terminal, run against a real machine. Three modules, the
 the contract beside the stub:
 
 - [**kit**](kit/README.md) - `porelo-acceptance-kit`, published. Drives a machine over ssh from a
-  Cucumber scenario and reports where GitHub shows it. Any repository's suite is built on it: this
+  Cucumber scenario. Any repository's suite is built on it: this
   one's, and each agent's.
 - [**suite**](suite/README.md) - `porelo-acceptance`, not published. This repository's own
   scenarios, and nothing else.

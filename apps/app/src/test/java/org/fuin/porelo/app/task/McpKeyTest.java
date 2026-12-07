@@ -81,11 +81,11 @@ class McpKeyTest {
         // A person's credential is a route's own: naming one here would hand it to any route.
         final String refused =
                 VaultServeCommand.taskKeys(
-                        Map.of("porelo-mcp", "anthropic"),
-                        Map.of("anthropic", VaultEntry.of("sk-test-value")),
+                        Map.of("porelo-mcp", "provider-a"),
+                        Map.of("provider-a", VaultEntry.of("sk-test-value")),
                         credentials);
 
-        assertThat(refused).contains("anthropic", "no task's own");
+        assertThat(refused).contains("provider-a", "no task's own");
         assertThat(credentials).isEmpty();
     }
 

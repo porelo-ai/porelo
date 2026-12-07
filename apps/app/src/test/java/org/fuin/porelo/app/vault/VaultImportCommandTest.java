@@ -11,7 +11,7 @@ class VaultImportCommandTest {
     @Test
     void expandsTheTildeADeclaredPathIsWrittenWith() {
 
-        // Agents declare '~/.claude', because the definition is data and has no home directory.
+        // Agents declare '~/.agent-a', because the definition is data and has no home directory.
         assertThat(VaultImportCommand.expand("~/.example", Path.of("/home/tester")))
                 .isEqualTo(Path.of("/home/tester/.example"));
     }

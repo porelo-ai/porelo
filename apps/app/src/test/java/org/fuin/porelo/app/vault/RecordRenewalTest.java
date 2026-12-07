@@ -96,7 +96,7 @@ class RecordRenewalTest {
                 """
                 name: example
                 upstream: https://provider.example.org
-                dialects: {anthropic-messages: ""}
+                dialects: {dialect-a: ""}
                 token_env: {_default: EXAMPLE_API_KEY}
                 """);
         context.vault().write(Map.of(), PASSPHRASE);

@@ -31,6 +31,6 @@ class VaultProxyHeaderTest {
         // what makes a provider error diagnosable at all.
         assertThat(VaultProxy.forwardable("content-type")).isTrue();
         assertThat(VaultProxy.forwardable("request-id")).isTrue();
-        assertThat(VaultProxy.forwardable("anthropic-organization-id")).isTrue();
+        assertThat(VaultProxy.forwardable("provider-a-organization-id")).isTrue();
     }
 }

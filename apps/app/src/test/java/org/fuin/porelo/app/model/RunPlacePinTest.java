@@ -22,7 +22,7 @@ class RunPlacePinTest {
 
     private static final String BASE = "b".repeat(40);
 
-    private static final String REPOSITORY = "https://github.com/acme/shop";
+    private static final String REPOSITORY = "https://forge.example/acme/shop";
 
     /** The recorded container id of the task whose push is read. */
     private static final String PUSHER = "d".repeat(12);
@@ -96,7 +96,7 @@ class RunPlacePinTest {
     @Test
     void aPullRequestPlaceOfAnotherShapeIsRefused() {
         for (final String url :
-                List.of("http://github.com/acme/shop/pull/7", "https://github.com/a/b?x=1")) {
+                List.of("http://forge.example/acme/shop/pull/7", "https://forge.example/a/b?x=1")) {
             assertThatThrownBy(() -> RunPlace.atPullRequest(TaskParts.ownWork(), "shop-1", url))
                     .as("a place at '%s'", url)
                     .isInstanceOf(IllegalArgumentException.class);
@@ -114,7 +114,7 @@ class RunPlacePinTest {
         for (final String pin :
                 List.of(
                         "{\"head\": \"abc\"}",
-                        "{\"head\": \"" + HEAD + "\", \"repository\": \"http://github.com/a\"}",
+                        "{\"head\": \"" + HEAD + "\", \"repository\": \"http://forge.example/a\"}",
                         "{\"base\": \"" + BASE + "\"}",
                         "\"" + HEAD + "\"")) {
             Files.writeString(
@@ -136,14 +136,16 @@ class RunPlacePinTest {
         assertThatThrownBy(() -> new RunPlace.Pin(HEAD, "HEAD", null))
                 .as("a base that is no commit id")
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new RunPlace.Pin(HEAD, null, "git@github.com:acme/shop"))
+        assertThatThrownBy(() -> new RunPlace.Pin(HEAD, null, "git@forge.example:acme/shop"))
                 .as("a repository not on https")
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new RunPlace.Pin(HEAD, null, null, "porelo-shop-1"))
                 .as("a pushing task named other than by its recorded id")
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(
-                        () -> new RunPlace.Pin(HEAD, null, "https://github.com/acme/shop", PUSHER))
+                        () ->
+                                new RunPlace.Pin(
+                                        HEAD, null, "https://forge.example/acme/shop", PUSHER))
                 .as("a pushing task named for a pull request")
                 .isInstanceOf(IllegalArgumentException.class);
     }

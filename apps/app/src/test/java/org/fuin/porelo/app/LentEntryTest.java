@@ -25,7 +25,7 @@ class LentEntryTest {
         "http://127.0.0.1:08008, http://127.0.0.1:8008/",
         "http://127.42.0.255:6167, http://127.42.0.255:6167/",
         "http://localhost:8008, http://localhost:8008/",
-        "http://LocalHost:8008/_matrix, http://localhost:8008/",
+        "http://LocalHost:8008/_chat, http://localhost:8008/",
         "http://[::1]:8008, http://[::1]:8008/",
         "http://localhost, http://localhost:80/",
         "http://127.0.0.1/, http://127.0.0.1:80/",
@@ -38,8 +38,8 @@ class LentEntryTest {
     @ParameterizedTest
     @ValueSource(
             strings = {
-                "http://matrix.example.org",
-                "http://matrix.example.org:8008",
+                "http://chat.example.org",
+                "http://chat.example.org:8008",
                 "http://128.0.0.1:8008",
                 "http://10.0.0.1:8008",
                 "http://127.0.0.1.example.org:8008",
@@ -78,9 +78,9 @@ class LentEntryTest {
     @ValueSource(
             strings = {
                 "unix:/run/porelo/room.sock",
-                "unix:/run/user/1000/porelo-matrix/client.sock",
+                "unix:/run/user/1000/porelo-chat/client.sock",
                 "https://gate.host.localhost",
-                "https://Gate.HOST.LocalHost:8448/_matrix",
+                "https://Gate.HOST.LocalHost:8448/_chat",
                 "https://localhost.localhost",
                 "https://gate.host.localhost.",
                 "https://gate.host.localhost.:8448",

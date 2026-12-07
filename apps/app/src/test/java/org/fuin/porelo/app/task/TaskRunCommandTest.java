@@ -2105,7 +2105,8 @@ public class TaskRunCommandTest {
 
     // Harm: an option Porelo no longer has is taken as input, or starts a task.
     @Test
-    void anIssueOptionIsAUsageErrorNamingTheUnknownOption(@TempDir Path dir) throws IOException {
+    void anUnknownItemOptionIsAUsageErrorNamingTheUnknownOption(@TempDir Path dir)
+            throws IOException {
         final Path checkout = Files.createDirectories(dir.resolve("shop")).toRealPath();
         Files.writeString(checkout.resolve("project.yml"), APPROVED);
 
@@ -2115,14 +2116,14 @@ public class TaskRunCommandTest {
                         checkout,
                         true,
                         "y",
-                        "--issue",
+                        "--item",
                         "PROJ-7",
                         "--attach",
                         "shell",
                         "--detach");
 
         assertThat(code).as("said: %s", err).isEqualTo(64);
-        assertThat(err.toString()).contains("'--issue' is not an option of");
+        assertThat(err.toString()).contains("'--item' is not an option of");
         assertThat(firstStartAsked).as("nothing is asked").isEmpty();
         assertThat(checkout.resolve("porelo.yml")).as("no file written").doesNotExist();
     }
@@ -7815,7 +7816,7 @@ public class TaskRunCommandTest {
     /** The place the start's check takes, standing in for this machine's forges; none: theirs. */
     private @org.jspecify.annotations.Nullable RunPlace checkedPlace;
 
-    private static final String BROUGHT_BACK_AT = "https://github.com/uc/uc/pull/7";
+    private static final String BROUGHT_BACK_AT = "https://forge.example/uc/uc/pull/7";
 
     /**
      * A stopped task brought back at a place, its own work naming no right and another task's work
@@ -8066,7 +8067,7 @@ public class TaskRunCommandTest {
                 Files.createDirectories(context.paths().tasks().containerState("porelo-uc-shell"));
         final RunPlace first =
                 RunPlace.atPullRequest(
-                        TaskParts.ownWork(), "shell", "https://github.com/uc/uc/pull/3");
+                        TaskParts.ownWork(), "shell", "https://forge.example/uc/uc/pull/3");
         first.writeTo(state);
 
         final int code = broughtBackAt(context, dir, "author");
@@ -8325,7 +8326,7 @@ public class TaskRunCommandTest {
 
         // Every hop: the adapter's definition, its Describe over the agent protocol, the
         // definition the start reads back, the layers it builds and the Containerfile podman gets.
-        // Measured on 2026-11-13: claude's root artifact was fetched after 'USER agent', and its
+        // Measured on 2026-11-13: the agent's root artifact was fetched after 'USER agent', and its
         // install into /usr/local/share was refused.
         final PoreloContext context = previewContext(dir);
         previewAgent(
@@ -9141,7 +9142,7 @@ public class TaskRunCommandTest {
                 .contains("'--model' 'model-a'");
     }
 
-    /** How the codex-like agent of these tests takes an effort, and which. */
+    /** How the effort-taking agent of these tests takes an effort, and which. */
     private static final String EFFORTS =
             "effort:\n"
                     + "  arguments: [\"-c\", \"model_reasoning_effort={effort}\"]\n"
@@ -10480,10 +10481,10 @@ public class TaskRunCommandTest {
      * The host key a person confirmed: without it a start over ssh stops before anything is
      * created.
      */
-    private static void trustGithub(final PoreloContext context) throws IOException {
+    private static void trustForge(final PoreloContext context) throws IOException {
         final Path known = FollowCredential.knownHostsFile(context);
         Files.createDirectories(known.getParent());
-        Files.writeString(known, "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample\n");
+        Files.writeString(known, "forge.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample\n");
     }
 
     /** Runs git, or fails the test with what it said. */
@@ -11578,7 +11579,7 @@ public class TaskRunCommandTest {
             throws IOException {
 
         final PoreloContext context = context(dir, true);
-        trustGithub(context);
+        trustForge(context);
         final int exit =
                 execute(
                         context,
@@ -11593,7 +11594,7 @@ public class TaskRunCommandTest {
                 project:
                   name: "uc"
                   security_class: "guarded"
-                  upstream: "git@github.com:example/uc.git"
+                  upstream: "git@forge.example:example/uc.git"
                 image:
                   from: "ubuntu:24.04"
                 """));
@@ -11909,7 +11910,7 @@ public class TaskRunCommandTest {
     void printsTheTwoLinesOtherRepositoriesReadFromIt(@TempDir Path dir) throws IOException {
 
         // These two lines are a contract, not decoration. The three agent repositories parse them
-        // out of a start: all three take 'container' to know what to act on, and porelo-omp's
+        // out of a start: all three take 'container' to know what to act on, and the third agent's
         // broker-check.sh takes 'sidecar' to find the state directory. Nothing guarded them, so a
         // tidy-up of this output would have gone out green here and turned six acceptance legs red
         // somewhere else. Asked for by name on the agent channel on 2026-09-11.
@@ -12508,8 +12509,7 @@ public class TaskRunCommandTest {
         final PoreloContext context = context(dir, true);
         final String project = projectFile(dir, WITH_BACKEND);
         backendMain(context, dir);
-        final Path issue =
-                Files.writeString(dir.resolve("issue.md"), "# The issue as planned now\n");
+        final Path item = Files.writeString(dir.resolve("item.md"), "# The item as planned now\n");
         runner.answering("{{.State.Pid}}", "4711\n");
         runner.answering("container inspect", "c0ffee\n");
         runner.answering("exec", "1 2\n");
@@ -12524,7 +12524,7 @@ public class TaskRunCommandTest {
                         "--repository",
                         "backend",
                         "--given",
-                        "the-issue.md=" + issue,
+                        "the-item.md=" + item,
                         "--result",
                         "analysis.json",
                         "--attach",
@@ -12538,11 +12538,11 @@ public class TaskRunCommandTest {
         assertThat(runner.lines())
                 .as("mounted read only: %s", err)
                 .anyMatch(line -> line.contains(given.files(container) + ":/run/porelo/given:ro"));
-        assertThat(given.files(container).resolve("the-issue.md"))
-                .hasContent("# The issue as planned now");
+        assertThat(given.files(container).resolve("the-item.md"))
+                .hasContent("# The item as planned now");
         assertThat(new TaskGuide(context.paths(), container).file())
                 .content()
-                .contains("`/run/porelo/given/the-issue.md`")
+                .contains("`/run/porelo/given/the-item.md`")
                 .contains("Your whole work is `analysis.json`");
     }
 
@@ -12568,11 +12568,11 @@ public class TaskRunCommandTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"../the-issue.md", "the-issue.md"})
+    @ValueSource(strings = {"../the-item.md", "the-item.md"})
     void aGivenFileStartRefusesMakesNothing(String name, @TempDir Path dir) throws Exception {
         final PoreloContext context = context(dir, true);
         // Valid text under a bad name, or a valid name over text that is no UTF-8.
-        final Path file = dir.resolve("issue.md");
+        final Path file = dir.resolve("item.md");
         if (name.startsWith("..")) {
             Files.writeString(file, "text\n");
         } else {
@@ -12601,7 +12601,7 @@ public class TaskRunCommandTest {
 
     @Test
     void aStartOnAHostTakesNoGivenFile(@TempDir Path dir) throws Exception {
-        final Path file = Files.writeString(dir.resolve("issue.md"), "text\n");
+        final Path file = Files.writeString(dir.resolve("item.md"), "text\n");
 
         final int code =
                 execute(
@@ -12614,7 +12614,7 @@ public class TaskRunCommandTest {
                         "--project",
                         "uc",
                         "--given",
-                        "the-issue.md=" + file);
+                        "the-item.md=" + file);
 
         assertThat(code).as("a usage error: %s", err).isEqualTo(64);
         assertThat(err.toString())
@@ -12771,7 +12771,7 @@ public class TaskRunCommandTest {
     void aTaskThatReadsItsProjectIsStoppedAndKeptAtTheEndOfItsPromptRunHoweverItEnded(
             int exit, @TempDir Path dir) throws IOException {
         // Removed at its end, its Result went with it, and a discussion's idea never reached the
-        // planner; left running, it held its trees with nobody watching.
+        // service; left running, it held its trees with nobody watching.
         final PoreloContext context = modelContext(dir, false);
         final String project = projectFile(dir, MINIMAL);
         ownMain(context, dir);
@@ -14604,7 +14604,7 @@ public class TaskRunCommandTest {
 
         assertThat(code).as("a judgment over its own work: %s", err).isEqualTo(64);
         assertThat(err.toString())
-                .as("the rule and the part, in the issue's words")
+                .as("the rule and the part, in the item's words")
                 .contains("porelo: StartRuleBroken: rejectOverOwnWork (own)")
                 .contains("nothing was created");
         assertThat(runner.lines())
@@ -14630,7 +14630,7 @@ public class TaskRunCommandTest {
 
         assertThat(code).as("another task's work, no right named: %s", err).isEqualTo(64);
         assertThat(err.toString())
-                .as("the rule, in the issue's words")
+                .as("the rule, in the item's words")
                 .contains("porelo: StartRuleBroken: foreignWorkNamesNoRights (rights)")
                 .contains("nothing was created");
         assertThat(runner.lines())

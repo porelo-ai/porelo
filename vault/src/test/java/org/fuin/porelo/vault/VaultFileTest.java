@@ -58,9 +58,9 @@ class VaultFileTest {
 
     private static final Map<String, VaultEntry> ENTRIES =
             Map.of(
-                    "github.token",
+                    "forge.token",
                     VaultEntry.of("ghp_example"),
-                    "gitlab.token",
+                    "forge-b.token",
                     new VaultEntry("glpat_example", "oauth"));
 
     @Test
@@ -107,10 +107,10 @@ class VaultFileTest {
         // So an older Porelo reading the same vault still finds what it wrote.
         final VaultFile vault = new VaultFile(dir.resolve("vault.bin"));
         vault.write(
-                Map.of("anthropic", new VaultEntry("sk-ant-0123456789abcdefghij", "api-key")),
+                Map.of("provider-a", new VaultEntry("sk-ant-0123456789abcdefghij", "api-key")),
                 PASSPHRASE);
 
-        assertThat(vault.read(PASSPHRASE).get("anthropic").settings()).isEmpty();
+        assertThat(vault.read(PASSPHRASE).get("provider-a").settings()).isEmpty();
     }
 
     @Test
@@ -162,7 +162,7 @@ class VaultFileTest {
         new VaultFile(file).write(ENTRIES, PASSPHRASE);
 
         final String raw = new String(Files.readAllBytes(file), StandardCharsets.ISO_8859_1);
-        assertThat(raw).doesNotContain("ghp_example").doesNotContain("github.token");
+        assertThat(raw).doesNotContain("ghp_example").doesNotContain("forge.token");
     }
 
     @Test
@@ -300,7 +300,7 @@ class VaultFileTest {
                                 PASSPHRASE,
                                 entries -> {
                                     entries.put(
-                                            "gitlab.token",
+                                            "forge-b.token",
                                             new VaultEntry("glpat_example", "oauth"));
                                     return entries;
                                 }))
@@ -309,7 +309,7 @@ class VaultFileTest {
                         vault.update(
                                 VaultFile.Opener.passphrase(PASSPHRASE),
                                 entries -> {
-                                    entries.put("github.token", VaultEntry.of("ghp_example"));
+                                    entries.put("forge.token", VaultEntry.of("ghp_example"));
                                     return entries;
                                 }))
                 .isFalse();
@@ -321,14 +321,14 @@ class VaultFileTest {
                                 VaultFile.Opener.passphrase(PASSPHRASE),
                                 entries -> {
                                     entries.put(
-                                            "gitlab.token",
+                                            "forge-b.token",
                                             new VaultEntry("glpat_example", "token"));
                                     return entries;
                                 }))
                 .as("changed in place, through the opener")
                 .isTrue();
         assertThat(Files.readAllBytes(file)).as("a changed kind is a change").isNotEqualTo(before);
-        assertThat(vault.read(PASSPHRASE).get("gitlab.token").type()).isEqualTo("token");
+        assertThat(vault.read(PASSPHRASE).get("forge-b.token").type()).isEqualTo("token");
     }
 
     @Test
@@ -549,7 +549,7 @@ class VaultFileTest {
         // and the only way round was to store every credential again - which needs the values,
         // which this file deliberately will not hand back.
         final VaultFile vault = new VaultFile(dir.resolve("vault.bin"));
-        vault.write(Map.of("anthropic", VaultEntry.of("sk-test-value")), "old one".toCharArray());
+        vault.write(Map.of("provider-a", VaultEntry.of("sk-test-value")), "old one".toCharArray());
 
         vault.rekey("old one".toCharArray(), "new one".toCharArray());
 
@@ -565,9 +565,9 @@ class VaultFileTest {
         final VaultFile vault = new VaultFile(dir.resolve("vault.bin"));
         final Map<String, VaultEntry> before =
                 Map.of(
-                        "anthropic", new VaultEntry("sk-one", "api-key"),
+                        "provider-a", new VaultEntry("sk-one", "api-key"),
                         "openai", new VaultEntry("sk-two", "api-key"),
-                        "github", VaultEntry.of("ghp-three"));
+                        "forge", VaultEntry.of("ghp-three"));
         vault.write(before, "old one".toCharArray());
 
         vault.rekey("old one".toCharArray(), "new one".toCharArray());
@@ -581,7 +581,7 @@ class VaultFileTest {
         // Fails on the read, before anything is written. A vault re-encrypted under a passphrase
         // derived from a failed read would be a vault nobody can open.
         final VaultFile vault = new VaultFile(dir.resolve("vault.bin"));
-        vault.write(Map.of("anthropic", VaultEntry.of("sk-test-value")), "old one".toCharArray());
+        vault.write(Map.of("provider-a", VaultEntry.of("sk-test-value")), "old one".toCharArray());
 
         assertThatThrownBy(() -> vault.rekey("wrong".toCharArray(), "new one".toCharArray()))
                 .isInstanceOf(VaultException.class);

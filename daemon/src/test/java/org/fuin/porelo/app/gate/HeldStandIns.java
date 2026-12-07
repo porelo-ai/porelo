@@ -40,7 +40,7 @@ public final class HeldStandIns {
     public static final String TASK = "porelo-uc_shop-2";
 
     /** The pull request the items below are held for. */
-    public static final String PLACE = "https://github.com/uc/shop/pull/7";
+    public static final String PLACE = "https://forge.example/uc/shop/pull/7";
 
     private HeldStandIns() {}
 
@@ -88,7 +88,7 @@ public final class HeldStandIns {
                 new Kept(
                         "9001",
                         "1834527690",
-                        Origin.of(new ForgeAccount("github.com", "583231", "octocat")),
+                        Origin.of(new ForgeAccount("forge.example", "583231", "octocat")),
                         reply);
         return held(TASK, id, Direction.INCOMING, reply, received, "extended: passed", second);
     }

@@ -23,9 +23,9 @@ class ProfileWritingTest {
 
     static final String HEAD = "a".repeat(40);
     static final String BASE = "b".repeat(40);
-    static final String FORGE = "github.com";
-    static final String PULL_REQUEST = "https://github.com/shop/app/pull/42";
-    static final String REPOSITORY = "https://github.com/shop/app";
+    static final String FORGE = "forge.example";
+    static final String PULL_REQUEST = "https://forge.example/shop/app/pull/42";
+    static final String REPOSITORY = "https://forge.example/shop/app";
     static final PullRequestFacts FACTS =
             new PullRequestFacts(
                     new PullRequestRef(FORGE, URI.create(PULL_REQUEST)),
@@ -295,7 +295,7 @@ class ProfileWritingTest {
                         Origin.of(new Task("shop-2")),
                         new ReviewComment(LOGIN, new Body("Mine."), null));
         final Kept elsewhere =
-                comment("1", new ForgeAccount("gitlab.com", "7", "other"), LOGIN, "Hi.", null);
+                comment("1", new ForgeAccount("forge-b.example", "7", "other"), LOGIN, "Hi.", null);
         for (final Kept kept : List.of(task, elsewhere)) {
             assertThatThrownBy(
                             () ->

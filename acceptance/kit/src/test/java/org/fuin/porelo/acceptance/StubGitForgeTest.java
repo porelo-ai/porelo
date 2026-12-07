@@ -1,4 +1,4 @@
-package org.fuin.porelo.acceptance.suite;
+package org.fuin.porelo.acceptance;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

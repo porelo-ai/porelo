@@ -282,7 +282,7 @@ class IdentityProposeCommandTest {
                 .isEqualTo(Map.of("value", "Forge Alice", "source", "forge-profile"));
         assertThat(field("email"))
                 .isEqualTo(Map.of("value", "forge@example.org", "source", "forge-profile"));
-        config.put("user.email", "alice@users.noreply.github.com");
+        config.put("user.email", "alice@users.noreply.forge.example");
         assertThat(propose()).isZero();
         assertThat(field("email").get("value")).isEqualTo("forge@example.org");
         replies.put("/api/v1/users/alice", "{\"full_name\":null,\"email\":\"\"}");

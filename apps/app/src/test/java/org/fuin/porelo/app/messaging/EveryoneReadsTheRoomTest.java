@@ -31,8 +31,8 @@ class EveryoneReadsTheRoomTest {
     private List<TransportConversations.Member> members(
             final Mailbox writer, final Mailbox review) {
         return List.of(
-                member("porelo-p-writer", writer, "p", "matrix"),
-                member("porelo-p-review", review, "p", "matrix"));
+                member("porelo-p-writer", writer, "p", "chat"),
+                member("porelo-p-review", review, "p", "chat"));
     }
 
     private static final Map<String, String> ACCOUNTS =
@@ -57,7 +57,7 @@ class EveryoneReadsTheRoomTest {
         final Path inbound = dir.resolve("inbound");
         person(
                 inbound,
-                "t1--matrix-person-a.json",
+                "t1--chat-person-a.json",
                 "{\"sender\":\"@alice:localhost\","
                         + "\"to\":[\"@porelo-p-writer:localhost\"],\"body\":\"look at the failing test\",\"eventId\":\"$e1\","
                         + "\"at\":\"2026-10-04T07:30:00Z\"}");
@@ -68,12 +68,12 @@ class EveryoneReadsTheRoomTest {
                 inbound, members(writer, review), ACCOUNTS, PEOPLE, handed, said);
 
         for (final Mailbox each : List.of(writer, review)) {
-            final Path arrived = each.inbound().resolve("t1--matrix-person-a.json");
+            final Path arrived = each.inbound().resolve("t1--chat-person-a.json");
             assertThat(arrived).as("every agent reads the room").exists();
             assertThat(
                             each.inbound()
                                     .resolve(
-                                            "t1--matrix-person-a.json"
+                                            "t1--chat-person-a.json"
                                                     + MessageDelivery.PERSON_SUFFIX))
                     .hasContent("alice");
             assertThat(arrived)
@@ -96,7 +96,7 @@ class EveryoneReadsTheRoomTest {
         final Path inbound = dir.resolve("inbound");
         person(
                 inbound,
-                "t2--matrix-person-b.json",
+                "t2--chat-person-b.json",
                 "{\"sender\":\"@alice:localhost\",\"direct\":true,"
                         + "\"to\":[\"@porelo-p-writer:localhost\"],\"body\":\"just between us\",\"eventId\":\"$e2\"}");
 
@@ -108,11 +108,11 @@ class EveryoneReadsTheRoomTest {
                 new LinkedHashMap<>(),
                 new java.util.ArrayList<>());
 
-        assertThat(writer.inbound().resolve("t2--matrix-person-b.json"))
+        assertThat(writer.inbound().resolve("t2--chat-person-b.json"))
                 .content()
                 .contains("\"direct\":true")
                 .contains("\"via\":\"direct\"");
-        assertThat(review.inbound().resolve("t2--matrix-person-b.json")).doesNotExist();
+        assertThat(review.inbound().resolve("t2--chat-person-b.json")).doesNotExist();
     }
 
     @Test
@@ -122,14 +122,14 @@ class EveryoneReadsTheRoomTest {
         final Path inbound = dir.resolve("inbound");
         person(
                 inbound,
-                "t3--matrix-person-c.json",
+                "t3--chat-person-c.json",
                 "{\"sender\":\"@stranger:localhost\",\"to\":[],\"body\":\"hello\",\"eventId\":\"$e3\"}");
         final List<String> said = new java.util.ArrayList<>();
 
         TransportConversations.handOut(
                 inbound, members(writer, review), ACCOUNTS, PEOPLE, new LinkedHashMap<>(), said);
 
-        assertThat(writer.inbound().resolve("t3--matrix-person-c.json")).doesNotExist();
+        assertThat(writer.inbound().resolve("t3--chat-person-c.json")).doesNotExist();
         assertThat(said)
                 .singleElement()
                 .asString()
@@ -204,9 +204,9 @@ class EveryoneReadsTheRoomTest {
                 TransportConversations.handOut(
                         inbound,
                         List.of(
-                                member("porelo-p-writer", writer, "p", "matrix"),
-                                member("porelo-p-review", review, "p", "matrix"),
-                                member("porelo-p-build", build, "p", "matrix")),
+                                member("porelo-p-writer", writer, "p", "chat"),
+                                member("porelo-p-review", review, "p", "chat"),
+                                member("porelo-p-build", build, "p", "chat")),
                         ACCOUNTS,
                         PEOPLE,
                         new LinkedHashMap<>(),
@@ -232,12 +232,11 @@ class EveryoneReadsTheRoomTest {
             throws IOException {
         final Mailbox writer = mailbox("porelo-p-writer");
         Files.writeString(
-                writer.inbound().resolve("t1--matrix-person-a.json"),
+                writer.inbound().resolve("t1--chat-person-a.json"),
                 "{\"messageId\":\"person-e1\","
                         + "\"role\":\"ROLE_USER\",\"parts\":[{\"text\":\"hi\"}],\"metadata\":{\"from\":\"alice\"}}");
         Files.writeString(
-                writer.inbound()
-                        .resolve("t1--matrix-person-a.json" + MessageDelivery.PERSON_SUFFIX),
+                writer.inbound().resolve("t1--chat-person-a.json" + MessageDelivery.PERSON_SUFFIX),
                 "alice");
         // A filter that would refuse anything: a person's words never meet it.
         final org.fuin.porelo.testing.FakeCommandRunner refusing =
@@ -263,12 +262,11 @@ class EveryoneReadsTheRoomTest {
                             assertThat(delivered.peer()).isEqualTo("alice");
                             assertThat(delivered.id()).isEqualTo("person-e1");
                         });
-        assertThat(writer.inboxNew().resolve("t1--matrix-person-a.json")).exists();
+        assertThat(writer.inboxNew().resolve("t1--chat-person-a.json")).exists();
         assertThat(refusing.invocations()).isEmpty();
         assertThat(
                         writer.inbound()
-                                .resolve(
-                                        "t1--matrix-person-a.json" + MessageDelivery.PERSON_SUFFIX))
+                                .resolve("t1--chat-person-a.json" + MessageDelivery.PERSON_SUFFIX))
                 .doesNotExist();
     }
 

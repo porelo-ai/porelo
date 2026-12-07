@@ -66,7 +66,7 @@ class RunIntakeTest {
 
     private static final String TASK = "shop-2";
 
-    private static final String PLACE = "https://github.com/uc/shop/pull/7";
+    private static final String PLACE = "https://forge.example/uc/shop/pull/7";
 
     private static final Push PINNED =
             new Push("uc", "shop", "shop-2", "a".repeat(40), "b".repeat(40), "c".repeat(64));
@@ -114,7 +114,7 @@ class RunIntakeTest {
     private static final PullRequestFacts FACTS =
             new PullRequestFacts(
                     PullRequestRef.of(java.net.URI.create(PLACE)),
-                    "https://github.com/uc/shop",
+                    "https://forge.example/uc/shop",
                     PINNED.head(),
                     "f".repeat(40),
                     "f".repeat(40),

@@ -29,7 +29,7 @@ public interface ReviewReader {
      * is asked before any token exists, so it is lent none.
      *
      * @param api The instance's address as the credential names it, such as {@code
-     *     https://github.com/}; never empty.
+     *     https://forge.example/}; never empty.
      * @param clientId The client id the person's settings name for this instance, or {@code null}
      *     where they name none. An adapter that ships a client of its own for a forge gives that
      *     one; any other answers the one it was given, and none when it was given none.

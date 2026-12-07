@@ -15,7 +15,7 @@ class ProjectReaderTest {
               name: "uc"
               description: "Ultimate Container"
               security_class: "online"
-              upstream: "git@github.com:example/uc.git"
+              upstream: "git@forge.example:example/uc.git"
 
             image:
               from: "ubuntu:24.04"
@@ -65,7 +65,7 @@ class ProjectReaderTest {
         assertThat(project.securityClass()).isEqualTo(SecurityClass.ONLINE);
         assertThat(project.baseImage()).isEqualTo("ubuntu:24.04");
         assertThat(project.imageName()).isEqualTo("porelo/uc");
-        assertThat(project.upstream()).isEqualTo("git@github.com:example/uc.git");
+        assertThat(project.upstream()).isEqualTo("git@forge.example:example/uc.git");
     }
 
     @Test
@@ -585,12 +585,12 @@ class ProjectReaderTest {
                                                                 "security_class: \"online\"",
                                                                 "security_class: \"offline\"")
                                                         .replace(
-                                                                "  upstream: \"git@github.com:example/uc.git\"\n",
+                                                                "  upstream: \"git@forge.example:example/uc.git\"\n",
                                                                 "")
                                                 + """
                 repositories:
                   backend:
-                    upstream: "git@github.com:example/backend.git"
+                    upstream: "git@forge.example:example/backend.git"
                 """))
                 .isInstanceOf(ProjectException.class)
                 .hasMessageContaining("backend")
@@ -604,7 +604,7 @@ class ProjectReaderTest {
                                                 "security_class: \"online\"",
                                                 "security_class: \"offline\"")
                                         .replace(
-                                                "  upstream: \"git@github.com:example/uc.git\"\n",
+                                                "  upstream: \"git@forge.example:example/uc.git\"\n",
                                                 ""))
                                 .upstream())
                 .isNull();
@@ -621,7 +621,7 @@ class ProjectReaderTest {
                                                                 "security_class: \"online\"",
                                                                 "security_class: \"offline\"")
                                                         .replace(
-                                                                "  upstream: \"git@github.com:example/uc.git\"\n",
+                                                                "  upstream: \"git@forge.example:example/uc.git\"\n",
                                                                 "")
                                                 + """
                 credentials:
@@ -646,7 +646,7 @@ class ProjectReaderTest {
                             () ->
                                     read(
                                             MINIMAL.replace(
-                                                    "git@github.com:example/uc.git",
+                                                    "git@forge.example:example/uc.git",
                                                     upstream.replace("\n", "\\n"))))
                     .as(upstream)
                     .isInstanceOf(ProjectException.class)
@@ -663,8 +663,8 @@ class ProjectReaderTest {
         org.assertj.core.api.Assertions.assertThatThrownBy(
                         () -> new Repository("work", "--upload-pack=x"))
                 .isInstanceOf(ProjectException.class);
-        assertThat(new Repository("work", "https://github.com/o/r.git").upstream())
-                .isEqualTo("https://github.com/o/r.git");
+        assertThat(new Repository("work", "https://forge.example/o/r.git").upstream())
+                .isEqualTo("https://forge.example/o/r.git");
         assertThat(new Repository("work", "/srv/git/r.git").upstream()).isEqualTo("/srv/git/r.git");
     }
 
@@ -767,12 +767,12 @@ class ProjectReaderTest {
                 reviewed(
                         "  review: \"optional\"",
                         "    review: \"optional\"\n"
-                                + "    central: \"git@github.com:acme/first.git\"");
+                                + "    central: \"git@forge.example:acme/first.git\"");
 
         assertThat(read.review()).isEqualTo("optional");
         assertThat(read.repositories().getFirst().review()).isEqualTo("optional");
         assertThat(read.repositories().getFirst().central())
-                .isEqualTo("git@github.com:acme/first.git");
+                .isEqualTo("git@forge.example:acme/first.git");
     }
 
     @Test
@@ -820,26 +820,26 @@ class ProjectReaderTest {
                                   from: "ubuntu:24.04"
                                 repositories:
                                   first:
-                                    central: "git@github.com:acme/first.git"
+                                    central: "git@forge.example:acme/first.git"
                                 """),
                         "test");
 
         assertThat(read.repositories().getFirst().central())
-                .isEqualTo("git@github.com:acme/first.git");
+                .isEqualTo("git@forge.example:acme/first.git");
         assertThat(read.repositories().getFirst().upstream())
                 .as("work goes to the one address the row names")
-                .isEqualTo("git@github.com:acme/first.git");
+                .isEqualTo("git@forge.example:acme/first.git");
     }
 
     @Test
     void aRowNotYetRenamedKeepsWhereItsWorkWent() {
-        final Project read = reviewed("", "    central: \"git@github.com:acme/first.git\"");
+        final Project read = reviewed("", "    central: \"git@forge.example:acme/first.git\"");
 
         assertThat(read.repositories().getFirst().upstream())
                 .as("the old 'upstream' is still where work goes")
                 .isEqualTo("git@forge.example:demo/first.git");
         assertThat(read.repositories().getFirst().central())
-                .isEqualTo("git@github.com:acme/first.git");
+                .isEqualTo("git@forge.example:acme/first.git");
     }
 
     private static final String WITH_TOOL_REPOSITORY =

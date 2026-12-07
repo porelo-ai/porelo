@@ -46,8 +46,7 @@ public final class Leg {
      * its own name.
      */
     static final String RESTART_REPORT =
-            "pretty, html:target/acceptance-restart.html, json:target/acceptance-restart.json,"
-                    + " org.fuin.porelo.acceptance.GitHubReport";
+            "pretty, html:target/acceptance-restart.html, json:target/acceptance-restart.json";
 
     /** The tag of a scenario that touches the whole machine - a restart - and so runs alone. */
     private static final String MACHINE_WIDE = "@restart";
@@ -58,21 +57,8 @@ public final class Leg {
      */
     private static final String PACKAGE_ONLY = "@machine-package";
 
-    /** The tag of a scenario at a real pull request on GitHub, which needs a test identity. */
-    private static final String GITHUB = "@github";
-
-    /** The tag of a scenario on a Forgejo the run names, which a leg has none of. */
-    private static final String FORGEJO = "@forgejo";
-
     private static final String MACHINE_WIDE_EXCLUDED =
-            "not "
-                    + MACHINE_WIDE
-                    + " and not @upgrade and not "
-                    + PACKAGE_ONLY
-                    + " and not "
-                    + GITHUB
-                    + " and not "
-                    + FORGEJO;
+            "not " + MACHINE_WIDE + " and not @upgrade and not " + PACKAGE_ONLY;
 
     /**
      * How the product is built, named once and identical to what CI runs.
@@ -325,7 +311,8 @@ public final class Leg {
                 // rather than a shortcut - and it is the shape a task actually runs in: rootless.
                 //
                 // Every copy matters. An earlier version of this driver left out the providers and
-                // the binary, and the leg failed with "No provider 'anthropic' is declared" - which
+                // the binary, and the leg failed with "No provider 'provider-a' is declared" -
+                // which
                 // reads like a broken machine and was a broken transcription. The agent is the one
                 // this build made, found rather than named; the daemon is started by the scenarios
                 // that ask it.

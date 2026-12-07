@@ -177,7 +177,7 @@ type Provider (
 # The models a provider offers this machine, for a person to pick a start's model from.
 #
 # Asked of the provider with the credential the vault holds for it, at the path and in the shape its
-# provider file's 'models' section names (Anthropic's and OpenAI's model list, OpenRouter's with
+# provider file's 'models' section names (a provider's paged list, another's with
 # each model's efforts), never with a key a caller hands over. A provider list wins, including an
 # empty one. Where it gives no list or the ask fails, the selected agent's declared models for
 # this provider answer instead. Without either list, "none" has no models.

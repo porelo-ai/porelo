@@ -9,8 +9,8 @@ package org.fuin.porelo.build.api;
  * an environment or a file.
  *
  * @param upstream The repository as the project file names it, such as {@code
- *     git@github.com:owner/name.git}; the reader takes it apart, since only it knows how its forge
- *     spells a repository.
+ *     git@forge.example:owner/name.git}; the reader takes it apart, since only it knows how its
+ *     forge spells a repository.
  * @param api The forge API's address; "" for the forge's own public one.
  * @param token The forge token.
  */

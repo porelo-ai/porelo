@@ -230,7 +230,7 @@ class AddressFormTest {
                 "HTTPS://wharf6.example.org:8448",
                 "Https://wharf6.example.org",
                 "https://cafe\u0301.example.org",
-                "https://wharf6.example.org/_matrix/@room",
+                "https://wharf6.example.org/_chat/@room",
                 "https://[2001:db8::1]:8448/"
             })
     void a_homeserver_any_https_reader_takes_is_taken(String url) {

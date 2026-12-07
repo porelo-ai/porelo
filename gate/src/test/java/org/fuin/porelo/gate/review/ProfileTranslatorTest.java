@@ -18,7 +18,7 @@ class ProfileTranslatorTest {
     private static final Path REVIEW =
             Path.of("../builds/api/src/test/resources/org/fuin/porelo/build/api/review");
 
-    private static final ProfileChannel ADAPTER = new ProfileChannel.Adapter("github.com");
+    private static final ProfileChannel ADAPTER = new ProfileChannel.Adapter("forge.example");
 
     private static final Task TASK = new Task("shop-2");
 
@@ -30,7 +30,7 @@ class ProfileTranslatorTest {
 
     private final ProfileTranslator translator = new ProfileTranslator();
 
-    private static final String PULL_REQUEST = "https://github.com/shop/app/pull/42";
+    private static final String PULL_REQUEST = "https://forge.example/shop/app/pull/42";
 
     @Test
     void aForgePageBecomesItsForgeAccountsCommentsAndRepliesAtTheirPlaces() throws Exception {
@@ -48,7 +48,7 @@ class ProfileTranslatorTest {
                         new ProfileItem(
                                 "5b2e9d40-1c7a-4f3e-8d6b-2a9c4e7f1b03",
                                 "1834527690",
-                                new ForgeAccount("github.com", "583231", "octocat"),
+                                new ForgeAccount("forge.example", "583231", "octocat"),
                                 new ReviewComment(
                                         new LineAnchor(LOGIN, Side.NEW, 41, 43),
                                         new Body(
@@ -62,7 +62,7 @@ class ProfileTranslatorTest {
                         new ProfileItem(
                                 "e3a1f6c2-7b84-4d09-9e5a-6c1b8d2f4a70",
                                 "1834527690",
-                                new ForgeAccount("github.com", "1050231", "shop-reviewer"),
+                                new ForgeAccount("forge.example", "1050231", "shop-reviewer"),
                                 new ForgeReply(
                                         "1834527690",
                                         new Body(
@@ -71,7 +71,7 @@ class ProfileTranslatorTest {
                         new ProfileItem(
                                 "0d7c4b19-3e62-4a8f-b5d1-9f2e6a3c8b54",
                                 "1834530112",
-                                new ForgeAccount("github.com", "2154823", "mona"),
+                                new ForgeAccount("forge.example", "2154823", "mona"),
                                 new ReviewComment(
                                         new LineAnchor(SESSION, Side.OLD, 88, 88),
                                         new Body(
@@ -81,7 +81,7 @@ class ProfileTranslatorTest {
                         new ProfileItem(
                                 "a94f2e7b-6d13-4c58-a0b2-3e8d7f1c6a29",
                                 "1834530112",
-                                new ForgeAccount("github.com", "9919", "hubot"),
+                                new ForgeAccount("forge.example", "9919", "hubot"),
                                 new ForgeReply(
                                         "1834530112",
                                         new Body(

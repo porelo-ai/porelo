@@ -1799,7 +1799,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                             // The same arguments the unattended path passes. An attached run is
                             // still a run inside the box, so an agent that would stop to ask
                             // permission is turned off here too - reported from the test machine,
-                            // where an attached claude asked to approve a command the container had
+                            // where an attached agent asked to approve a command the container had
                             // already made safe.
                             final String startWith;
                             try {

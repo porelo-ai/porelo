@@ -440,7 +440,7 @@ class MessagingMethodsTest {
         file.put("address", "git@forge.example.org:acme/demo.git");
         file.put("fetch_from", null);
         file.put("signing_keys", java.util.List.of());
-        file.put("homeserver", "unix:/run/porelo-matrix/client.sock");
+        file.put("homeserver", "unix:/run/porelo-chat/client.sock");
         file.put("room", "#demo:host");
         Files.writeString(hostFiles.resolve("demo.json"), org.fuin.porelo.wire.Json.write(file));
         return hostFiles;

@@ -282,7 +282,7 @@ class ProjectTakingTest {
             if (room != null) {
                 settings.put("room", room);
             }
-            file.put("transport", Map.of("adapter", "matrix", "settings", settings));
+            file.put("transport", Map.of("adapter", "chat", "settings", settings));
         }
         Files.writeString(hostFiles.resolve("demo.json"), Json.write(file));
     }
@@ -449,8 +449,8 @@ class ProjectTakingTest {
                         ProjectTaking.logged(
                                 "https://me:pw@forge.example.org/acme/demo.git?token=EXAMPLE#top"))
                 .isEqualTo("https://forge.example.org/acme/demo.git");
-        assertThat(ProjectTaking.logged("git@github.com:acme/demo.git\n\u001b[2Jforged \u202e"))
-                .isEqualTo("git@github.com:acme/demo.gitforged");
+        assertThat(ProjectTaking.logged("git@forge.example:acme/demo.git\n\u001b[2Jforged \u202e"))
+                .isEqualTo("git@forge.example:acme/demo.gitforged");
     }
 
     @Test
@@ -692,7 +692,7 @@ class ProjectTakingTest {
     @Test
     void on_a_host_its_file_gives_the_keys_and_the_forge_without_the_organization()
             throws Exception {
-        hostFile("unix:/run/porelo-matrix/client.sock", "#demo:matrix.example.org");
+        hostFile("unix:/run/porelo-chat/client.sock", "#demo:chat.example.org");
         organization.outOfReach();
 
         taking().taken("demo");
@@ -702,7 +702,7 @@ class ProjectTakingTest {
                                 context.paths().projects().organizationProjects(), hostFiles)
                         .find("demo");
         assertThat(placed.transport().settings())
-                .containsEntry("homeserver", "unix:/run/porelo-matrix/client.sock");
+                .containsEntry("homeserver", "unix:/run/porelo-chat/client.sock");
         assertThat(placed.address()).isEqualTo("git@forge.example.org:acme/demo.git");
     }
 
@@ -711,22 +711,20 @@ class ProjectTakingTest {
             throws Exception {
         commit(
                 "michael",
-                FILE
-                        + "mail:\n  peers:\n    people: {address: \"matrix:\", trust: \"external\"}\n");
+                FILE + "mail:\n  peers:\n    people: {address: \"chat:\", trust: \"external\"}\n");
 
         taking().taken("demo");
 
         assertThatThrownBy(
                         () ->
                                 ProjectMembers.settings(
-                                        context, GateSupport.byName(context, "demo"), "matrix"))
+                                        context, GateSupport.byName(context, "demo"), "chat"))
                 .isInstanceOf(ProjectMembers.NoConversation.class);
     }
 
     @Test
-    void an_empty_matrix_transport_with_no_homeserver_starts_with_no_conversation()
-            throws Exception {
-        commit("michael", FILE + "mail:\n  transports:\n    matrix: {}\n");
+    void an_empty_chat_transport_with_no_homeserver_starts_with_no_conversation() throws Exception {
+        commit("michael", FILE + "mail:\n  transports:\n    chat: {}\n");
 
         taking().taken("demo");
     }
@@ -736,10 +734,10 @@ class ProjectTakingTest {
         commit(
                 "michael",
                 FILE
-                        + "mail:\n  transports:\n    matrix: {homeserver: \"https://own.example.org\"}\n");
+                        + "mail:\n  transports:\n    chat: {homeserver: \"https://own.example.org\"}\n");
         taking().taken("demo");
 
-        assertThat(ProjectMembers.settings(context, GateSupport.byName(context, "demo"), "matrix"))
+        assertThat(ProjectMembers.settings(context, GateSupport.byName(context, "demo"), "chat"))
                 .containsEntry("homeserver", "https://own.example.org")
                 .doesNotContainKey("room");
     }
@@ -857,7 +855,7 @@ class ProjectTakingTest {
 
     @Test
     void a_host_file_root_took_the_read_off_reads_as_no_host_file() throws Exception {
-        hostFile("unix:/run/porelo-matrix/client.sock", "#demo:matrix.example.org");
+        hostFile("unix:/run/porelo-chat/client.sock", "#demo:chat.example.org");
         final Path file = hostFiles.resolve("demo.json");
         Files.setPosixFilePermissions(file, Set.of());
         assumeThat(Files.isReadable(file)).as("nobody here reads past the mode").isFalse();

@@ -442,7 +442,7 @@ class TaskLifecycleCommandsTest {
         assertThat(TaskNames.fromRepository(context, "default", "my-first"))
                 .isEqualTo("my-first-3");
         // A name neither a container nor a peer may start with.
-        assertThat(TaskNames.fromRepository(context, "default", ".github")).isEqualTo("github");
+        assertThat(TaskNames.fromRepository(context, "default", ".forge")).isEqualTo("forge");
         // A repository named like the room's people or a person: a task of that name would have
         // its every message held, or pass as a person's.
         assertThat(TaskNames.fromRepository(context, "default", "people"))

@@ -60,7 +60,7 @@ class VaultPassphraseCommandTest {
                 "no kernel keyring here: libkeyutils is missing or the kernel refuses it");
 
         final PoreloContext context = context(dir);
-        context.vault().write(Map.of("anthropic", VaultEntry.of("sk-not-a-real-key")), PASSPHRASE);
+        context.vault().write(Map.of("provider-a", VaultEntry.of("sk-not-a-real-key")), PASSPHRASE);
         final KernelKeyring keyring = new KernelKeyring(context.paths().vault().vaultKeyringKey());
         try {
             assertThat(
@@ -96,7 +96,7 @@ class VaultPassphraseCommandTest {
                 "no kernel keyring here: libkeyutils is missing or the kernel refuses it");
 
         final PoreloContext context = context(dir);
-        context.vault().write(Map.of("anthropic", VaultEntry.of("sk-not-a-real-key")), PASSPHRASE);
+        context.vault().write(Map.of("provider-a", VaultEntry.of("sk-not-a-real-key")), PASSPHRASE);
         final KernelKeyring keyring = new KernelKeyring(context.paths().vault().vaultKeyringKey());
         try {
             context.requireOpener(() -> java.util.Optional.of(PASSPHRASE.clone()));
@@ -117,7 +117,7 @@ class VaultPassphraseCommandTest {
                     .ifPresent(
                             opener ->
                                     assertThat(context.vault().read(opener))
-                                            .containsKey("anthropic"));
+                                            .containsKey("provider-a"));
         } finally {
             keyring.forget();
         }

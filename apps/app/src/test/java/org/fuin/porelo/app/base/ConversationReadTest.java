@@ -47,16 +47,17 @@ import org.junit.jupiter.api.Test;
 /** A run reads a pull request's whole conversation, each page through the one input path. */
 class ConversationReadTest {
 
-    private static final String FORGE = "github.com";
+    private static final String FORGE = "forge.example";
 
     private static final PullRequestRef REF =
-            PullRequestRef.of(URI.create("https://github.com/uc/shop/pull/7"));
+            PullRequestRef.of(URI.create("https://forge.example/uc/shop/pull/7"));
 
     private static final ForgeAccount OCTOCAT = new ForgeAccount(FORGE, "583231", "octocat");
 
     private static final ForgeAccount REVIEWER = new ForgeAccount(FORGE, "9001", "porelo-review");
 
-    private static final ForgeCredential LENT = new ForgeCredential("forge/github.com", "t-read");
+    private static final ForgeCredential LENT =
+            new ForgeCredential("forge/forge.example", "t-read");
 
     private static final Pinned PINNED = new Pinned(SHOP, null);
 
@@ -306,7 +307,7 @@ class ConversationReadTest {
         final ProfileItem owner =
                 new ProfileItem("102", "102", new OwnerAccount(), comment("Approved."), AT);
         final ProfileItem elsewhere =
-                opening("103", new ForgeAccount("gitlab.com", "1", "octocat"), "Approved.");
+                opening("103", new ForgeAccount("forge-b.example", "1", "octocat"), "Approved.");
         final ProfileItem unnamed = new ProfileItem(null, null, OCTOCAT, comment("Approved."), AT);
         adapter.answer("p1", "p2", "p3", "p4");
         reading.page("p1", fine);

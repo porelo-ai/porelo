@@ -76,7 +76,7 @@ class VaultPassphraseStdinTest {
         final PoreloContext context = context(dir, PASSPHRASE + "\n", false);
         context.vault()
                 .write(
-                        Map.of("anthropic", VaultEntry.of("sk-not-a-real-key")),
+                        Map.of("provider-a", VaultEntry.of("sk-not-a-real-key")),
                         PASSPHRASE.toCharArray());
         try {
             assertThat(execute(context, "vault", "unlock", "--passphrase-stdin"))
@@ -118,7 +118,7 @@ class VaultPassphraseStdinTest {
         final PoreloContext context = context(dir, PASSPHRASE + "\n", true);
         context.vault()
                 .write(
-                        Map.of("anthropic", VaultEntry.of("sk-not-a-real-key")),
+                        Map.of("provider-a", VaultEntry.of("sk-not-a-real-key")),
                         PASSPHRASE.toCharArray());
 
         assertThat(execute(context, "vault", "unlock", "--passphrase-stdin"))
@@ -133,7 +133,7 @@ class VaultPassphraseStdinTest {
         final PoreloContext context = context(dir, PASSPHRASE + "\n", false);
         context.vault()
                 .write(
-                        Map.of("anthropic", VaultEntry.of("sk-not-a-real-key")),
+                        Map.of("provider-a", VaultEntry.of("sk-not-a-real-key")),
                         PASSPHRASE.toCharArray());
 
         assertThat(
@@ -159,7 +159,7 @@ class VaultPassphraseStdinTest {
         final PoreloContext context = context(dir, "\n", false);
         context.vault()
                 .write(
-                        Map.of("anthropic", VaultEntry.of("sk-not-a-real-key")),
+                        Map.of("provider-a", VaultEntry.of("sk-not-a-real-key")),
                         PASSPHRASE.toCharArray());
         try {
             assertThat(execute(context, "vault", "unlock", "--passphrase-stdin"))

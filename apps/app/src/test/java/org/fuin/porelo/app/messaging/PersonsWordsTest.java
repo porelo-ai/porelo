@@ -285,7 +285,7 @@ class PersonsWordsTest {
     @Test
     void aDollarIsPartOfTheOriginalIdentity(@TempDir Path dir) throws IOException {
         assertThat(id(dir.resolve("person.json"), "$foo"))
-                .as("unprefixed values do not alias Matrix events")
+                .as("unprefixed values do not alias transport events")
                 .isNotEqualTo(id(dir.resolve("person.json"), "foo"));
     }
 

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -14,12 +15,10 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class ArrivalWalkTest {
 
-    private static final String ISSUE = "o/r#1";
-
     @TempDir Path dir;
 
     @Test
-    void issueTrailersJudgeAPushOfMoreThanTenThousandCommits() throws Exception {
+    void commitTrailersJudgeAPushOfMoreThanTenThousandCommits() throws Exception {
         final FakeMirror mirror = FakeMirror.line("c", 10_001);
         assertThat(trailers(mirror).judge(SignedArrivals.ZERO, FakeMirror.id("c10001")))
                 .as("every commit carries the trailer")
@@ -88,8 +87,8 @@ class ArrivalWalkTest {
         return mirror;
     }
 
-    private IssueTrailers trailers(FakeMirror mirror) {
-        return new IssueTrailers(dir.resolve("mirror.git"), ISSUE, mirror);
+    private CommitTrailers trailers(FakeMirror mirror) {
+        return new CommitTrailers(dir.resolve("mirror.git"), List.of("Customer: o-1"), mirror);
     }
 
     private SignedArrivals signed(FakeMirror mirror) throws Exception {

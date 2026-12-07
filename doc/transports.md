@@ -96,7 +96,7 @@ transport kit or varlink service to implement.
 ### Delivery verbs
 
 - **`describe`** prints the common description above; `poll`; `confirms` (`handover`, `receipt`
-  or `read`); `max_bytes`; `credentials` (for example `[{"name":"PORELO_MATRIX_ACCESS_TOKEN","as":"env"}]`);
+  or `read`); `max_bytes`; `credentials` (for example `[{"name":"PORELO_CHAT_ACCESS_TOKEN","as":"env"}]`);
   `hosts`; `attests`; and, if it keeps a conversation, `lifecycle` (the verbs below it offers) and `takes`
   (`["login"]` to be told the person's login); and `"secrets": "input"` when it takes its secrets on its
   standard input (below). A transport whose description cannot be read is not polled and attests nothing. `porelo doctor` lists each installed transport in its `transports` check with its services as the describe names them (service, contract, version and functions), and names one whose description the reader refuses, with the refusal.
@@ -181,7 +181,7 @@ can read them in `/proc/<pid>/environ`; `porelo doctor` names it. Only transport
 **A secret of the person's, borrowed for one verb.** A credential in `describe` may name the verbs it is lent on, and
 Porelo keeps no list of them:
 
-    "credentials": [{"name": "PORELO_MATRIX_REGISTRATION_TOKEN", "as": "env", "lent": ["setup", "enroll"]}]
+    "credentials": [{"name": "PORELO_CHAT_REGISTRATION_TOKEN", "as": "env", "lent": ["setup", "enroll"]}]
 
 On `setup` or `enroll` - no other verb is lent a registration token, whatever `lent` lists - the transport states a need and Porelo lends what answers it: the person's registration token, a
 credential at the instance the transport names in its `settings` answer under `lent` (below), whose address is `https://<host>/`

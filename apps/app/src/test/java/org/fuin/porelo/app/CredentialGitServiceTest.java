@@ -21,8 +21,8 @@ class CredentialGitServiceTest {
 
     private static final AdapterDescription FORGE =
             AdapterDescription.of(
-                    "github",
-                    List.of("https://github.com/"),
+                    "forge",
+                    List.of("https://forge.example/"),
                     new AdapterDescription.Service(
                             "review", "Review", 1, List.of("comments"), List.of("token")));
 
@@ -30,7 +30,7 @@ class CredentialGitServiceTest {
             final String adapter, final Credential.Scope scope, final String kind) {
         return new Credential(
                 "gh-push",
-                Credential.Instance.at(adapter, "https://github.com/"),
+                Credential.Instance.at(adapter, "https://forge.example/"),
                 scope,
                 new Credential.Holder("PERSON", null),
                 null,
@@ -50,10 +50,10 @@ class CredentialGitServiceTest {
                                 CredentialAdapters.validate(
                                         FORGE,
                                         at(
-                                                "github",
+                                                "forge",
                                                 new Credential.Scope("git", List.of("push")),
                                                 "token")))
-                .as("git:push at github@https://github.com/ is no SERVICE_UNKNOWN")
+                .as("git:push at forge@https://forge.example/ is no SERVICE_UNKNOWN")
                 .doesNotThrowAnyException();
     }
 
@@ -64,7 +64,7 @@ class CredentialGitServiceTest {
                                 CredentialAdapters.validate(
                                         FORGE,
                                         at(
-                                                "github",
+                                                "forge",
                                                 new Credential.Scope("git", List.of("merge")),
                                                 "token")))
                 .isInstanceOf(CredentialRefusal.class)
@@ -75,7 +75,7 @@ class CredentialGitServiceTest {
                                 CredentialAdapters.validate(
                                         FORGE,
                                         at(
-                                                "github",
+                                                "forge",
                                                 new Credential.Scope("git", List.of()),
                                                 "header")))
                 .isInstanceOf(CredentialRefusal.class)
@@ -87,7 +87,7 @@ class CredentialGitServiceTest {
     void anAdapterWithNoGitAddressHasNoGitService() {
         final AdapterDescription noGit =
                 AdapterDescription.of(
-                        "tracker",
+                        "adapter-one",
                         List.of(),
                         new AdapterDescription.Service(
                                 "review", "Review", 1, List.of("comments"), List.of("token")));
@@ -96,7 +96,7 @@ class CredentialGitServiceTest {
                                 CredentialAdapters.validate(
                                         noGit,
                                         at(
-                                                "tracker",
+                                                "adapter-one",
                                                 new Credential.Scope("git", List.of()),
                                                 "token")))
                 .isInstanceOf(CredentialRefusal.class)
@@ -114,7 +114,7 @@ class CredentialGitServiceTest {
                                         new Credential(
                                                 "gh-other",
                                                 Credential.Instance.at(
-                                                        "github", "https://evil.example/"),
+                                                        "forge", "https://evil.example/"),
                                                 null,
                                                 new Credential.Holder("PERSON", null),
                                                 null,
@@ -125,11 +125,11 @@ class CredentialGitServiceTest {
                                                 "GH_TOKEN",
                                                 null,
                                                 false)))
-                .as("github does not serve an instance it did not name")
+                .as("forge does not serve an instance it did not name")
                 .isInstanceOf(CredentialRefusal.class)
                 .extracting(refusal -> ((CredentialRefusal) refusal).outcome())
                 .isEqualTo("INSTANCE_UNKNOWN");
-        assertThatCode(() -> CredentialAdapters.validate(FORGE, at("github", null, "token")))
+        assertThatCode(() -> CredentialAdapters.validate(FORGE, at("forge", null, "token")))
                 .as("its own address is served")
                 .doesNotThrowAnyException();
     }

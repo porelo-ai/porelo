@@ -27,9 +27,9 @@ class TalkPeersCommandTest {
         // It listed only the written peers, and "no peers - this project's tasks address nobody"
         // when there were none, while its tasks reached each other by name through the
         // conversation.
-        assertThat(TalkPeersCommand.tasks(new Mail(List.of(), Map.of("matrix", Map.of()))))
+        assertThat(TalkPeersCommand.tasks(new Mail(List.of(), Map.of("chat", Map.of()))))
                 .contains("each other")
-                .contains("matrix");
+                .contains("chat");
     }
 
     @Test
@@ -83,7 +83,7 @@ class TalkPeersCommandTest {
                                 List.of(
                                         new Mail.Peer(
                                                 "ops", "mail:ops@example.org", Mail.Peer.EXTERNAL)),
-                                Map.of("matrix", Map.of())),
+                                Map.of("chat", Map.of())),
                         Map.of("alice", "@alice:localhost"));
 
         assertThat(listed).extracting(Mail.Peer::name).containsExactly("ops", Mail.PEOPLE, "alice");

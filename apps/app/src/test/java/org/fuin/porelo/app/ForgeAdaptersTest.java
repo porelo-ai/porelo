@@ -74,7 +74,7 @@ class ForgeAdaptersTest {
         final String describe =
                 org.fuin.porelo.wire.Json.write(
                         org.fuin.porelo.wire.adapter.AdapterDescription.of(
-                                        "tracker",
+                                        "forge-b",
                                         List.of(),
                                         new org.fuin.porelo.wire.adapter.AdapterDescription.Service(
                                                 "ledger",
@@ -83,10 +83,10 @@ class ForgeAdaptersTest {
                                                 List.of("tally"),
                                                 List.of("token")))
                                 .asMap());
-        script("tracker", "cat <<'EOF'\n" + describe + "\nEOF");
+        script("forge-b", "cat <<'EOF'\n" + describe + "\nEOF");
 
         assertThat(adapters().described(WAIT))
-                .filteredOn(row -> row.name().equals("tracker"))
+                .filteredOn(row -> row.name().equals("forge-b"))
                 .singleElement()
                 .satisfies(
                         row -> {
@@ -118,7 +118,7 @@ class ForgeAdaptersTest {
                                                 "deploy-keys"))
                                 .asMap());
         script("people", "cat <<'EOF'\n" + describe + "\nEOF");
-        script("tracker", "cat <<'EOF'\n" + unknownOnly() + "\nEOF");
+        script("forge-b", "cat <<'EOF'\n" + unknownOnly() + "\nEOF");
 
         final List<ForgeAdapters.Described> described = adapters().described(WAIT);
 
@@ -165,7 +165,7 @@ class ForgeAdaptersTest {
     private static String unknownOnly() {
         return org.fuin.porelo.wire.Json.write(
                 org.fuin.porelo.wire.adapter.AdapterDescription.of(
-                                "tracker",
+                                "forge-b",
                                 List.of(),
                                 new org.fuin.porelo.wire.adapter.AdapterDescription.Service(
                                         "ledger", "Ledger", 1, List.of("tally"), List.of("token")))

@@ -89,8 +89,8 @@ class ListingJsonTest {
     private static List<Credential> records() {
         return List.of(
                 new Credential(
-                        "github-porelo-ai-token",
-                        Credential.Instance.at("github", "https://github.com/porelo-ai/"),
+                        "forge-token",
+                        Credential.Instance.at("forge", "https://github.com/porelo-ai/"),
                         null,
                         new Credential.Holder("PERSON", null),
                         new Credential.Account(null, "michael-schnell"),
@@ -102,12 +102,12 @@ class ListingJsonTest {
                         null,
                         true),
                 record(
-                        "github-fuinorg-ssh",
-                        "ssh://github.com/fuinorg/",
+                        "forge-fuinorg-ssh",
+                        "ssh://forge.example/fuinorg/",
                         new Credential.Holder("PERSON", null),
                         "ssh-key",
                         Credential.Source.FILE,
-                        "~/.ssh/github.com/michael-schnell/id_rsa",
+                        "~/.ssh/forge.example/michael-schnell/id_rsa",
                         null,
                         false),
                 new Credential(
@@ -174,7 +174,7 @@ class ListingJsonTest {
         held.put("legacy", new VaultEntry(SECRET, null, Map.of()));
         held.put("team/key", new VaultEntry(SECRET, "token", Map.of()));
         held.put(
-                "anthropic",
+                "provider-a",
                 new VaultEntry(SECRET, "oauth", Map.of("expires_at", "2026-11-20T00:00:00Z")));
         final Credential vaultHeld = records.get(0);
         held.put(vaultHeld.vaultName(), CredentialSecrets.bind(vaultHeld, SECRET));
@@ -194,23 +194,23 @@ class ListingJsonTest {
         final List<Map<String, Object>> entries = parsed(out.toString());
         assertThat(entries.stream().map(each -> each.get("name")))
                 .containsExactly(
-                        "github-porelo-ai-token",
-                        "github-fuinorg-ssh",
+                        "forge-token",
+                        "forge-fuinorg-ssh",
                         "vault-missing",
                         "agent-named",
                         "agent-bare",
                         "env-token");
-        assertThat(named(entries, "github-porelo-ai-token"))
+        assertThat(named(entries, "forge-token"))
                 .isEqualTo(
                         Map.of(
                                 "name",
-                                "github-porelo-ai-token",
+                                "forge-token",
                                 "type",
                                 "token",
                                 "for",
                                 Map.of(
                                         "adapter",
-                                        "github",
+                                        "forge",
                                         "address",
                                         "https://github.com/porelo-ai/"),
                                 "holder",
@@ -221,10 +221,14 @@ class ListingJsonTest {
                                 true,
                                 "source",
                                 Map.of("place", "vault")));
-        assertThat(named(entries, "github-fuinorg-ssh"))
+        assertThat(named(entries, "forge-fuinorg-ssh"))
                 .containsEntry(
                         "source",
-                        Map.of("place", "file", "path", "~/.ssh/github.com/michael-schnell/id_rsa"))
+                        Map.of(
+                                "place",
+                                "file",
+                                "path",
+                                "~/.ssh/forge.example/michael-schnell/id_rsa"))
                 .containsEntry("confirmed", false)
                 .doesNotContainKeys(
                         "account", "expires", "expired", "parameters", "carried", "only");
@@ -266,7 +270,7 @@ class ListingJsonTest {
         plain.put("legacy", new VaultEntry(SECRET, null, Map.of()));
         plain.put("team/key", new VaultEntry(SECRET, "token", Map.of()));
         plain.put(
-                "anthropic",
+                "provider-a",
                 new VaultEntry(SECRET, "oauth", Map.of("expires_at", "2026-11-20T00:00:00Z")));
         context.vault().write(plain, GrantedProvider.PASSPHRASE);
         new ProviderCredentials(context)
@@ -308,11 +312,11 @@ class ListingJsonTest {
                                 "token",
                                 "source",
                                 Map.of("place", "vault")));
-        assertThat(named(entries, "anthropic"))
+        assertThat(named(entries, "provider-a"))
                 .isEqualTo(
                         Map.of(
                                 "name",
-                                "anthropic",
+                                "provider-a",
                                 "type",
                                 "oauth",
                                 "source",

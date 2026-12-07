@@ -62,9 +62,9 @@ import org.junit.jupiter.api.Test;
  */
 public class ReviewOpenPullRequestTest {
 
-    static final String FORGE = "github.com";
+    static final String FORGE = "forge.example";
 
-    public static final String ADDRESS = "https://github.com/uc/shop/pull/7";
+    public static final String ADDRESS = "https://forge.example/uc/shop/pull/7";
 
     static final PullRequestRef REF = PullRequestRef.of(URI.create(ADDRESS));
 
@@ -144,7 +144,7 @@ public class ReviewOpenPullRequestTest {
                     final boolean merged = state == PullRequestState.MERGED;
                     return new PullRequestFacts(
                             REF,
-                            "https://github.com/uc/shop",
+                            "https://forge.example/uc/shop",
                             HEAD,
                             BASE,
                             BASE,
@@ -330,7 +330,7 @@ public class ReviewOpenPullRequestTest {
     /** What the review journal counts for the pinned push; none unless a test says. */
     ReviewCounts counts = push -> new ReviewCounts.Counts(0, 0, List.of());
 
-    /** Knows github.com only, read by the github adapter. */
+    /** Knows forge.example only, read by the forge adapter. */
     public final ReviewOpen open =
             new ReviewOpen(
                     new ReviewOpen.Parts(
@@ -345,11 +345,11 @@ public class ReviewOpenPullRequestTest {
                                             ? Optional.of(
                                                     new ForgeInstance(
                                                             FORGE,
-                                                            "github",
+                                                            "forge",
                                                             CommentReading.EXTENDED,
                                                             new org.fuin.porelo.core.project
                                                                     .ServiceInstance(
-                                                                    "github",
+                                                                    "forge",
                                                                     "https://" + FORGE + "/",
                                                                     null)))
                                             : Optional.empty(),
@@ -462,7 +462,7 @@ public class ReviewOpenPullRequestTest {
         assertThat(answer.head()).as("its head").isEqualTo(HEAD);
         assertThat(lentEntries)
                 .as("the read at the forge's instance, lent")
-                .containsExactly(ReviewStandIns.id("read", "https://github.com/"));
+                .containsExactly(ReviewStandIns.id("read", "https://forge.example/"));
     }
 
     // An adapter's page of one open thread, octocat's comment its last word, as the forge dated it.
@@ -471,7 +471,7 @@ public class ReviewOpenPullRequestTest {
             {"version": "2.1.0", "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
              "properties": {"porelo/profileVersion": "2", "porelo/documentKind": "page"},
              "runs": [{"tool": {"driver": {"name": "Porelo"}},
-               "versionControlProvenance": [{"repositoryUri": "https://github.com/uc/shop",
+               "versionControlProvenance": [{"repositoryUri": "https://forge.example/uc/shop",
                                              "revisionId": "%s"}],
                "columnKind": "unicodeCodePoints",
                "properties": {"porelo/pullRequest": "%s", "porelo/baseRevisionId": "%s",
@@ -573,10 +573,10 @@ public class ReviewOpenPullRequestTest {
                                 Optional.of(
                                         new ForgeInstance(
                                                 FORGE,
-                                                "github",
+                                                "forge",
                                                 CommentReading.EXTENDED,
                                                 new org.fuin.porelo.core.project.ServiceInstance(
-                                                        "github", "https://" + FORGE + "/", null))),
+                                                        "forge", "https://" + FORGE + "/", null))),
                         instance ->
                                 Optional.of(
                                         new ReviewOpen.PullRequestParts(
@@ -686,7 +686,7 @@ public class ReviewOpenPullRequestTest {
     void aPullRequestTheForgeDoesNotKnowIsRefusedWithItsAddress() {
         final ReviewOpen.Place gone =
                 new ReviewOpen.PullRequest(
-                        PullRequestRef.of(URI.create("https://github.com/uc/shop/pull/8")));
+                        PullRequestRef.of(URI.create("https://forge.example/uc/shop/pull/8")));
 
         assertThatThrownBy(() -> open.answer("uc", gone, TASK))
                 .as("no such pull request")
@@ -698,7 +698,8 @@ public class ReviewOpenPullRequestTest {
                                     .isEqualTo("NoSuchPullRequest");
                             assertThat(refused.fields())
                                     .as("the address named")
-                                    .isEqualTo(Map.of("url", "https://github.com/uc/shop/pull/8"));
+                                    .isEqualTo(
+                                            Map.of("url", "https://forge.example/uc/shop/pull/8"));
                         });
     }
 
@@ -718,11 +719,11 @@ public class ReviewOpenPullRequestTest {
                                         Optional.of(
                                                 new ForgeInstance(
                                                         FORGE,
-                                                        "github",
+                                                        "forge",
                                                         CommentReading.EXTENDED,
                                                         new org.fuin.porelo.core.project
                                                                 .ServiceInstance(
-                                                                "github",
+                                                                "forge",
                                                                 "https://" + FORGE + "/",
                                                                 null))),
                                 instance ->
@@ -763,7 +764,7 @@ public class ReviewOpenPullRequestTest {
     void itemsHeldForTheTaskAtThisPullRequestCountAsHeldNeverAsPoints() throws Exception {
         page(Completeness.COMPLETE);
         held.add(held("h1", ADDRESS));
-        held.add(held("h2", "https://github.com/uc/shop/pull/9"));
+        held.add(held("h2", "https://forge.example/uc/shop/pull/9"));
 
         final ReviewOpen.Answer answer = open.answer("uc", PLACE, TASK);
 

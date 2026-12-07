@@ -554,7 +554,7 @@ github-porelo-ai-token
 
 github-fuinorg-ssh
   Type:       ssh-key
-  For:        git ssh://github.com/fuinorg/
+  For:        git ssh://forge.example/fuinorg/
   Holder:     Person
   Confirmed:  no
   Source:     ~/keys/example-login/id_rsa
@@ -629,7 +629,7 @@ Example, either command on the same machine:
    "for": {"adapter": "github", "address": "https://github.com/porelo-ai/"},
    "holder": "Person", "account": "example-login", "confirmed": true, "source": {"place": "vault"}},
   {"name": "github-fuinorg-ssh", "type": "ssh-key",
-   "for": {"adapter": "git", "address": "ssh://github.com/fuinorg/"},
+   "for": {"adapter": "git", "address": "ssh://forge.example/fuinorg/"},
    "holder": "Person", "confirmed": false,
    "source": {"place": "file", "path": "~/keys/example-login/id_rsa"}},
   {"name": "anthropic-oauth", "type": "oauth",
@@ -649,7 +649,7 @@ A test reads it with `jq`, for instance `porelo credentials list --json | jq -e 
 
 ## A credential nothing ends
 
-Some providers issue only a key that never ends. Porelo stores it, and says so when it does:
+Some providers hand out only a key that never ends. Porelo stores it, and says so when it does:
 `vault put` prints `expires   never - nothing ends this credential; ...` after `stored`, and
 `vault login` and `vault import` say the same sentence after what they stored. The exit code stays 0.
 
@@ -857,8 +857,8 @@ grants a model provider's sign-in runs (`vault authorize`) and the renewal a pro
   `config.yml`, keyed by the instance's address; the adapter is given it and answers it. A sign-in at an instance
   with no client id is refused, naming that setting.
 - **The token is stored as a `token` credential of the person (holder `PERSON`),** at the instance given, with no
-  exception. Where the instance issues a refresh token, the record carries `client_id` and `token_url` as its
-  parameters and the secret is the named parts `token`, `refresh_token` and `expires_at`; where it issues none, the
+  exception. Where the instance hands out a refresh token, the record carries `client_id` and `token_url` as its
+  parameters and the secret is the named parts `token`, `refresh_token` and `expires_at`; where it hands out none, the
   secret is the token alone, and the record's `expires` is the end the instance named, if it named one.
 - **Whose it is is asked of the instance, and must be answered.** The adapter's optional function `account` is
   asked with the new token. An instance that cannot say, or says another login than `--account`, leaves nothing
@@ -891,12 +891,12 @@ subscription of one provider, and a task's credential beside its person's at one
 replaces its record.
 
 ```
-printf %s "$TOKEN" | porelo credentials declare --id github-robin --instance github@https://github.com/ \
+printf %s "$TOKEN" | porelo credentials declare --id forge-robin --instance forge@https://forge.example/ \
     --holder PERSON --account robin --kind token            # the secret on standard input
 porelo credentials keys                            # files and public identities in the SSH agent
-porelo credentials declare --id github-agent --instance git@ssh://github.com/ --holder PERSON \
+porelo credentials declare --id forge-agent --instance git@ssh://forge.example/ --holder PERSON \
     --kind ssh-key --source agent --location SHA256:PUBLIC_FINGERPRINT
-porelo credentials check git@github.com:acme/x.git    # what would be used, and whether it reads
+porelo credentials check git@forge.example:acme/x.git    # what would be used, and whether it reads
 ```
 
 - **The kind is said, not guessed:** one the instance's service names in its `credentialKinds`.
@@ -963,7 +963,7 @@ porelo credentials check git@github.com:acme/x.git    # what would be used, and 
 ### A conversation's tokens are records at its homeserver
 
 - **A homeserver's registration token is a credential:** the instance is the transport at the homeserver's
-  address (`matrix@https://chat.example/`), the service `chat`, the function `register`, the person as holder, the
+  address (`transport@https://chat.example/`), the service `chat`, the function `register`, the person as holder, the
   kind `token`, and no account, so it stays unconfirmed. Two for one homeserver are refused when the second is
   stored, as any two credentials equally narrow are. Storing one is `porelo credentials declare` with that
   instance, `--service chat:register`, `--kind token` and the token on standard input; `porelo project
@@ -981,7 +981,7 @@ porelo credentials check git@github.com:acme/x.git    # what would be used, and 
   a record of the `chat` service by its id, its secret read as the record's binding allows, and a plain vault entry of
   the same name wins. No other record is named this way. The registration token is lent only to `setup` and `enroll`
   of the transport, whatever else its describe lists, from a vault record, a file or a variable, and only from a record
-  of the homeserver's exact origin: an http chat instance must name its port, so `matrix@http://127.0.0.1/` is
+  of the homeserver's exact origin: an http chat instance must name its port, so `transport@http://127.0.0.1/` is
   refused when stored. The bundles a transport makes for itself stay reserved
   entries, handed whole and removed with their task or project.
 
@@ -1097,7 +1097,7 @@ stays shut: the helper answers nothing, says so on one line and exits non-zero w
   hour, so it is declared with `--env` rather than put in the vault:
 
   ```
-  porelo credentials declare --id github-acme --instance github@https://github.com/acme/ --holder ORGANIZATION \
+  porelo credentials declare --id forge-acme --instance forge@https://forge.example/acme/ --holder ORGANIZATION \
       --kind token --source environment --location GITHUB_APP_TOKEN
   ```
 - **An `oauth` record is not renewed.** An expired one is refused by name, with what to run.
@@ -1119,7 +1119,7 @@ See the example in [A program reading a private repository](credentials.md#a-pro
   address, and a token for a forge on its own port, where the API takes only a token declared for that
   host and port. A token declared for one repository of the organization rather than for the organization is not
   what the helper answers for the organization's address. Which rights the token carries, such as reading and
-  writing issues, is the person's choice when making it; Porelo checks none.
+  writing its tickets, is the person's choice when making it; Porelo checks none.
 - **Only git's request for that address is answered:** `https`, the same host compared as ASCII lowercased, the
   same port (443 when none is named), and the same path or one below it at a `/`; `/acme/p2` is not below
   `/acme/p`. git sends the path only with `credential.useHttpPath=true`, and without it a `--for` that names a

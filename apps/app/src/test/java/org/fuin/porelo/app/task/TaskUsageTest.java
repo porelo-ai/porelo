@@ -323,9 +323,7 @@ class TaskUsageTest {
         assertThat(usage.models().stream().map(UsageSums.Group::name)).containsExactly("~v/m");
     }
 
-    /** The issue a task works on, as a planner names it. */
-    private static final String WORK = "B622:Implementing"; // not-a-citation
-
+    /** The item a task works on, as a service names it. */
     @Test
     void everyWorkRecordWriteCarriesItsOwnUpdateTime(@TempDir final Path dir) throws Exception {
         // Resumed work clears its end, so only a separate update time can order its kept copies.

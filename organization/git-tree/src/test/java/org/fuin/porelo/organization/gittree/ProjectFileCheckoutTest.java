@@ -367,7 +367,7 @@ class ProjectFileCheckoutTest {
         Files.writeString(project.resolve("project.yml"), PROJECT);
         git(project, "add", "-A");
         signedOn(project, "2026-01-02T00:00:00Z", "Newer");
-        final String address = "git@github.com:acme/demo.git";
+        final String address = "git@forge.example:acme/demo.git";
 
         final ProjectFile.Read newer = file().readCheckout(project, address, rows(), "demo");
         assertThat(newer.state()).as("an admin's file reads: %s", newer.why()).isEqualTo("read");
@@ -392,7 +392,7 @@ class ProjectFileCheckoutTest {
         signedOn(project, "2026-01-02T00:00:00Z", "Demo's");
 
         final ProjectFile.Read read =
-                file().readCheckout(project, "git@github.com:acme/alpha.git", rows(), "alpha");
+                file().readCheckout(project, "git@forge.example:acme/alpha.git", rows(), "alpha");
 
         assertThat(read.state())
                 .as("alpha's keys judge only alpha's file")

@@ -187,7 +187,7 @@ class AgentSignInsTest {
         // start a task that is refused.
         final AgentSignIns.Found agent =
                 agent(
-                        "codex",
+                        "agent-a",
                         """
                 provider:
                   default: provider-c

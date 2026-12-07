@@ -14,27 +14,27 @@ class AddressInstanceTest {
 
     private static final List<AdapterDescription> ADAPTERS =
             List.of(
-                    adapter("github", "https://github.com/"),
-                    adapter("forgejo", "https://<host>/"),
+                    adapter("forge-b", "https://named.forge.example/"),
+                    adapter("forge-a", "https://<host>/"),
                     adapter("git"));
 
     @Test
     void aNamedHostIsChosenBeforeAFormStandingForAnyHost() {
         final AddressInstance.Found found =
-                AddressInstance.of(ADAPTERS, "https://github.com/acme/tool.git");
+                AddressInstance.of(ADAPTERS, "https://named.forge.example/acme/tool.git");
 
-        assertThat(found.adapter()).isEqualTo("github");
-        assertThat(found.address()).isEqualTo("https://github.com/");
+        assertThat(found.adapter()).isEqualTo("forge-b");
+        assertThat(found.address()).isEqualTo("https://named.forge.example/");
         assertThat(found.path()).isEqualTo("acme/tool.git");
     }
 
     @Test
     void anSshAddressBelongsToTheInstanceAtItsHost() {
         final AddressInstance.Found found =
-                AddressInstance.of(ADAPTERS, "git@github.com:acme/tool.git");
+                AddressInstance.of(ADAPTERS, "git@named.forge.example:acme/tool.git");
 
-        assertThat(found.adapter()).isEqualTo("github");
-        assertThat(found.address()).isEqualTo("https://github.com/");
+        assertThat(found.adapter()).isEqualTo("forge-b");
+        assertThat(found.address()).isEqualTo("https://named.forge.example/");
     }
 
     @Test
@@ -42,7 +42,7 @@ class AddressInstanceTest {
         final AddressInstance.Found found =
                 AddressInstance.of(ADAPTERS, "https://forge.example:8443/acme/tool");
 
-        assertThat(found.adapter()).isEqualTo("forgejo");
+        assertThat(found.adapter()).isEqualTo("forge-a");
         assertThat(found.address()).isEqualTo("https://forge.example:8443/");
     }
 
@@ -52,20 +52,20 @@ class AddressInstanceTest {
         final AddressInstance.Found found =
                 AddressInstance.of(
                         List.of(
-                                adapter("forgejo", "https://<host>/"),
-                                adapter("gitlab", "https://<host>/")),
+                                adapter("forge-a", "https://<host>/"),
+                                adapter("forge-c", "https://<host>/")),
                         "https://forge.example/acme/tool");
 
         assertThat(found.found()).isFalse();
         assertThat(found.ambiguous()).isTrue();
-        assertThat(found.candidates()).containsExactly("forgejo", "gitlab");
+        assertThat(found.candidates()).containsExactly("forge-a", "forge-c");
     }
 
     @Test
     void anAddressNoFormCoversBelongsToNoInstance() {
         final AddressInstance.Found found =
                 AddressInstance.of(
-                        List.of(adapter("github", "https://github.com/")),
+                        List.of(adapter("forge-b", "https://named.forge.example/")),
                         "https://forge.example/x");
 
         assertThat(found.found()).isFalse();
@@ -77,8 +77,8 @@ class AddressInstanceTest {
     void aHostThatOnlyBeginsWithAnInstancesHostIsNotIt() {
         assertThat(
                         AddressInstance.of(
-                                        List.of(adapter("github", "https://github.com/")),
-                                        "https://github.com.evil.example/acme/tool")
+                                        List.of(adapter("forge-b", "https://named.forge.example/")),
+                                        "https://named.forge.example.evil.example/acme/tool")
                                 .found())
                 .isFalse();
     }

@@ -39,7 +39,7 @@ import org.junit.jupiter.api.Test;
 class ForgeWriteTest {
 
     private static final PullRequestRef REF =
-            PullRequestRef.of(URI.create("https://github.com/uc/shop/pull/7"));
+            PullRequestRef.of(URI.create("https://forge.example/uc/shop/pull/7"));
 
     private static final String HEAD = "4e1d2c3b4a5f6e7d8c9b0a1f2e3d4c5b6a7f8e9d";
 
@@ -50,12 +50,12 @@ class ForgeWriteTest {
     private static final String TOKEN = "ghp-lent-7f3a9c";
 
     private static final ForgeCredential LENT =
-            new ForgeCredential("forge/github.com/porelo-review", TOKEN);
+            new ForgeCredential("forge/forge.example/porelo-review", TOKEN);
 
     private static final PullRequestFacts FACTS =
             new PullRequestFacts(
                     REF,
-                    "https://github.com/uc/shop",
+                    "https://forge.example/uc/shop",
                     HEAD,
                     BASE,
                     BASE,
@@ -277,11 +277,11 @@ class ForgeWriteTest {
                 Direction.OUTGOING,
                 "fix-login",
                 1,
-                "github.com",
+                "forge.example",
                 commit,
                 item,
                 null,
-                HoldJournal.digest(item, "github.com", commit),
+                HoldJournal.digest(item, "forge.example", commit),
                 Instant.parse("2026-11-25T10:00:00Z"),
                 HeldState.SENDING,
                 null,

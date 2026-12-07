@@ -126,7 +126,7 @@ class PagesReadHereTest {
                             "architecture-tests/src/test/java/org/fuin/porelo/app/KeywordExceptions.java"),
                     fixture(
                             3,
-                            "architecture-tests/src/test/java/org/fuin/porelo/app/WireHoldsNoHostListTest.java"),
+                            "architecture-tests/src/test/java/org/fuin/porelo/app/NoMachineListTest.java"),
                     Map.entry(
                             "ci-check/src/test/java/org/fuin/porelo/ci/WholeSuiteProfileTest.java",
                             new Allowed(

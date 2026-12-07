@@ -11,7 +11,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * An unattended run's time limit, kept in its task's state: what the run was given, and whether it
- * was ended by it. A fleet view reads both; the planner sets the limit per phase.
+ * was ended by it. A fleet view reads both; the service sets the limit per phase.
  */
 public final class RunLimit {
 

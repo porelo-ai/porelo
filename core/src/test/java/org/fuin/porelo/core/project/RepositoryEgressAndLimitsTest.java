@@ -38,7 +38,7 @@ class RepositoryEgressAndLimitsTest {
     void aRepositorysOwnEgressOrLimitsIsRefusedAtItsLine(String block) {
         // Read and ignored, either would look applied; read and applied, egress would widen what
         // a task of that repository reaches beyond the project's own grants.
-        assertThatThrownBy(() -> read(HEAD + "repositories:\n  frontend:\n    " + block + "\n"))
+        assertThatThrownBy(() -> read(HEAD + "repositories:\n  web:\n    " + block + "\n"))
                 .isInstanceOf(ProjectException.class)
                 .hasMessageContaining("test:" + (HEAD.lines().count() + 3) + ":")
                 .hasMessageContaining("are the project's alone, at the top level");

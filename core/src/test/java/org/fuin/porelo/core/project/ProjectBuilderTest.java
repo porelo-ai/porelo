@@ -317,8 +317,8 @@ class ProjectBuilderTest {
             credentials:
               search: brave-search
             builds:
-              adapter: "github"
-              address: "https://github.com/"
+              adapter: "forge"
+              address: "https://forge.example/"
             parameters:
               type:
                 values: ["feature", "bugfix"]
@@ -339,10 +339,10 @@ class ProjectBuilderTest {
                 mirrorOf:
                   corp: "*"
             git:
-              adapter: "forgejo"
+              adapter: "forge-a"
               address: "https://forge.example/"
             reviews:
-              adapter: "forgejo"
+              adapter: "forge-a"
               address: "https://forge.example/"
               credential: "robin-forge"
             """;

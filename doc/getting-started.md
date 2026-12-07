@@ -21,7 +21,7 @@ On Windows, install Ubuntu 26.04 or Debian 13 in WSL with `wsl --install -d <dis
 
 ## 1. Install
 
-You want the Porelo tool and an agent. Install the `porelo` and `porelo-agent-claude` packages using your distribution's steps below.
+You want the Porelo tool and an agent. Install the `porelo` and `porelo-agent-<name>` packages using your distribution's steps below.
 The commands follow released versions; [snapshots](#snapshots) also follow builds of `main`.
 
 ### Debian and Ubuntu
@@ -38,7 +38,7 @@ gpg --show-keys --with-colons /tmp/porelo.asc \
 echo "deb [signed-by=/usr/share/keyrings/porelo.gpg] https://fuinorg.jfrog.io/artifactory/porelo-dist-deb releases main" \
   | sudo tee /etc/apt/sources.list.d/porelo.list
 sudo apt update
-sudo apt install porelo porelo-agent-claude
+sudo apt install porelo porelo-agent-<name>
 ```
 
 The packages install Porelo and the agent.
@@ -55,7 +55,7 @@ baseurl=https://fuinorg.jfrog.io/artifactory/porelo-dist-rpm/releases
 enabled=1
 gpgcheck=0
 EOF
-sudo dnf install porelo porelo-agent-claude
+sudo dnf install porelo porelo-agent-<name>
 ```
 
 The packages install Porelo and the agent.
@@ -72,7 +72,7 @@ sudo dnf install porelo-frontend      # Fedora and RHEL 10
 
 The package installs the window.
 On Windows, choose the ZIP or MSIX in [the window's chapter](https://porelo-ai.github.io/frontend/#windows), which also explains how to check it.
-For a local build, see [building](build.md); build the agent separately in [porelo-claude-code](https://github.com/porelo-ai/porelo-claude-code).
+For a local build, see [building](build.md); build the agent separately from its own repository.
 
 ## 2. Set up your account
 
@@ -130,9 +130,9 @@ Run the command it prints, then check again with `porelo doctor`.
 You want the agent to use your account. Authenticate on your machine and store the result in the vault.
 Choose the command for your situation:
 
-- Need to sign in: `porelo vault login claude` runs the agent's login at your terminal. Open its printed URL yourself. Porelo renews it.
-- Already signed in here: `porelo vault import claude` copies that login instead, a copy nothing renews.
-- Have an API key: `porelo vault put anthropic --type api-key` asks for the key without showing what you type.
+- Need to sign in: `porelo vault login <agent>` runs the agent's login at your terminal. Open its printed URL yourself. Porelo renews it.
+- Already signed in here: `porelo vault import <agent>` copies that login instead, a copy nothing renews.
+- Have an API key: `porelo vault put <provider> --type api-key` asks for the key without showing what you type.
 
 Never log in from inside a task. See [credentials](credentials.md) for unlocking, locking, and use in scripts.
 
@@ -155,10 +155,10 @@ Porelo builds the image and starts the agent. A start reports the task, agent, c
 task           myproject
 project        default
 security class guarded
-agent     claude 2.1.236
-vault     /run/user/1000/porelo/porelo-default_myproject/vault.sock -> https://api.anthropic.com
-token     ANTHROPIC_API_KEY
-provider  api.anthropic.com reachable; the credential is not, only a task-scoped token
+agent     agent-a 2.1.236
+vault     /run/user/1000/porelo/porelo-default_myproject/vault.sock -> https://api.provider-a.example
+token     PROVIDER_A_API_KEY
+provider  api.provider-a.example reachable; the credential is not, only a task-scoped token
 container porelo-default_myproject
 gate      http://host.containers.internal:38359/myproject.git
 workspace /workspace ready
@@ -218,7 +218,7 @@ Start with:
 project:
   name: "myproject"
   security_class: "guarded"
-  # central: "git@github.com:you/myproject.git"   # where approve pushes; required by online
+  # central: "git@forge.example:you/myproject.git"   # where approve pushes; required by online
 image:
   from: "ubuntu:24.04"
 egress:
@@ -341,7 +341,7 @@ deb [signed-by=/usr/share/keyrings/porelo.gpg] https://fuinorg.jfrog.io/artifact
 deb [signed-by=/usr/share/keyrings/porelo.gpg] https://fuinorg.jfrog.io/artifactory/porelo-dist-deb snapshots main
 EOF
 sudo apt update
-sudo apt install porelo porelo-agent-claude
+sudo apt install porelo porelo-agent-<name>
 ```
 
 The source file now lists releases and snapshots.
@@ -364,7 +364,7 @@ baseurl=https://fuinorg.jfrog.io/artifactory/porelo-dist-rpm/snapshots
 enabled=1
 gpgcheck=0
 EOF
-sudo dnf install porelo porelo-agent-claude
+sudo dnf install porelo porelo-agent-<name>
 ```
 
 The repository file now lists releases and snapshots.

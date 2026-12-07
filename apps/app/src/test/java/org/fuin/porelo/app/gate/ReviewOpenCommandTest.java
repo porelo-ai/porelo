@@ -186,7 +186,7 @@ class ReviewOpenCommandTest {
                 "--own-pull-request",
                 "--pull-request feature --repository shop",
                 "--pull-request feature --task shop-2",
-                "--pull-request https://github.com/uc/shop/pull/7"
+                "--pull-request https://forge.example/uc/shop/pull/7"
             })
     void aRefusedArgumentExitsSixtyFourWithASentenceAndNothingOnStandardOutput(
             final String arguments) {

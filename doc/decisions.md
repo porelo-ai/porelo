@@ -283,8 +283,8 @@ An `online` task learns what the build of its own push did without reaching the 
 every commit it pushes, asks the forge with a token from the vault, and hands the verdict and the jobs' logs into
 `/porelo/files`. The task asks for nothing and holds nothing it could ask with. A route through the broker with a
 phantom token would have let the agent use the forge's own tools, but **a forge token cannot be scoped to the
-question**: one that reads a repository's builds reads its code and issues too, and an agent that holds a verb uses
-it - opening an issue, closing a pull request - with none of it passing the gate. So the surface is a verdict and
+question**: one that reads a repository's builds reads its code and tickets too, and an agent that holds a verb uses
+it - opening a ticket, closing a pull request - with none of it passing the gate. So the surface is a verdict and
 logs, and nothing else. It is `online` only: in `guarded` the forge builds nothing before a person approves at the
 gate, and waiting for that is waiting for a person, not a build. A log is text an outsider can influence, as is
 everything a task reads; delivering it adds no new kind of input, and Porelo keeps no copy of it - only which builds it
@@ -625,7 +625,7 @@ A service where a task acts as a person (`oauth-device` or `oauth-code`) is auth
 client once under the vault's lock, keeping the endpoints in the entry and the registration token hidden as
 `registration/<name>`. The refresh token that comes back is kept hidden as `grant/<name>` with who granted it and
 when; the broker buys each access token per task in memory and writes a rotated refresh token back to the vault.
-When a service issues an access token with no expiry and no refresh token, that token is kept and attached as it is;
+When a service hands out an access token with no expiry and no refresh token, that token is kept and attached as it is;
 one with a stated expiry and no refresh token is refused at setup, since it would end mid-task. A start without a
 grant (`AUTHORIZATION_NEEDED`) refuses an unattended or agent run and warns a shell without spending the grant, and
 the daemon raises `Authorizations()` on its own stream once per credential until a grant lands. Whom a task acted as
@@ -636,10 +636,10 @@ unless `--without-revoking` is given when the service cannot be told. Every OAut
 
 ## Porelo does not replace a stored key at its provider
 
-There is no `vault rotate` that issues a new key at a provider and revokes the old one. For a bought credential
-every exchange already rotates the token the broker attaches; issuing and revoking a stored key through each
+There is no `vault rotate` that creates a new key at a provider and revokes the old one. For a bought credential
+every exchange already rotates the token the broker attaches; creating and revoking a stored key through each
 provider's own API would be per-provider code in Porelo, which the split between agents and providers exists to
-avoid. **What would change the answer:** a provider-neutral way to issue and revoke keys.
+avoid. **What would change the answer:** a provider-neutral way to create and revoke keys.
 
 ## A task's own tokens are kept in the vault
 
@@ -1082,7 +1082,7 @@ account.
 
 ## A credential with no expiry is stored and named
 
-A credential that carries no end is accepted, never refused: some providers issue nothing else. The store says it has
+A credential that carries no end is accepted, never refused: some providers hand out nothing else. The store says it has
 no expiry and the list of credentials shows it with no `Expires` line, because a long-lived key is the one secret whose
 leak does not decay, and the person who could replace it with a shorter-lived one should see that every time they look.
 **Not yet built:** storing and listing a credential do not yet say or mark that it has no expiry.
@@ -1806,9 +1806,9 @@ push as merged gets a close with a comment instead. No forge merge API decides w
 
 ## A host's copy follows central's main by itself
 
-Decided by the operator on 2026-11-15. Planning is one board that every machine and person reads from central,
-so the window's planner saves an issue there, also for a repository a host carries. A task started a moment later
-on the host's older copy found no file for its issue and wrote a second one.
+Decided by the operator on 2026-11-15. Planning is one place that every machine and person reads from central,
+so the window's planner saves a work file there, also for a repository a host carries. A task started a moment later
+on the host's older copy found no file for its work and wrote a second one.
 
 So the host's follow fast-forwards every carried copy, the project's own repository among them, to central's
 `main` wherever the copy's `main` is an ancestor of it. It does this on every pass and right before a start that
@@ -1816,7 +1816,7 @@ is given work. It moves nothing that changes the repository's workflows or adds 
 repository's `project.yml` still moves only as the signed, verified file. A copy that holds work central lacks
 is left alone (`diverged`). A start given work on such a copy, or on one still behind, is refused with the way
 back named: the person's gathered push where only the host is ahead, otherwise `porelo host pull` and a task
-that merges `central/main`. The refusal stays where no repository holds an issue file and a task reads its issue
+that merges `central/main`. The refusal stays where no repository holds a work file and a task reads its work
 only as a given file: a task given work never starts on older code than its work was planned against.
 
 The alternative was to have the planner write to the host's copy. That would make planning differ per host

@@ -137,12 +137,12 @@ class TaskLabelTest {
                         "2026-10-01T06:00:00Z",
                         "prompt",
                         null,
-                        "github-copilot")
+                        "provider-a")
                 .writeTo(state);
 
         new TaskControl(context(dir)).label("porelo-uc-shell-2", "copilot");
 
-        assertThat(TaskProfile.readFrom(state).provider()).isEqualTo("github-copilot");
+        assertThat(TaskProfile.readFrom(state).provider()).isEqualTo("provider-a");
         assertThat(
                         TaskInventory.Task.builder()
                                 .name("porelo-uc-shell-2")
@@ -163,10 +163,10 @@ class TaskLabelTest {
                                 .waiting(0)
                                 .startAction("RUNNING")
                                 .startDetail("")
-                                .provider("github-copilot")
+                                .provider("provider-a")
                                 .build()
                                 .asMap())
-                .containsEntry("provider", "github-copilot");
+                .containsEntry("provider", "provider-a");
         // A profile from before the provider was recorded reads as brokered to none.
         Files.writeString(
                 state.resolve(TaskProfile.FILE),

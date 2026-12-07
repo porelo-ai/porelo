@@ -61,7 +61,7 @@ class ProjectRowConversationTest {
             if (room != null) {
                 settings.put("room", room);
             }
-            file.put("transport", Map.of("adapter", "matrix", "settings", settings));
+            file.put("transport", Map.of("adapter", "chat", "settings", settings));
         }
         Files.writeString(hostFiles.resolve("demo.json"), Json.write(file));
         return hostFiles;
@@ -70,7 +70,7 @@ class ProjectRowConversationTest {
     @Test
     void aCarriedProjectNotTakenHereListsItsTransportNotReadyYetAndNamesNoRoom()
             throws IOException {
-        final Path hostFiles = hostFiles("unix:/run/porelo-matrix/client.sock", "#demo:host");
+        final Path hostFiles = hostFiles("unix:/run/porelo-chat/client.sock", "#demo:host");
         final ProjectInventory.Summary carried =
                 ProjectInventory.Summary.builder()
                         .name("demo")
@@ -87,7 +87,7 @@ class ProjectRowConversationTest {
 
         assertThat(messages).isNotNull();
         assertThat(messages)
-                .containsEntry("transport", "matrix")
+                .containsEntry("transport", "chat")
                 .as("settings are the transport's own and pass through unread: no room is named")
                 .containsEntry("conversation", "")
                 .containsEntry("room", "")

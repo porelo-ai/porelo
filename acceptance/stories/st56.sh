@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # ST56, the gathered findings worked off, played at the command line as a person would (B685).
 #
-# The gathered findings were porelo's B380, porelo-host's HO86 and porelo-frontend's F288. B380 was split
+# The gathered findings were porelo's B380, HO86 and F288. B380 was split
 # into B649, B650 and B651 with five points dropped; HO86 moved to porelo's B666; B203 took the check of
-# task names. Where each issue stands is the tracker's to say, not this script's. What it does, against the
+# task names. Where each item stands is the project's records's to say, not this script's. What it does, against the
 # porelo installed in this account:
 #   1. B649: a signed commit judged by 'porelo commit verify' with an allowed-signers file holding a
 #      lone CR, a line ssh-keygen cannot parse, or a Unicode space before '#', beside git's own verdict;
@@ -12,11 +12,11 @@
 #   3. B203: a task's commands answering by the task's name and by its container's name alike;
 #   4. removes everything it made and lists what held and what did not.
 # B651 (tests only), B666 (a host's push judge) and F288 (the desktop interface) show nothing at this
-# command line, and the tracker says where they stand.
+# command line, and the project's records says where they stand.
 #
 # Run it as the test account on the test machine, never as a person's own account:
-#     bash -l st56.sh --test-account [--expect-fail ISSUES]
-# --expect-fail names the issues not yet in Review, comma-separated ('none' for none); default
+#     bash -l st56.sh --test-account [--expect-fail ITEMS]
+# --expect-fail names the items not yet in Review, comma-separated ('none' for none); default
 # none.
 # Exit 0 when nothing failed unexpectedly, 1 otherwise, 64 for wrong use.
 
@@ -54,7 +54,7 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-# ---------------------------------------------------------------- the frame every story script shares
+# ---------------------------------------------------------------- the frame every scenario script shares
 
 HELD=()
 FAILED=()
@@ -70,20 +70,20 @@ expected() {
     case ",$EXPECTED," in *",$1,"*) return 0 ;; esac
     return 1
 }
-# point <0 when it held> <issue it waits on, or ''> <what the story says>
+# point <0 when it held> <item it waits on, or ''> <what the scenario says>
 point() {
-    local ok=$1 issue=$2 text=$3
+    local ok=$1 item=$2 text=$3
     if [ "$ok" = 0 ]; then
         HELD+=("$text")
         printf '   HELD: %s\n' "$text"
-        if [ -n "$issue" ] && expected "$issue"; then
-            printf '   note: expected to wait on %s, and held anyway\n' "$issue"
+        if [ -n "$item" ] && expected "$item"; then
+            printf '   note: expected to wait on %s, and held anyway\n' "$item"
         fi
-    elif [ -n "$issue" ] && expected "$issue"; then
-        WAITING+=("$text (waits on $issue)")
-        printf '   DID NOT HOLD, as expected: waits on %s\n' "$issue"
+    elif [ -n "$item" ] && expected "$item"; then
+        WAITING+=("$text (waits on $item)")
+        printf '   DID NOT HOLD, as expected: waits on %s\n' "$item"
     else
-        FAILED+=("$text${issue:+ ($issue)}")
+        FAILED+=("$text${item:+ ($item)}")
         printf '   DID NOT HOLD: %s\n' "$text"
     fi
 }
@@ -177,7 +177,7 @@ make_project() {
         printf '%s\n' "$more"
     } >"$dir/project.yml"
     git -C "$dir" add -A &&
-        git -C "$dir" -c user.name=Story -c user.email=story@example.invalid commit -q -m initial &&
+        git -C "$dir" -c user.name=Scenario -c user.email=scenario@example.invalid commit -q -m initial &&
         ln -sfnT -- "$dir" "$PROJECTS_DIR/$name"
 }
 
@@ -270,7 +270,7 @@ VAULT_MADE=yes
 {
     printf '%s\n' "$passphrase" | porelo vault init --passphrase-stdin
     printf '%s\n' "$passphrase" | porelo vault unlock --passphrase-stdin
-    printf '%s' 'sk-porelo-story-not-a-real-key' | porelo vault put anthropic --type api-key
+    printf '%s' 'sk-porelo-scenario-not-a-real-key' | porelo vault put provider-a --type api-key
 } 2>&1 | shown
 unset passphrase
 if make_project "$PROJECT" guarded 'image:
@@ -345,7 +345,7 @@ LONG="st56-$RUN_ID-$(printf '%s' 'a-name-that-leaves-a-task-no-room-at-all-in-th
 CHECKOUT="$WORK/long-checkout"
 MADE_DIRS+=("$CHECKOUT")
 git init -q -b main "$CHECKOUT" && printf 'x\n' >"$CHECKOUT/README.md" && git -C "$CHECKOUT" add -A &&
-    git -C "$CHECKOUT" -c user.name=Story -c user.email=story@example.invalid commit -q -m initial
+    git -C "$CHECKOUT" -c user.name=Scenario -c user.email=scenario@example.invalid commit -q -m initial
 read_ "the name '$LONG' has ${#LONG} characters"
 timeout 300 porelo project init "$CHECKOUT" --project "$LONG" >"$WORK/init.out" 2>&1
 code=$?

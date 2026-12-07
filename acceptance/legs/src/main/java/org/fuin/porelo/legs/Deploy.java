@@ -251,7 +251,7 @@ final class Deploy {
             }
         }
 
-        // The build readers a handover carries beside the packages - builds/github,
+        // The build readers a handover carries beside the packages - builds/<adapter>,
         // builds/stub-forge - for the account alone, under the names Porelo finds them by; left
         // out, each walk needed them put in by hand.
         if (scope == Scope.ACCOUNT

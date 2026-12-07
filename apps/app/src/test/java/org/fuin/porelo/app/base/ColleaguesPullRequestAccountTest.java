@@ -240,10 +240,10 @@ class ColleaguesPullRequestAccountTest {
                         return Optional.of(
                                 new ForgeInstance(
                                         "forge.example.org",
-                                        "forgejo",
+                                        "forge-a",
                                         CommentReading.EXTENDED,
                                         new org.fuin.porelo.core.project.ServiceInstance(
-                                                "forgejo",
+                                                "forge-a",
                                                 "https://" + "forge.example.org" + "/",
                                                 null)));
                     }

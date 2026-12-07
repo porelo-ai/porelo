@@ -21,7 +21,7 @@ import org.junit.jupiter.api.io.TempDir;
 class ModerationTest {
 
     /** Reached through the project's conversation: its room. */
-    private static final Mail.Peer READER = new Mail.Peer("reader", "matrix:", Mail.Peer.EXTERNAL);
+    private static final Mail.Peer READER = new Mail.Peer("reader", "chat:", Mail.Peer.EXTERNAL);
 
     /** Reached anywhere else. */
     private static final Mail.Peer OPS =

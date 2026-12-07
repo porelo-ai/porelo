@@ -215,7 +215,7 @@ class TaskDoneMethodsTest {
 
     @Test
     void aTaskDeclarationAnswersItsOutcomeAndReasonInList() throws Exception {
-        // A declaration that is accepted but lost by List makes a planner repeat blocked work.
+        // A declaration that is accepted but lost by List makes a service repeat blocked work.
         final PoreloContext context = context();
         McpTaskSockets.as(
                 TASK,
@@ -258,7 +258,7 @@ class TaskDoneMethodsTest {
 
     @Test
     void aBlockedDeclarationOverTheTaskSocketReachesList() throws Exception {
-        // A planner must learn a blocker over the same contract used to declare it.
+        // A service must learn a blocker over the same contract used to declare it.
         final PoreloContext context = context();
         final Path project =
                 Files.writeString(

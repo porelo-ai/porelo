@@ -257,8 +257,8 @@ class MessageWatchNoticeTest {
     void a_conversations_answer_is_one_line_in_the_journal() {
         // The key holds a line break, so the timing landed on a line of its own that no search for
         // 'messages' found.
-        assertThat(MessageWatch.answered(TransportConversations.key("matrix", "sluicetest"), 35, 1))
-                .isEqualTo("messages  matrix sluicetest answered after 35 ms with 1 message(s)");
+        assertThat(MessageWatch.answered(TransportConversations.key("chat", "sluicetest"), 35, 1))
+                .isEqualTo("messages  chat sluicetest answered after 35 ms with 1 message(s)");
     }
 
     @Test

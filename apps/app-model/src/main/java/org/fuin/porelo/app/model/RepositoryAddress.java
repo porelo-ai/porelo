@@ -8,10 +8,10 @@ import org.jspecify.annotations.Nullable;
 /**
  * Tells whether two addresses name the same repository, whichever of git's spellings each uses.
  *
- * <p>{@code git@github.com:you/app.git}, {@code ssh://git@github.com/you/app} and {@code
- * https://github.com/you/app} are one repository. A checkout's {@code origin} is spelt however the
- * person cloned it, and a placed project's {@code upstream} however its author wrote it; comparing
- * the strings would put the same repository in two projects.
+ * <p>{@code git@forge.example:you/app.git}, {@code ssh://git@forge.example/you/app} and {@code
+ * https://forge.example/you/app} are one repository. A checkout's {@code origin} is spelt however
+ * the person cloned it, and a placed project's {@code upstream} however its author wrote it;
+ * comparing the strings would put the same repository in two projects.
  */
 public final class RepositoryAddress {
 

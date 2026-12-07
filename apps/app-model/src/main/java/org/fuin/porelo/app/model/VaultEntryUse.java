@@ -143,7 +143,7 @@ public final class VaultEntryUse {
      * the credential that answers what the builds need.
      *
      * @param context The machine.
-     * @return By entry name, what reads it, such as {@code sluice-dry's build reader}.
+     * @return By entry name, what reads it, such as {@code filter-dry's build reader}.
      */
     static java.util.Map<String, java.util.List<String>> askedByProjects(
             final PoreloContext context) {

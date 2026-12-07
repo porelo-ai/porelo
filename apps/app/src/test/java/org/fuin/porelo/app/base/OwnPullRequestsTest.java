@@ -34,10 +34,10 @@ class OwnPullRequestsTest {
     private static final ForgeInstance FORGE =
             new ForgeInstance(
                     "forge.example.org",
-                    "forgejo",
+                    "forge-a",
                     CommentReading.EXTENDED,
                     new org.fuin.porelo.core.project.ServiceInstance(
-                            "forgejo", "https://" + "forge.example.org" + "/", null));
+                            "forge-a", "https://" + "forge.example.org" + "/", null));
 
     private final List<String> lent = new ArrayList<>();
 
@@ -68,10 +68,10 @@ class OwnPullRequestsTest {
         final var instance =
                 new ForgeInstance(
                         "reviews.example",
-                        "forgejo",
+                        "forge-a",
                         CommentReading.EXTENDED,
                         new org.fuin.porelo.core.project.ServiceInstance(
-                                "forgejo", origin, "review-token"));
+                                "forge-a", origin, "review-token"));
         final List<String> targets = new ArrayList<>();
         final List<String> apis = new ArrayList<>();
         final var lookup =
@@ -106,7 +106,7 @@ class OwnPullRequestsTest {
                 .containsExactly(ReviewStandIns.id("read", "https://forge.example.org/"));
         assertThat(asked)
                 .as("the adapter asked once, with the lent token, the upstream and the branch")
-                .containsExactly("forgejo lent-for-one-call " + UPSTREAM + " porelo/fix");
+                .containsExactly("forge-a lent-for-one-call " + UPSTREAM + " porelo/fix");
     }
 
     @Test

@@ -35,7 +35,7 @@ class CredentialListingTest {
 
     private static final String UTF_8_LISTING =
             """
-            anthropic
+            alpha
               Type:       oauth
               Source:     🔒 Vault
               Expires:    2026-11-20 ⚠
@@ -49,20 +49,20 @@ class CredentialListingTest {
               Type:       unknown
               Source:     🔒 Vault
 
-            github-porelo-ai-token
+            forge-token
               Type:       token
-              For:        github https://github.com/porelo-ai/
+              For:        forge https://github.com/porelo-ai/
               Holder:     Person
               Account:    michael-schnell
               Confirmed:  yes
               Source:     🔒 Vault
 
-            github-fuinorg-ssh
+            forge-fuinorg-ssh
               Type:       ssh-key
-              For:        git ssh://github.com/fuinorg/
+              For:        git ssh://forge.example/fuinorg/
               Holder:     Person
               Confirmed:  no
-              Source:     ~/.ssh/github.com/michael-schnell/id_rsa
+              Source:     ~/.ssh/forge.example/michael-schnell/id_rsa
 
             vault-missing
               Type:       header
@@ -141,8 +141,8 @@ class CredentialListingTest {
     private static List<Credential> records() {
         final Credential porelo =
                 new Credential(
-                        "github-porelo-ai-token",
-                        Credential.Instance.at("github", "https://github.com/porelo-ai/"),
+                        "forge-token",
+                        Credential.Instance.at("forge", "https://github.com/porelo-ai/"),
                         null,
                         new Credential.Holder("PERSON", null),
                         new Credential.Account(null, "michael-schnell"),
@@ -170,13 +170,13 @@ class CredentialListingTest {
         return List.of(
                 porelo,
                 record(
-                        "github-fuinorg-ssh",
+                        "forge-fuinorg-ssh",
                         "git",
-                        "ssh://github.com/fuinorg/",
+                        "ssh://forge.example/fuinorg/",
                         new Credential.Holder("PERSON", null),
                         "ssh-key",
                         Credential.Source.FILE,
-                        "~/.ssh/github.com/michael-schnell/id_rsa",
+                        "~/.ssh/forge.example/michael-schnell/id_rsa",
                         null,
                         false),
                 missing,
@@ -256,7 +256,7 @@ class CredentialListingTest {
         final Map<String, VaultEntry> held = new LinkedHashMap<>();
         held.put("legacy", new VaultEntry(SECRET, null, Map.of()));
         held.put(
-                "anthropic",
+                "alpha",
                 new VaultEntry(SECRET, "oauth", Map.of("expires_at", "2026-11-20T00:00:00Z")));
         // Named like a record, so that its section is the record's and the entry is not shown
         // twice.
@@ -328,9 +328,9 @@ class CredentialListingTest {
 
         assertThat(execute(context, "credentials", "list")).isZero();
         assertThat(out.toString())
-                .contains("github-fuinorg-ssh\n  Type:       ssh-key")
+                .contains("forge-fuinorg-ssh\n  Type:       ssh-key")
                 .contains("env-token\n")
-                .doesNotContain("anthropic")
+                .doesNotContain("alpha")
                 .doesNotContain("legacy")
                 .doesNotContain("⚠ missing")
                 .doesNotContain(SECRET)
@@ -347,13 +347,13 @@ class CredentialListingTest {
         assertThat(execute(context, "credentials", "list")).isZero();
         assertThat(asked).as("credentials list never asks").hasValue(0);
         assertThat(err.toString()).contains("porelo vault unlock");
-        assertThat(out.toString()).doesNotContain("anthropic");
+        assertThat(out.toString()).doesNotContain("alpha");
         out.getBuffer().setLength(0);
         err.getBuffer().setLength(0);
 
         assertThat(execute(context, "vault", "list")).as(err.toString()).isZero();
         assertThat(asked.get()).as("vault list asks").isPositive();
-        assertThat(out.toString()).contains("anthropic\n  Type:       oauth").contains("legacy\n");
+        assertThat(out.toString()).contains("alpha\n  Type:       oauth").contains("legacy\n");
         assertThat(err.toString()).isEmpty();
     }
 
@@ -396,7 +396,7 @@ class CredentialListingTest {
     /** Forgets a record whose secret lies in the vault, and adds a task's entry beside it. */
     private PoreloContext machineWithAForgottenRecord(final Path dir) throws Exception {
         final PoreloContext context = machine(dir, "en_US.UTF-8", true);
-        assertThat(execute(context, "credentials", "forget", "github-porelo-ai-token"))
+        assertThat(execute(context, "credentials", "forget", "forge-token"))
                 .as(err.toString())
                 .isZero();
         final var opener = context.requireOpener();
@@ -418,10 +418,10 @@ class CredentialListingTest {
         assertThat(out.toString())
                 .contains(
                         """
-                        credential/github-porelo-ai-token
+                        credential/forge-token
                           Type:       token
                           Source:     \uD83D\uDD12 Vault
-                          Record:     gone; 'porelo vault remove credential/github-porelo-ai-token'\
+                          Record:     gone; 'porelo vault remove credential/forge-token'\
                          removes this secret
                         """)
                 .doesNotContain(SECRET)
@@ -455,7 +455,7 @@ class CredentialListingTest {
                                 each ->
                                         ((Map<?, ?>) each)
                                                 .get("name")
-                                                .equals("credential/github-porelo-ai-token"))
+                                                .equals("credential/forge-token"))
                         .toList();
         assertThat(gone).hasSize(1);
         final Map<?, ?> entry = (Map<?, ?>) gone.get(0);

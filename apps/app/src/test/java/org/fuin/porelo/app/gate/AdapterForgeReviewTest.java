@@ -30,14 +30,15 @@ class AdapterForgeReviewTest {
 
     private static final String TOKEN = "tok-very-secret";
 
-    private static final ForgeCredential LENT = new ForgeCredential("git.token.github.com", TOKEN);
+    private static final ForgeCredential LENT =
+            new ForgeCredential("git.token.forge.example", TOKEN);
 
     private static final PullRequestRef REF =
-            PullRequestRef.of(URI.create("https://github.com/uc/shop/pull/7"));
+            PullRequestRef.of(URI.create("https://forge.example/uc/shop/pull/7"));
 
     private static final ReviewFacts FACTS =
             new ReviewFacts(
-                    "https://github.com/uc/shop",
+                    "https://forge.example/uc/shop",
                     "a".repeat(40),
                     "b".repeat(40),
                     "c".repeat(40),
@@ -128,7 +129,7 @@ class AdapterForgeReviewTest {
         assertThat(facts.state()).as("its state").isEqualTo(PullRequestState.OPEN);
         assertThat(adapter.accesses)
                 .as("the token lent, with its instance's own address as the API")
-                .containsExactly(new ForgeAccess("https://github.com/", TOKEN));
+                .containsExactly(new ForgeAccess("https://forge.example/", TOKEN));
         assertThat(adapter.closed).as("the adapter stopped after the call").isEqualTo(1);
     }
 
@@ -152,7 +153,7 @@ class AdapterForgeReviewTest {
 
         assertThat(review.facts(REF, LENT).viewer())
                 .as("the adapter's account, at the forge the pull request is on")
-                .isEqualTo(new ForgeAccount("github.com", "583231", "octocat"));
+                .isEqualTo(new ForgeAccount("forge.example", "583231", "octocat"));
     }
 
     @Test
@@ -304,7 +305,7 @@ class AdapterForgeReviewTest {
                 .isEqualTo(new WriteOutcome.Refused("NoSuchThread"));
         assertThat(adapter.accesses)
                 .as("the token lent for each call")
-                .containsOnly(new ForgeAccess("https://github.com/", TOKEN));
+                .containsOnly(new ForgeAccess("https://forge.example/", TOKEN));
     }
 
     @Test

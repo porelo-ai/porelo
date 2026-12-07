@@ -14,13 +14,13 @@
       },
       "versionControlProvenance": [
         {
-          "repositoryUri": "https://github.com/shop/app",
+          "repositoryUri": "https://forge.example/shop/app",
           "revisionId": "4e1d2c3b4a5f6e7d8c9b0a1f2e3d4c5b6a7f8e9d"
         }
       ],
       "columnKind": "unicodeCodePoints",
       "properties": {
-        "porelo/pullRequest": "https://github.com/shop/app/pull/42",
+        "porelo/pullRequest": "https://forge.example/shop/app/pull/42",
         "porelo/baseRevisionId": "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432",
         "porelo/resolveThreads": [
           "1834527690"

@@ -6,7 +6,7 @@ import java.util.Objects;
  * An account at a forge, stamped from the forge adapter's answer for the forge it reads, never from
  * an item's text.
  *
- * @param forge The forge instance's host, such as {@code github.com}.
+ * @param forge The forge instance's host, such as {@code forge.example}.
  * @param id The account's id at that forge, which a renamed account keeps.
  * @param name The account's name at that forge, as shown.
  */

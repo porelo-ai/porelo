@@ -59,8 +59,8 @@ class CredentialOfferTest {
 
     @Test
     void theCommandIsTheOneTheRefusalNames() {
-        assertThat(TaskLaunch.nextCommand("claude", true, null, "anthropic"))
-                .containsExactly("vault", "login", "claude");
+        assertThat(TaskLaunch.nextCommand("agent-a", true, null, "provider-a"))
+                .containsExactly("vault", "login", "agent-a");
         assertThat(TaskLaunch.nextCommand("pi", false, null, "openrouter"))
                 .containsExactly("vault", "put", "openrouter");
         assertThat(TaskLaunch.nextCommand(null, false, null, "")).isEmpty();

@@ -21,7 +21,7 @@ class TakeProjectTest {
 
     private static final String RECORD =
             """
-            {"project": "foo", "revision": "56420b3", "address": "git@github.com:acme/foo.git",
+            {"project": "foo", "revision": "56420b3", "address": "git@forge.example:acme/foo.git",
              "fetch_from": null,
              "signing_keys": [{"login": "alice", "role": "admin", "key": "ssh-ed25519 AAAA",
                                "valid_from": "2026-11-02", "valid_until": "2028-11-02",

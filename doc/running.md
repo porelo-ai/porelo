@@ -165,9 +165,9 @@ Then add a `builds` section to the project's file:
 
 ```yaml
 builds:
-  adapter: github             # the build reader to ask, as `porelo forge list` names it
-  address: https://github.com/  # the forge instance's address, ending in /
-  # credential: github-actions  # a vault entry's name, where you settle which token reads it; it never enters a task
+  adapter: forge-a           # the build reader to ask, as `porelo forge list` names it
+  address: https://forge.example/  # the forge instance's address, ending in /
+  # credential: forge-actions  # a vault entry's name, where you settle which token reads it; it never enters a task
   # api: https://ghe.example/api/v3   # a forge of your own; unset is the forge's public API
   # logs: all                 # every job's log once the build is finished; default: each failed job's
 ```

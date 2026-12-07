@@ -329,7 +329,7 @@ class TalkLogCommandTest {
         final MessageRecord record = new MessageRecord(mailbox);
         record.append(
                 MessageRecord.HELD, "m-1.json", "m-1", "rev\u001b[2Jiewer", "held for a person");
-        record.append(MessageRecord.SENT, "m-1.json", "m-1", "reviewer", "matrix");
+        record.append(MessageRecord.SENT, "m-1.json", "m-1", "reviewer", "chat");
 
         assertThat(execute(context)).isEqualTo(0);
 

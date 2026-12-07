@@ -50,16 +50,16 @@ class TaskGivenTest {
     void twoGivenFilesAreReadBackWhereTheTaskReadsThemAndNoneCanBeWritten() throws IOException {
         final TaskGiven given = new TaskGiven(paths());
         final Map<String, String> files = new LinkedHashMap<>();
-        files.put("the-issue.md", "# The issue as the planner holds it\n");
+        files.put("the-text.md", "# The text as its keeper holds it\n");
         files.put("notes.txt", "zwei Wörter\n");
 
         given.prepare(TASK, files);
 
         assertThat(given.has(TASK)).isTrue();
-        assertThat(given.names(TASK)).as("by name").containsExactly("notes.txt", "the-issue.md");
+        assertThat(given.names(TASK)).as("by name").containsExactly("notes.txt", "the-text.md");
         final Path mounted = given.files(TASK);
-        assertThat(Files.readString(mounted.resolve("the-issue.md"), StandardCharsets.UTF_8))
-                .isEqualTo(files.get("the-issue.md"));
+        assertThat(Files.readString(mounted.resolve("the-text.md"), StandardCharsets.UTF_8))
+                .isEqualTo(files.get("the-text.md"));
         assertThat(Files.readString(mounted.resolve("notes.txt"), StandardCharsets.UTF_8))
                 .isEqualTo("zwei Wörter\n");
         assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(mounted)))
@@ -67,7 +67,7 @@ class TaskGivenTest {
                 .isEqualTo("r-xr-xr-x");
         assertThat(
                         PosixFilePermissions.toString(
-                                Files.getPosixFilePermissions(mounted.resolve("the-issue.md"))))
+                                Files.getPosixFilePermissions(mounted.resolve("the-text.md"))))
                 .isEqualTo("r--r--r--");
         assertThat(
                         PosixFilePermissions.toString(
@@ -91,7 +91,7 @@ class TaskGivenTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"../the-issue.md", "issues/the-issue.md", ".", "..", ""})
+    @ValueSource(strings = {"../the-text.md", "texts/the-text.md", ".", "..", ""})
     void aNameThatIsNoSingleFilesIsRefused(final String name) {
         assertThat(TaskGiven.refusal(Map.of(name, "text"))).isNotNull();
     }
@@ -118,8 +118,8 @@ class TaskGivenTest {
     @Test
     void textThatIsNotUtf8IsRefused() {
         // A lone surrogate has no UTF-8 encoding.
-        assertThat(TaskGiven.refusal(Map.of("issue.md", "half \uD800 a character")))
-                .contains("issue.md")
+        assertThat(TaskGiven.refusal(Map.of("note.md", "half \uD800 a character")))
+                .contains("note.md")
                 .contains("UTF-8");
     }
 
@@ -193,7 +193,7 @@ class TaskGivenTest {
 
         assertThatThrownBy(() -> given.prepare(TASK, files)).isInstanceOf(IOException.class);
         assertThat(Files.readString(outside)).isEqualTo("kept");
-        assertThat(Files.isSymbolicLink(given.files(TASK).resolve("issue.md"))).isTrue();
+        assertThat(Files.isSymbolicLink(given.files(TASK).resolve("note.md"))).isTrue();
     }
 
     @Test
@@ -203,7 +203,7 @@ class TaskGivenTest {
         final Map<String, String> files = replacedBeforeWriting(given, replacement, false);
 
         assertThatThrownBy(() -> given.prepare(TASK, files)).isInstanceOf(IOException.class);
-        assertThat(Files.readString(given.files(TASK).resolve("issue.md"))).isEqualTo("kept");
+        assertThat(Files.readString(given.files(TASK).resolve("note.md"))).isEqualTo("kept");
     }
 
     /** Places the competing path after validation, once the destination directory exists. */
@@ -212,7 +212,7 @@ class TaskGivenTest {
         return new AbstractMap<>() {
             @Override
             public Set<Map.Entry<String, String>> entrySet() {
-                final Path destination = given.files(TASK).resolve("issue.md");
+                final Path destination = given.files(TASK).resolve("note.md");
                 if (Files.isDirectory(destination.getParent())) {
                     try {
                         if (link) {
@@ -224,7 +224,7 @@ class TaskGivenTest {
                         throw new UncheckedIOException(ex);
                     }
                 }
-                return Map.of("issue.md", "new text").entrySet();
+                return Map.of("note.md", "new text").entrySet();
             }
         };
     }

@@ -13,7 +13,7 @@ interface org.fuin.porelo.Adapter1
 type Service (name: string, contract: string, version: int, functions: []string, credentialKinds: []string)
 
 # The address forms under which the adapter's instances host git, each with scheme, host and port and ending in
-# "/", as "https://github.com/" and "ssh://git@github.com/"; "<host>" stands for any instance's host.
+# "/", as "https://forge.example/" and "ssh://git@forge.example/"; "<host>" stands for any instance's host.
 type Git (addresses: []string)
 
 # A web host and the API host that answers for it, both lower-case DNS names.

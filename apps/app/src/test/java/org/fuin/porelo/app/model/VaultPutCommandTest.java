@@ -78,7 +78,7 @@ class VaultPutCommandTest {
                     }
                 };
 
-        assertThat(VaultPutCommand.valueFrom("anthropic", null, in, null, noTerminal()))
+        assertThat(VaultPutCommand.valueFrom("provider-a", null, in, null, noTerminal()))
                 .isEqualTo("sk-piped");
         assertThat(closed[0]).as("standard input was closed").isFalse();
     }
@@ -115,13 +115,13 @@ class VaultPutCommandTest {
                 new org.fuin.porelo.vault.VaultEntry(
                         "sk-a-key-long-enough", "api-key", java.util.Map.of("region", "eu"));
 
-        assertThat(VaultPutting.put(vault, passphrase, "anthropic", key)).isTrue();
+        assertThat(VaultPutting.put(vault, passphrase, "provider-a", key)).isTrue();
         final byte[] before = java.nio.file.Files.readAllBytes(file);
         assertThat(
                         VaultPutting.put(
                                 vault,
                                 passphrase,
-                                "anthropic",
+                                "provider-a",
                                 new org.fuin.porelo.vault.VaultEntry(
                                         "sk-a-key-long-enough",
                                         "api-key",
@@ -134,7 +134,7 @@ class VaultPutCommandTest {
                         VaultPutting.put(
                                 vault,
                                 passphrase,
-                                "anthropic",
+                                "provider-a",
                                 new org.fuin.porelo.vault.VaultEntry(
                                         "sk-a-key-long-enough", "api-key", java.util.Map.of())))
                 .as("a setting dropped is a change")
@@ -143,7 +143,7 @@ class VaultPutCommandTest {
                         VaultPutting.put(
                                 vault,
                                 passphrase,
-                                "anthropic",
+                                "provider-a",
                                 new org.fuin.porelo.vault.VaultEntry(
                                         "sk-another-key-as-long", "api-key", java.util.Map.of())))
                 .as("a different value is a change")
@@ -158,7 +158,7 @@ class VaultPutCommandTest {
         assertThat(VaultPutting.fileValue("sk-a-key-long-enough\n", "api-key"))
                 .isEqualTo(
                         VaultPutCommand.valueFrom(
-                                "anthropic",
+                                "provider-a",
                                 null,
                                 new java.io.ByteArrayInputStream(
                                         "sk-a-key-long-enough\n"
@@ -206,19 +206,19 @@ class VaultPutCommandTest {
     @Test
     void saysSoWhenTheNameIsAnAgentsRatherThanAProviders() {
 
-        // Stored under 'claude', a key is still found by a task running claude - but only as a
+        // Stored under 'agent-a', a key is still found by a task running agent-a - but only as a
         // fallback, and the old warning said nothing would find it, which was not true either.
         final String said =
                 VaultEntryUse.unknownName(
-                        "claude",
-                        java.util.Set.of("openrouter", "anthropic"),
-                        java.util.Set.of("claude"));
+                        "agent-a",
+                        java.util.Set.of("provider-b", "provider-a"),
+                        java.util.Set.of("agent-a"));
 
         assertThat(said)
-                .contains("'claude' is an agent's name")
-                .contains("declared: anthropic, openrouter")
+                .contains("'agent-a' is an agent's name")
+                .contains("declared: provider-a, provider-b")
                 .contains("porelo providers")
-                .contains("porelo vault remove claude");
+                .contains("porelo vault remove agent-a");
     }
 
     @Test
@@ -226,11 +226,11 @@ class VaultPutCommandTest {
 
         final String said =
                 VaultEntryUse.unknownName(
-                        "antropic", java.util.Set.of("anthropic"), java.util.Set.of("claude"));
+                        "provder-a", java.util.Set.of("provider-a"), java.util.Set.of("agent-a"));
 
         assertThat(said)
                 .startsWith("until something asks for it")
-                .contains("declared: anthropic")
+                .contains("declared: provider-a")
                 .doesNotContain("agent's name");
     }
 
@@ -315,13 +315,13 @@ class VaultPutCommandTest {
 
     @org.junit.jupiter.api.Test
     void asksForAGrantsClientSecretByNameAndTakesNoneForAPublicClient() {
-        // "Value for 'github-copilot':" - nobody could tell that it meant the client secret, nor
+        // "Value for 'provider-a':" - nobody could tell that it meant the client secret, nor
         // that Copilot's public client has none (2026-10-09).
-        assertThat(VaultPutCommand.prompt("github-copilot", "oauth-device"))
+        assertThat(VaultPutCommand.prompt("provider-a", "oauth-device"))
                 .isEqualTo(
-                        "Client secret for 'github-copilot' (none for a public client: press Enter): ");
-        assertThat(VaultPutCommand.prompt("anthropic", "api-key"))
-                .startsWith("Value for 'anthropic' (");
+                        "Client secret for 'provider-a' (none for a public client: press Enter): ");
+        assertThat(VaultPutCommand.prompt("provider-a", "api-key"))
+                .startsWith("Value for 'provider-a' (");
         assertThat(VaultPutting.grantValue("", "oauth-device"))
                 .as("a public client")
                 .isEqualTo("-");
@@ -440,7 +440,7 @@ class VaultPutCommandTest {
     void aCredentialAPlacedProjectsBuildsNameIsSaidToBeAskedForThere(
             @org.junit.jupiter.api.io.TempDir final java.nio.file.Path dir) throws IOException {
 
-        // 'vault put github-actions' warned that nothing would find it, although the placed
+        // 'vault put forge-actions' warned that nothing would find it, although the placed
         // project's builds name exactly that entry: a person told so removes it, and the task's
         // build reader fails later.
         final PoreloContext context = machine(dir);
@@ -448,26 +448,26 @@ class VaultPutCommandTest {
             OrganizationProjects.of(context)
                     .write(
                             new OrganizationProjects.Placed(
-                                    "sluice-dry",
+                                    "relay-dry",
                                     "0123456789abcdef0123456789abcdef01234567",
-                                    "https://forge.example.org/acme/sluice-dry.git",
+                                    "https://forge.example.org/acme/relay-dry.git",
                                     null,
                                     java.util.List.of(),
                                     null,
                                     null,
                                     java.util.List.of(),
                                     new org.fuin.porelo.core.project.Builds(
-                                            "github",
-                                            "https://github.com/",
+                                            "forge",
+                                            "https://forge.example/",
                                             "",
                                             org.fuin.porelo.core.project.Builds.FAILURE,
-                                            "github-actions")));
+                                            "forge-actions")));
 
-            final var reader = declared(context, "github-actions");
+            final var reader = declared(context, "forge-actions");
 
             assertThat(VaultEntryUse.askedByProjects(context))
                     .containsEntry(
-                            reader.vaultName(), java.util.List.of("sluice-dry's build reader"));
+                            reader.vaultName(), java.util.List.of("relay-dry's build reader"));
         } finally {
             PoreloContext.forgetAsked();
         }
@@ -487,7 +487,7 @@ class VaultPutCommandTest {
                     project:
                       name: shop
                       security_class: online
-                      central: git@github.com:you/shop.git
+                      central: git@forge.example:you/shop.git
                     image:
                       from: ubuntu:24.04
                     credentials:
@@ -511,13 +511,13 @@ class VaultPutCommandTest {
         // of, only what may ask for it.
         final PoreloContext context = machine(dir);
         try {
-            assertThat(put(context, "github-actions")).as(err.toString()).isZero();
+            assertThat(put(context, "forge-actions")).as(err.toString()).isZero();
 
             assertThat(out.toString())
                     .contains(
                             "unused    until something asks for it: a provider of that name"
                                     + " (declared: none), a project's builds.credential or"
-                                    + " credentials, or a declaration with --vault github-actions")
+                                    + " credentials, or a declaration with --vault forge-actions")
                     .as("said under a word of its own, never as a use")
                     .doesNotContain("used for");
             assertThat(err.toString()).doesNotContain("porelo:");
@@ -526,14 +526,14 @@ class VaultPutCommandTest {
         }
     }
 
-    /** Declares the person's token at the github instance, under {@code id}. */
+    /** Declares the person's token at the forge instance, under {@code id}. */
     private static org.fuin.porelo.core.credential.Credential declared(
             final PoreloContext context, final String id) throws IOException {
         final var record =
                 new org.fuin.porelo.core.credential.Credential(
                         id,
                         org.fuin.porelo.core.credential.Credential.Instance.at(
-                                "github", "https://github.com/"),
+                                "forge", "https://forge.example/"),
                         null,
                         NeedCredentials.PERSON,
                         null,
@@ -548,23 +548,23 @@ class VaultPutCommandTest {
         return record;
     }
 
-    /** Places sluice-dry, its host naming {@code credential} for its build reader. */
+    /** Places relay-dry, its host naming {@code credential} for its build reader. */
     private static void placed(final PoreloContext context, final String credential)
             throws IOException {
         OrganizationProjects.of(context)
                 .write(
                         new OrganizationProjects.Placed(
-                                "sluice-dry",
+                                "relay-dry",
                                 "0123456789abcdef0123456789abcdef01234567",
-                                "https://forge.example.org/acme/sluice-dry.git",
+                                "https://forge.example.org/acme/relay-dry.git",
                                 null,
                                 java.util.List.of(),
                                 null,
                                 null,
                                 java.util.List.of(),
                                 new org.fuin.porelo.core.project.Builds(
-                                        "github",
-                                        "https://github.com/",
+                                        "forge",
+                                        "https://forge.example/",
                                         "",
                                         org.fuin.porelo.core.project.Builds.FAILURE,
                                         credential)));
@@ -578,8 +578,8 @@ class VaultPutCommandTest {
         // task's builds are read, days later.
         final PoreloContext context = machine(dir);
         try {
-            placed(context, "github-actions");
-            final var reader = declared(context, "github-actions");
+            placed(context, "forge-actions");
+            final var reader = declared(context, "forge-actions");
 
             assertThat(
                             VaultEntryUse.useOf(
@@ -588,7 +588,7 @@ class VaultPutCommandTest {
                                             java.util.List.of(),
                                             VaultEntryUse.askedByProjects(context))
                                     .misfit())
-                    .contains("sluice-dry's build reader")
+                    .contains("relay-dry's build reader")
                     .contains("an ssh key");
         } finally {
             PoreloContext.forgetAsked();
@@ -601,7 +601,7 @@ class VaultPutCommandTest {
         final var asked =
                 java.util.Map.of(
                         "search-key", java.util.List.of("shop's brave-search"),
-                        "github-actions", java.util.List.of("sluice-dry's build reader"));
+                        "forge-actions", java.util.List.of("relay-dry's build reader"));
 
         assertThat(
                         VaultEntryUse.useOf("search-key", "ssh-key", java.util.List.of(), asked)
@@ -609,10 +609,10 @@ class VaultPutCommandTest {
                 .contains("shop's brave-search")
                 .contains("an ssh key");
         assertThat(
-                        VaultEntryUse.useOf("github-actions", "token", java.util.List.of(), asked)
+                        VaultEntryUse.useOf("forge-actions", "token", java.util.List.of(), asked)
                                 .misfit())
                 .isNull();
-        assertThat(VaultEntryUse.useOf("github-actions", null, java.util.List.of(), asked).misfit())
+        assertThat(VaultEntryUse.useOf("forge-actions", null, java.util.List.of(), asked).misfit())
                 .as("a token is not recognised, so no kind stated is no sign of a misfit")
                 .isNull();
     }
@@ -631,26 +631,26 @@ class VaultPutCommandTest {
             final java.nio.file.Path file =
                     context.paths()
                             .projects()
-                            .organizationClone("sluice-dry")
+                            .organizationClone("relay-dry")
                             .resolve("project.yml");
             java.nio.file.Files.createDirectories(file.getParent());
             java.nio.file.Files.writeString(
                     file,
                     """
                     project:
-                      name: sluice-dry
+                      name: relay-dry
                       security_class: online
-                      central: git@github.com:acme/sluice-dry.git
+                      central: git@forge.example:acme/relay-dry.git
                     image:
                       from: ubuntu:24.04
                     builds:
-                      adapter: github
-                      address: https://github.com/
+                      adapter: forge
+                      address: https://forge.example/
                       credential: own-reader
                     """);
 
             assertThat(VaultEntryUse.askedByProjects(context))
-                    .containsEntry(own.vaultName(), java.util.List.of("sluice-dry's build reader"))
+                    .containsEntry(own.vaultName(), java.util.List.of("relay-dry's build reader"))
                     .doesNotContainKey(host.vaultName());
         } finally {
             PoreloContext.forgetAsked();
@@ -699,7 +699,7 @@ class VaultPutCommandTest {
                     project:
                       name: shop
                       security_class: online
-                      central: git@github.com:you/shop.git
+                      central: git@forge.example:you/shop.git
                     image:
                       from: ubuntu:24.04
                     credentials:
@@ -904,14 +904,14 @@ class VaultPutCommandTest {
 
         final String typed =
                 VaultPutCommand.valueFrom(
-                        "github-work",
+                        "forge-work",
                         pasting(handed, new java.util.ArrayList<>()),
                         new java.io.ByteArrayInputStream(new byte[0]),
                         null,
                         stty(new java.util.ArrayList<>()));
         final String piped =
                 VaultPutCommand.valueFrom(
-                        "github-work",
+                        "forge-work",
                         null,
                         new java.io.ByteArrayInputStream(
                                 file.getBytes(java.nio.charset.StandardCharsets.UTF_8)),
@@ -936,7 +936,7 @@ class VaultPutCommandTest {
         final java.util.List<String> events = new java.util.ArrayList<>();
 
         VaultPutCommand.valueFrom(
-                "github-work",
+                "forge-work",
                 pasting(handed, events),
                 new java.io.ByteArrayInputStream(new byte[0]),
                 null,
@@ -964,14 +964,14 @@ class VaultPutCommandTest {
                         "-----BEGIN OPENSSH PRIVATE KEY-----".toCharArray(),
                         "b3BlbnNzaC1rZXktdjEAAAAA".toCharArray());
 
-        assertThat(VaultPutCommand.prompt("github-work", null))
+        assertThat(VaultPutCommand.prompt("forge-work", null))
                 .as("the prompt says how a paste cut short is ended")
                 .contains("Ctrl-D")
                 .contains("Ctrl-C");
         assertThatThrownBy(
                         () ->
                                 VaultPutCommand.valueFrom(
-                                        "github-work",
+                                        "forge-work",
                                         pasting(handed, events),
                                         new java.io.ByteArrayInputStream(new byte[0]),
                                         null,

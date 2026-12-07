@@ -79,12 +79,12 @@ class StartCredentialEffectsTest {
         final Path providers =
                 Files.createDirectories(context.paths().xdg().data().resolve("providers"));
         Files.writeString(
-                providers.resolve("anthropic.yaml"),
+                providers.resolve("provider-a.yaml"),
                 """
-                name: anthropic
+                name: provider-a
                 upstream: https://provider.example.org
                 dialects: {anthropic-messages: ""}
-                token_env: {_default: ANTHROPIC_API_KEY}
+                token_env: {_default: PROVIDER_A_API_KEY}
                 """);
         Files.createDirectories(context.paths().binaryDirectory());
         for (String hook :
@@ -118,7 +118,7 @@ class StartCredentialEffectsTest {
                         .task("work")
                         .projectFile(project)
                         .agentName(AGENT)
-                        .providerName("anthropic")
+                        .providerName("provider-a")
                         .credentialType(null)
                         .tokenHours(8)
                         .upstream(null)
@@ -193,7 +193,7 @@ class StartCredentialEffectsTest {
                         "",
                         "deny",
                         null,
-                        "anthropic",
+                        "provider-a",
                         null,
                         null,
                         0)
@@ -226,7 +226,7 @@ class StartCredentialEffectsTest {
                         "",
                         "deny",
                         null,
-                        "anthropic",
+                        "provider-a",
                         null,
                         null,
                         0)
@@ -274,7 +274,7 @@ class StartCredentialEffectsTest {
                         "",
                         "deny",
                         null,
-                        "anthropic",
+                        "provider-a",
                         null,
                         null,
                         0)
@@ -581,7 +581,7 @@ class StartCredentialEffectsTest {
                         "",
                         "deny",
                         null,
-                        "anthropic",
+                        "provider-a",
                         null,
                         null,
                         0)
@@ -618,7 +618,7 @@ class StartCredentialEffectsTest {
                         "",
                         "deny",
                         null,
-                        "anthropic",
+                        "provider-a",
                         null,
                         null,
                         0)
@@ -632,7 +632,7 @@ class StartCredentialEffectsTest {
             assertThat(opener).as("the test vault is open").isPresent();
             new ProviderCredentials(context)
                     .store(
-                            context.providers().get("anthropic"),
+                            context.providers().get("provider-a"),
                             ProviderCredentials.Signed.of(
                                     ProviderCredentials.API_KEY,
                                     "fixture",
@@ -675,7 +675,7 @@ class StartCredentialEffectsTest {
                                 .task("work")
                                 .projectFile(project)
                                 .agentName(AGENT)
-                                .providerName("anthropic")
+                                .providerName("provider-a")
                                 .credentialType(null)
                                 .tokenHours(8)
                                 .upstream(null)

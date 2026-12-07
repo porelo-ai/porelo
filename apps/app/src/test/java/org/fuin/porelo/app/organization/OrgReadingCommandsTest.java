@@ -51,7 +51,7 @@ import picocli.CommandLine;
 class OrgReadingCommandsTest {
 
     private static final String ORGANIZATION_YML =
-            "adapter: git\nsettings:\n  repository: git@github.com:acme/organization.git\n";
+            "adapter: git\nsettings:\n  repository: git@forge.example:acme/organization.git\n";
 
     private static final String LOCAL_PROJECT =
             """
@@ -59,18 +59,18 @@ class OrgReadingCommandsTest {
               name: "mine"
               description: "This machine's"
               security_class: "online"
-              upstream: "git@github.com:example/mine.git"
+              upstream: "git@forge.example:example/mine.git"
 
             image:
               from: "ubuntu:24.04"
             """;
 
-    private static final String MATRIX =
+    private static final String CHAT =
             """
 
             mail:
               transports:
-                matrix:
+                chat:
                   homeserver: "%s"
             """;
 
@@ -338,8 +338,8 @@ class OrgReadingCommandsTest {
         assertThat(answer.get("stale")).as("it reached the store").isEqualTo(false);
         assertThat(String.valueOf(answer.get("address")))
                 .as("no user part")
-                .isEqualTo("github.com:acme/organization.git");
-        assertThat(answer.get("forge")).as("for known_hosts").isEqualTo("github.com");
+                .isEqualTo("forge.example:acme/organization.git");
+        assertThat(answer.get("forge")).as("for known_hosts").isEqualTo("forge.example");
         assertThat(answer.get("settings"))
                 .as("handed on unparsed to a host")
                 .isEqualTo(ORGANIZATION_YML);
@@ -622,7 +622,7 @@ class OrgReadingCommandsTest {
     @Test
     void aProjectWithNoTransportInstalledShowsNothingLent() throws Exception {
         final Path file = dir.resolve("mine.yml");
-        Files.writeString(file, LOCAL_PROJECT + MATRIX.formatted("https://Matrix.Example.org"));
+        Files.writeString(file, LOCAL_PROJECT + CHAT.formatted("https://Chat.Example.org"));
         new ProjectRegistry(context().paths().projects().projectRegistry()).remember("mine", file);
         assertThat(run("project", "show", "mine", "--json")).as("what it said: %s", err).isZero();
         assertThat(answer().containsKey("lent")).isTrue();
@@ -631,12 +631,12 @@ class OrgReadingCommandsTest {
 
     @Test
     void anAddressNotPlainHttpsLendsNothingThere() {
-        assertThat(LentEntry.instance("http://matrix.example.org")).isNull();
-        assertThat(LentEntry.instance("https://user@matrix.example.org")).isNull();
+        assertThat(LentEntry.instance("http://chat.example.org")).isNull();
+        assertThat(LentEntry.instance("https://user@chat.example.org")).isNull();
         assertThat(LentEntry.instance(42)).isNull();
         assertThat(LentEntry.instance(null)).isNull();
-        assertThat(LentEntry.instance("https://matrix.example.org"))
-                .isEqualTo("https://matrix.example.org/");
+        assertThat(LentEntry.instance("https://chat.example.org"))
+                .isEqualTo("https://chat.example.org/");
     }
 
     private void declareToken(final String match, final Path token) throws IOException {
@@ -708,7 +708,7 @@ class OrgReadingCommandsTest {
         Files.writeString(
                 file,
                 """
-                {"project": "%s", "revision": "56420b3", "address": "git@github.com:acme/%s.git",
+                {"project": "%s", "revision": "56420b3", "address": "git@forge.example:acme/%s.git",
                  "fetch_from": null,%s
                  "signing_keys": [{"login": "alice", "role": "admin", "key": "ssh-ed25519 AAAA",
                                    "valid_from": "2026-11-02", "valid_until": "2028-11-02",
@@ -933,13 +933,13 @@ class OrgReadingCommandsTest {
     void anOpenedProjectWhoseFileIsNotReadCannotSayRatherThanSayEmpty() throws Exception {
         organizationYml(ORGANIZATION_YML);
         iAm("alice");
-        write("projects/demo/repository.yml", "address: git@github.com:acme/demo.git\n");
+        write("projects/demo/repository.yml", "address: git@forge.example:acme/demo.git\n");
         commit("alice");
 
         assertThat(run("project", "show", "demo", "--json")).as("what it said: %s", err).isZero();
 
         assertThat(answer().get("opened")).isEqualTo(true);
-        assertThat(answer().get("address")).isEqualTo("git@github.com:acme/demo.git");
+        assertThat(answer().get("address")).isEqualTo("git@forge.example:acme/demo.git");
         assertThat(field(answer().get("repositories"), "state")).isEqualTo("cannot-say");
     }
 
@@ -1024,7 +1024,7 @@ class OrgReadingCommandsTest {
                                         "name",
                                         "mine",
                                         "upstream",
-                                        "git@github.com:example/mine.git")));
+                                        "git@forge.example:example/mine.git")));
     }
 
     @Test
@@ -1051,14 +1051,14 @@ class OrgReadingCommandsTest {
                                         runner,
                                         address,
                                         "acme",
-                                        "github.com",
+                                        "forge.example",
                                         FetchAccess.NONE,
                                         machine.paths().xdg().state().resolve("organization")),
                                 forge);
         return line.execute(args);
     }
 
-    private static final String NAMED = "git@github.com:acme/organization.git";
+    private static final String NAMED = "git@forge.example:acme/organization.git";
 
     private Path settings() {
         return dir.resolve("config/porelo/organization.yml");
@@ -1074,7 +1074,7 @@ class OrgReadingCommandsTest {
 
         assertThat(answer().get("address"))
                 .as("as org answers it, with nothing of who connects")
-                .isEqualTo("github.com:acme/organization.git");
+                .isEqualTo("forge.example:acme/organization.git");
         assertThat(answer().get("name")).isEqualTo("acme");
         assertThat(OrgAccess.repository(context())).contains(NAMED);
         assertThat(run("org", "--json")).as("what it said: %s", err).isZero();
@@ -1116,7 +1116,7 @@ class OrgReadingCommandsTest {
     @Test
     void aSecondOrganizationTakesReplaceAndTheSameOneIsAskedAgainFreely() throws Exception {
         organizationYml(ORGANIZATION_YML);
-        final String other = "git@github.com:other/organization.git";
+        final String other = "git@forge.example:other/organization.git";
 
         assertThat(setup("setup", "--organization", other, "--json")).isEqualTo(65);
         assertThat(answer().get("reason")).isEqualTo("exists");
@@ -1132,7 +1132,7 @@ class OrgReadingCommandsTest {
     private void opened() throws Exception {
         organizationYml(ORGANIZATION_YML);
         iAm("alice");
-        write("projects/demo/repository.yml", "address: git@github.com:acme/demo.git\n");
+        write("projects/demo/repository.yml", "address: git@forge.example:acme/demo.git\n");
         commit("alice");
     }
 
@@ -1151,8 +1151,8 @@ class OrgReadingCommandsTest {
                                                         .replace(
                                                                 "security_class:",
                                                                 "review: required\n  security_class:")
-                                                + "\nrepositories:\n  app:\n    upstream: git@github.com:acme/app.git\n"
-                                                + "  free:\n    upstream: git@github.com:acme/free.git\n    review: optional\n"),
+                                                + "\nrepositories:\n  app:\n    upstream: git@forge.example:acme/app.git\n"
+                                                + "  free:\n    upstream: git@forge.example:acme/free.git\n    review: optional\n"),
                                 "test"),
                         null);
         for (final String second : List.of("developer", "admin\n    locked: true")) {
@@ -1212,7 +1212,7 @@ class OrgReadingCommandsTest {
                                 new java.io.StringReader(
                                         LOCAL_PROJECT.replace("mine", "demo")
                                                 + "\nrepositories:\n  app:\n    upstream:"
-                                                + " git@github.com:acme/app.git\n"),
+                                                + " git@forge.example:acme/app.git\n"),
                                 "test"),
                         null);
 
@@ -1244,10 +1244,10 @@ class OrgReadingCommandsTest {
                                 new java.io.StringReader(
                                         LOCAL_PROJECT.replace("mine", "demo")
                                                 + "\nrepositories:\n  app:\n    upstream:"
-                                                + " git@github.com:acme/app.git\n    central:"
+                                                + " git@forge.example:acme/app.git\n    central:"
                                                 + " ssh://git@host.example/demo/app.git\n"
                                                 + "  old:\n    upstream:"
-                                                + " git@github.com:acme/old.git\n"),
+                                                + " git@forge.example:acme/old.git\n"),
                                 "test"),
                         null);
 
@@ -1311,7 +1311,7 @@ class OrgReadingCommandsTest {
                                                         runner,
                                                         address,
                                                         "acme",
-                                                        "github.com",
+                                                        "forge.example",
                                                         FetchAccess.NONE,
                                                         machine.paths()
                                                                 .xdg()
@@ -1321,7 +1321,7 @@ class OrgReadingCommandsTest {
                         .answers();
 
         assertThat(ProjectRepositoryCommand.place(state, "demo", "alice").address())
-                .isEqualTo("git@github.com:acme/demo.git");
+                .isEqualTo("git@forge.example:acme/demo.git");
         assertThatThrownBy(() -> ProjectRepositoryCommand.place(state, "demo", "mia"))
                 .as("the Organization Admin role grants no right to change the project's file")
                 .isInstanceOfSatisfying(
@@ -1354,7 +1354,7 @@ class OrgReadingCommandsTest {
                                                 runner,
                                                 address,
                                                 "acme",
-                                                "github.com",
+                                                "forge.example",
                                                 FetchAccess.NONE,
                                                 machine.paths()
                                                         .xdg()
@@ -1447,7 +1447,7 @@ class OrgReadingCommandsTest {
                                 runner,
                                 address,
                                 "acme",
-                                "github.com",
+                                "forge.example",
                                 FetchAccess.NONE,
                                 machine.paths().xdg().state().resolve("organization")),
                         forge);
@@ -1708,7 +1708,7 @@ class OrgReadingCommandsTest {
                 .doesNotExist();
     }
 
-    // A planner that read "none" for unknown would offer a hosted project's work to the wrong
+    // A service that read "none" for unknown would offer a hosted project's work to the wrong
     // place.
     @Test
     void aProjectsHostIsTheOneTheListAnswersAndUnknownIsNeverNone() throws Exception {
@@ -1747,7 +1747,7 @@ class OrgReadingCommandsTest {
                         runner,
                         address,
                         "acme",
-                        "github.com",
+                        "forge.example",
                         FetchAccess.NONE,
                         machine.paths().xdg().state().resolve("organization")),
                 forge);

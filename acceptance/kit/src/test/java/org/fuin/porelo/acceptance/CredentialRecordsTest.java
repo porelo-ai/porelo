@@ -15,7 +15,7 @@ class CredentialRecordsTest {
     void aRecordOfOneScenarioIsNotSeenByTheNext(@TempDir Path config) throws Exception {
         final Path registry = config.resolve("porelo/credentials.yml");
         Files.createDirectories(registry.getParent());
-        Files.writeString(registry, "- id: anthropic-oauth\n");
+        Files.writeString(registry, "- id: provider-a-oauth\n");
 
         run(config, PoreloSteps.FORGET_RECORDS);
 

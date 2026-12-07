@@ -89,7 +89,7 @@ class VaultOfferTest {
     void importWithNothingToImportOffersTheAgentsLogin() {
         assertThat(
                         VaultImportCommand.loginInstead(
-                                "claude",
+                                "agent-a",
                                 new Offer(question -> "", false, false, new PrintWriter(err, true)),
                                 context()))
                 .isTrue();
@@ -98,10 +98,10 @@ class VaultOfferTest {
                 .satisfies(
                         command ->
                                 assertThat(command.subList(1, command.size()))
-                                        .containsExactly("vault", "login", "claude"));
+                                        .containsExactly("vault", "login", "agent-a"));
         assertThat(
                         VaultImportCommand.loginInstead(
-                                "claude",
+                                "agent-a",
                                 new Offer(
                                         Offer.Asker.NOBODY,
                                         false,

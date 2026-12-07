@@ -1,8 +1,8 @@
-package org.fuin.porelo.acceptance.suite;
+package org.fuin.porelo.acceptance;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.fuin.porelo.acceptance.suite.ScenarioTasks.name;
-import static org.fuin.porelo.acceptance.suite.ScenarioTasks.quote;
+import static org.fuin.porelo.acceptance.ScenarioTasks.name;
+import static org.fuin.porelo.acceptance.ScenarioTasks.quote;
 
 import io.cucumber.java.en.Then;
 import io.cucumber.java.en.When;
@@ -14,7 +14,6 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import org.fuin.porelo.acceptance.World;
 import org.fuin.porelo.machines.Ssh;
 import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
@@ -477,12 +476,19 @@ public final class AnothersPushSteps {
      * (or {@code owner account}) and its words, in the page's order.
      */
     static List<List<String>> threadItems(String page) {
-        final Map<?, ?> document = (Map<?, ?>) Json.parse(page);
+        final Map<?, ?> document = (Map<?, ?>) java.util.Objects.requireNonNull(Json.parse(page));
         final List<List<String>> items = new ArrayList<>();
-        for (final Object one : (List<?>) document.get("runs")) {
-            for (final Object result : (List<?>) ((Map<?, ?>) one).get("results")) {
-                final Map<?, ?> properties = (Map<?, ?>) ((Map<?, ?>) result).get("properties");
-                final Map<?, ?> message = (Map<?, ?>) ((Map<?, ?>) result).get("message");
+        for (final Object one : (List<?>) java.util.Objects.requireNonNull(document.get("runs"))) {
+            for (final Object result :
+                    (List<?>) java.util.Objects.requireNonNull(((Map<?, ?>) one).get("results"))) {
+                final Map<?, ?> properties =
+                        (Map<?, ?>)
+                                java.util.Objects.requireNonNull(
+                                        ((Map<?, ?>) result).get("properties"));
+                final Map<?, ?> message =
+                        (Map<?, ?>)
+                                java.util.Objects.requireNonNull(
+                                        ((Map<?, ?>) result).get("message"));
                 final Object task = properties.get("porelo/taskId");
                 items.add(
                         List.of(
@@ -496,15 +502,18 @@ public final class AnothersPushSteps {
 
     /** Reads every result's thread id and words from the gate's conversation page. */
     static List<String> conversationItems(String page) {
-        final Map<?, ?> document = (Map<?, ?>) Json.parse(page);
-        final List<?> runs = (List<?>) document.get("runs");
+        final Map<?, ?> document = (Map<?, ?>) java.util.Objects.requireNonNull(Json.parse(page));
+        final List<?> runs = (List<?>) java.util.Objects.requireNonNull(document.get("runs"));
         final List<String> items = new ArrayList<>();
         for (final Object one : runs) {
-            final List<?> results = (List<?>) ((Map<?, ?>) one).get("results");
+            final List<?> results =
+                    (List<?>) java.util.Objects.requireNonNull(((Map<?, ?>) one).get("results"));
             for (final Object result : results) {
                 final Map<?, ?> item = (Map<?, ?>) result;
-                final Map<?, ?> properties = (Map<?, ?>) item.get("properties");
-                final Map<?, ?> message = (Map<?, ?>) item.get("message");
+                final Map<?, ?> properties =
+                        (Map<?, ?>) java.util.Objects.requireNonNull(item.get("properties"));
+                final Map<?, ?> message =
+                        (Map<?, ?>) java.util.Objects.requireNonNull(item.get("message"));
                 items.add(
                         (String)
                                 java.util.Objects.requireNonNull(

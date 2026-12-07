@@ -189,7 +189,7 @@ public class SshAgentServer implements AutoCloseable, Runnable {
 
         final byte[] keyBlob = SshWire.readString(buffer);
         final byte[] data = SshWire.readString(buffer);
-        // The flags say which hash an RSA client wants. Ignoring them answered SHA-1, which GitHub
+        // The flags say which hash an RSA client wants. Ignoring them answered SHA-1, which a forge
         // has rejected since 2022 - with a message that says nothing about hashes.
         final int flags = buffer.remaining() >= 4 ? buffer.getInt() : 0;
 

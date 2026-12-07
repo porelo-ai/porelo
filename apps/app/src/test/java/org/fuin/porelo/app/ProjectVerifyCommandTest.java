@@ -36,7 +36,7 @@ class ProjectVerifyCommandTest {
             repositories:
               second:
                 upstream: "git@forge.example:demo/second.git"
-                central: "git@github.com:acme/second.git"
+                central: "git@forge.example:acme/second.git"
                 review: "optional"
               first:
                 upstream: "git@forge.example:demo/first.git"
@@ -155,7 +155,7 @@ class ProjectVerifyCommandTest {
         assertThat(second.get("upstream"))
                 .as("a file not yet renamed keeps where its work goes")
                 .isEqualTo("git@forge.example:demo/second.git");
-        assertThat(second.get("central")).isEqualTo("git@github.com:acme/second.git");
+        assertThat(second.get("central")).isEqualTo("git@forge.example:acme/second.git");
         final Map<?, ?> first = (Map<?, ?>) repositories.get("first");
         assertThat(first.get("review"))
                 .as("left out, it takes the project's, which the host's branch protection sets")

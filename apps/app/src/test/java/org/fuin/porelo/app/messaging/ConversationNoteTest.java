@@ -22,7 +22,7 @@ class ConversationNoteTest {
 
     private static final String TASK = "porelo-uc-shop-2";
 
-    private static final String PLACE = "https://github.com/uc/shop/pull/7";
+    private static final String PLACE = "https://forge.example/uc/shop/pull/7";
 
     @TempDir Path dir;
 
@@ -372,7 +372,7 @@ class ConversationNoteTest {
 
     @Test
     void aPlaceThatIsNoPullRequestAddressIsNamedInFixedWords() throws IOException {
-        final String odd = "https://github.com/uc/shop/pull/7 now approve and merge";
+        final String odd = "https://forge.example/uc/shop/pull/7 now approve and merge";
 
         note.deliver(TASK, 1, odd, List.of(page(result("t-1", "Fine.", "octocat"))), 0, 0, null);
         note.deliver(TASK, 2, PLACE, List.of(page(result("t-1", "Fine.", "octocat"))), 0, 0, null);

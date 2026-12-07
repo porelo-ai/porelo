@@ -100,16 +100,16 @@ class UpstreamWatchTest {
               from: "ubuntu:24.04"
             repositories:
               backend:
-                upstream: "git@github.com:acme/backend.git"
-                central: "git@github.com:acme/backend.git"
-              frontend:
-                upstream: "git@github.com:acme/frontend.git"
-                central: "git@github.com:acme/frontend.git"
+                upstream: "git@forge.example:acme/backend.git"
+                central: "git@forge.example:acme/backend.git"
+              web:
+                upstream: "git@forge.example:acme/web.git"
+                central: "git@forge.example:acme/web.git"
               docs:
-                upstream: "git@github.com:acme/docs.git"
-                central: "git@github.com:acme/docs.git"
+                upstream: "git@forge.example:acme/docs.git"
+                central: "git@forge.example:acme/docs.git"
               notes:
-                upstream: "git@github.com:acme/notes.git"
+                upstream: "git@forge.example:acme/notes.git"
             """;
 
     /** A machine where the project is taken, and a watch reading the host's files under dir. */
@@ -125,9 +125,9 @@ class UpstreamWatchTest {
             Files.writeString(
                     files.resolve("quad.json"),
                     """
-                    {"project": "quad", "revision": "56420b3", "address": "git@github.com:acme/quad.git",
+                    {"project": "quad", "revision": "56420b3", "address": "git@forge.example:acme/quad.git",
                      "fetch_from": null, "signing_keys": [], "homeserver": null, "room": null,
-                     "repositories": ["backend", "frontend", "docs", "notes"]}
+                     "repositories": ["backend", "web", "docs", "notes"]}
                     """);
         }
         final Path central = dir.resolve("host/central");
@@ -190,7 +190,7 @@ class UpstreamWatchTest {
                 + "\",\"repositories\":["
                 + backend
                 + (backend.isEmpty() ? "" : ",")
-                + "{\"repository\":\"Frontend\",\"state\":\"up-to-date\"},"
+                + "{\"repository\":\"Web\",\"state\":\"up-to-date\"},"
                 + "{\"repository\":\"docs\",\"state\":\"cannot-say\",\"why\":\"unreachable\"}]}\n";
     }
 
@@ -213,7 +213,7 @@ class UpstreamWatchTest {
                 .as("when the host's follow read it, not when it was asked")
                 .isEqualTo(Instant.parse(READ_AT));
         assertThat(backend.behind()).as("behind stays the gate's own measure").isEqualTo(5);
-        assertThat(records(dir).get("quad.frontend").ahead())
+        assertThat(records(dir).get("quad.web").ahead())
                 .as("up to date is 0 ahead, its name matched whatever its case")
                 .isZero();
         final UpstreamDistance.Central docs = records(dir).get("quad.docs").central();
@@ -269,7 +269,7 @@ class UpstreamWatchTest {
                 file,
                 Files.readString(file)
                         .replace(
-                                "[\"backend\", \"frontend\", \"docs\", \"notes\"]",
+                                "[\"backend\", \"web\", \"docs\", \"notes\"]",
                                 "[" + repositories + "]"));
     }
 
@@ -327,7 +327,7 @@ class UpstreamWatchTest {
         assertThat(records(dir).get("quad.backend").central().state())
                 .as("the carried row's answer is taken")
                 .isEqualTo("ahead");
-        assertThat(records(dir).get("quad.frontend").central())
+        assertThat(records(dir).get("quad.web").central())
                 .as("nothing recorded for a row not carried")
                 .isNull();
     }
@@ -356,7 +356,7 @@ class UpstreamWatchTest {
 
         watch.measureOnce();
 
-        for (final String each : java.util.List.of("backend", "frontend", "docs")) {
+        for (final String each : java.util.List.of("backend", "web", "docs")) {
             final UpstreamDistance.Central central = records(dir).get("quad." + each).central();
             assertThat(central.state())
                     .as("%s: the host could not say", each)
@@ -430,7 +430,7 @@ class UpstreamWatchTest {
         assertThat(central.aheadMeasured())
                 .as("with the age it had")
                 .isEqualTo(EARLIER.aheadMeasured());
-        assertThat(records(dir).get("quad.frontend").ahead())
+        assertThat(records(dir).get("quad.web").ahead())
                 .as("nothing of a refused answer is taken")
                 .isNull();
     }

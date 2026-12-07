@@ -58,7 +58,12 @@ class DefaultProjectTest {
     void aChosenRepositoryNameKeepsItsDots() {
         final DefaultProject project = new DefaultProject(context());
 
-        assertThatCode(() -> project.add("git@github.com:you/site.git", "porelo-ai.github.io", ""))
+        assertThatCode(
+                        () ->
+                                project.add(
+                                        "git@forge.example:you/site.git",
+                                        "porelo-ai.github.io",
+                                        ""))
                 .as("a chosen name can be the repository's real name")
                 .doesNotThrowAnyException();
         assertThat(ProjectReader.read(project.file()).repositoryNames())
@@ -71,7 +76,7 @@ class DefaultProjectTest {
     void anInvalidChosenRepositoryNameIsRefused(String name) {
         final DefaultProject project = new DefaultProject(context());
 
-        assertThatThrownBy(() -> project.add("git@github.com:you/site.git", name, ""))
+        assertThatThrownBy(() -> project.add("git@forge.example:you/site.git", name, ""))
                 .as("'%s' must be refused before it becomes a directory or image name", name)
                 .isInstanceOf(DefaultProject.Refused.class);
     }
@@ -89,7 +94,7 @@ class DefaultProjectTest {
     })
     void aNameDerivedFromAnAddressKeepsValidDotsAndCollapsesInvalidPunctuation(
             String checkout, String expected) {
-        final String name = RepositoryAddress.nameOf("git@github.com:you/" + checkout + ".git");
+        final String name = RepositoryAddress.nameOf("git@forge.example:you/" + checkout + ".git");
 
         assertThat(name)
                 .as("the checkout's name is preserved where valid and otherwise made usable")
@@ -115,13 +120,13 @@ class DefaultProjectTest {
         final DefaultProject project = new DefaultProject(context());
 
         final DefaultProject.Entry added =
-                project.add("git@github.com:you/Web-App.git", null, "/home/you/web-app");
+                project.add("git@forge.example:you/Web-App.git", null, "/home/you/web-app");
 
         assertThat(added.name()).isEqualTo("web-app");
-        assertThat(project.add("https://github.com/you/Web-App", null, ""))
+        assertThat(project.add("https://forge.example/you/Web-App", null, ""))
                 .as("the same repository, spelt" + " differently")
                 .isEqualTo(added);
-        assertThat(project.add("git@gitlab.com:other/web-app.git", null, "").name())
+        assertThat(project.add("git@other.example:other/web-app.git", null, "").name())
                 .as("a name already taken")
                 .isEqualTo("web-app-2");
         assertThat(project.entries()).hasSize(2);
@@ -130,12 +135,12 @@ class DefaultProjectTest {
     @Test
     void aNameThatIsTakenOrIsTheProjectsOwnIsRefused() throws Exception {
         final DefaultProject project = new DefaultProject(context());
-        project.add("git@github.com:you/app.git", "app", "");
+        project.add("git@forge.example:you/app.git", "app", "");
 
-        assertThatThrownBy(() -> project.add("git@github.com:you/other.git", "app", ""))
+        assertThatThrownBy(() -> project.add("git@forge.example:you/other.git", "app", ""))
                 .isInstanceOf(DefaultProject.Refused.class)
                 .hasMessageContaining("already");
-        assertThatThrownBy(() -> project.add("git@github.com:you/other.git", "default", ""))
+        assertThatThrownBy(() -> project.add("git@forge.example:you/other.git", "default", ""))
                 .isInstanceOf(DefaultProject.Refused.class)
                 .hasMessageContaining("not a repository name");
     }
@@ -143,7 +148,7 @@ class DefaultProjectTest {
     @Test
     void itsFileIsPorelosSettingsWithItsRepositoriesAndAnEditToItDoesNotLast() throws Exception {
         final DefaultProject project = new DefaultProject(context());
-        project.add("git@github.com:you/app.git", null, "");
+        project.add("git@forge.example:you/app.git", null, "");
         final Path file = project.file();
         Files.writeString(file, Files.readString(file).replace("guarded", "online"));
 
@@ -158,7 +163,7 @@ class DefaultProjectTest {
                 .satisfies(
                         repository ->
                                 assertThat(repository.upstream())
-                                        .isEqualTo("git@github.com:you/app.git"));
+                                        .isEqualTo("git@forge.example:you/app.git"));
     }
 
     @Test
@@ -202,7 +207,7 @@ class DefaultProjectTest {
                 "remote",
                 "add",
                 "origin",
-                "https://dev:ghp_secret123@github.com/you/app.git");
+                "https://dev:ghp_secret123@forge.example/you/app.git");
 
         final WorkOrigin.Choice choice = WorkOrigin.fromCheckout(context, checkout);
 
@@ -211,7 +216,7 @@ class DefaultProjectTest {
                 .satisfies(
                         entry ->
                                 assertThat(entry.remote())
-                                        .isEqualTo("https://github.com/you/app.git"));
+                                        .isEqualTo("https://forge.example/you/app.git"));
         assertThat(choice.said())
                 .doesNotContain("ghp_secret123")
                 .doesNotContain("dev:")
@@ -229,8 +234,8 @@ class DefaultProjectTest {
             }
         }
         // The user of an ssh address is not a secret, and stays.
-        assertThat(RepositoryAddress.withoutCredential("git@github.com:you/app.git"))
-                .isEqualTo("git@github.com:you/app.git");
+        assertThat(RepositoryAddress.withoutCredential("git@forge.example:you/app.git"))
+                .isEqualTo("git@forge.example:you/app.git");
     }
 
     /**
@@ -248,10 +253,10 @@ class DefaultProjectTest {
         "ssh://tok-4711?x@example.org/you/app.git, ssh://example.org/you/app.git",
         "bob@tok-4711@example.org:you/app.git, example.org:you/app.git",
         "bob%3Atok-4711@example.org:you/app.git, example.org:you/app.git",
-        "git@github.com:you/app.git, git@github.com:you/app.git",
+        "git@forge.example:you/app.git, git@forge.example:you/app.git",
         "git@[2001:db8::1]:you/app.git, git@[2001:db8::1]:you/app.git",
-        "ssh://git@github.com:2222/you/app.git, ssh://git@github.com:2222/you/app.git",
-        "https://github.com/you/app.git, https://github.com/you/app.git",
+        "ssh://git@forge.example:2222/you/app.git, ssh://git@forge.example:2222/you/app.git",
+        "https://forge.example/you/app.git, https://forge.example/you/app.git",
         "https://example.org/you/app.git?x=a@b, https://example.org/you/app.git?x=a@b",
         "file:///srv/git/app.git, file:///srv/git/app.git",
         "/srv/git/app@2.git, /srv/git/app@2.git"
@@ -265,7 +270,7 @@ class DefaultProjectTest {
         final PoreloContext context = context();
         final Path checkout = Files.createDirectories(dir.resolve("fresh"));
         git(checkout, "init", "-q");
-        git(checkout, "remote", "add", "origin", "git@github.com:you/fresh.git");
+        git(checkout, "remote", "add", "origin", "git@forge.example:you/fresh.git");
 
         assertThatThrownBy(() -> WorkOrigin.fromCheckout(context, checkout))
                 .as("a start in a fresh repository says what to do first")
@@ -285,7 +290,7 @@ class DefaultProjectTest {
         final PoreloContext context = context();
         final Path checkout = Files.createDirectories(dir.resolve("app"));
         initWithACommit(checkout);
-        git(checkout, "remote", "add", "origin", "git@github.com:you/app.git");
+        git(checkout, "remote", "add", "origin", "git@forge.example:you/app.git");
 
         final WorkOrigin.Choice choice = WorkOrigin.fromCheckout(context, checkout);
 
@@ -302,7 +307,7 @@ class DefaultProjectTest {
                             assertThat(entry.upstream())
                                     .isEqualTo(checkout.toRealPath().toString());
                             assertThat(entry.source()).isEqualTo(DefaultProject.Source.CHECKOUT);
-                            assertThat(entry.remote()).isEqualTo("git@github.com:you/app.git");
+                            assertThat(entry.remote()).isEqualTo("git@forge.example:you/app.git");
                         });
         assertThat(choice.said())
                 .contains(checkout.toRealPath().toString())
@@ -314,7 +319,7 @@ class DefaultProjectTest {
         final PoreloContext context = context();
         final Path checkout = Files.createDirectories(dir.resolve("work"));
         initWithACommit(checkout);
-        git(checkout, "remote", "add", "origin", "git@github.com:you/elsewhere.git");
+        git(checkout, "remote", "add", "origin", "git@forge.example:you/elsewhere.git");
 
         final WorkOrigin.Choice choice = WorkOrigin.fromCheckout(context, checkout);
 
@@ -334,7 +339,7 @@ class DefaultProjectTest {
                             assertThat(entry.name()).as("name").isEqualTo("work");
                             assertThat(entry.remote())
                                     .as("remote")
-                                    .isEqualTo("git@github.com:you/elsewhere.git");
+                                    .isEqualTo("git@forge.example:you/elsewhere.git");
                         });
     }
 
@@ -345,7 +350,7 @@ class DefaultProjectTest {
         final Path second = Files.createDirectories(dir.resolve("other/My_Work"));
         for (final Path checkout : java.util.List.of(first, second)) {
             initWithACommit(checkout);
-            git(checkout, "remote", "add", "origin", "git@github.com:you/elsewhere.git");
+            git(checkout, "remote", "add", "origin", "git@forge.example:you/elsewhere.git");
         }
 
         assertThat(WorkOrigin.fromCheckout(context, first).repository())
@@ -382,11 +387,11 @@ class DefaultProjectTest {
         final PoreloContext context = context();
         final Path checkout = Files.createDirectories(dir.resolve("work"));
         initWithACommit(checkout);
-        git(checkout, "remote", "add", "origin", "git@github.com:you/elsewhere.git");
+        git(checkout, "remote", "add", "origin", "git@forge.example:you/elsewhere.git");
         final String path = checkout.toRealPath().toString();
         // As a start before the directory's name was taken recorded it: after its origin.
         new DefaultProject(context)
-                .add(path, "elsewhere", path, "git@github.com:you/elsewhere.git");
+                .add(path, "elsewhere", path, "git@forge.example:you/elsewhere.git");
 
         final WorkOrigin.Choice choice = WorkOrigin.fromCheckout(context, checkout);
 
@@ -406,7 +411,7 @@ class DefaultProjectTest {
         final Path second = Files.createDirectories(dir.resolve("other/app"));
         for (final Path checkout : java.util.List.of(first, second)) {
             initWithACommit(checkout);
-            git(checkout, "remote", "add", "origin", "git@github.com:you/app.git");
+            git(checkout, "remote", "add", "origin", "git@forge.example:you/app.git");
         }
 
         assertThat(WorkOrigin.fromCheckout(context, first).repository()).isEqualTo("app");
@@ -505,14 +510,14 @@ class DefaultProjectTest {
     @Test
     void anEntryAddedByAddressIsItsRemotesAsEveryEntryFromBeforeIs() throws Exception {
         final DefaultProject added = new DefaultProject(context());
-        added.add("git@github.com:you/lib.git", null, "");
+        added.add("git@forge.example:you/lib.git", null, "");
 
         assertThat(added.entries())
                 .singleElement()
                 .satisfies(
                         entry -> {
                             assertThat(entry.source()).isEqualTo(DefaultProject.Source.REMOTE);
-                            assertThat(entry.remote()).isEqualTo("git@github.com:you/lib.git");
+                            assertThat(entry.remote()).isEqualTo("git@forge.example:you/lib.git");
                         });
     }
 
@@ -545,10 +550,10 @@ class DefaultProjectTest {
             context.vault().write(java.util.Map.of(), passphrase);
             context.openerAsking(false, new java.io.PrintWriter(new java.io.StringWriter()));
             final DefaultProject project = new DefaultProject(context);
-            project.add("git@github.com:you/app.git", null, "");
+            project.add("git@forge.example:you/app.git", null, "");
             final LeftDeployKeys.Key made =
                     LeftDeployKeysTest.earlierKey(
-                            context, "default", "app", "git@github.com:you/app.git", false);
+                            context, "default", "app", "git@forge.example:you/app.git", false);
 
             assertThat(project.remove("app"))
                     .as("the person is told which earlier key to remove at the forge")
@@ -566,15 +571,15 @@ class DefaultProjectTest {
     void oneRepositoryIsRecognisedWhicheverOfGitsSpellingsNamesIt() {
         assertThat(
                         RepositoryAddress.same(
-                                "git@github.com:you/app.git", "ssh://git@github.com/you/app"))
+                                "git@forge.example:you/app.git", "ssh://git@forge.example/you/app"))
                 .isTrue();
         assertThat(
                         RepositoryAddress.same(
-                                "https://GitHub.com/you/app/", "git@github.com:you/app.git"))
+                                "https://Forge.Example/you/app/", "git@forge.example:you/app.git"))
                 .isTrue();
         assertThat(
                         RepositoryAddress.same(
-                                "git@github.com:you/app.git", "git@github.com:you/other.git"))
+                                "git@forge.example:you/app.git", "git@forge.example:you/other.git"))
                 .isFalse();
         assertThat(
                         RepositoryAddress.same(
@@ -587,7 +592,7 @@ class DefaultProjectTest {
                 .as("two IPv6 hosts")
                 .isFalse();
         assertThat(RepositoryAddress.same("/srv/git/app.git", "/srv/git/app")).isTrue();
-        assertThat(RepositoryAddress.same(null, "git@github.com:you/app.git")).isFalse();
+        assertThat(RepositoryAddress.same(null, "git@forge.example:you/app.git")).isFalse();
     }
 
     /** A checkout a start can take: its history holds a commit. */
@@ -632,7 +637,7 @@ class DefaultProjectTest {
                                 () -> {
                                     // A machine of its own each, as two processes have.
                                     final DefaultProject own = new DefaultProject(context());
-                                    own.add("git@github.com:you/repo-" + n + ".git", null, "");
+                                    own.add("git@forge.example:you/repo-" + n + ".git", null, "");
                                     return own.file();
                                 }));
             }
@@ -663,7 +668,7 @@ class DefaultProjectTest {
     }
 
     private static String sectionWriting() {
-        return "x:\n    upstream: \"a\"\nmail:\n  peers:\n    room:\n      address: \"matrix:\"\n    z";
+        return "x:\n    upstream: \"a\"\nmail:\n  peers:\n    room:\n      address: \"chat:\"\n    z";
     }
 
     private void recorded(final String name) throws Exception {
@@ -840,14 +845,13 @@ class DefaultProjectTest {
                 mail:
                   peers:
                     room:
-                      address: "matrix:"
+                      address: "chat:"
                 """);
         final Project named = ProjectReader.read(file);
         assertThat(named.mail().conversations()).as("the file does name a room").isNotEmpty();
         final Path mark = dir.resolve("asked");
         final Path adapter =
-                org.fuin.porelo.testing.Adapters.file(
-                        dir.resolve("data/porelo/adapters"), "matrix");
+                org.fuin.porelo.testing.Adapters.file(dir.resolve("data/porelo/adapters"), "chat");
         Files.writeString(adapter, TransportFixture.standIn(adapter) + "touch " + mark + "\n");
         assertThat(adapter.toFile().setExecutable(true)).as("the transport runs").isTrue();
 

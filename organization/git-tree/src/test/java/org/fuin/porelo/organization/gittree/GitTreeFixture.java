@@ -255,7 +255,7 @@ final class GitTreeFixture implements OrganizationFixture, OfflineFixture {
                         runner,
                         repo.toString(),
                         ORGANISATION,
-                        "github.com",
+                        "forge.example",
                         FetchAccess.NONE,
                         dir.resolve("state"))
                 .read(forge);
@@ -566,7 +566,7 @@ final class GitTreeFixture implements OrganizationFixture, OfflineFixture {
                         runner,
                         repo.toString(),
                         ORGANISATION,
-                        "github.com",
+                        "forge.example",
                         FetchAccess.NONE,
                         dir.resolve("host-state")),
                 forge);

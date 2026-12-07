@@ -150,7 +150,7 @@ class SshKeysTest {
     void ignoresWhatIsNotAKeyAtAll(@TempDir final Path home) throws Exception {
 
         Files.createDirectories(home.resolve(".ssh"));
-        Files.writeString(home.resolve(".ssh/known_hosts"), "github.com ssh-ed25519 AAAA\n");
+        Files.writeString(home.resolve(".ssh/known_hosts"), "forge.example ssh-ed25519 AAAA\n");
         Files.writeString(home.resolve(".ssh/config"), "Host x\n  User y\n");
 
         assertThat(new SshKeys(home).all()).isEmpty();

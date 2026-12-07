@@ -19,7 +19,7 @@ class ForgeAddressTest {
         "https://forge.example.org/acme/o.git, https://forge.example.org, acme",
         "https://forge.example.org/acme/o, https://forge.example.org, acme",
         "https://forge.example.org:8443/acme/o.git, https://forge.example.org:8443, acme",
-        "git@github.com:Acme-Org/o.git, https://github.com, Acme-Org",
+        "git@forge.example:Acme-Org/o.git, https://forge.example, Acme-Org",
         "ssh://git@forge.example.org:2222/acme/o.git, https://forge.example.org, acme",
     })
     void an_address_names_the_forge_and_the_organization(
@@ -69,7 +69,7 @@ class ForgeAddressTest {
 
     @Test
     void theRepositoryIsTheAddressesLastNameWithoutGit() {
-        assertThat(ForgeAddress.of("git@github.com:acme/registry.git").repository())
+        assertThat(ForgeAddress.of("git@forge.example:acme/registry.git").repository())
                 .isEqualTo("registry");
         assertThat(ForgeAddress.of("https://forge.example:3000/acme/registry/").repository())
                 .isEqualTo("registry");

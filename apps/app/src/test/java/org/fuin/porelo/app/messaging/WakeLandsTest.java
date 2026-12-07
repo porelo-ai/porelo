@@ -27,12 +27,12 @@ class WakeLandsTest {
 
     @TempDir private Path dir;
 
-    private static final AgentDefinition CLAUDE =
+    private static final AgentDefinition AGENT_A =
             AgentDefinitionReader.read(
                     new StringReader(
                             """
-            name: claude
-            binary: claude
+            name: agent-a
+            binary: agent-a
             git_identity: { name: C, email: c@example.com }
             headless: { prompt_flag: "-p" }
             session:
@@ -43,7 +43,7 @@ class WakeLandsTest {
                 screen:
                   - { contains: "Esc to cancel", for: "a choice" }
             """),
-                    "claude.yaml");
+                    "agent-a.yaml");
 
     private static final String REST = ">\n  bypass permissions on (shift+tab)";
 
@@ -103,7 +103,7 @@ class WakeLandsTest {
         // and the wake line broke into a turn that was still running.
         final Stand stand = new Stand(REST, WORK);
 
-        assertThat(waker(stand).wake("porelo-p-writer", CLAUDE, AgentWake.LINE)).isFalse();
+        assertThat(waker(stand).wake("porelo-p-writer", AGENT_A, AgentWake.LINE)).isFalse();
         assertThat(stand.sent).isEmpty();
     }
 
@@ -111,17 +111,17 @@ class WakeLandsTest {
     void restThatHoldsIsTypedIntoOnceAndTheAgentTakingItIsDelivered() {
         final Stand stand = new Stand(REST, REST, WORK);
 
-        assertThat(waker(stand).wake("porelo-p-writer", CLAUDE, AgentWake.LINE)).isTrue();
+        assertThat(waker(stand).wake("porelo-p-writer", AGENT_A, AgentWake.LINE)).isTrue();
         assertThat(stand.sent).containsExactly("type");
     }
 
     @Test
     void aLineLeftInTheInputBoxIsSubmittedOnceMore() {
-        // Claude Code drew a notice and took the Enter: the line stood in the box and the agent
+        // Agent A drew a notice and took the Enter: the line stood in the box and the agent
         // never worked.
         final Stand stand = new Stand(REST, REST, REST, WORK);
 
-        assertThat(waker(stand).wake("porelo-p-writer", CLAUDE, AgentWake.LINE)).isTrue();
+        assertThat(waker(stand).wake("porelo-p-writer", AGENT_A, AgentWake.LINE)).isTrue();
         assertThat(stand.sent).containsExactly("type", "enter");
     }
 
@@ -130,14 +130,14 @@ class WakeLandsTest {
         final Stand stuck = new Stand(REST);
         final AgentWake waker = waker(stuck);
 
-        assertThat(waker.wake("porelo-p-writer", CLAUDE, AgentWake.LINE))
+        assertThat(waker.wake("porelo-p-writer", AGENT_A, AgentWake.LINE))
                 .as("never said as delivered")
                 .isFalse();
         assertThat(stuck.sent).containsExactly("type", "enter");
 
         final Stand later = new Stand(REST, REST, WORK);
         final AgentWake again = waker(later);
-        assertThat(again.wake("porelo-p-writer", CLAUDE, AgentWake.LINE)).isTrue();
+        assertThat(again.wake("porelo-p-writer", AGENT_A, AgentWake.LINE)).isTrue();
         assertThat(later.sent)
                 .as("the line is in the box already: only Enter")
                 .containsExactly("enter");

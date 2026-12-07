@@ -87,8 +87,8 @@ A task works on one repository only. You have two choices when work spans more t
 - **Bring the other repository in as a directory:** use `git subtree add`, then push changes back from the host after review with `git subtree push`:
 
 ```
-git subtree add --prefix=lib https://github.com/you/lib.git main
-git subtree push --prefix=lib https://github.com/you/lib.git the-agents-change
+git subtree add --prefix=lib https://forge.example/you/lib.git main
+git subtree push --prefix=lib https://forge.example/you/lib.git the-agents-change
 ```
 
 - **Keep the repositories separate:** list them all in `project.yml`, run one task per repository, and let the agents coordinate through their mailboxes (see [messages between tasks](messages.md)).

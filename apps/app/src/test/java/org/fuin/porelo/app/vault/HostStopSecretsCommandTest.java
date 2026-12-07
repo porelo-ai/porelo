@@ -141,7 +141,7 @@ class HostStopSecretsCommandTest {
                 new org.fuin.porelo.core.credential.Credential(
                         "build-reader",
                         org.fuin.porelo.core.credential.Credential.Instance.at(
-                                "github", "https://github.com/"),
+                                "forge", "https://forge.example/"),
                         null,
                         NeedCredentials.PERSON,
                         null,
@@ -164,8 +164,8 @@ class HostStopSecretsCommandTest {
                                 null,
                                 List.of(),
                                 new org.fuin.porelo.core.project.Builds(
-                                        "github",
-                                        "https://github.com/",
+                                        "forge",
+                                        "https://forge.example/",
                                         "",
                                         org.fuin.porelo.core.project.Builds.FAILURE,
                                         "build-reader")));
@@ -177,7 +177,7 @@ class HostStopSecretsCommandTest {
         assertThat(out.toString())
                 .as(
                         "an entry a declared credential is named by is in use and is not offered for removal")
-                .contains("used for  https://github.com/")
+                .contains("used for  https://forge.example/")
                 .doesNotContain("unused");
         assertThat(err.toString()).as("a project's credential name is valid").isEmpty();
         assertThat(out.toString() + err)
@@ -225,7 +225,7 @@ class HostStopSecretsCommandTest {
     @Test
     void stdinInitializesVaultAndStoresKeysWithoutEchoingOrSpawningProcesses() {
         final String input =
-                "vault-new " + b64(VAULT_PASSPHRASE) + "\nkey anthropic " + b64(KEY_SECRET) + "\n";
+                "vault-new " + b64(VAULT_PASSPHRASE) + "\nkey provider-a " + b64(KEY_SECRET) + "\n";
 
         final int exit =
                 cli(input, false, false, List.of(), List.of())
@@ -241,8 +241,8 @@ class HostStopSecretsCommandTest {
         assertThat(runner.invocations()).as("no external command is spawned").isEmpty();
         final Map<String, VaultEntry> entries =
                 context.vault().read(VaultFile.Opener.passphrase(VAULT_PASSPHRASE.toCharArray()));
-        assertThat(entries).containsKey("anthropic");
-        assertThat(entries.get("anthropic").value()).isEqualTo(KEY_SECRET);
+        assertThat(entries).containsKey("provider-a");
+        assertThat(entries.get("provider-a").value()).isEqualTo(KEY_SECRET);
     }
 
     @Test
@@ -251,7 +251,7 @@ class HostStopSecretsCommandTest {
         cli("", false, false, List.of(), List.of());
         context.vault().write(Map.of(), VAULT_PASSPHRASE.toCharArray());
         final String input =
-                "vault " + b64(VAULT_PASSPHRASE) + "\nkey github.token " + b64(KEY_SECRET) + "\n";
+                "vault " + b64(VAULT_PASSPHRASE) + "\nkey forge.token " + b64(KEY_SECRET) + "\n";
 
         final int exit =
                 cli(input, false, false, List.of(), List.of())
@@ -261,14 +261,14 @@ class HostStopSecretsCommandTest {
         assertThat(out.toString()).as("the stop completes").contains("Your stop is done.");
         final Map<String, VaultEntry> entries =
                 context.vault().read(VaultFile.Opener.passphrase(VAULT_PASSPHRASE.toCharArray()));
-        assertThat(entries).containsKey("github.token");
-        assertThat(entries.get("github.token").value()).isEqualTo(KEY_SECRET);
+        assertThat(entries).containsKey("forge.token");
+        assertThat(entries.get("forge.token").value()).isEqualTo(KEY_SECRET);
     }
 
     @Test
     void stdinChecksEveryLineBeforeUsingAnySecretSoABadSecondLineLeavesNoVaultCreated() {
         final String input =
-                "vault-new " + b64(VAULT_PASSPHRASE) + "\nkey anthropic not-valid-base64!\n";
+                "vault-new " + b64(VAULT_PASSPHRASE) + "\nkey provider-a not-valid-base64!\n";
 
         final int exit =
                 cli(input, false, false, List.of(), List.of())

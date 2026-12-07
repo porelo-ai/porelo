@@ -365,14 +365,14 @@ class BuildsNeedTest {
         assertThat(BuildsNeed.onHostForge(host, at("http://127.0.0.1:3002/", null), ROOTS))
                 .as("another instance on the same host")
                 .isFalse();
-        assertThat(BuildsNeed.onHostForge(host, at("https://github.com/", null), ROOTS))
+        assertThat(BuildsNeed.onHostForge(host, at("https://forge.example/", null), ROOTS))
                 .as("a public forge on a host")
                 .isFalse();
         assertThat(
                         BuildsNeed.onHostForge(
                                 host,
                                 new Builds(
-                                        "github",
+                                        "forge-a",
                                         "http://127.0.0.1:3001/",
                                         "",
                                         Builds.FAILURE,
@@ -417,7 +417,7 @@ class BuildsNeedTest {
                 .hasMessageContaining("are not root's or do not read");
         assertThat(
                         BuildsNeed.onHostForge(
-                                host, at("https://github.com/", null), HostCentral.ATTRIBUTES))
+                                host, at("https://forge.example/", null), HostCentral.ATTRIBUTES))
                 .as("a public forge needs no settings of the host")
                 .isFalse();
     }

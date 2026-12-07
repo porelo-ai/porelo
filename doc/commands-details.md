@@ -1212,7 +1212,7 @@ an earlier version is still forgotten here and named `for you` to remove at the 
 A transport's account goes with it. First, for each project whose `mail.transports.<scheme>` names
 settings of its own - a server elsewhere - the transport's `clear --project` runs while the vault still
 holds that account's token; then the vault goes; then the transport's account-wide `clear` runs. For
-the matrix transport with the account's own homeserver, that removes the homeserver whole: its unit,
+a transport that runs a server of the account's own, that removes the server whole: its unit,
 its database, its port and its registration token, so a later start sets up a new one.
 
 A vault that
@@ -1558,8 +1558,8 @@ The email is shown as the person wrote it; nobody checks it.
 has none, `ssh` the card's key, `chain` the fingerprints from the pinned key to the card's.
 
 A host card says where a host is reached and what listens there. It is a YAML body - `host` (a lowercase DNS label),
-`address`, `ssh_port`, `ssh_host_key` (an OpenSSH public key line, `ssh-ed25519 AAAA...`), and `services`: `forge`
-with `web_port` and `git_port`, `matrix` with `port`, every port a plain number from 1 to 65535, and a service the
+`address`, `ssh_port`, `ssh_host_key` (an OpenSSH public key line, `ssh-ed25519 AAAA...`), and `services`: a list of
+`{name, port, opens}`, every port a plain number from 1 to 65535, and a service the
 card does not offer left out - followed by one armored SSH signature in the `porelo` namespace, the host admin's.
 
 The
@@ -1572,7 +1572,7 @@ An RSA `ssh_host_key` has at least 2048 bits.
 
 | Command | What it does |
 |---|---|
-| `porelo card verify-host CARD --signer SHA256:... [--json]` | Accepts the card when the key with that fingerprint signed it and nothing else; `services` holds only what the card offers, and the text says `no forge` or `no matrix` for the rest. Exit 0, or 65 naming why - a bad signature, another signer, a host name that is not a lowercase DNS label, a field missing or a port of a service it offers; 66 when the file cannot be read. Needs no vault, home or network. |
+| `porelo card verify-host CARD --signer SHA256:... [--json]` | Accepts the card when the key with that fingerprint signed it and nothing else; `services` holds only what the card offers, and the text says `no services` when it offers none. Exit 0, or 65 naming why - a bad signature, another signer, a host name that is not a lowercase DNS label, a field missing or a port of a service it offers; 66 when the file cannot be read. Needs no vault, home or network. |
 
 ### card make-host
 
@@ -1584,8 +1584,7 @@ Writes a host card to standard output, signed with the host admin's key: run on 
 
 Either way the card is the same bytes. Each key file is read only as a regular file of at most 16 KiB, never through a symbolic link. Exit 0; 64 unless exactly one of `--key` and `--agent-key` is given; 65 naming why, and with `--agent-key` naming the key's fingerprint when no agent answers, it does not hold the key, the key is not Ed25519 or the agent does not sign; 66 when a file cannot be read.
 
-`--json` answers `{"host", "address", "ssh_port", "ssh_host_key", "services": {"forge": {"web_port", "git_port"},
-"matrix": {"port"}}, "signed_by"}`, the ports as numbers, `signed_by` the signer's fingerprint.
+`--json` answers `{"host", "address", "ssh_port", "ssh_host_key", "services": [{"name", "port", "opens"}], "signed_by"}`, the ports as numbers, `signed_by` the signer's fingerprint.
 
 ## identity
 
@@ -1861,7 +1860,7 @@ Says what founding at this address needs and how each need stands, by the calls 
 
 A state is `ready`, `missing`, `cannot-tell` or `not-known-until-created`, and `ready` in the answer is false only for a `missing` one. The names are `this-machine`, `card`, `key`, `token`, `token-reach`, `owner`, `key-listed`, `host-key` (an ssh address only), `repository`, `empty` and `push`. `key-listed` says whether the key is listed to log in or to sign with. `token-reach` says whether the token may do what a move asks of it in the organization: read its members, make a repository and add a host's read key (administration), push and fetch (contents), and change a workflow file (workflows).
 
-Each permission it lacks is named as the forge names it (a classic GitHub token's scopes, a fine-grained token's or Forgejo's permissions). It asks by the reads the move makes: a classic GitHub token's scopes are told, and of a fine-grained or a Forgejo token only what a read shows, so a write it does not show is `cannot-tell`, with the step of a move that would show it.
+Each permission it lacks is named as the forge names it (a classic GitHub token's scopes, a fine-grained token's or another forge's permissions). It asks by the reads the move makes: a classic GitHub token's scopes are told, and of a fine-grained or another forge's token only what a read shows, so a write it does not show is `cannot-tell`, with the step of a move that would show it.
 
 A refusal for a rate limit or single sign-on is `cannot-tell`, never missing. It reads only and makes nothing. Asking may ask for the vault's passphrase at a terminal; a vault left shut makes `token` `cannot-tell`. Whether the forge takes the push is known only by pushing. `followable` is false for an https address, which no machine can follow.
 

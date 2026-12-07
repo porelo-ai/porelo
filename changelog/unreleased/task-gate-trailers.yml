@@ -1,0 +1,2 @@
+title: "A task's gate accepts only commits that carry the commit trailers the task was given (`porelo gate serve --trailer 'Key: value'`, repeatable), which the task's guide names and which are kept when the task is brought back"
+type: added

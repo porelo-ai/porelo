@@ -1952,7 +1952,7 @@ public final class TransportLifecycle {
 
     /**
      * What a verb borrows, of what this transport names: only what is named for its own scheme. The
-     * person's other credentials - {@code porelo vault put anthropic} - are simple names too, and
+     * person's other credentials - {@code porelo vault put provider-a} - are simple names too, and
      * naming one in {@code describe} must not be enough to be handed it.
      */
     public static List<String> borrows(String scheme, TransportDescription described, String verb) {

@@ -1784,7 +1784,7 @@ public class Podman {
             @Nullable Client client) {
 
         // NO --interactive, and that is load-bearing rather than an omission. Measured on
-        // 2026-09-12: pi and omp block at startup when stdin is an open pipe - omp sat in
+        // 2026-09-12: two shipped agents block at startup when stdin is an open pipe - one sat in
         // 'readPipedInput' past 150 s, pi produced nothing for 180 s - and both run normally with
         // stdin closed. Without '-i' podman attaches nothing to the container's stdin, so the agent
         // sees it closed. Adding the flag here would hang an unattended run forever, and it would

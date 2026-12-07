@@ -86,7 +86,7 @@ class ResumeVaultOfferTest {
                         Map.of(
                                 TaskSecrets.PREFIX + TASK + TaskSecrets.PROVIDER,
                                 VaultEntry.of("porelo_pt_phantom"),
-                                "anthropic",
+                                "provider-a",
                                 VaultEntry.of("sk-real")),
                         PASSPHRASE);
         final Path record =

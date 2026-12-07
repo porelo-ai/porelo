@@ -381,7 +381,7 @@ class ProjectInventoryTest {
         final PoreloContext context = context(dir);
         mirror("uc");
         mirror("uc", "backend");
-        mirror("uc", "frontend");
+        mirror("uc", "web");
         runner.answering(
                 "for-each-ref", "refs/porelo/incoming/shell\nrefs/porelo/incoming/build\n");
 
@@ -486,29 +486,29 @@ class ProjectInventoryTest {
                   sets: [maven]
                   domains: ["pub.dev"]
                 repositories:
-                  frontend:
+                  web:
                 """);
         registry(dir, "uc", file);
 
         final var repositories = projectsOf(context).get(0).repositories();
-        final var frontend =
+        final var web =
                 repositories.stream()
-                        .filter(one -> one.name().equals("frontend"))
+                        .filter(one -> one.name().equals("web"))
                         .findFirst()
                         .orElseThrow();
 
         // Egress and limits are the project's alone, so every repository shows the project's
         // grants and limits, each saying where it came from.
-        assertThat(frontend.egress())
+        assertThat(web.egress())
                 .extracting(ProjectInventory.Grant::value, ProjectInventory.Grant::from)
                 .containsExactly(
                         org.assertj.core.api.Assertions.tuple("maven", "project"),
                         org.assertj.core.api.Assertions.tuple("pub.dev", "project"));
         // The project raised both away from 8g and 2048 so that a fallback would fail this.
-        assertThat(frontend.limits().memory()).isEqualTo("16g");
-        assertThat(frontend.limits().memoryFrom()).isEqualTo("project");
-        assertThat(frontend.limits().pids()).isEqualTo(4096);
-        assertThat(frontend.limits().pidsFrom()).isEqualTo("project");
+        assertThat(web.limits().memory()).isEqualTo("16g");
+        assertThat(web.limits().memoryFrom()).isEqualTo("project");
+        assertThat(web.limits().pids()).isEqualTo(4096);
+        assertThat(web.limits().pidsFrom()).isEqualTo("project");
 
         final var own =
                 repositories.stream()
@@ -716,7 +716,7 @@ class ProjectInventoryTest {
         Files.writeString(
                 files.resolve(project + ".json"),
                 """
-                {"project": "%s", "revision": "56420b3", "address": "git@github.com:acme/%s.git",
+                {"project": "%s", "revision": "56420b3", "address": "git@forge.example:acme/%s.git",
                  "fetch_from": null,
                  "signing_keys": [{"login": "alice", "role": "admin", "key": "ssh-ed25519 AAAA",
                                    "valid_from": "2026-11-02", "valid_until": "2028-11-02",
@@ -879,16 +879,16 @@ class ProjectInventoryTest {
               from: "ubuntu:24.04"
             repositories:
               backend:
-                upstream: "git@github.com:acme/backend.git"
-                central: "git@github.com:acme/backend.git"
-              frontend:
-                upstream: "git@github.com:acme/frontend.git"
-                central: "git@github.com:acme/frontend.git"
+                upstream: "git@forge.example:acme/backend.git"
+                central: "git@forge.example:acme/backend.git"
+              web:
+                upstream: "git@forge.example:acme/web.git"
+                central: "git@forge.example:acme/web.git"
               docs:
-                upstream: "git@github.com:acme/docs.git"
-                central: "git@github.com:acme/docs.git"
+                upstream: "git@forge.example:acme/docs.git"
+                central: "git@forge.example:acme/docs.git"
               site:
-                upstream: "git@github.com:acme/site.git"
+                upstream: "git@forge.example:acme/site.git"
             """;
 
     /** A host's files carrying some repositories of a project, as root writes them. */
@@ -995,7 +995,7 @@ class ProjectInventoryTest {
             throws IOException {
         final PoreloContext context = context(dir);
         final ProjectInventory inventory = inventory(context);
-        inventory.hostFiles = hostFiles(dir, "quad", "backend", "frontend");
+        inventory.hostFiles = hostFiles(dir, "quad", "backend", "web");
         placed(context, "quad", FOUR);
         central(inventory, "waiting-for-token", "");
 
@@ -1019,7 +1019,7 @@ class ProjectInventoryTest {
     @Test
     void anUntakenWaitingProjectKeepsItsRows(@TempDir Path dir) throws IOException {
         final ProjectInventory inventory = inventory(context(dir));
-        inventory.hostFiles = hostFiles(dir, "quad", "backend", "frontend");
+        inventory.hostFiles = hostFiles(dir, "quad", "backend", "web");
         central(inventory, "waiting-for-token", "");
         final var project = row(inventory, "quad");
         assertThat(project.carried()).isFalse();
@@ -1078,7 +1078,7 @@ class ProjectInventoryTest {
         // host's push judge, or to nowhere.
         final PoreloContext context = context(dir);
         final ProjectInventory inventory = inventory(context);
-        inventory.hostFiles = hostFiles(dir, "quad", "backend", "frontend", "site");
+        inventory.hostFiles = hostFiles(dir, "quad", "backend", "web", "site");
         placed(context, "quad", FOUR);
 
         final Map<String, Map<String, Object>> rows = byName(row(inventory, "quad"));
@@ -1086,7 +1086,7 @@ class ProjectInventoryTest {
         assertThat(rows.get("backend"))
                 .as("named by the host's file, with a copy on its forge")
                 .containsEntry("carriedHere", true);
-        assertThat(rows.get("frontend"))
+        assertThat(rows.get("web"))
                 .as("named by the host's file, with a copy on its forge")
                 .containsEntry("carriedHere", true);
         assertThat(rows.get("docs"))
@@ -1281,7 +1281,7 @@ class ProjectInventoryTest {
                 .as("a task naming no repository works on the project's own")
                 .containsEntry("tasks", 1)
                 .containsEntry("running", 1);
-        assertThat(rows.get("frontend"))
+        assertThat(rows.get("web"))
                 .as("no task on it")
                 .containsEntry("tasks", 0)
                 .containsEntry("running", 0);
@@ -1296,7 +1296,7 @@ class ProjectInventoryTest {
         // Before a take there is no file, so without the host's own list a host's page shows a
         // project of no repositories at all.
         final ProjectInventory inventory = inventory(context(dir));
-        inventory.hostFiles = hostFiles(dir, "carried", "backend", "frontend");
+        inventory.hostFiles = hostFiles(dir, "carried", "backend", "web");
 
         final ProjectInventory.Summary row = row(inventory, "carried");
 
@@ -1304,7 +1304,7 @@ class ProjectInventoryTest {
         assertThat(row.repositories())
                 .extracting(ProjectInventory.RepositorySummary::name)
                 .as("what the host's file names")
-                .containsExactlyInAnyOrder("backend", "frontend");
+                .containsExactlyInAnyOrder("backend", "web");
         assertThat(row.repositories())
                 .as("carried here, and nothing measured or mirrored before a take")
                 .allSatisfy(
@@ -1368,7 +1368,7 @@ class ProjectInventoryTest {
                 records.resolve(UpstreamRecords.key("quad", "backend")),
                 "MEASURED\t2\t2026-11-09T10:00:00Z\t\t\t1\t2026-11-09T10:05:00Z\tahead\t\n");
         Files.writeString(
-                records.resolve(UpstreamRecords.key("quad", "frontend")),
+                records.resolve(UpstreamRecords.key("quad", "web")),
                 "MEASURED\t0\t2026-11-09T10:00:00Z\t\t\n");
         final ProjectInventory inventory = inventory(context);
         // A host carrying the whole project; off one nothing of central is said.
@@ -1382,7 +1382,7 @@ class ProjectInventoryTest {
                 .containsEntry("aheadMeasured", "2026-11-09T10:05:00Z")
                 .containsEntry("central", "ahead")
                 .containsEntry("behind", 2);
-        assertThat(rows.get("frontend"))
+        assertThat(rows.get("web"))
                 .as("a record of five columns measured no ahead, which is not 0")
                 .doesNotContainKeys("ahead", "aheadMeasured", "central", "centralWhy");
         assertThat(rows.get("docs"))

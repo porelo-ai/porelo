@@ -13,7 +13,7 @@ class ProjectBuildsTest {
             project:
               name: "uc"
               security_class: "%s"
-              upstream: "git@github.com:example/uc.git"
+              upstream: "git@forge.example:example/uc.git"
             image:
               from: "ubuntu:24.04"
             """;
@@ -30,13 +30,14 @@ class ProjectBuildsTest {
                                 "online",
                                 """
                 builds:
-                  adapter: "github"
-                  address: "https://github.com/"
+                  adapter: "forge-a"
+                  address: "https://forge.example/"
                 """)
                         .builds();
 
         assertThat(builds)
-                .isEqualTo(new Builds("github", "https://github.com/", "", Builds.FAILURE, null));
+                .isEqualTo(
+                        new Builds("forge-a", "https://forge.example/", "", Builds.FAILURE, null));
     }
 
     @Test
@@ -44,19 +45,19 @@ class ProjectBuildsTest {
         assertThat(
                         read(
                                         "online",
-                                        "builds:\n  adapter: \"github\"\n  address:"
-                                                + " \"https://github.com/\"\n  credential:"
-                                                + " \"github-actions\"\n")
+                                        "builds:\n  adapter: \"forge-a\"\n  address:"
+                                                + " \"https://forge.example/\"\n  credential:"
+                                                + " \"forge-actions\"\n")
                                 .builds()
                                 .credential())
-                .isEqualTo("github-actions");
-        for (final String bad : new String[] {"Github Actions", "../x", "1abc", "a b"}) {
+                .isEqualTo("forge-actions");
+        for (final String bad : new String[] {"Forge Actions", "../x", "1abc", "a b"}) {
             assertThatThrownBy(
                             () ->
                                     read(
                                             "online",
-                                            "builds:\n  adapter: \"github\"\n  address:"
-                                                    + " \"https://github.com/\"\n  credential:"
+                                            "builds:\n  adapter: \"forge-a\"\n  address:"
+                                                    + " \"https://forge.example/\"\n  credential:"
                                                     + " \""
                                                     + bad
                                                     + "\"\n"))
@@ -69,7 +70,10 @@ class ProjectBuildsTest {
     @Test
     void aFileStillNamingTheForgeIsRefusedByName() {
         assertThatThrownBy(
-                        () -> read("online", "builds:\n  forge: \"github\"\n  credential: \"x\"\n"))
+                        () ->
+                                read(
+                                        "online",
+                                        "builds:\n  forge: \"forge-a\"\n  credential: \"x\"\n"))
                 .isInstanceOf(ProjectException.class)
                 .hasMessageContaining(
                         "'builds.forge' is now 'builds.adapter' and 'builds.address'");
@@ -79,17 +83,17 @@ class ProjectBuildsTest {
     void anAddressThatIsNoInstancesIsRefused() {
         for (final String bad :
                 new String[] {
-                    "https://github.com",
-                    "https://github.com/path/",
+                    "https://forge.example",
+                    "https://forge.example/path/",
                     "http://forge.example/",
-                    "https://user@github.com/",
-                    "github.com"
+                    "https://user@forge.example/",
+                    "forge.example"
                 }) {
             assertThatThrownBy(
                             () ->
                                     read(
                                             "online",
-                                            "builds:\n  adapter: \"github\"\n  address: \""
+                                            "builds:\n  adapter: \"forge-a\"\n  address: \""
                                                     + bad
                                                     + "\"\n"))
                     .as("an address that is no instance's: %s", bad)
@@ -99,7 +103,7 @@ class ProjectBuildsTest {
         assertThat(
                         read(
                                         "online",
-                                        "builds:\n  adapter: \"forgejo\"\n  address:"
+                                        "builds:\n  adapter: \"forge-b\"\n  address:"
                                                 + " \"http://127.0.0.1:3000/\"\n")
                                 .builds()
                                 .address())
@@ -119,7 +123,7 @@ class ProjectBuildsTest {
                             () ->
                                     read(
                                             securityClass,
-                                            "builds:\n  adapter: \"github\"\n  address: \"https://github.com/\"\n"))
+                                            "builds:\n  adapter: \"forge-a\"\n  address: \"https://forge.example/\"\n"))
                     .as(securityClass)
                     .isInstanceOf(ProjectException.class)
                     .hasMessageContaining("online projects only");
@@ -131,7 +135,7 @@ class ProjectBuildsTest {
         assertThat(
                         read(
                                         "online",
-                                        "builds:\n  adapter: \"github\"\n  address: \"https://github.com/\"\n  logs: \"all\"\n")
+                                        "builds:\n  adapter: \"forge-a\"\n  address: \"https://forge.example/\"\n  logs: \"all\"\n")
                                 .builds()
                                 .logs())
                 .isEqualTo(Builds.ALL);
@@ -139,7 +143,7 @@ class ProjectBuildsTest {
                         () ->
                                 read(
                                         "online",
-                                        "builds:\n  adapter: \"github\"\n  address: \"https://github.com/\"\n  logs: \"some\"\n"))
+                                        "builds:\n  adapter: \"forge-a\"\n  address: \"https://forge.example/\"\n  logs: \"some\"\n"))
                 .isInstanceOf(ProjectException.class)
                 .hasMessageContaining("'builds.logs' is one of failure, all");
     }
@@ -153,8 +157,8 @@ class ProjectBuildsTest {
                                         "online",
                                         """
                 builds:
-                  adapter: "github"
-                  address: "https://github.com/"
+                  adapter: "forge-a"
+                  address: "https://forge.example/"
                   logs: "none"
                 """))
                 .as("project build watches must retain failed job logs")
@@ -169,7 +173,7 @@ class ProjectBuildsTest {
                         () ->
                                 read(
                                         "online",
-                                        "builds:\n  adapter: \"../bin/sh\"\n  address: \"https://github.com/\"\n"))
+                                        "builds:\n  adapter: \"../bin/sh\"\n  address: \"https://forge.example/\"\n"))
                 .as("an adapter name cannot escape the build reader directory")
                 .isInstanceOf(ProjectException.class)
                 .hasMessageContaining("must name an adapter");
@@ -177,11 +181,11 @@ class ProjectBuildsTest {
                         () ->
                                 read(
                                         "online",
-                                        "builds:\n  adapter: \"github\"\n  address: \"https://github.com/\"\n  api: \"http://forge.example\"\n"))
+                                        "builds:\n  adapter: \"forge-a\"\n  address: \"https://forge.example/\"\n  api: \"http://forge.example\"\n"))
                 .as("a remote forge cannot receive its token over plain HTTP")
                 .isInstanceOf(ProjectException.class)
                 .hasMessageContaining("https://");
-        assertThatThrownBy(() -> read("online", "builds:\n  adapter: \"github\"\n"))
+        assertThatThrownBy(() -> read("online", "builds:\n  adapter: \"forge-a\"\n"))
                 .as("a build watch needs the instance's address")
                 .isInstanceOf(ProjectException.class)
                 .hasMessageContaining("'builds.address'");
@@ -286,7 +290,7 @@ class ProjectBuildsTest {
 
     private static Project readBuildsApi(final String api) {
         // The instance is at the API's own host, so only the API's form is judged.
-        String address = "https://github.com/";
+        String address = "https://forge.example/";
         try {
             final java.net.URI uri = java.net.URI.create(api);
             if (uri.getScheme() != null && uri.getRawAuthority() != null) {
@@ -299,7 +303,7 @@ class ProjectBuildsTest {
                 "online",
                 """
                 builds:
-                  adapter: "github"
+                  adapter: "forge-a"
                   address: "%s"
                   api: "%s"
                   credential: "gh"

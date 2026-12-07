@@ -46,12 +46,12 @@ final class ArrivalRecords {
 
     /**
      * Returns a judge for a task that has no certificate, so nothing can judge its signatures: it
-     * accepts every push the issue judge accepts, as the gate always did for such a task, and
+     * accepts every push the trailer judge accepts, as the gate always did for such a task, and
      * records each one as {@code accepted, unsigned} - never a bare {@code accepted}, which reads
-     * as judged; a push the issue judge refuses is recorded as refused.
+     * as judged; a push the trailer judge refuses is recorded as refused.
      *
-     * @param byIssue The judge of the task's issue trailers, or {@code null} for a task given no
-     *     work.
+     * @param byTrailers The judge of the task's commit trailers, or {@code null} for a task given
+     *     no work.
      * @param project The project.
      * @param task The task's container.
      * @param recorder Where each arrival is recorded.
@@ -59,14 +59,14 @@ final class ArrivalRecords {
      * @return A judge that accepts.
      */
     static GitHttpServer.Arrivals unjudged(
-            GitHttpServer.@Nullable Arrivals byIssue,
+            GitHttpServer.@Nullable Arrivals byTrailers,
             String project,
             String task,
             Recorder recorder,
             Clock clock) {
         return (old, commit) -> {
             final String arrived = clock.instant().toString();
-            final String verdict = byIssue == null ? null : byIssue.judge(old, commit);
+            final String verdict = byTrailers == null ? null : byTrailers.judge(old, commit);
             recorder.record(
                     EventLog.ARRIVED,
                     project,
@@ -83,20 +83,20 @@ final class ArrivalRecords {
     }
 
     /**
-     * Returns a judge that asks the issue judge first and the other only when it accepts, so both
+     * Returns a judge that asks the trailer judge first and the other only when it accepts, so both
      * must hold.
      *
-     * @param byIssue The judge of the task's issue trailers, or {@code null} for none.
+     * @param byTrailers The judge of the task's commit trailers, or {@code null} for none.
      * @param then The judge asked after it.
      * @return The two in order.
      */
     static GitHttpServer.Arrivals inOrder(
-            GitHttpServer.@Nullable Arrivals byIssue, GitHttpServer.Arrivals then) {
-        if (byIssue == null) {
+            GitHttpServer.@Nullable Arrivals byTrailers, GitHttpServer.Arrivals then) {
+        if (byTrailers == null) {
             return then;
         }
         return (old, commit) -> {
-            final String first = byIssue.judge(old, commit);
+            final String first = byTrailers.judge(old, commit);
             return first != null ? first : then.judge(old, commit);
         };
     }

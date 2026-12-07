@@ -56,14 +56,14 @@ class UnheldWritesTest {
     private static final String GATE_PUSH = "uc/shop/shop-2";
 
     private static final PullRequestRef REF =
-            PullRequestRef.of(URI.create("https://github.com/uc/shop/pull/7"));
+            PullRequestRef.of(URI.create("https://forge.example/uc/shop/pull/7"));
 
     private static final String PULL_REQUEST = REF.url().toString();
 
     private static final PullRequestFacts FACTS =
             new PullRequestFacts(
                     REF,
-                    "https://github.com/uc/shop",
+                    "https://forge.example/uc/shop",
                     PINNED.head(),
                     "f".repeat(40),
                     "f".repeat(40),

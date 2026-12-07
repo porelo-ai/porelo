@@ -42,7 +42,7 @@ class CommandMaskTest {
                     provider key after = | run MODEL=sk-ant-FAKEFAKEFAKEFAKEFAKEFAKE0 now | sk-ant-FAKEFAKEFAKEFAKEFAKEFAKE0 | run MODEL=*** now
                     key glued to base64 | verify --sig QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo+sk-FAKEFAKEFAKEFAKEFAKEFAKE/YWJj= | sk-FAKEFAKEFAKEFAKEFAKEFAKE | verify --sig QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo+***/YWJj=
                     key inside a word | echo QUJDsk-FAKEFAKEFAKEFAKEFAKEFAKE         | sk-FAKEFAKEFAKEFAKEFAKEFAKE | echo QUJD***
-                    gitlab token shape   | echo glpat-FAKEFAKEFAKEFAKEFAKE0               | glpat-FAKEFAKEFAKEFAKEFAKE0 | echo ***
+                    forge-b token shape   | echo glpat-FAKEFAKEFAKEFAKEFAKE0               | glpat-FAKEFAKEFAKEFAKEFAKE0 | echo ***
                     cloud key shape      | aws s3 ls # AKIAFAKEFAKEFAKEFAKE                | AKIAFAKEFAKEFAKEFAKE  | aws s3 ls # ***
                     phantom token shape  | echo porelo_pt_FAKEFAKEFAKEFAKEFAKE             | porelo_pt_FAKEFAKEFAKEFAKEFAKE | echo ***
                     private key block    | printf '-----BEGIN OPENSSH PRIVATE KEY-----FAKEbody-----END OPENSSH PRIVATE KEY-----' > k | FAKEbody | printf '***' > k

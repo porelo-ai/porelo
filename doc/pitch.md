@@ -22,7 +22,7 @@ run with your rights: your keys, your network, and your repositories.
 - **Declared network only:** the task reaches only the hosts declared for it, and everything else is refused.
 - **Reviewed work:** in the default class, work comes back only as a branch you look at and approve.
 
-Porelo installs with apt or dnf as one native program and works with any agent—Claude Code, for example.
+Porelo installs with apt or dnf as one native program and works with any agent.
 
 ## For a developer
 
@@ -85,7 +85,7 @@ To anywhere else, code reaches only the hosts the project declares.
 
 ### Which agents?
 
-Any agent. Each comes as a package of its own—Claude Code's, for example—so another agent can be added without
+Any agent. Each comes as a package of its own, so another agent can be added without
 a new release of Porelo.
 
 ### Where does it run?

@@ -65,9 +65,9 @@ method Credentials() -> (
 
 # Where a credential is used: one instance of an adapter, and optionally a part of it.
 type CredentialInstance (
-  # The adapter serving the instance, as Adapters names it: "github", "git" for Porelo's own.
+  # The adapter serving the instance, as Adapters names it: "forge-a", "git" for Porelo's own.
   adapter: string,
-  # Scheme, host and port, ending in "/": "https://github.com/".
+  # Scheme, host and port, ending in "/": "https://forge.example/".
   address: string,
   # A part below the address, without a leading "/": "acme/" for one organization. Absent for the
   # whole instance. A record for a part is chosen over one for the whole.
@@ -79,7 +79,7 @@ type CredentialInstance (
 type CredentialException (
   # A service of the instance's adapter: "review", "build", ... or "git", which Porelo's own git adapter
   # serves at every instance whose adapter's describe names a git address (a push key of
-  # github@https://github.com/ is {service: git, functions: [push]}, kind ssh-key).
+  # forge-a@https://forge.example/ is {service: git, functions: [push]}, kind ssh-key).
   service: string,
   # Functions of that service as its describe names them; empty for all of them.
   functions: []string
@@ -617,7 +617,7 @@ method Authorizations() -> (
 # back to: a client whose browser is elsewhere forwards that port (ssh -L port:127.0.0.1:port) before opening
 # the link. The last reply is "granted", "refused", "expired" or "failed" (with a detail). The grant is kept
 # in the account's vault, hidden, with who granted it and when; no task holds it. A service that grants a
-# token which never expires and nothing to renew it - GitHub's device flow for an OAuth app - is kept as it
+# token which never expires and nothing to renew it - a forge's device flow for an OAuth app - is kept as it
 # is: "granted", with a detail saying it cannot be revoked from here. One that expires with nothing to renew
 # it is "refused", saying why.
 # x-mcp: false the person's own judgement

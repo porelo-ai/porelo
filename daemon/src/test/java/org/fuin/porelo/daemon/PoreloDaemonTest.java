@@ -3998,10 +3998,10 @@ class PoreloDaemonTest {
     void aCredentialStoredUnderAnAgentsOwnNameAnswersNoProvider() {
 
         // The agent's name answers nothing for a provider: an interface that reported this
-        // provider as signed in because of an entry under 'claude' would send a start into a
+        // provider as signed in because of an entry under 'agent-a' would send a start into a
         // refusal.
         final Map<String, Object> row =
-                WireRows.provider(anthropic(), Map.of("claude", entry("oauth")));
+                WireRows.provider(anthropic(), Map.of("agent-a", entry("oauth")));
 
         assertThat(row)
                 .containsEntry("credentialName", "anthropic")
@@ -4016,7 +4016,7 @@ class PoreloDaemonTest {
         final Map<String, Object> row =
                 WireRows.provider(
                         anthropic(),
-                        Map.of("claude", entry("oauth"), "anthropic", entry("api-key")));
+                        Map.of("agent-a", entry("oauth"), "anthropic", entry("api-key")));
 
         assertThat(row)
                 .containsEntry("credentialName", "anthropic")
@@ -4054,8 +4054,8 @@ class PoreloDaemonTest {
         assertThat(VarlinkParameters.absent(Map.of(), "agent")).isNull();
         assertThat(VarlinkParameters.absent(Map.of("agent", ""), "agent")).isNull();
         assertThat(VarlinkParameters.absent(Map.of("agent", "   "), "agent")).isNull();
-        assertThat(VarlinkParameters.absent(Map.of("agent", "claude"), "agent"))
-                .isEqualTo("claude");
+        assertThat(VarlinkParameters.absent(Map.of("agent", "agent-a"), "agent"))
+                .isEqualTo("agent-a");
     }
 
     @Test
@@ -6424,7 +6424,8 @@ class PoreloDaemonTest {
     @Test
     void theSocketIsOwnerOnly(@TempDir Path dir) throws Exception {
 
-        // The whole access-control story: no listener on any interface, and the filesystem refusing
+        // The whole access-control account: no listener on any interface, and the filesystem
+        // refusing
         // every other account on this machine. A check written in Java could be forgotten; a mode
         // the kernel enforces cannot.
         serving(

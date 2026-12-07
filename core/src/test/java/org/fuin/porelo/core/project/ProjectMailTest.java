@@ -188,31 +188,31 @@ class ProjectMailTest {
                                 + """
                 mail:
                   transports:
-                    matrix:
-                      homeserver: https://matrix.example.org
+                    chat:
+                      homeserver: https://chat.example.org
                       tls_verify: on
                   peers:
-                    reviewer: { address: "matrix:", trust: vouched }
+                    reviewer: { address: "chat:", trust: vouched }
                     ops: { address: "mail:ops@example.org" }
                 """);
 
         assertThat(project.mail().peer("reviewer").conversation()).isTrue();
         assertThat(project.mail().peer("ops").conversation()).isFalse();
-        assertThat(project.mail().conversations()).containsExactly("matrix");
+        assertThat(project.mail().conversations()).containsExactly("chat");
         // Handed to the transport as written: Porelo reads none of it.
-        assertThat(project.mail().transports()).containsOnlyKeys("matrix");
-        assertThat(project.mail().transports().get("matrix"))
+        assertThat(project.mail().transports()).containsOnlyKeys("chat");
+        assertThat(project.mail().transports().get("chat"))
                 .asInstanceOf(
                         org.assertj.core.api.InstanceOfAssertFactories.map(
                                 Object.class, Object.class))
-                .containsEntry("homeserver", "https://matrix.example.org")
+                .containsEntry("homeserver", "https://chat.example.org")
                 .containsEntry("tls_verify", "on");
     }
 
     @Test
     void a_transports_settings_are_a_mapping() {
-        assertThatThrownBy(() -> read(HEAD + "mail:\n  transports:\n    matrix: yes\n"))
-                .hasMessageContaining("'mail.transports.matrix' must be a mapping");
+        assertThatThrownBy(() -> read(HEAD + "mail:\n  transports:\n    chat: yes\n"))
+                .hasMessageContaining("'mail.transports.chat' must be a mapping");
     }
 
     @Test
@@ -232,7 +232,7 @@ class ProjectMailTest {
                         () ->
                                 read(
                                         HEAD
-                                                + "mail:\n  peers:\n    r: { address: \"matrix:\", trusted: vouched }\n"))
+                                                + "mail:\n  peers:\n    r: { address: \"chat:\", trusted: vouched }\n"))
                 .hasMessageContaining(
                         "'mail.peers.r.trusted' is not a setting; did you mean 'trust'?");
         // Unknown everywhere: refused, saying this Porelo may be older than the file.
@@ -253,7 +253,7 @@ class ProjectMailTest {
                   backend: { upstream: "git@example.org:b.git" }
                 mail:
                   transports:
-                    matrix: { whatever_the_transport_takes: 1 }
+                    chat: { whatever_the_transport_takes: 1 }
                 """);
         assertThat(project.credentials()).containsKey("anything-at-all");
     }
@@ -261,8 +261,8 @@ class ProjectMailTest {
     @org.junit.jupiter.api.Test
     void aConfiguredTransportIsTheProjectsConversationWithoutAPeerNamingIt() throws Exception {
 
-        // Naming the transport is the decision; a project with 'matrix: {}' and no peer at
-        // 'matrix:' had no conversation, and nothing said so - its tasks could not reach each
+        // Naming the transport is the decision; a project with 'chat: {}' and no peer at
+        // 'chat:' had no conversation, and nothing said so - its tasks could not reach each
         // other.
         final Project project =
                 ProjectReader.read(
@@ -275,11 +275,11 @@ class ProjectMailTest {
                   from: "ubuntu:24.04"
                 mail:
                   transports:
-                    matrix: {}
+                    chat: {}
                 """),
                         "test");
 
-        assertThat(project.mail().conversations()).containsExactly("matrix");
+        assertThat(project.mail().conversations()).containsExactly("chat");
     }
 
     @org.junit.jupiter.api.Test
@@ -288,7 +288,7 @@ class ProjectMailTest {
                         read("""
                 project: { name: "p", security_class: "guarded" }
                 image: { from: "ubuntu:24.04" }
-                mail: { transports: { matrix: {} } }
+                mail: { transports: { chat: {} } }
                 """)
                                 .mail()
                                 .outgoingReported())
@@ -319,7 +319,7 @@ class ProjectMailTest {
 
         // A transport's name becomes a directory of this machine's state, and clearing a project
         // deletes files under it: '../../x' reached outside it.
-        for (final String scheme : java.util.List.of("../../x", "/home/op/x", "Matrix", "a b")) {
+        for (final String scheme : java.util.List.of("../../x", "/home/op/x", "Chat", "a b")) {
             org.assertj.core.api.Assertions.assertThatThrownBy(
                             () ->
                                     read(
@@ -345,7 +345,7 @@ class ProjectMailTest {
                                 + """
                 mail:
                   peers:
-                    reader: { address: "matrix:" }
+                    reader: { address: "chat:" }
                     ops: { address: "mail:ops@example.org" }
                 """);
 
@@ -424,12 +424,12 @@ class ProjectMailTest {
                                 + """
                 mail:
                   transports:
-                    matrix: {}
+                    chat: {}
                 """);
 
         final Mail.Peer people = project.mail().peer(Mail.PEOPLE);
         assertThat(people).isNotNull();
-        assertThat(people.address()).isEqualTo("matrix:");
+        assertThat(people.address()).isEqualTo("chat:");
         assertThat(people.trust()).isEqualTo(Mail.Peer.EXTERNAL);
         assertThat(project.mail().modeFor(Mail.PEOPLE)).as("the room's rule").isEqualTo(Mail.ALLOW);
         assertThat(read(HEAD).mail().peer(Mail.PEOPLE))
@@ -445,7 +445,7 @@ class ProjectMailTest {
                                 + """
                 mail:
                   transports:
-                    matrix: {}
+                    chat: {}
                   peers:
                     people: { address: "mail:team@example.org" }
                 """);

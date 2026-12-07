@@ -369,14 +369,13 @@ class StartCheckTest {
                         false,
                         null,
                         false,
-                        java.util.Map.of("issues/the-issue.md", "text"));
+                        java.util.Map.of("items/the-item.md", "text"));
 
         assertThat(refused.outcome()).isEqualTo(StartCheck.Outcome.GIVEN_REFUSED);
         assertThat(refused.detail())
                 .isEqualTo(
                         "--given: "
-                                + TaskGiven.refusal(
-                                        java.util.Map.of("issues/the-issue.md", "text")));
+                                + TaskGiven.refusal(java.util.Map.of("items/the-item.md", "text")));
     }
 
     @Test
@@ -759,7 +758,7 @@ class StartCheckTest {
                   from: "ubuntu:24.04"
                 repositories:
                   backend:
-                  frontend:
+                  web:
                 """);
         return project;
     }
@@ -807,7 +806,7 @@ class StartCheckTest {
         assertThat(result.outcome()).isEqualTo(StartCheck.Outcome.NO_REPOSITORY_CHOSEN);
         assertThat(result.ready()).isFalse();
         // Named, so a dialog can offer them without reading the file itself.
-        assertThat(result.detail()).contains("uc").contains("backend").contains("frontend");
+        assertThat(result.detail()).contains("uc").contains("backend").contains("web");
         // And what was already settled is carried, so the dialog does not lose it while asking.
         assertThat(result.agent()).isEqualTo("an-agent");
         assertThat(result.credential()).isEqualTo("key");
@@ -824,7 +823,7 @@ class StartCheckTest {
         assertThat(result.outcome()).isEqualTo(StartCheck.Outcome.UNKNOWN_REPOSITORY);
         assertThat(result.detail())
                 .contains("'uc' is the project's own repository")
-                .contains("works in: backend, frontend");
+                .contains("works in: backend, web");
     }
 
     @Test
@@ -834,7 +833,7 @@ class StartCheckTest {
         final StartCheck.Result result =
                 StartCheck.withRepository(context(dir), READY, threeRepositories(dir), null, true);
 
-        assertThat(result.detail()).endsWith("works in: backend, frontend");
+        assertThat(result.detail()).endsWith("works in: backend, web");
     }
 
     @Test
@@ -1040,8 +1039,8 @@ class StartCheckTest {
                         StartCheck.Outcome.CREDENTIAL_MISSING,
                         "asker",
                         "p",
-                        "anthropic",
-                        "the vault holds no credential for 'anthropic'");
+                        "provider-a",
+                        "the vault holds no credential for 'provider-a'");
 
         assertThat(
                         StartCheck.withCredentials(

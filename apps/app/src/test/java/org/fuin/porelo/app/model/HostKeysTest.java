@@ -46,14 +46,14 @@ class HostKeysTest {
     }
 
     private static final String ED25519 =
-            "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
+            "forge.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
 
     /**
      * A real blob from ssh-keygen: a made-up one is not base64 and is silently skipped, which is
      * what my first fixture here did - it measured the skipping rather than the choosing.
      */
     private static final String RSA_LIKE =
-            "github.com ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQCWjk"
+            "forge.example ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQCWjk"
                     + "tk/s+b+pVQf7laXiA+mz6zzNL1KiV4KewE+vOH8H1+kl93FCnan7gc1nrcdXUjqZy24yZ36ukQ8D4FCDEK"
                     + "YptV+jtBFUBwhk03/QKSroai1vXo1OAOXyChjs9B1uSNeN4cE+HrkgJJSjQ/yoSoaP4jWvOgjobB6vrvNS"
                     + "Xa5D+lNqdMJYPlW03WKxOZa/YaUjk2k5hspZcPc48RG0a/UBHzQnRvCYbfAnwR8/p98tEXOUgmj+6P5tVj"
@@ -65,7 +65,7 @@ class HostKeysTest {
 
         hostOffers(ED25519);
 
-        final var offered = HostKeys.offeredBy(context(dir), "github.com");
+        final var offered = HostKeys.offeredBy(context(dir), "forge.example");
 
         assertThat(offered)
                 .singleElement()
@@ -85,10 +85,10 @@ class HostKeysTest {
 
         final PoreloContext context = context(dir);
         hostOffers(ED25519, RSA_LIKE);
-        final var offered = HostKeys.offeredBy(context, "github.com");
+        final var offered = HostKeys.offeredBy(context, "forge.example");
         final String chosen = offered.get(0).fingerprint();
 
-        final var recorded = HostKeys.trust(context, "github.com", chosen);
+        final var recorded = HostKeys.trust(context, "forge.example", chosen);
 
         assertThat(recorded).isNotNull();
         assertThat(recorded.fingerprint()).isEqualTo(chosen);
@@ -96,7 +96,7 @@ class HostKeysTest {
         final String written =
                 Files.readString(FollowCredential.knownHostsFile(context), StandardCharsets.UTF_8);
         assertThat(written).contains(offered.get(0).line()).doesNotContain(offered.get(1).line());
-        assertThat(HostKeys.known(context, "github.com")).isTrue();
+        assertThat(HostKeys.known(context, "forge.example")).isTrue();
     }
 
     @Test
@@ -108,9 +108,9 @@ class HostKeysTest {
         final PoreloContext context = context(dir);
         hostOffers(ED25519);
 
-        assertThat(HostKeys.trust(context, "github.com", "SHA256:somethingelse")).isNull();
+        assertThat(HostKeys.trust(context, "forge.example", "SHA256:somethingelse")).isNull();
         assertThat(FollowCredential.knownHostsFile(context)).doesNotExist();
-        assertThat(HostKeys.known(context, "github.com")).isFalse();
+        assertThat(HostKeys.known(context, "forge.example")).isFalse();
     }
 
     @Test
@@ -152,7 +152,7 @@ class HostKeysTest {
         final PoreloContext context = context(dir);
         runner.answering(
                 "ssh-keyscan",
-                "[forge.example.org]:7999" + ED25519.substring("github.com".length()) + "\n");
+                "[forge.example.org]:7999" + ED25519.substring("forge.example".length()) + "\n");
         final String chosen =
                 HostKeys.offeredBy(context, "forge.example.org:7999").get(0).fingerprint();
 
@@ -182,15 +182,15 @@ class HostKeysTest {
 
         HostKeys.trust(
                 context,
-                "github.com:22",
-                HostKeys.offeredBy(context, "github.com").get(0).fingerprint());
+                "forge.example:22",
+                HostKeys.offeredBy(context, "forge.example").get(0).fingerprint());
 
         assertThat(runner.invocations())
                 .allSatisfy(scan -> assertThat(scan.arguments()).doesNotContain("-p"));
-        assertThat(HostKeys.known(context, "github.com"))
+        assertThat(HostKeys.known(context, "forge.example"))
                 .as("22 written out is the same as none")
                 .isTrue();
-        assertThat(HostKeys.known(context, "github.com:2222")).isFalse();
+        assertThat(HostKeys.known(context, "forge.example:2222")).isFalse();
     }
 
     @Test

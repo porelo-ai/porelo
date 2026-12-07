@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Test;
 /** The run each task is in now, kept for the daemon's life. */
 class HeldRunsTest {
 
-    private static final String PLACE = "https://github.com/uc/shop/pull/7";
+    private static final String PLACE = "https://forge.example/uc/shop/pull/7";
 
     private static Run run(final int number) {
         return new Run(PLACE, new Pinned(number == 1 ? SHOP : OTHER, null), number);

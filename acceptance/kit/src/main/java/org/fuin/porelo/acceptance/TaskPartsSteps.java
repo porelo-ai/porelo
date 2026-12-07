@@ -1,9 +1,9 @@
-package org.fuin.porelo.acceptance.suite;
+package org.fuin.porelo.acceptance;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.fuin.porelo.acceptance.suite.ScenarioTasks.name;
-import static org.fuin.porelo.acceptance.suite.ScenarioTasks.quote;
-import static org.fuin.porelo.acceptance.suite.ScenarioTasks.words;
+import static org.fuin.porelo.acceptance.ScenarioTasks.name;
+import static org.fuin.porelo.acceptance.ScenarioTasks.quote;
+import static org.fuin.porelo.acceptance.ScenarioTasks.words;
 
 import io.cucumber.java.After;
 import io.cucumber.java.Scenario;
@@ -20,7 +20,6 @@ import java.util.TreeSet;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import org.fuin.porelo.acceptance.World;
 import org.fuin.porelo.machines.Ssh;
 import org.fuin.porelo.wire.Json;
 import org.jspecify.annotations.Nullable;
@@ -119,12 +118,12 @@ public final class TaskPartsSteps {
         assertThat(reply.get("error") == null && parameters instanceof Map<?, ?>)
                 .as("the daemon's Start refused %s:%n%s", task, world.redact(output.all()))
                 .isTrue();
-        final Map<?, ?> answered = (Map<?, ?>) parameters;
+        final Map<?, ?> answered = (Map<?, ?>) java.util.Objects.requireNonNull(parameters);
         final Object container = answered.get("container");
         assertThat(container instanceof String && Integer.valueOf(0).equals(exitCode(answered)))
                 .as("the daemon did not start %s:%n%s", task, world.redact(output.all()))
                 .isTrue();
-        started(task, (String) container, output.all());
+        started(task, (String) java.util.Objects.requireNonNull(container), output.all());
     }
 
     /**

@@ -218,7 +218,7 @@ class RecordedTaskWritesTest {
         recorded(OWN_WORK, "shop-2");
         places.put(
                 CONTAINER,
-                RunPlace.atPullRequest(OWN_WORK, "shop-2", "https://github.com/uc/shop/pull/7"));
+                RunPlace.atPullRequest(OWN_WORK, "shop-2", "https://forge.example/uc/shop/pull/7"));
 
         assertThat(writes.may(CONTAINER, OWN, REPLY)).as("its own push, holding reply").isTrue();
         assertThat(writes.may(CONTAINER, OTHER_PUSH, REPLY)).as("another task's push").isFalse();
@@ -234,7 +234,7 @@ class RecordedTaskWritesTest {
         places.put(
                 CONTAINER,
                 RunPlace.atPullRequest(
-                        withoutReply, "shop-2", "https://github.com/uc/shop/pull/7"));
+                        withoutReply, "shop-2", "https://forge.example/uc/shop/pull/7"));
         assertThat(writes.may(CONTAINER, OWN, REPLY)).as("without reply").isFalse();
     }
 
@@ -246,7 +246,7 @@ class RecordedTaskWritesTest {
         recorded(READER, "shop-3");
         places.put(
                 CONTAINER,
-                RunPlace.atPullRequest(READER, "shop-3", "https://github.com/uc/shop/pull/7"));
+                RunPlace.atPullRequest(READER, "shop-3", "https://forge.example/uc/shop/pull/7"));
         assertThat(writes.may(CONTAINER, OTHER_PUSH, REPLY))
                 .as("a reader at a pull request")
                 .isFalse();

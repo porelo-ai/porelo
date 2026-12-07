@@ -384,8 +384,7 @@ class ProjectDeletionTest {
         runner.answering("for-each-ref", "");
         final Path lock = Files.writeString(dir.resolve("data/porelo/build/uc.build.lock"), "");
         final Path backend = Files.writeString(dir.resolve("data/porelo/upstream/uc.backend"), "");
-        final Path frontend =
-                Files.writeString(dir.resolve("data/porelo/upstream/uc.frontend"), "");
+        final Path web = Files.writeString(dir.resolve("data/porelo/upstream/uc.web"), "");
         final Path otherLock =
                 Files.writeString(dir.resolve("data/porelo/build/uc-two.build.lock"), "");
         final Path otherRecord =
@@ -399,7 +398,7 @@ class ProjectDeletionTest {
                 .isEqualTo(ProjectDeletion.Outcome.DELETED);
         assertThat(lock).as("the project's unused build lock goes").doesNotExist();
         assertThat(backend).as("the backend's upstream record goes").doesNotExist();
-        assertThat(frontend).as("the frontend's upstream record goes").doesNotExist();
+        assertThat(web).as("the web's upstream record goes").doesNotExist();
         assertThat(otherLock).as("another project's build lock stays").exists();
         assertThat(otherRecord).as("another project's upstream record stays").exists();
     }

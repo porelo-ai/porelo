@@ -101,9 +101,9 @@ public class DnsPolicy {
      *
      * <p>This is what a declared domain means: resolving a name and being allowed to reach it are
      * one decision, not two. Without it a declared host resolves and is then dropped, raising a
-     * clearance prompt about something the definition already declared - measured on {@code
-     * github.com}, dropped twenty times while the person saw only a hang. The prompt exists for
-     * what an agent reached for that nobody declared.
+     * clearance prompt about something the definition already declared - measured on a forge's
+     * host, dropped twenty times while the person saw only a hang. The prompt exists for what an
+     * agent reached for that nobody declared.
      *
      * <p>Resolved rather than pinned because pinning does not work: a large host rotates addresses,
      * and the address this machine resolves at task start is measurably not the one the container

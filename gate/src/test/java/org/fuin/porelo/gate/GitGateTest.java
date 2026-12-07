@@ -49,7 +49,7 @@ class GitGateTest extends GitGateFixture {
             makeCommit("agent.txt", "written by the agent");
 
             // Refused in git's own words, which an agent reads and corrects: a bare 403 read to
-            // Claude Code as "an authentication issue on the git server", and it gave up (measured
+            // an agent as "an authentication problem on the git server", and it gave up (measured
             // 2026-10-01).
             assertThatThrownBy(() -> git(work, "push", url(server), "HEAD:refs/heads/main"))
                     .as("a branch of the mirror")

@@ -11,7 +11,7 @@ In detail: [Credentials in detail](credentials-details.md).
 ## What a container gets instead
 
 You want an agent to use a service without holding its real key. Store the key on the host with
-`porelo vault put anthropic`. Porelo says what uses that entry.
+`porelo vault put provider-a`. Porelo says what uses that entry.
 
 The task gets a **phantom token**, a stand-in that works through Porelo's proxy. The proxy sends requests
 with the real credential from the host.
@@ -56,10 +56,10 @@ You want to give Porelo a key or sign-in. Run these commands on the host:
 - **Copy an existing sign-in instead:** `porelo vault import` stores the credential an installed agent holds.
 - **Authorize a service:** `porelo vault authorize <name>` opens a device-code or browser flow.
 
-For example, run `porelo vault put anthropic` and type the key at its prompt. The terminal does not
+For example, run `porelo vault put provider-a` and type the key at its prompt. The terminal does not
 echo it. Porelo reports the stored entry and what reads it.
 
-To store an SSH key from a file, run `porelo vault put github-work < <your-key-file>`.
+To store an SSH key from a file, run `porelo vault put forge-key < <your-key-file>`.
 See [entry handling](credentials-details.md#getting-a-credential-in) for automation and sign-in behavior.
 
 ### A subscription granted once: GitHub Copilot
@@ -136,7 +136,7 @@ See [destinations and task tokens](credentials-details.md#more-than-one-credenti
 
 ## A credential that buys its token
 
-You want to use a service that issues access tokens for a client ID and secret.
+You want to use a service that hands out access tokens for a client ID and secret.
 Store the secret with these settings:
 
 ```
@@ -156,9 +156,9 @@ You want the host to use a particular SSH key when it connects to a git remote.
 
 1. Run `porelo credentials keys`. It lists key files and public identities in your SSH agent.
 2. Declare the identity with
-   `porelo credentials declare --id github-agent --instance git@ssh://github.com/ --holder PERSON --kind ssh-key --source agent --location SHA256:PUBLIC_FINGERPRINT`.
+   `porelo credentials declare --id forge-agent --instance git@ssh://forge.example/ --holder PERSON --kind ssh-key --source agent --location SHA256:PUBLIC_FINGERPRINT`.
    The instance is asked whose the key is; one that cannot say leaves the record `not confirmed`.
-3. Run `porelo credentials check git@github.com:acme/x.git`. It shows which credential would be used
+3. Run `porelo credentials check git@forge.example:acme/x.git`. It shows which credential would be used
    and whether it can read the repository.
 
 See [credential selection](credentials-details.md#what-this-machine-connects-out-with) for other sources
@@ -167,7 +167,7 @@ and for trying a push before keeping the choice.
 ### Signing in at a forge instead of pasting a token
 
 You want the host to act as you at a forge without making a token in the forge's page and pasting it.
-Run `porelo credentials sign-in --instance github@https://github.com/`. Porelo shows a code and an address, or
+Run `porelo credentials sign-in --instance forge@https://forge.example/`. Porelo shows a code and an address, or
 only an address: you decide in any browser, and the token goes into the vault as your credential, confirmed by the
 instance itself. Give `--id` to name it; without it the credential is called `<login>-<host>`.
 
@@ -221,7 +221,7 @@ You want to store a credential while connected from another computer.
 
 ```
 ssh node
-porelo vault put anthropic     # asks at the terminal, and does not echo
+porelo vault put provider-a     # asks at the terminal, and does not echo
 ```
 
 The terminal does not echo the key. Porelo stores it in that host's vault.

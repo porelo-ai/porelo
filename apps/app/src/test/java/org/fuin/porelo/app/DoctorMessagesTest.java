@@ -61,7 +61,7 @@ class DoctorMessagesTest {
                 "project:\n  name: "
                         + name
                         + "\n  security_class: guarded\nimage:\n  from: ubuntu:24.04\n"
-                        + "repositories:\n  frontend:\n"
+                        + "repositories:\n  web:\n"
                         + transports);
         new ProjectRegistry(context.paths().projects().projectRegistry()).remember(name, file);
     }

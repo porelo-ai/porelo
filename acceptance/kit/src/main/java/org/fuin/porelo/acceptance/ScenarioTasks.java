@@ -1,4 +1,4 @@
-package org.fuin.porelo.acceptance.suite;
+package org.fuin.porelo.acceptance;
 
 import io.cucumber.java.After;
 import io.cucumber.java.Scenario;
@@ -8,7 +8,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
-import org.fuin.porelo.acceptance.World;
 import org.jspecify.annotations.Nullable;
 
 /**

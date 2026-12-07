@@ -38,8 +38,8 @@ class FileRoundTripTest {
         repositories.put(
                 "backend",
                 new RepositoryEntry(
-                        "git@github.com:you/backend.git",
-                        "git@github.com:acme/backend.git",
+                        "git@forge.example:you/backend.git",
+                        "git@forge.example:acme/backend.git",
                         "optional",
                         "The payments side",
                         "helper",
@@ -58,20 +58,20 @@ class FileRoundTripTest {
                         null,
                         null));
         final Map<String, Mail.Peer> peers = new LinkedHashMap<>();
-        peers.put("reviewer", new Mail.Peer("matrix:", "external", 200, "prompt"));
-        peers.put("task:other:worker", new Mail.Peer("matrix:@w:example.org", "vouched", 7, null));
-        final Map<String, String> matrix = new LinkedHashMap<>();
-        matrix.put("homeserver", "https://matrix.example.org");
-        matrix.put("room", "#shop:example.org");
-        matrix.put("port", "8448");
+        peers.put("reviewer", new Mail.Peer("chat:", "external", 200, "prompt"));
+        peers.put("task:other:worker", new Mail.Peer("chat:@w:example.org", "vouched", 7, null));
+        final Map<String, String> chat = new LinkedHashMap<>();
+        chat.put("homeserver", "https://chat.example.org");
+        chat.put("room", "#shop:example.org");
+        chat.put("port", "8448");
         return new ProjectFile(
                 new ProjectInfo(
                         "shop",
                         "The thing that talks to the payment provider",
                         "online",
-                        "git@github.com:you/shop.git",
+                        "git@forge.example:you/shop.git",
                         "required",
-                        "Planner"),
+                        "Lead"),
                 new Image(
                         "ubuntu:24.04",
                         Map.of("JAVA_HOME", "/opt/graalvm"),
@@ -89,13 +89,13 @@ class FileRoundTripTest {
                         peers,
                         new Mail.Rules("allow", "prompt", "deny"),
                         "reporting",
-                        Map.of("matrix", new Mail.Transport(matrix))),
+                        Map.of("chat", new Mail.Transport(chat))),
                 new Builds(
-                        "github",
+                        "forge",
                         "https://ghe.example/",
                         "https://ghe.example/api/v3",
                         "all",
-                        "github-actions"),
+                        "forge-actions"),
                 parameters,
                 new BranchScheme("{type}/porelo/{task}", "^(feature|bugfix)/porelo/.+$"),
                 Map.of("search", "brave-search"),
@@ -123,7 +123,7 @@ class FileRoundTripTest {
                         new BuildSources(null),
                         new Egress(List.of(), List.of(), List.of("forge.internal.example"), null),
                         new Limits("none", null, "none", null, 0, null, null),
-                        new Mail(Map.of(), null, null, Map.of("matrix", new Mail.Transport(null))),
+                        new Mail(Map.of(), null, null, Map.of("chat", new Mail.Transport(null))),
                         null,
                         Map.of(),
                         new BranchScheme(null, "^porelo/.+$"),

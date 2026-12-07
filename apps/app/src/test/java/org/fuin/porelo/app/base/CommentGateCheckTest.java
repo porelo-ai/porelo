@@ -46,12 +46,12 @@ class CommentGateCheckTest {
     private static final String TASK = "shop-2";
 
     private static final PullRequestRef REF =
-            PullRequestRef.of(URI.create("https://github.com/uc/shop/pull/7"));
+            PullRequestRef.of(URI.create("https://forge.example/uc/shop/pull/7"));
 
     private static final PullRequestFacts FACTS =
             new PullRequestFacts(
                     REF,
-                    "https://github.com/uc/shop",
+                    "https://forge.example/uc/shop",
                     SHOP.head(),
                     "f".repeat(40),
                     "f".repeat(40),
@@ -64,7 +64,8 @@ class CommentGateCheckTest {
 
     private static final Run RUN = new Run(REF.url().toString(), new Pinned(SHOP, FACTS), 1);
 
-    private static final ForgeAccount OCTOCAT = new ForgeAccount("github.com", "583231", "octocat");
+    private static final ForgeAccount OCTOCAT =
+            new ForgeAccount("forge.example", "583231", "octocat");
 
     private static final Kept COMMENT =
             new Kept(
@@ -119,7 +120,7 @@ class CommentGateCheckTest {
                 .isEqualTo(Writing.page(COMMENT));
         assertThat(filter.peers)
                 .as("from the forge's host as the peer")
-                .containsExactly("github.com");
+                .containsExactly("forge.example");
         assertThat(writing.facts).as("written with the run's pinned facts").containsExactly(FACTS);
         assertThat(holds.held)
                 .as("held as incoming for the owner account, within the run, with the rule")

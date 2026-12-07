@@ -342,9 +342,9 @@ class CommitHookTest {
 
     @Test
     void refusesATrailerOfPorelosOwn(@TempDir Path root) throws Exception {
-        final Path repository = installed(root, printing("porelo-issue: other"));
+        final Path repository = installed(root, printing("porelo-item: other"));
 
-        final Run committed = commit(repository, "work", "Porelo-Issue: marker");
+        final Run committed = commit(repository, "work", "Porelo-Item: marker");
 
         assertThat(committed.code()).as("Porelo's trailers are never an agent's").isNotZero();
         assertThat(committed.output()).contains("Porelo's own");

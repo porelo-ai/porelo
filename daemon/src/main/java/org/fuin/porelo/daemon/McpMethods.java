@@ -32,7 +32,7 @@ final class McpMethods {
      */
     static final Set<String> NEVER =
             Set.of(
-                    // Every task's command lines, a project's whole: the person's planner reads
+                    // Every task's command lines, a project's whole: the person's service reads
                     // them.
                     "Records",
                     "RecordCalls",
@@ -90,7 +90,7 @@ final class McpMethods {
                     "Comments",
                     "ResolveThread",
                     "ReviewSummary",
-                    // What is open at a place, read for the person's planner.
+                    // What is open at a place, read for the person's service.
                     "ReviewOpen",
                     // Held review items are the owner account's to decide, and how a forge's
                     // comments reach a run is its choice.

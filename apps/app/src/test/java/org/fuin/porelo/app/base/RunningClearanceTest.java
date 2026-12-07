@@ -56,7 +56,7 @@ class RunningClearanceTest {
         Sidecar.recordId(state, "a".repeat(64));
         new TaskProfile(
                         1,
-                        "claude",
+                        "agent-a",
                         TaskMode.SHELL,
                         null,
                         null,

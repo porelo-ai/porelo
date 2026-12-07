@@ -67,8 +67,8 @@ class ProjectCreateRepositoryCommandTest {
     void aProjectsRepositoryStandsBesideTheOrganizationsReachedTheSameWay() {
         assertThat(
                         ProjectCreateRepositoryCommand.beside(
-                                "git@github.com:acme/organization.git", "demo"))
-                .isEqualTo("git@github.com:acme/demo.git");
+                                "git@forge.example:acme/organization.git", "demo"))
+                .isEqualTo("git@forge.example:acme/demo.git");
         assertThat(
                         ProjectCreateRepositoryCommand.beside(
                                 "ssh://git@forge.example:2222/acme/org/", "demo"))
@@ -80,9 +80,9 @@ class ProjectCreateRepositoryCommandTest {
     @Nested
     class CommandTests {
 
-        private static final String ORGANIZATION = "git@github.com:acme/organization.git";
+        private static final String ORGANIZATION = "git@forge.example:acme/organization.git";
 
-        private static final String PROJECT = "git@github.com:acme/demo.git";
+        private static final String PROJECT = "git@forge.example:acme/demo.git";
 
         @TempDir private Path dir;
 
@@ -154,7 +154,7 @@ class ProjectCreateRepositoryCommandTest {
                                         "-c",
                                         "url."
                                                 + project.getParent().toUri()
-                                                + ".insteadOf=git@github.com:acme/");
+                                                + ".insteadOf=git@forge.example:acme/");
                             }
 
                             @Override
@@ -268,7 +268,7 @@ class ProjectCreateRepositoryCommandTest {
                     runner,
                     organization.toString(),
                     "acme",
-                    "github.com",
+                    "forge.example",
                     access,
                     machine.paths().xdg().state().resolve("organization"));
         }
@@ -626,7 +626,7 @@ class ProjectCreateRepositoryCommandTest {
             // Harm: one-step creation strands its sole admin behind an impossible review.
             assertThat(addingAndCreating("mia", "one-step")).as("what it said: %s", err).isZero();
 
-            assertThat(answer().get("address")).isEqualTo("git@github.com:acme/fresh.git");
+            assertThat(answer().get("address")).isEqualTo("git@forge.example:acme/fresh.git");
             assertThat(reviewOf(project.resolveSibling("fresh.git")))
                     .as("one-step creation also leaves review to the optional default")
                     .isEqualTo("optional");
@@ -636,11 +636,11 @@ class ProjectCreateRepositoryCommandTest {
             final OrganizationQuestions state = read();
             assertThat(state.getProjectRepository("fresh"))
                     .as("the second part passed the admin check on what the first part made")
-                    .contains("git@github.com:acme/fresh.git");
+                    .contains("git@forge.example:acme/fresh.git");
             assertThat(
                             projectFile()
                                     .read(
-                                            "git@github.com:acme/fresh.git",
+                                            "git@forge.example:acme/fresh.git",
                                             state.signingKeys("fresh"))
                                     .state())
                     .as("its first file is signed by its admin, and reads")
@@ -849,7 +849,7 @@ class ProjectCreateRepositoryCommandTest {
                                     tip(organization),
                                     "moved"),
                             "demo",
-                            "git@github.com:acme/moved.git");
+                            "git@forge.example:acme/moved.git");
             final String moved = tip(organization);
 
             assertThat(run("open-demo", base)).as("what it said: %s", err).isZero();

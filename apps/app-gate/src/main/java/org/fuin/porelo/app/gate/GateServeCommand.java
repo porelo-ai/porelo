@@ -14,11 +14,11 @@ import org.fuin.porelo.app.model.HandIns;
 import org.fuin.porelo.app.model.TaskBuilds;
 import org.fuin.porelo.app.model.TaskSecrets;
 import org.fuin.porelo.core.project.Project;
+import org.fuin.porelo.gate.CommitTrailers;
 import org.fuin.porelo.gate.GateException;
 import org.fuin.porelo.gate.GitGate;
 import org.fuin.porelo.gate.GitHttpServer;
 import org.fuin.porelo.gate.GitSubprocess;
-import org.fuin.porelo.gate.IssueTrailers;
 import org.fuin.porelo.gate.SignedArrivals;
 import org.fuin.porelo.gate.TaskToken;
 import org.jspecify.annotations.Nullable;
@@ -140,12 +140,13 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
     private @Nullable String hostPush;
 
     @Option(
-            names = "--issue",
-            paramLabel = "ISSUE",
+            names = "--trailer",
+            paramLabel = "<key>: <value>",
             description =
-                    "The issue the task was started for. Every commit a push brings to --ref then carries"
-                            + " the trailer 'Porelo-Issue: <issue>', or the push is refused. Only with --ref.")
-    private @Nullable String issue;
+                    "A trailer every commit a push brings to --ref carries, or the push is refused."
+                            + " Repeatable; several of one key accept any one of their values."
+                            + " Only with --ref.")
+    private java.util.List<String> trailers = new java.util.ArrayList<>();
 
     @Option(
             names = "--principal",
@@ -400,14 +401,20 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
                 err.flush();
                 return 2;
             }
-            if (issue != null) {
-                final String issueRefused = IssueTrailers.refusal(issue);
-                if (issueRefused != null || ref == null || !ref.startsWith(GitGate.INCOMING)) {
-                    // A gate that judged nothing would let work leave without its issue, silently.
+            if (!trailers.isEmpty()) {
+                final String trailerRefused =
+                        trailers.stream()
+                                .map(CommitTrailers::refusal)
+                                .filter(java.util.Objects::nonNull)
+                                .findFirst()
+                                .orElse(null);
+                if (trailerRefused != null || ref == null || !ref.startsWith(GitGate.INCOMING)) {
+                    // A gate that judged nothing would let work leave without its trailers,
+                    // silently.
                     err.println(
-                            "porelo: --issue "
-                                    + (issueRefused != null
-                                            ? issueRefused
+                            "porelo: --trailer "
+                                    + (trailerRefused != null
+                                            ? trailerRefused
                                             : "needs --ref " + GitGate.INCOMING + "<task>"));
                     err.flush();
                     return 2;
@@ -544,19 +551,19 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
                 if (ref != null && !reads.isEmpty()) {
                     server.reading(reads);
                 }
-                final GitHttpServer.@Nullable Arrivals byIssue =
-                        issue == null || ref == null
+                final GitHttpServer.@Nullable Arrivals byTrailers =
+                        trailers.isEmpty() || ref == null
                                 ? null
-                                : new IssueTrailers(
+                                : new CommitTrailers(
                                                 gate.mirror(),
-                                                issue,
+                                                trailers,
                                                 GitSubprocess.withoutConfig(context.limits()))
                                         ::judge;
                 if (principal != null && signers != null && ref != null) {
                     server.judging(
                             ArrivalRecords.recording(
                                     ArrivalRecords.inOrder(
-                                            byIssue,
+                                            byTrailers,
                                             new SignedArrivals(
                                                                     gate.mirror(),
                                                                     principal,
@@ -575,7 +582,7 @@ public class GateServeCommand implements Callable<Integer>, PoreloFactory.Contex
                     // its line says it went unsigned rather than reading as judged.
                     server.judging(
                             ArrivalRecords.unjudged(
-                                    byIssue,
+                                    byTrailers,
                                     projectName,
                                     ref.substring(ref.lastIndexOf('/') + 1),
                                     ArrivalRecords.inEventLog(context),

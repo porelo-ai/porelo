@@ -13,9 +13,9 @@ import org.jspecify.annotations.Nullable;
  * {@code git} or {@code reviews} instance has it found: by the address forms under which the
  * installed adapters' instances host git.
  *
- * <p>A form naming a host ({@code https://github.com/}) is chosen before one standing for any host
- * ({@code https://<host>/}); two forms of the same standing that cover one address are refused by
- * name, never chosen between. An address no form covers belongs to no instance.
+ * <p>A form naming a host ({@code https://forge.example/}) is chosen before one standing for any
+ * host ({@code https://<host>/}); two forms of the same standing that cover one address are refused
+ * by name, never chosen between. An address no form covers belongs to no instance.
  */
 public final class AddressInstance {
 

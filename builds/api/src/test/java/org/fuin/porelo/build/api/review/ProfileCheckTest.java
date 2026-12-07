@@ -119,16 +119,16 @@ class ProfileCheckTest {
 
     @ParameterizedTest
     @CsvSource({
-        "https://github.com/shop/app, https://github.com/shop/app/pull/42",
+        "https://forge.example/shop/app, https://forge.example/shop/app/pull/42",
         "https://gitea.example.org:3000/shop/app, https://gitea.example.org:3000/shop/app/pulls/42",
-        "https://gitlab.example.org/group/sub/app, https://gitlab.example.org/group/sub/app/-/merge_requests/42"
+        "https://forge-b.example.org/group/sub/app, https://forge-b.example.org/group/sub/app/-/merge_requests/42"
     })
     void aForgesRepositoryAndPullRequestUrlsPass(final String repository, final String pullRequest)
             throws Exception {
         final String reply =
                 new String(resource("fixtures/submitted-reply.sarif.json"), StandardCharsets.UTF_8)
-                        .replace("https://github.com/shop/app/pull/42", pullRequest)
-                        .replace("\"https://github.com/shop/app\"", "\"" + repository + "\"");
+                        .replace("https://forge.example/shop/app/pull/42", pullRequest)
+                        .replace("\"https://forge.example/shop/app\"", "\"" + repository + "\"");
         final SarifSchema210 document = SarifReading.read(reply.getBytes(StandardCharsets.UTF_8));
         assertThat(ProfileCheck.check(Channel.TASK, document))
                 .as("a pull request at %s", pullRequest)

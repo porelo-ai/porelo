@@ -30,8 +30,8 @@ public record TaskWiring(@Nullable String gateAddress, int gatePort, @Nullable P
      * Base URL handed to an agent alongside {@link #VAULT_SOCKET}.
      *
      * <p>The socket carries the traffic, so the host and port here are never dialled - but the
-     * variable still has to be set. Measured: with only the socket variable set, Claude Code falls
-     * back to its own compiled-in endpoint and resolves {@code api.anthropic.com} 184 times in a
+     * variable still has to be set. Measured: with only the socket variable set, an agent falls
+     * back to its own compiled-in endpoint and resolves the provider's own host 184 times in a
      * single run, which the firewall then drops. Setting a base URL is what stops it.
      *
      * <p>Loopback rather than a real name so that an agent which ignores the socket variable fails

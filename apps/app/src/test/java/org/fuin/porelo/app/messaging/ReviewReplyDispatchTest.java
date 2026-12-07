@@ -411,7 +411,7 @@ class ReviewReplyDispatchTest {
         // A task of that name would have its messages taken for replies to the review.
         assertThat(ContainerName.reserved(Mail.REVIEW)).isTrue();
         assertThat(ContainerName.refusal("p", Mail.REVIEW)).isPresent();
-        assertThatThrownBy(() -> new Mail.Peer("task:other:review", "matrix:", "vouched"))
+        assertThatThrownBy(() -> new Mail.Peer("task:other:review", "chat:", "vouched"))
                 .as("another project's task of that name")
                 .isInstanceOf(ProjectException.class);
     }

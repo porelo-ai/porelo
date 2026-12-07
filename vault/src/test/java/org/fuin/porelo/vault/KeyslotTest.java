@@ -15,7 +15,7 @@ class KeyslotTest {
     private static final char[] PASSPHRASE = "correct horse".toCharArray();
 
     private static final Map<String, VaultEntry> ENTRIES =
-            Map.of("github.token", VaultEntry.of("ghp_example"));
+            Map.of("forge.token", VaultEntry.of("ghp_example"));
 
     private byte[] share(final int seed) {
         final byte[] share = new byte[32];
@@ -112,7 +112,7 @@ class KeyslotTest {
                         "the laptop",
                         "USER_SCOPED");
 
-        assertThat(vault.read(share)).containsKey("github.token");
+        assertThat(vault.read(share)).containsKey("forge.token");
         assertThat(slot.recovery()).isFalse();
         assertThat(vault.slots()).hasSize(2);
     }
@@ -123,7 +123,7 @@ class KeyslotTest {
         vault.enroll(
                 VaultFile.Opener.passphrase(PASSPHRASE), share(1), "the laptop", "USER_SCOPED");
 
-        assertThat(vault.read(PASSPHRASE)).containsKey("github.token");
+        assertThat(vault.read(PASSPHRASE)).containsKey("forge.token");
     }
 
     /**
@@ -188,8 +188,8 @@ class KeyslotTest {
         final var remaining = vault.revoke(VaultFile.Opener.passphrase(PASSPHRASE), first.id());
 
         assertThat(remaining).extracting(Keyslot::name).containsExactly("passphrase", "the phone");
-        assertThat(vault.read(two)).containsKey("github.token");
-        assertThat(vault.read(PASSPHRASE)).containsKey("github.token");
+        assertThat(vault.read(two)).containsKey("forge.token");
+        assertThat(vault.read(PASSPHRASE)).containsKey("forge.token");
         assertThatThrownBy(() -> vault.read(one)).isInstanceOf(VaultException.class);
     }
 
@@ -220,8 +220,8 @@ class KeyslotTest {
 
         assertThat(vault.read(share))
                 .as("the device never heard about it")
-                .containsKey("github.token");
-        assertThat(vault.read("a different one".toCharArray())).containsKey("github.token");
+                .containsKey("forge.token");
+        assertThat(vault.read("a different one".toCharArray())).containsKey("forge.token");
         assertThatThrownBy(() -> vault.read(PASSPHRASE)).isInstanceOf(VaultException.class);
     }
 
@@ -289,7 +289,7 @@ class KeyslotTest {
                         "stored.3",
                         "stored.4",
                         "stored.5",
-                        "github.token");
+                        "forge.token");
     }
 
     @Test

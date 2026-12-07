@@ -430,9 +430,7 @@ class PersonCardTest {
         final String file = PersonCard.write("alice", "Alice", "", first, MADE, ENDS, null);
 
         assertThatThrownBy(
-                        () ->
-                                PersonCard.read(
-                                        file.replace("\"alice\"", "\"porelo-matrix\""), "test"))
+                        () -> PersonCard.read(file.replace("\"alice\"", "\"porelo-chat\""), "test"))
                 .hasMessageContaining("keeps for itself");
         assertThatThrownBy(() -> PersonCard.read(file.replace("\"alice\"", "\"porelo\""), "test"))
                 .hasMessageContaining("keeps for itself");

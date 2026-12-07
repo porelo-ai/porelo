@@ -92,7 +92,7 @@ class ShieldEgressCommandTest {
                 name: git-hosting
                 label: Git hosting
                 domains:
-                  - github.com
+                  - forge.example
                 """,
                 StandardCharsets.UTF_8);
     }
@@ -240,7 +240,7 @@ class ShieldEgressCommandTest {
                                 "git-hosting"))
                 .isEqualTo(2);
 
-        assertThat(out.toString()).contains("closes").contains("github.com");
+        assertThat(out.toString()).contains("closes").contains("forge.example");
         assertThat(Files.readString(projectFileIn(dir))).contains("  sets: [maven, git-hosting]");
         assertThat(err.toString()).contains("egress:\n  sets:\n    - maven\n");
     }
@@ -313,7 +313,7 @@ class ShieldEgressCommandTest {
         ForgeKeyPageFixture.install(
                 context.paths().adapters().roots().getFirst(),
                 "example-forge",
-                "https://github.com/",
+                "https://forge.example/",
                 null);
 
         assertThat(
@@ -330,7 +330,7 @@ class ShieldEgressCommandTest {
 
         assertThat(out.toString())
                 .contains("cost")
-                .contains("github.com is reachable")
+                .contains("forge.example is reachable")
                 .contains("holding no credential");
     }
 

@@ -240,7 +240,7 @@ class ForgeCardProposalsTest {
     @CsvSource(
             nullValues = "ABSENT",
             value = {
-                // A deleted Forgejo account: its row has neither author nor authorId.
+                // A deleted Forge-a account: its row has neither author nor authorId.
                 "author, ABSENT",
                 "branch, ABSENT",
                 "sourceOwner, ABSENT",
@@ -371,7 +371,7 @@ class ForgeCardProposalsTest {
                 "https://other.example/acme/people/pull/7",
                 "https://forge.example:8443/acme/people/pull/7",
                 "https://forge.example/acme/peoplex/pull/7",
-                "https://forge.example/acme/people/issues/7",
+                "https://forge.example/acme/people/items/7",
                 "https://forge.example/acme/people/pull/7/files",
                 "https://forge.example/acme/people/marker/7"
             })

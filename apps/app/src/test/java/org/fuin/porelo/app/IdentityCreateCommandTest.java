@@ -89,8 +89,8 @@ class IdentityCreateCommandTest {
         assertThat(said)
                 .as("the public half, and where it goes, with no forge named")
                 .contains("key ssh-ed25519 ")
-                .contains("add this key to your forge's account")
-                .doesNotContain("github")
+                .contains(
+                        "add this key to your forge's account, as an authentication and as a signing key")
                 .doesNotContain("PRIVATE KEY");
     }
 

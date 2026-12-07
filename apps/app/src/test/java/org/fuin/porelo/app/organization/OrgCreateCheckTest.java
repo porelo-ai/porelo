@@ -41,9 +41,9 @@ import picocli.CommandLine;
  */
 class OrgCreateCheckTest {
 
-    private static final String SSH = "git@github.com:acme/organization.git";
+    private static final String SSH = "git@forge.example:acme/organization.git";
 
-    private static final String HTTPS = "https://github.com/acme/organization";
+    private static final String HTTPS = "https://forge.example/acme/organization";
 
     @TempDir Path dir;
 
@@ -429,7 +429,7 @@ class OrgCreateCheckTest {
         says(
                 "token",
                 "missing",
-                "porelo credentials declare --id ID --instance git@https://github.com/");
+                "porelo credentials declare --id ID --instance git@https://forge.example/");
     }
 
     @Test
@@ -490,7 +490,7 @@ class OrgCreateCheckTest {
                                 RawForgeAdapter.NAME,
                                 Files.createDirectories(folder.resolve("sockets")),
                                 LimitFactors.DEFAULT),
-                        "https://github.com/",
+                        "https://forge.example/",
                         lent)
                 .tokenReach("acme", "organization");
     }
@@ -668,7 +668,7 @@ class OrgCreateCheckTest {
     void aKeyNotListedIsMissing() {
         authentication = Optional.of(List.of());
 
-        says("key-listed", "missing", "github.com");
+        says("key-listed", "missing", "forge.example");
     }
 
     @Test
@@ -693,7 +693,7 @@ class OrgCreateCheckTest {
     void aHostKeyNotTrustedNamesTrustHost() {
         unreachable = new OrganizationUnreachable("Host key verification failed");
 
-        says("host-key", "missing", "porelo credentials trust-host github.com");
+        says("host-key", "missing", "porelo credentials trust-host forge.example");
     }
 
     @Test
@@ -727,7 +727,7 @@ class OrgCreateCheckTest {
 
     @Test
     void anotherOrganizationHereIsMissingUnlessItIsReplaced() throws Exception {
-        OrgAccess.settle(registry.context(), "git@github.com:other/organization.git");
+        OrgAccess.settle(registry.context(), "git@forge.example:other/organization.git");
 
         says("this-machine", "missing", "--replace");
         says("this-machine", "ready", "", SSH, "--replace");

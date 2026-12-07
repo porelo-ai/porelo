@@ -78,7 +78,7 @@ class VaultProxyRoutesTest {
         final TokenExchange exchange =
                 presented ->
                         switch (presented) {
-                            case AGENT_TOKEN -> new TokenExchange.Granted(AGENT_KEY, "anthropic");
+                            case AGENT_TOKEN -> new TokenExchange.Granted(AGENT_KEY, "provider-a");
                             case SEARCH_TOKEN -> new TokenExchange.Granted(SEARCH_KEY, "search");
                             default -> new TokenExchange.Rejected();
                         };

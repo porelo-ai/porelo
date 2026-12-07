@@ -23,13 +23,13 @@ import org.junit.jupiter.api.Test;
 class ForgeAccountsTest {
 
     private static final PullRequestRef REF =
-            PullRequestRef.of(URI.create("https://github.com/uc/shop/pull/7"));
+            PullRequestRef.of(URI.create("https://forge.example/uc/shop/pull/7"));
 
-    private static final String ENTRY = "forge/github.com/porelo-review";
+    private static final String ENTRY = "forge/forge.example/porelo-review";
 
     private static final String SHA = "a".repeat(40);
 
-    private @Nullable ForgeAccount viewer = new ForgeAccount("github.com", "583231", "octocat");
+    private @Nullable ForgeAccount viewer = new ForgeAccount("forge.example", "583231", "octocat");
 
     private final List<String> asked = new ArrayList<>();
 
@@ -41,7 +41,7 @@ class ForgeAccountsTest {
                     asked.add(ref.url() + " with " + credential.entry());
                     return new PullRequestFacts(
                             ref,
-                            "https://github.com/uc/shop",
+                            "https://forge.example/uc/shop",
                             SHA,
                             SHA,
                             SHA,
@@ -78,12 +78,12 @@ class ForgeAccountsTest {
     void theAccountIsTheViewerOfThePullRequestsFactsReadWithTheEntrysToken() throws Exception {
         assertThat(accounts.of(REF, ReviewStandIns.need(ENTRY, REF.url().toString(), "read")))
                 .as("the account the forge says the token stands for")
-                .isEqualTo(new ForgeAccount("github.com", "583231", "octocat"));
+                .isEqualTo(new ForgeAccount("forge.example", "583231", "octocat"));
         assertThat(asked)
                 .as("the place's pull request, read with the read lent for its instance")
                 .containsExactly(
-                        "https://github.com/uc/shop/pull/7 with "
-                                + ReviewStandIns.id("read", "https://github.com/"));
+                        "https://forge.example/uc/shop/pull/7 with "
+                                + ReviewStandIns.id("read", "https://forge.example/"));
     }
 
     @Test
@@ -106,7 +106,7 @@ class ForgeAccountsTest {
 
     @Test
     void anAccountOfAnotherForgeIsUnreachable() {
-        viewer = new ForgeAccount("gitlab.com", "583231", "octocat");
+        viewer = new ForgeAccount("forge-b.example", "583231", "octocat");
 
         assertThatThrownBy(
                         () ->

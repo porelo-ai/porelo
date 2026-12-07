@@ -64,7 +64,7 @@ class AgentLoginFromDirectoryTest {
         return AgentLogin.keepFrom(
                 machine,
                 VaultFile.Opener.passphrase(PASSPHRASE),
-                "anthropic",
+                "provider-a",
                 found,
                 tokenUrl,
                 Set.of(),
@@ -81,13 +81,13 @@ class AgentLoginFromDirectoryTest {
 
         final Map<String, VaultEntry> entries = vault.read(PASSPHRASE);
         assertThat(result.outcome()).as("it was kept").isEqualTo(AgentLogin.Outcome.STORED);
-        assertThat(LoginCredentials.renewable(entries.get("anthropic")))
+        assertThat(LoginCredentials.renewable(entries.get("provider-a")))
                 .as("renewable on the host, unlike an import of the host agent's own files")
                 .isTrue();
-        assertThat(entries.get(TaskSecrets.GRANT_PREFIX + "anthropic").value())
+        assertThat(entries.get(TaskSecrets.GRANT_PREFIX + "provider-a").value())
                 .as("the refresh token is hidden beside the entry")
                 .isEqualTo("rt-1");
-        assertThat(entries.get("anthropic").settings())
+        assertThat(entries.get("provider-a").settings())
                 .as("the agent's own endpoint, when no stand-in is named")
                 .containsEntry("token_url", "https://auth.example.com/oauth/token");
     }
@@ -99,7 +99,7 @@ class AgentLoginFromDirectoryTest {
 
         keep(machine, Optional.of(signIn()), "http://127.0.0.1:8017/oauth/token");
 
-        assertThat(vault.read(PASSPHRASE).get("anthropic").settings())
+        assertThat(vault.read(PASSPHRASE).get("provider-a").settings())
                 .as("the renewal goes to the stand-in, never to the endpoint the file named")
                 .containsEntry("token_url", "http://127.0.0.1:8017/oauth/token");
     }

@@ -119,7 +119,7 @@ class FileExamplesTest {
         // Every optional key, because the point of the page is the ones a first file leaves out.
         assertThat(file.project().name()).as("the project's name").isEqualTo("myproject");
         assertThat(file.project().securityClass()).as("its class").isEqualTo("guarded");
-        assertThat(file.project().nickname()).as("its nickname").isEqualTo("Planner");
+        assertThat(file.project().nickname()).as("its nickname").isEqualTo("Lead");
         assertThat(file.image().from()).as("the image's base").isEqualTo("ubuntu:24.04");
         assertThat(file.image().run()).as("the image's lines").contains("apt-get install");
         assertThat(file.build().packageSources())
@@ -129,9 +129,7 @@ class FileExamplesTest {
                 .as("the documented services on this host")
                 .containsExactly("forge.internal.example", "registry.internal.example");
         assertThat(file.limits().handIn()).as("the documented hand-in limit").isEqualTo("64m");
-        assertThat(file.repositories())
-                .as("the repositories")
-                .containsOnlyKeys("backend", "frontend");
+        assertThat(file.repositories()).as("the repositories").containsOnlyKeys("backend", "web");
         assertThat(file.repositories().get("backend").nickname())
                 .as("the documented nickname")
                 .isEqualTo("Payments");
@@ -144,7 +142,7 @@ class FileExamplesTest {
                 .isEqualTo("TASK_TICKET");
         assertThat(file.mail().peers().get("reviewer").address())
                 .as("the documented peer")
-                .isEqualTo("matrix:");
+                .isEqualTo("chat:");
         assertThat(file.branch().pattern()).as("the documented branch pattern").isNotNull();
         assertThat(file.toolRepositories())
                 .as("the documented tool repositories: one the task reaches, one read for it")

@@ -30,15 +30,18 @@ class CredentialTest {
     @Test
     void aMatchCoversItsHostAndWhatIsBelowItNotAHostOrPathThatOnlyBeginsLikeIt() {
 
-        // A plain prefix: 'https://github.com' covered 'https://github.com.evil.example', and
+        // A plain prefix: 'https://forge.example' covered 'https://forge.example.evil.example', and
         // '/org' '/org-evil'.
-        assertThat(at("https://github.com").covers("https://github.com/org/repo")).isTrue();
-        assertThat(at("https://github.com").covers("https://github.com")).isTrue();
-        assertThat(at("https://github.com").covers("https://github.com.evil.example/x")).isFalse();
-        assertThat(at("https://github.com/org").covers("https://github.com/org/repo")).isTrue();
-        assertThat(at("https://github.com/org").covers("https://github.com/org-evil/repo"))
+        assertThat(at("https://forge.example").covers("https://forge.example/org/repo")).isTrue();
+        assertThat(at("https://forge.example").covers("https://forge.example")).isTrue();
+        assertThat(at("https://forge.example").covers("https://forge.example.evil.example/x"))
                 .isFalse();
-        assertThat(at("https://github.com/org/").covers("https://github.com/org/repo")).isTrue();
+        assertThat(at("https://forge.example/org").covers("https://forge.example/org/repo"))
+                .isTrue();
+        assertThat(at("https://forge.example/org").covers("https://forge.example/org-evil/repo"))
+                .isFalse();
+        assertThat(at("https://forge.example/org/").covers("https://forge.example/org/repo"))
+                .isTrue();
     }
 
     @Test
@@ -60,28 +63,29 @@ class CredentialTest {
 
     @Test
     void aUserIsStrippedOnlyInsideTheAuthority() {
-        // Read up to the first '/', the '@' after a '#' made github.com's record cover an address
+        // Read up to the first '/', the '@' after a '#' made forge.example's record cover an
+        // address
         // git takes to evil.example.
-        assertThat(CredentialRegistry.normalise("https://evil.example#@github.com/x"))
+        assertThat(CredentialRegistry.normalise("https://evil.example#@forge.example/x"))
                 .as("an https authority ends at '#'")
-                .isEqualTo("https://evil.example#@github.com/x");
-        assertThat(CredentialRegistry.normalise("https://evil.example?@github.com/x"))
+                .isEqualTo("https://evil.example#@forge.example/x");
+        assertThat(CredentialRegistry.normalise("https://evil.example?@forge.example/x"))
                 .as("an https authority ends at '?'")
-                .isEqualTo("https://evil.example?@github.com/x");
+                .isEqualTo("https://evil.example?@forge.example/x");
         assertThat(CredentialRegistry.normalise("https://me@forge.example/x"))
                 .as("a user in the authority is no part of the destination")
                 .isEqualTo("https://forge.example/x");
-        assertThat(CredentialRegistry.normalise("ssh://evil.example#@github.com/x"))
+        assertThat(CredentialRegistry.normalise("ssh://evil.example#@forge.example/x"))
                 .as("ssh takes the host after the last '@' before the first '/'")
-                .isEqualTo("ssh://github.com/x");
+                .isEqualTo("ssh://forge.example/x");
         assertThat(CredentialRegistry.normalise("ssh://git@forge.example/a/@other.example/b"))
                 .as("an '@' in the path is no user")
                 .isEqualTo("ssh://forge.example/a/@other.example/b");
         assertThat(
                         answered(
-                                new CredentialRegistry(List.of(at("https://github.com"))),
-                                "https://evil.example#@github.com/x"))
-                .as("github.com's record does not cover an address git takes to evil.example")
+                                new CredentialRegistry(List.of(at("https://forge.example"))),
+                                "https://evil.example#@forge.example/x"))
+                .as("forge.example's record does not cover an address git takes to evil.example")
                 .isNull();
     }
 

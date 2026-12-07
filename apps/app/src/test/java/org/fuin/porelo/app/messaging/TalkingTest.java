@@ -46,7 +46,7 @@ class TalkingTest {
     @Test
     void aMessageToAPeerIsWrittenAsGiven() throws Exception {
         final Fake parts = new Fake(mailbox());
-        parts.peers = new Mail(List.of(), Map.of("matrix", Map.of()), false);
+        parts.peers = new Mail(List.of(), Map.of("chat", Map.of()), false);
 
         assertThat(new Talking(parts).say("t", "reviewer", "question", "c1", "hi"))
                 .isEqualTo(new Talking.Written("m1"));
@@ -57,7 +57,7 @@ class TalkingTest {
     void aMailboxRemovedWhileWrittenToIsGoneAndNotMadeAgain() throws Exception {
         final Path mailbox = mailbox();
         final Fake parts = new Fake(mailbox);
-        parts.peers = new Mail(List.of(), Map.of("matrix", Map.of()), false);
+        parts.peers = new Mail(List.of(), Map.of("chat", Map.of()), false);
         parts.removing = true;
 
         assertThat(new Talking(parts).say("t", "reviewer", "question", null, "hi"))

@@ -81,14 +81,14 @@ class RunIntakeHoldingTest {
     private static final String GATE_PUSH = "uc/shop/shop-2";
 
     private static final PullRequestRef REF =
-            PullRequestRef.of(URI.create("https://github.com/uc/shop/pull/7"));
+            PullRequestRef.of(URI.create("https://forge.example/uc/shop/pull/7"));
 
     private static final String PULL_REQUEST = REF.url().toString();
 
     private static final PullRequestFacts FACTS =
             new PullRequestFacts(
                     REF,
-                    "https://github.com/uc/shop",
+                    "https://forge.example/uc/shop",
                     PINNED.head(),
                     "f".repeat(40),
                     "f".repeat(40),
@@ -764,7 +764,9 @@ class RunIntakeHoldingTest {
         classes.put("uc", SecurityClass.GUARDED);
         runAt(PULL_REQUEST, FACTS);
         for (final String elsewhere :
-                List.of("pullRequest:https://github.com/uc/shop/pull/8", "push:uc/shop/shop-2")) {
+                List.of(
+                        "pullRequest:https://forge.example/uc/shop/pull/8",
+                        "push:uc/shop/shop-2")) {
             reading.named = List.of(elsewhere);
             assertThatThrownBy(() -> intake.take(TASK, DOCUMENT, false))
                     .as("a pull request run's submission naming %s", elsewhere)
@@ -902,7 +904,7 @@ class RunIntakeHoldingTest {
                 final String function,
                 final @org.jspecify.annotations.Nullable String account) {
             lentFor.add(task);
-            return ReviewStandIns.need("git.token.github.com", place.name(), function)
+            return ReviewStandIns.need("git.token.forge.example", place.name(), function)
                     .asAccount(account);
         }
 

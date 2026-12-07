@@ -587,7 +587,7 @@ type PrunedThing (
 type Repository (
   # What Start and the gate methods take as 'repository'.
   name: string,
-  # Whether this is the project's own repository - where project.yml, the planning and the issues
+  # Whether this is the project's own repository - where project.yml and what the project is run by
   # live. Reported rather than left to be worked out by comparing this to the project's name.
   own: bool,
   # Where approved work goes, or "" when it has none. A repository without an upstream is one

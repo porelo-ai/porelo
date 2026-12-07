@@ -419,7 +419,7 @@ type Task (
   # every commit the task pushes; the task asks for nothing and holds no forge credential.
   builds: []Build,
   # The forge whose builds of this task's pushes are followed, as the project names it under builds.forge
-  # ("github"); "" when the project names none, or the task is not online. With builds empty and buildProblem
+  # ("forge-a"); "" when the project names none, or the task is not online. With builds empty and buildProblem
   # empty, it means no push yet.
   buildReader: string,
   # Why the named reader does not follow them: not installed, would not start, speaks another version of the
@@ -454,7 +454,7 @@ type Right (push, reply, openThreads, resolveThreads, start, stop, done, report,
 type Place (
   # A push at this machine's gate.
   gatePush: ?GatePush,
-  # A pull request by its https address, such as "https://github.com/owner/repo/pull/12": no user, query or
+  # A pull request by its https address, such as "https://forge.example/owner/repo/pull/12": no user, query or
   # fragment, at most 2048 ASCII characters, otherwise org.varlink.service.InvalidParameter. Its host names a
   # forge instance this machine knows, otherwise UnknownForge.
   pullRequest: ?string,
@@ -763,7 +763,7 @@ type StartStep (
   step: string,
   # STARTED, WAITING, DONE or FAILED. An unknown one is shown by its text.
   state: string,
-  # One English sentence, such as "Joining the project's conversation on matrix".
+  # One English sentence, such as "Joining the project's conversation on chat".
   text: string,
   # What it waits on, such as "the room's homeserver"; "" when it waits on nothing outside Porelo.
   waitingOn: string,
@@ -832,7 +832,7 @@ method Start(
   # Which of the project's repositories this task works on. REQUIRED, and there is no default.
   #
   # A project is a unit of work over one or more repositories, and a task works on exactly one of
-  # them. The project's own repository - where project.yml, the planning and the issues live - is
+  # them. The project's own repository - where project.yml and what the project is run by live - is
   # one of the choices, and is how an agent gets a task for planning. Project.repositories lists
   # what to offer, its own first.
   #
@@ -1472,7 +1472,7 @@ type MissingCredential (
   # What is needed: the instance of the adapter that reads the builds, the service "build" and the function
   # "read-status", the holder (the person), as a credential is found by.
   need: Need,
-  # The adapter that reads the builds, by the name the project's builds.adapter gives it ("github" for one); ""
+  # The adapter that reads the builds, by the name the project's builds.adapter gives it ("forge-a" for one); ""
   # for a task whose record was kept before this field.
   forge: string,
   storeCommand: []string,
@@ -2264,12 +2264,12 @@ type RecordsFrom (
 # of them together), so a run of pages reads the record files once; a page whose reading is no longer kept reads
 # them again. A from whose record is then no longer stored answers RecordChanged; a from that is no RecordsFrom the
 # daemon gave answers InvalidParameter naming from.
-# x-mcp: false every task's command lines, a project's whole: the person's planner reads them
+# x-mcp: false every task's command lines, a project's whole: the person's service reads them
 method Records(project: string, since: string, from: ?RecordsFrom) -> (records: []TaskRecord, next: ?RecordsFrom)
 
 # The rest of one record's tool calls, page by page, in the record's order, for the record as Records answered it.
 # Each page fits one message; next is absent when this page holds the record's last call.
-# x-mcp: false every task's command lines, a project's whole: the person's planner reads them
+# x-mcp: false every task's command lines, a project's whole: the person's service reads them
 method RecordCalls(
   project: string,
   # The record's task, startedAt and updatedAt, as Records answered them; updatedAt absent where the record had none.

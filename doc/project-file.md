@@ -56,7 +56,7 @@ project:
   # never seen by the agent: in guarded the gate forwards what a person approved, and in online
   # it forwards the task's own branch at once. Its old name 'upstream' is read alike;
   # 'porelo project verify' says to rename it.
-  central: "git@github.com:you/myproject.git"
+  central: "git@forge.example:you/myproject.git"
 
   # Optional. Whether a merge in the project's own repository on the host's forge needs another
   # person's approval: optional by default, where the person's merge is the approval.
@@ -65,10 +65,10 @@ project:
   # Porelo only reads it; the host's forge enforces it.
   review: "required"
 
-  # Optional. The name the agent of the project's own repository goes by: "Agent Planner" in
+  # Optional. The name the agent of the project's own repository goes by: "Agent Lead" in
   # a conversation and on its commits, with the rules of a repository's nickname below. Without
   # one it goes by "Agent Myproject".
-  nickname: "Planner"
+  nickname: "Lead"
 
   # Optional. What a start does about a line of the tree the task checks out that looks like a
   # credential: warn, the default, names it and goes on; refuse ends the start with exit 65.
@@ -87,14 +87,14 @@ repositories:
     # Optional. The repository at its central forge: where approved work goes, and where a host
     # that carries it takes it from. Without one, the work stays on this machine. A file not yet
     # renamed keeps working as before: its 'upstream' is where work goes, and names no central.
-    central: "git@github.com:you/backend.git"
+    central: "git@forge.example:you/backend.git"
     # Optional. As the project's own 'review' above, for this repository, overriding the
     # project's. Without either, optional holds.
     review: "required"
     description: "The thing that talks to the payment provider"
     # Optional. The agent this repository is worked with, as 'porelo agents' lists it: a task
     # start without --agent takes it, and refuses when it is not installed here.
-    agent: "claude"
+    agent: "agent-a"
     # Optional. Words of ASCII letters, digits and hyphens separated by single spaces, a letter
     # first, at most 32 characters: its agent goes by "Agent Payments" in a conversation and as
     # the author of its task's commits. A colon, a comma, a control or non-ASCII character, a
@@ -118,8 +118,8 @@ repositories:
 
   # A repository names no image, egress or limits: its image is in its own porelo.yml, and what a
   # task may reach or consume is the project's alone.
-  frontend:
-    central: "git@github.com:you/frontend.git"
+  web:
+    central: "git@forge.example:you/web.git"
 
 image:
 
@@ -208,7 +208,7 @@ mail:
     # 'porelo-', and with 'porelo-<project>-<task>' at most 64 characters.
     reviewer:
       # Required. <transport>:<address>; '<transport>:' is the project's conversation there.
-      address: "matrix:"
+      address: "chat:"
       # Optional: vouched (one of your own machines) or external (default, checked again here).
       trust: external
       # Optional. Messages per day with this peer, each way.
@@ -231,7 +231,7 @@ mail:
   # Optional. Each transport's own settings, by scheme. A transport named here gives the project its
   # conversation, through which its tasks reach each other; a peer is needed only for someone else.
   # transports:
-  #   matrix: {}
+  #   chat: {}
 
 # Credentials every task of this project holds beyond its agent's own: vault entry name and the
 # destination it is for. Only NAMES are here; a task gets a token worthless anywhere else.
@@ -248,11 +248,11 @@ credentials:
 # the builds; unset, the person's credential at the address's instance that answers the need
 # "build: read-status" and "build: read-log" reads them.
 # builds:
-#   adapter: github
-#   address: https://github.com/
+#   adapter: forge-a
+#   address: https://forge.example/
 #   api: https://ghe.example/api/v3   # optional; unset is the forge's own public API
 #   logs: failure                     # optional: failure (default) or all
-#   credential: github-actions        # optional; a vault entry's name
+#   credential: forge-actions         # optional; a vault entry's name
 
 # Optional. The adapter instance the repositories are fetched and pushed at (git), and the one
 # their pull requests are reviewed at (reviews), each as `porelo forge list` names its adapter and
@@ -261,10 +261,10 @@ credentials:
 # refused by name, and the project then names one here. reviews.credential is a credential's id,
 # set only where a person settled which one answers the review service.
 # git:
-#   adapter: forgejo
+#   adapter: forge-b
 #   address: https://forge.example/
 # reviews:
-#   adapter: forgejo
+#   adapter: forge-b
 #   address: https://forge.example/
 #   credential: person-review         # optional
 #   comments: extended                # optional: extended (default) or trusted
@@ -280,7 +280,7 @@ parameters:
     values: [feature, bugfix, hotfix, release]   # a fixed list, or
     default: feature
   ticket:
-    description: "The ticket in the tracker"
+    description: "The ticket of the work"
     pattern: "[A-Z]+-[0-9]+"                     # a regular expression the whole value matches
     required: false
     env: "TASK_TICKET"                           # default PORELO_PARAM_TICKET; none keeps it out
@@ -294,9 +294,9 @@ branch:
 # Optional. The model a task runs on for each provider when its start names none; without an entry,
 # the agent's own default. See "The default model" below.
 providers:
-  anthropic:                       # a provider 'porelo providers' lists
-    model: "claude-opus-5-5"       # required; one word, handed to the agent's model flag
-    label: "Opus 5.5"              # optional; what a client shows for it
+  provider-a:                      # a provider 'porelo providers' lists
+    model: "model-a"               # required; one word, handed to the agent's model flag
+    label: "Model A"                # optional; what a client shows for it
 
 # Optional. The repositories a build tool in the task reaches. At each start of a new task, the
 # ecosystem adapter each entry names writes the tool's settings for them into the task user's home,
@@ -328,8 +328,8 @@ extensions:
 # mcp:
 #   methods: ["List", "Start", "Stop", "Events"]   # required
 #   agents:                        # required; the operator's own start
-#     claude: ["opus", "sonnet"]   # an agent with a list is given one of its models
-#     codex:                       # one with nothing under it takes any model
+#     agent-a: ["model-a", "model-b"]   # an agent with a list is given one of its models
+#     agent-b:                     # one with nothing under it takes any model
 #     agy:
 #   tasks: 6                       # optional: the most it has running at once
 #   minutes: 240                   # optional: the longest run it may give one

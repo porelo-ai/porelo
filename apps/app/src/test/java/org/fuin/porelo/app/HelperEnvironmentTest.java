@@ -25,13 +25,13 @@ class HelperEnvironmentTest {
                         "/home/a",
                         "XDG_RUNTIME_DIR",
                         "/run/user/1000",
-                        "PORELO_MSGSLUICE_DECISION_DISABLEDRULES",
+                        "PORELO_MSGRELAY_DECISION_DISABLEDRULES",
                         "ENCODING/BASE64",
-                        "PORELO_MATRIX_TLS_VERIFY",
+                        "PORELO_CHAT_TLS_VERIFY",
                         "off",
-                        "CLAUDECODE",
+                        "AGENT_ACODE",
                         "1",
-                        "CLAUDE_CODE_SESSION_ID",
+                        "AGENT_A_CODE_SESSION_ID",
                         "s-1");
 
         assertThat(ChosenEnvironment.base(caller))

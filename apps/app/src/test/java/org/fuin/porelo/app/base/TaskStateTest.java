@@ -555,11 +555,11 @@ class TaskStateTest {
     void aTasksOwnEntriesAreNoCredentialAnyListingSees() {
         final Map<String, VaultEntry> entries =
                 Map.of(
-                        "anthropic", VaultEntry.of("sk-real"),
+                        "provider-a", VaultEntry.of("sk-real"),
                         "task/porelo-p-t/gate-token", VaultEntry.of(GATE_TOKEN),
                         "task/porelo-p-t/provider-token", VaultEntry.of("porelo_pt_phantom"));
 
-        assertThat(TaskSecrets.credentialsOnly(entries)).containsOnlyKeys("anthropic");
+        assertThat(TaskSecrets.credentialsOnly(entries)).containsOnlyKeys("provider-a");
         assertThat(TaskSecrets.reserved("task/x/gate-token")).isTrue();
         assertThat(TaskSecrets.reserved("tasks")).isFalse();
     }
@@ -590,13 +590,13 @@ class TaskStateTest {
                             Map.of(
                                     TaskSecrets.GRANT_PREFIX + "forge-app",
                                     org.fuin.porelo.vault.VaultEntry.of("rt-1"),
-                                    TaskSecrets.TRANSPORT_PREFIX + "matrix/account",
+                                    TaskSecrets.TRANSPORT_PREFIX + "chat/account",
                                     org.fuin.porelo.vault.VaultEntry.of("{}"),
                                     TaskSecrets.PREFIX + "porelo-p-gone/gate-token",
                                     org.fuin.porelo.vault.VaultEntry.of("old"),
                                     TaskSecrets.PREFIX + "porelo-p-other/route/forge",
                                     org.fuin.porelo.vault.VaultEntry.of("rt-2"),
-                                    "anthropic",
+                                    "provider-a",
                                     org.fuin.porelo.vault.VaultEntry.of("sk-1")),
                             passphrase);
             keyring.store(passphrase);
@@ -615,8 +615,8 @@ class TaskStateTest {
             assertThat(context.vault().read(passphrase))
                     .containsKeys(
                             TaskSecrets.GRANT_PREFIX + "forge-app",
-                            TaskSecrets.TRANSPORT_PREFIX + "matrix/account",
-                            "anthropic")
+                            TaskSecrets.TRANSPORT_PREFIX + "chat/account",
+                            "provider-a")
                     // A route token is task/<container>/route/<name>: its owner was read up to the
                     // last slash, '<container>/route', which no task is called - so every start
                     // dropped every other task's.
@@ -647,7 +647,7 @@ class TaskStateTest {
             Files.createDirectories(context.vault().path().getParent());
             context.vault()
                     .write(
-                            Map.of("anthropic", org.fuin.porelo.vault.VaultEntry.of("sk-1")),
+                            Map.of("provider-a", org.fuin.porelo.vault.VaultEntry.of("sk-1")),
                             passphrase);
             keyring.store(passphrase);
             final Path lock =

@@ -463,9 +463,11 @@ class CredentialSignInTest {
 
     @Test
     void anIdThatRepeatsIsNumbered() {
-        assertThat(CredentialIds.fresh("robin", "github.com", java.util.Set.of("robin-github-com")))
+        assertThat(
+                        CredentialIds.fresh(
+                                "robin", "forge.example", java.util.Set.of("robin-forge-example")))
                 .as("numbered where it would repeat")
-                .isEqualTo("robin-github-com-2");
+                .isEqualTo("robin-forge-example-2");
         assertThat(CredentialIds.fresh("Robin", "git.example.org", java.util.Set.of()))
                 .as("lower case, one dash between")
                 .isEqualTo("robin-git-example-org");

@@ -16,8 +16,8 @@ import org.junit.jupiter.api.Test;
 /** Tests how a run's tool events become one entry per tool call in a task's record. */
 class ToolCallsTest {
 
-    /** A sub-agent named by an issue id. */
-    private static final String ISSUE = "B622"; // not-a-citation
+    /** A sub-agent named by an item id. */
+    private static final String ITEM = "B622"; // not-a-citation
 
     private static final Instant ARRIVED = Instant.parse("2026-11-11T10:00:05Z");
 
@@ -150,7 +150,7 @@ class ToolCallsTest {
                                         false,
                                         null,
                                         null,
-                                        ISSUE,
+                                        ITEM,
                                         null),
                                 event(
                                         "s2",
@@ -189,9 +189,14 @@ class ToolCallsTest {
         assertThat(entries.get(2))
                 .as("the shell call ran under the issue's sub-agent")
                 .containsEntry("kind", "shell")
-                .containsEntry("issue", ISSUE);
-        assertThat(entries.get(1)).containsEntry("kind", "sub-agent").containsEntry("issue", ISSUE);
-        assertThat(entries.get(3).get("issue")).as("outside any sub-agent").isNull();
+                .containsEntry("subAgent", "helper");
+        assertThat(entries.get(0))
+                .containsEntry("kind", "sub-agent")
+                .containsEntry("subAgent", ITEM);
+        assertThat(entries.get(1))
+                .containsEntry("kind", "sub-agent")
+                .containsEntry("subAgent", "helper");
+        assertThat(entries.get(3).get("subAgent")).as("outside any sub-agent").isNull();
         assertThat(entries.get(3).get("command")).as("only a shell call keeps one").isNull();
         assertThat(entries.get(2).get("end")).as("a call the run never ended").isNull();
     }
@@ -311,7 +316,7 @@ class ToolCallsTest {
     @Test
     void aJobNamedOnASecondStartEndsItsCallWhenTheJobEnds() {
 
-        // Claude names a background job only in a later line, for a call it already started; the
+        // An agent names a background job only in a later line, for a call it already started; the
         // call's own early result must not end it, the job's end must.
         final Map<String, Object> entry =
                 only(
@@ -577,13 +582,13 @@ class ToolCallsTest {
         calls.read(
                 Optional.of(
                         List.of(
-                                start("s1", Kind.SUB_AGENT, "ISSUE-1", null),
+                                start("s1", Kind.SUB_AGENT, "ITEM-1", null),
                                 start("c2", Kind.SHELL, null, "s1"))),
                 ARRIVED);
 
-        assertThat(calls.entries().get(1).get("issue"))
-                .as("an issue id with a hyphen names an issue")
-                .isEqualTo("ISSUE-1");
+        assertThat(calls.entries().get(1).get("subAgent"))
+                .as("an item id with a hyphen names an item")
+                .isEqualTo("ITEM-1");
     }
 
     @Test
@@ -595,22 +600,24 @@ class ToolCallsTest {
                         List.of(
                                 start("s1", Kind.SUB_AGENT, reference, null),
                                 start("c2", Kind.SHELL, null, "s1"),
-                                start("s3", Kind.SUB_AGENT, "ISSUE-1", null))),
+                                start("s3", Kind.SUB_AGENT, "ITEM-1", null))),
                 ARRIVED);
 
         final List<Map<String, Object>> entries = calls.entries();
         assertThat(byId(entries, "s1"))
-                .as("a sub-agent named by an issue of the work as its tracker names it")
-                .containsEntry("issue", reference);
-        assertThat(byId(entries, "c2")).as("and a call under it").containsEntry("issue", reference);
+                .as("a sub-agent named by an item of the work as its source names it")
+                .containsEntry("subAgent", reference);
+        assertThat(byId(entries, "c2"))
+                .as("and a call under it")
+                .containsEntry("subAgent", reference);
         assertThat(byId(entries, "s3"))
-                .as("the work's other issue")
-                .containsEntry("issue", "ISSUE-1");
+                .as("the work's other item")
+                .containsEntry("subAgent", "ITEM-1");
     }
 
     @Test
-    void aSubAgentCarriesItsOwnIssueAndEachCallNamesItsIdAndTheSubAgentItRanUnder() {
-        final ToolCalls calls = calls("B1"); // not-a-citation
+    void aSubAgentCarriesItsOwnItemAndEachCallNamesItsIdAndTheSubAgentItRanUnder() {
+        final ToolCalls calls = calls(); // not-a-citation
         calls.read(
                 Optional.of(
                         List.of(
@@ -620,7 +627,7 @@ class ToolCallsTest {
 
         final List<Map<String, Object>> entries = calls.entries();
         assertThat(entries.get(0))
-                .as("the sub-agent's own span names the issue it is named by")
+                .as("the sub-agent's own span names the item it is named by")
                 .containsEntry("id", "s1")
                 .containsEntry("parent", null)
                 .containsEntry("issue", "B1"); // not-a-citation

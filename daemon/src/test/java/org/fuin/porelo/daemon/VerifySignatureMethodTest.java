@@ -230,9 +230,9 @@ class VerifySignatureMethodTest {
                 context.paths().projects().organizationClone("demo").resolve("project.yml");
         final byte[] form = form();
         final String good = signed("person", "task:demo:fix", "-5m:+1d", form);
-        // An unknown key (the former planner key) and a YAML error.
+        // An unknown key (a former key) and a YAML error.
         for (final String broken :
-                List.of(Files.readString(clone) + "  planner: true\n", "project: [unclosed\n")) {
+                List.of(Files.readString(clone) + "  former_key: true\n", "project: [unclosed\n")) {
             Files.writeString(clone, broken);
 
             final VarlinkException ex = failing(parameters("demo", form, good));
@@ -277,7 +277,7 @@ class VerifySignatureMethodTest {
         Files.writeString(
                 record(project),
                 """
-                {"project": "%s", "revision": "56420b3", "address": "git@github.com:acme/%s.git",
+                {"project": "%s", "revision": "56420b3", "address": "git@forge.example:acme/%s.git",
                  "fetch_from": null,
                  "signing_keys": [{"login": "alice", "role": "admin", "key": "%s",
                                    "valid_from": "2000-01-01", "valid_until": "%s",

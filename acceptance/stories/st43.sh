@@ -19,10 +19,10 @@
 # by standard input, never on a command line and never printed.
 #
 # Run it as the test account on the test machine, never as a person's own account:
-#     bash -l st43.sh --test-account [--expect-fail ISSUES] [--maven-adapter DEB]
+#     bash -l st43.sh --test-account [--expect-fail ITEMS] [--maven-adapter DEB]
 # --maven-adapter installs the Maven ecosystem adapter from that package with 'sudo dpkg -i' when the
 # machine has none, and removes it again at the end; an adapter already installed is left as it is.
-# --expect-fail names the issues not yet in Review, comma-separated (default none); a point waiting on
+# --expect-fail names the items not yet in Review, comma-separated (default none); a point waiting on
 # one of them is listed as an expected failure. Exit 0 when nothing failed unexpectedly, 1 otherwise,
 # 64 for wrong use.
 
@@ -74,7 +74,7 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-# ---------------------------------------------------------------- the frame every story script shares
+# ---------------------------------------------------------------- the frame every scenario script shares
 
 HELD=()
 FAILED=()
@@ -89,20 +89,20 @@ expected() {
     case ",$EXPECTED," in *",$1,"*) return 0 ;; esac
     return 1
 }
-# point <0 when it held> <issue it waits on, or ''> <what the story says>
+# point <0 when it held> <item it waits on, or ''> <what the scenario says>
 point() {
-    local ok=$1 issue=$2 text=$3
+    local ok=$1 item=$2 text=$3
     if [ "$ok" = 0 ]; then
         HELD+=("$text")
         printf '   HELD: %s\n' "$text"
-        if [ -n "$issue" ] && expected "$issue"; then
-            printf '   note: expected to wait on %s, and held anyway\n' "$issue"
+        if [ -n "$item" ] && expected "$item"; then
+            printf '   note: expected to wait on %s, and held anyway\n' "$item"
         fi
-    elif [ -n "$issue" ] && expected "$issue"; then
-        WAITING+=("$text (waits on $issue)")
-        printf '   DID NOT HOLD, as expected: waits on %s\n' "$issue"
+    elif [ -n "$item" ] && expected "$item"; then
+        WAITING+=("$text (waits on $item)")
+        printf '   DID NOT HOLD, as expected: waits on %s\n' "$item"
     else
-        FAILED+=("$text${issue:+ ($issue)}")
+        FAILED+=("$text${item:+ ($item)}")
         printf '   DID NOT HOLD: %s\n' "$text"
     fi
 }
@@ -251,7 +251,7 @@ make_project() {
         printf '%s\n' "$more"
     } >"$dir/project.yml"
     git -C "$dir" add -A &&
-        git -C "$dir" -c user.name=Story -c user.email=story@example.invalid commit -q -m initial &&
+        git -C "$dir" -c user.name=Scenario -c user.email=scenario@example.invalid commit -q -m initial &&
         ln -sfnT -- "$dir" "$PROJECTS_DIR/$name"
 }
 
@@ -266,7 +266,7 @@ step "Make a test authority and a certificate for 127.0.0.1 it signs"
 mkdir "$WORK/tls"
 {
     openssl req -x509 -newkey rsa:2048 -nodes -days 2 -keyout "$WORK/tls/ca.key" -out "$WORK/tls/ca.pem" \
-        -subj "/CN=Porelo story ST43 test authority" &&
+        -subj "/CN=Porelo scenario ST43 test authority" &&
         openssl req -newkey rsa:2048 -nodes -keyout "$WORK/tls/server.key" -out "$WORK/tls/server.csr" \
             -subj "/CN=127.0.0.1" &&
         printf '%s\n' 'subjectAltName=IP:127.0.0.1,DNS:localhost' 'basicConstraints=CA:FALSE' \
@@ -279,30 +279,30 @@ read_ "openssl exit $code; $(openssl x509 -in "$WORK/tls/server.pem" -noout -sub
 point "$code" "" "a test authority and a server certificate are made"
 [ "$code" = 0 ] || finish
 
-step "Lay out a Maven repository with one jar, org.example.story:story-lib:1.0"
+step "Lay out a Maven repository with one jar, org.example.scenario:scenario-lib:1.0"
 python3 -I - "$WORK/repo" <<'PY'
 import hashlib, pathlib, sys, zipfile
-base = pathlib.Path(sys.argv[1]) / "repository/story/org/example/story/story-lib/1.0"
+base = pathlib.Path(sys.argv[1]) / "repository/scenario/org/example/scenario/scenario-lib/1.0"
 base.mkdir(parents=True)
-jar = base / "story-lib-1.0.jar"
+jar = base / "scenario-lib-1.0.jar"
 with zipfile.ZipFile(jar, "w") as z:
-    z.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\r\nCreated-By: porelo story ST43\r\n\r\n")
-    z.writestr("story/greeting.txt", "read through the repository broker\n")
-(base / "story-lib-1.0.pom").write_text(
+    z.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\r\nCreated-By: porelo scenario ST43\r\n\r\n")
+    z.writestr("scenario/greeting.txt", "read through the repository broker\n")
+(base / "scenario-lib-1.0.pom").write_text(
     '<?xml version="1.0" encoding="UTF-8"?>\n'
     '<project xmlns="http://maven.apache.org/POM/4.0.0">\n'
     '  <modelVersion>4.0.0</modelVersion>\n'
-    '  <groupId>org.example.story</groupId>\n'
-    '  <artifactId>story-lib</artifactId>\n'
+    '  <groupId>org.example.scenario</groupId>\n'
+    '  <artifactId>scenario-lib</artifactId>\n'
     '  <version>1.0</version>\n'
     '</project>\n')
 for each in list(base.iterdir()):
     for algorithm in ("sha1", "md5"):
         (base / (each.name + "." + algorithm)).write_text(hashlib.new(algorithm, each.read_bytes()).hexdigest())
 PY
-JAR="$WORK/repo/repository/story/org/example/story/story-lib/1.0/story-lib-1.0.jar"
+JAR="$WORK/repo/repository/scenario/org/example/scenario/scenario-lib/1.0/scenario-lib-1.0.jar"
 JAR_SHA=$(sha256sum <"$JAR" | cut -d' ' -f1)
-read_ "story-lib-1.0.jar sha256 $JAR_SHA"
+read_ "scenario-lib-1.0.jar sha256 $JAR_SHA"
 point "$([ -s "$JAR" ] && echo 0 || echo 1)" "" "the stand-in repository holds one jar"
 
 step "Serve it over TLS on 127.0.0.1, answering only the run's Basic credential"
@@ -328,7 +328,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return True
         self.note("auth-refused")
         self.send_response(401)
-        self.send_header("WWW-Authenticate", 'Basic realm="story"')
+        self.send_header("WWW-Authenticate", 'Basic realm="scenario"')
         self.send_header("Content-Length", "0")
         self.end_headers()
         return False
@@ -368,8 +368,8 @@ for _ in $(seq 50); do
     sleep 0.2
 done
 PORT=$(cat "$WORK/port" 2>/dev/null)
-PREFIX="https://127.0.0.1:${PORT:-0}/repository/story/"
-JAR_PATH="org/example/story/story-lib/1.0/story-lib-1.0.jar"
+PREFIX="https://127.0.0.1:${PORT:-0}/repository/scenario/"
+JAR_PATH="org/example/scenario/scenario-lib/1.0/scenario-lib-1.0.jar"
 read_ "listening at $PREFIX"
 # curl's user comes from a file of its own, so the pair is on no command line.
 printf 'user = "%s"\n' "$(cat "$WORK/credential")" >"$WORK/curl-with-credential"
@@ -407,7 +407,7 @@ VAULT_MADE=yes
 {
     printf '%s\n' "$passphrase" | porelo vault init --passphrase-stdin
     printf '%s\n' "$passphrase" | porelo vault unlock --passphrase-stdin
-    printf '%s' 'sk-porelo-story-not-a-real-key' | porelo vault put anthropic --type api-key
+    printf '%s' 'sk-porelo-scenario-not-a-real-key' | porelo vault put provider-a --type api-key
 } >"$WORK/vault.out" 2>&1
 unset passphrase
 # The record is at the manager's address with no path, so it answers every repository below it; the user is
@@ -509,11 +509,11 @@ point "$(grep -q '^PORELO_REPOSITORY_CORP_URL=http://127.0.0.1:9421/corp/$' "$WO
     "the task's environment names the broker's address for the repository"
 
 step "Fetch the jar with curl inside the task, sending a credential of the task's own"
-in_task 'curl -s -u someone:task-guess -o /tmp/story-lib.jar -w "status %{http_code}\n" \
-    "${PORELO_REPOSITORY_CORP_URL}org/example/story/story-lib/1.0/story-lib-1.0.jar"; \
-    echo "sha256 $(sha256sum < /tmp/story-lib.jar | cut -d" " -f1)"; \
+in_task 'curl -s -u someone:task-guess -o /tmp/scenario-lib.jar -w "status %{http_code}\n" \
+    "${PORELO_REPOSITORY_CORP_URL}org/example/scenario/scenario-lib/1.0/scenario-lib-1.0.jar"; \
+    echo "sha256 $(sha256sum < /tmp/scenario-lib.jar | cut -d" " -f1)"; \
     curl -s -o /dev/null -w "put status %{http_code}\n" -X PUT --data-binary x \
-    "${PORELO_REPOSITORY_CORP_URL}org/example/story/story-lib/1.0/put-from-task.txt"' >"$WORK/curl.out" 2>&1
+    "${PORELO_REPOSITORY_CORP_URL}org/example/scenario/scenario-lib/1.0/put-from-task.txt"' >"$WORK/curl.out" 2>&1
 redact <"$WORK/curl.out"
 point "$(grep -q '^status 200$' "$WORK/curl.out" && grep -q "^sha256 $JAR_SHA$" "$WORK/curl.out" && echo 0 || echo 1)" "" \
     "the task fetches the jar through the broker, byte for byte"
@@ -521,14 +521,14 @@ point "$(grep -q '^put status 405$' "$WORK/curl.out" && ! grep -q '^PUT ' "$WORK
     "a PUT from the task is refused and never reaches the repository"
 
 step "Build a Maven project against the repository inside the task"
-in_task_reading 'mkdir -p "$HOME/story-build/src/main/java/story" && cd "$HOME/story-build" && cat > pom.xml && \
-    printf "%s\n" "package story;" "public class App { public static void main(String[] a) { } }" \
-        > src/main/java/story/App.java' >"$WORK/write.out" 2>&1 <<'POM'
+in_task_reading 'mkdir -p "$HOME/scenario-build/src/main/java/scenario" && cd "$HOME/scenario-build" && cat > pom.xml && \
+    printf "%s\n" "package scenario;" "public class App { public static void main(String[] a) { } }" \
+        > src/main/java/scenario/App.java' >"$WORK/write.out" 2>&1 <<'POM'
 <?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0">
   <modelVersion>4.0.0</modelVersion>
-  <groupId>org.example.story</groupId>
-  <artifactId>story-build</artifactId>
+  <groupId>org.example.scenario</groupId>
+  <artifactId>scenario-build</artifactId>
   <version>1.0</version>
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
@@ -548,21 +548,21 @@ in_task_reading 'mkdir -p "$HOME/story-build/src/main/java/story" && cd "$HOME/s
   <repositories>
     <repository>
       <id>corp</id>
-      <url>https://corp.invalid/repository/story/</url>
+      <url>https://corp.invalid/repository/scenario/</url>
     </repository>
   </repositories>
   <dependencies>
     <dependency>
-      <groupId>org.example.story</groupId>
-      <artifactId>story-lib</artifactId>
+      <groupId>org.example.scenario</groupId>
+      <artifactId>scenario-lib</artifactId>
       <version>1.0</version>
     </dependency>
   </dependencies>
 </project>
 POM
-in_task 'cd "$HOME/story-build" && mvn -B -ntp package > /tmp/story-maven.log 2>&1; echo "maven exit $?"; \
-    tail -n 25 /tmp/story-maven.log; \
-    f="$HOME/.m2/repository/org/example/story/story-lib/1.0/story-lib-1.0.jar"; \
+in_task 'cd "$HOME/scenario-build" && mvn -B -ntp package > /tmp/scenario-maven.log 2>&1; echo "maven exit $?"; \
+    tail -n 25 /tmp/scenario-maven.log; \
+    f="$HOME/.m2/repository/org/example/scenario/scenario-lib/1.0/scenario-lib-1.0.jar"; \
     [ -f "$f" ] && echo "resolved sha256 $(sha256sum < "$f" | cut -d" " -f1)"; \
     ls target/*.jar 2>/dev/null' >"$WORK/maven.out" 2>&1
 redact <"$WORK/maven.out"

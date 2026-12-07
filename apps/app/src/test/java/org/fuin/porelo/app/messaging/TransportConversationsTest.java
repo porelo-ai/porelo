@@ -174,7 +174,7 @@ class TransportConversationsTest {
                 "{\"login\":{\"user\":\"@carol-x:example.org\",\"password\":\"pw-SECRET\","
                         + "\"room\":\"!room-p\"},"
                         + "\"shown\":\"user carol password pw-SECRET\","
-                        + "\"secrets\":{\"PORELO_MATRIX_ACCESS_TOKEN\":\"tok-SECRET\"}}");
+                        + "\"secrets\":{\"PORELO_CHAT_ACCESS_TOKEN\":\"tok-SECRET\"}}");
 
         final TalkReply reply = talk(context, "join", "p", "carol", "--into-vault", "talk-carol");
 
@@ -222,7 +222,7 @@ class TransportConversationsTest {
     }
 
     private static final String TOKEN_ANSWER =
-            "\"secrets\":{\"PORELO_MATRIX_ACCESS_TOKEN\":\"tok-SECRET\"}";
+            "\"secrets\":{\"PORELO_CHAT_ACCESS_TOKEN\":\"tok-SECRET\"}";
 
     private org.fuin.porelo.core.credential.Credential recorded(
             final PoreloContext context, final String id, final String address, final String login)
@@ -1229,9 +1229,9 @@ class TransportConversationsTest {
         Files.createDirectories(file.getParent());
         Files.writeString(file, "{\"porelo-p-pi\":\"@porelo-p-pi\"}");
 
-        lifecycle.enroll("room", "p", "porelo-p-pi", "claude", Map.of(), false);
+        lifecycle.enroll("room", "p", "porelo-p-pi", "kestrel", Map.of(), false);
 
-        assertThat(shown()).containsExactly("Agent Pi (Claude)");
+        assertThat(shown()).containsExactly("Agent Pi (Kestrel)");
     }
 
     @Test
@@ -2801,11 +2801,11 @@ class TransportConversationsTest {
             runner.answering(
                     "setup",
                     "{\"secrets\":{\"POLLER\":\"p-1\"},\"conversation\":\"!r\","
-                            + "\"reaches\":[\"matrix.example.org\"]}");
+                            + "\"reaches\":[\"chat.example.org\"]}");
 
             assertThat(new TaskConversations(context).enroll(project("offline"), "porelo-p-review"))
                     .contains("an offline project's messages never leave this machine")
-                    .contains("matrix.example.org");
+                    .contains("chat.example.org");
             assertThat(runner.lines())
                     .as("never enrolled")
                     .noneMatch(line -> line.contains(" enroll "));
@@ -2823,7 +2823,7 @@ class TransportConversationsTest {
         assertThat(TaskConversations.loopback("127.0.0.1:18008")).isTrue();
         assertThat(TaskConversations.loopback("[::1]:18008")).isTrue();
         assertThat(TaskConversations.loopback("localhost")).isTrue();
-        assertThat(TaskConversations.loopback("matrix.example.org")).isFalse();
+        assertThat(TaskConversations.loopback("chat.example.org")).isFalse();
         assertThat(TaskConversations.loopback("127.0.0.1.example.org")).isFalse();
     }
 
@@ -2847,7 +2847,7 @@ class TransportConversationsTest {
 
         // Its conversation is there, its account is not readable - a locked vault, or a daemon that
         // sees another one: send ran without it, and the message came back held with
-        // "PORELO_MATRIX_HOMESERVER is not set".
+        // "PORELO_CHAT_HOMESERVER is not set".
         final PoreloContext context = context();
         final Path state =
                 Files.createDirectories(context.paths().xdg().state().resolve("transport/room"));
@@ -2874,7 +2874,7 @@ class TransportConversationsTest {
                 "no kernel keyring here: libkeyutils is missing or the kernel refuses it");
 
         // With them kept, a task started again after the transport had cleared ran no setup and
-        // stayed outside a conversation that was gone (measured by porelo-message-matrix,
+        // stayed outside a conversation that was gone (measured by porelo-message-chat,
         // 2026-10-02).
         final PoreloContext context = context();
         final KernelKeyring keyring = new KernelKeyring(context.paths().vault().vaultKeyringKey());

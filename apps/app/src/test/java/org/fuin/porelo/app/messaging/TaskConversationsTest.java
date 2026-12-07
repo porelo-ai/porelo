@@ -105,10 +105,10 @@ class TaskConversationsTest {
                   from: "ubuntu:24.04"
                 mail:
                   transports:
-                    matrix: {}
+                    chat: {}
                   peers:
                     people:
-                      address: "matrix:"
+                      address: "chat:"
                       trust: "external"
                 """);
         final Project demo = ProjectReader.read(file);
@@ -131,7 +131,7 @@ class TaskConversationsTest {
                                     .as("it names the step that ends it")
                                     .contains(
                                             "a project admin",
-                                            "mail.transports.matrix",
+                                            "mail.transports.chat",
                                             "project.yml",
                                             "signs it");
                         });

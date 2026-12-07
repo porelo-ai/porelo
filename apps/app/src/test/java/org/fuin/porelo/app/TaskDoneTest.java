@@ -74,7 +74,7 @@ class TaskDoneTest {
 
     @Test
     void aLegacyDeclarationReadsAsDoneAtItsModificationTime() throws IOException {
-        // A planner must not schedule work again because an older declaration has no JSON fields.
+        // A service must not schedule work again because an older declaration has no JSON fields.
         final PoreloContext context = context();
         task(context, false);
         final Instant at = Instant.parse("2026-11-10T10:00:00Z");
@@ -174,7 +174,7 @@ class TaskDoneTest {
 
     @Test
     void blockedNeedsANonBlankReason() throws IOException {
-        // An unexplained blocker gives the planner no way to choose its next act.
+        // An unexplained blocker gives the service no way to choose its next act.
         final PoreloContext context = context();
         for (final String why : java.util.List.of("", "   ", "\u2003")) {
             assertThatThrownBy(

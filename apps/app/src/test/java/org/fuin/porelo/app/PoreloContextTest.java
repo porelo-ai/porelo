@@ -97,7 +97,7 @@ class PoreloContextTest {
         // Nothing in the keyring, so there is no passphrase to read it with and no terminal to ask
         // at.
         final PoreloContext context = context(dir);
-        writeVault(context, Map.of("anthropic", VaultEntry.of("sk-test-value")), PASSPHRASE);
+        writeVault(context, Map.of("provider-a", VaultEntry.of("sk-test-value")), PASSPHRASE);
 
         assertThat(context.readableCredentials()).isEmpty();
     }
@@ -124,7 +124,7 @@ class PoreloContextTest {
                 "no kernel keyring here: libkeyutils is missing or the kernel refuses it");
 
         final PoreloContext context = context(dir);
-        writeVault(context, Map.of("anthropic", VaultEntry.of("sk-test-value")), PASSPHRASE);
+        writeVault(context, Map.of("provider-a", VaultEntry.of("sk-test-value")), PASSPHRASE);
         keyring.store("not the passphrase this vault was written with".toCharArray());
 
         assertThat(context.readableCredentials()).isEmpty();
@@ -138,14 +138,14 @@ class PoreloContextTest {
                 "no kernel keyring here: libkeyutils is missing or the kernel refuses it");
 
         final PoreloContext context = context(dir);
-        writeVault(context, Map.of("anthropic", VaultEntry.of("sk-test-value")), PASSPHRASE);
+        writeVault(context, Map.of("provider-a", VaultEntry.of("sk-test-value")), PASSPHRASE);
         keyring.store(PASSPHRASE);
 
         assertThat(context.readableCredentials())
                 .isPresent()
                 .get()
                 .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.MAP)
-                .containsOnlyKeys("anthropic");
+                .containsOnlyKeys("provider-a");
     }
 
     @Test
@@ -158,7 +158,7 @@ class PoreloContextTest {
                 KernelKeyring.available(),
                 "no kernel keyring here: libkeyutils is missing or the kernel refuses it");
         final PoreloContext context = context(dir);
-        writeVault(context, Map.of("anthropic", VaultEntry.of("sk-test-value")), PASSPHRASE);
+        writeVault(context, Map.of("provider-a", VaultEntry.of("sk-test-value")), PASSPHRASE);
         keyring.store(PASSPHRASE);
         try {
             org.fuin.porelo.core.hardening.ProcessHardening.setDumpable(1);

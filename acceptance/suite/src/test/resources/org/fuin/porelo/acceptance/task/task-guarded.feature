@@ -133,7 +133,7 @@ Feature: A task in a guarded project, from its image to what it hands back
     Scenario: the start says which set granted each host, and warns that a forge is reachable
         When a task called "report" is started in "guarded" for the "stub" agent and left running
         Then its output has a line matching "repo\.maven\.apache\.org +set maven"
-        And its output has a line matching "github\.com +set git-hosting"
+        And its output has a line matching "codeberg\.org +set git-hosting"
         And its output has a line matching "example\.net +refused on purpose by agent stub"
         And its output contains "the gate now rests on this container holding no credential"
 
@@ -146,15 +146,15 @@ Feature: A task in a guarded project, from its image to what it hands back
             done
             # 28 is a timeout, which is what a dropped packet looks like; 35, 52 and 56 mean TCP got through and only TLS failed.
             for port in 443 22; do
-                code=$(podman exec --user agent {task} sh -c "curl -s -o /dev/null --max-time 12 https://github.com:$port/; echo \$?")
-                case "$code" in 0|35|52|56) echo "github.com:$port is open" ;; *) echo "github.com:$port is closed ($code)" ;; esac
+                code=$(podman exec --user agent {task} sh -c "curl -s -o /dev/null --max-time 12 https://codeberg.org:$port/; echo \$?")
+                case "$code" in 0|35|52|56) echo "codeberg.org:$port is open" ;; *) echo "codeberg.org:$port is closed ($code)" ;; esac
             done
             """
         Then its output contains "repo.maven.apache.org resolves"
         And its output contains "pypi.org does not resolve"
-        And its output contains "github.com:443 is open"
+        And its output contains "codeberg.org:443 is open"
         # So no push goes around the gate.
-        And its output contains "github.com:22 is closed"
+        And its output contains "codeberg.org:22 is closed"
 
     Scenario: a running task is widened and narrowed without a restart, in its resolver and its firewall
         When a task called "widened" is started in "guarded" for the "stub" agent and left running

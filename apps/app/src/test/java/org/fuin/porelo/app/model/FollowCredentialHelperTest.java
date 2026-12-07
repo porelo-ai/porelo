@@ -30,7 +30,7 @@ import org.junit.jupiter.params.provider.ValueSource;
  *
  * <p>Quoted as a bare word, the helper read as the name of a {@code git credential-<name>} command,
  * so git never ran it and every token lent over https was lost: a start refused a forge whose token
- * was valid (found on the sprint-5 host, 2026-10-27).
+ * was valid (found on a test host, 2026-10-27).
  */
 class FollowCredentialHelperTest {
 

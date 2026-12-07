@@ -13,8 +13,8 @@ import picocli.CommandLine.Spec;
 /**
  * Prints the account's limits line, the one {@code porelod} answers through Tasks1's {@code
  * Limits}, for a program that is not started by {@code porelod} and still has to follow the
- * account's factors: the planner service, started at boot without the window, takes it as its
- * {@code --limits} through the executable {@code PORELO_EXECUTABLE} names.
+ * account's factors: the service, started at boot without the window, takes it as its {@code
+ * --limits} through the executable {@code PORELO_EXECUTABLE} names.
  *
  * <p>Read from the account's {@code config.yml} as {@code porelod} reads it, needing neither the
  * daemon nor an open vault. A line that cannot be read is never printed as the defaults: the caller

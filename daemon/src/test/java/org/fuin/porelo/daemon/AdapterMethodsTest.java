@@ -13,10 +13,10 @@ import org.junit.jupiter.api.Test;
 
 class AdapterMethodsTest {
 
-    private static final AdapterDescription GITHUB =
+    private static final AdapterDescription FORGE =
             AdapterDescription.of(
-                    "github",
-                    List.of("https://github.com/"),
+                    "forge",
+                    List.of("https://forge.example/"),
                     AdapterDescription.Service.of(ForgeContracts.REVIEW, List.of("token"), "read"));
 
     private static AdapterMethods.Named project(final String name, final String more) {
@@ -28,7 +28,7 @@ class AdapterMethodsTest {
                                 project:
                                   name: "%s"
                                   security_class: "online"
-                                  upstream: "git@github.com:acme/%s.git"
+                                  upstream: "git@forge.example:acme/%s.git"
                                 image:
                                   from: "ubuntu:24.04"
                                 """
@@ -40,7 +40,7 @@ class AdapterMethodsTest {
     private static List<ForgeAdapters.Described> adapters() {
         return List.of(
                 new ForgeAdapters.Described("git", true, ForgeContracts.GIT, null),
-                new ForgeAdapters.Described("github", false, GITHUB, null),
+                new ForgeAdapters.Described("forge", false, FORGE, null),
                 new ForgeAdapters.Described(
                         "older", false, null, "The adapter older describes Review version 1"));
     }
@@ -57,12 +57,12 @@ class AdapterMethodsTest {
                                 project(
                                         "gamma",
                                         "git:\n"
-                                                + "  adapter: \"forgejo\"\n"
+                                                + "  adapter: \"forge-a\"\n"
                                                 + "  address: \"https://forge.example/\"\n")));
 
         assertThat(answer)
                 .extracting(row -> row.get("adapter"))
-                .containsExactly("git", "github", "older");
+                .containsExactly("git", "forge", "older");
         assertThat(answer.get(0)).containsEntry("builtIn", true);
         assertThat(answer.get(1).get("instances"))
                 .isEqualTo(
@@ -71,7 +71,7 @@ class AdapterMethodsTest {
                                         "service",
                                         "git",
                                         "address",
-                                        "https://github.com/",
+                                        "https://forge.example/",
                                         "projects",
                                         List.of("alpha", "beta")),
                                 Map.of(
@@ -80,7 +80,7 @@ class AdapterMethodsTest {
                                         "comments",
                                         "EXTENDED",
                                         "address",
-                                        "https://github.com/",
+                                        "https://forge.example/",
                                         "projects",
                                         List.of("alpha", "beta", "gamma"))));
         assertThat(answer.get(2))
@@ -92,13 +92,13 @@ class AdapterMethodsTest {
     void aReviewInstanceIsOfferedOnlyWhereItsAdapterServesReview() {
         final AdapterDescription buildsOnly =
                 AdapterDescription.of(
-                        "github",
-                        List.of("https://github.com/"),
+                        "forge",
+                        List.of("https://forge.example/"),
                         AdapterDescription.Service.of(
                                 ForgeContracts.BUILD, List.of("token"), "read-status"));
         final List<Map<String, Object>> answer =
                 AdapterMethods.answer(
-                        List.of(new ForgeAdapters.Described("github", false, buildsOnly, null)),
+                        List.of(new ForgeAdapters.Described("forge", false, buildsOnly, null)),
                         List.of(project("alpha", "")));
 
         assertThat(answer.get(0).get("instances"))
@@ -108,7 +108,7 @@ class AdapterMethodsTest {
                                         "service",
                                         "git",
                                         "address",
-                                        "https://github.com/",
+                                        "https://forge.example/",
                                         "projects",
                                         List.of("alpha"))));
     }
@@ -122,14 +122,14 @@ class AdapterMethodsTest {
                                 project(
                                         "trusted",
                                         "reviews:\n"
-                                                + "  adapter: github\n"
-                                                + "  address: https://github.com/\n"
+                                                + "  adapter: forge\n"
+                                                + "  address: https://forge.example/\n"
                                                 + "  comments: trusted\n"),
                                 project(
                                         "screened",
                                         "reviews:\n"
-                                                + "  adapter: github\n"
-                                                + "  address: https://github.com/\n")));
+                                                + "  adapter: forge\n"
+                                                + "  address: https://forge.example/\n")));
         assertThat(answer.get(1).get("instances"))
                 .as("policies cannot be borrowed from another project")
                 .isEqualTo(
@@ -138,14 +138,14 @@ class AdapterMethodsTest {
                                         "service",
                                         "git",
                                         "address",
-                                        "https://github.com/",
+                                        "https://forge.example/",
                                         "projects",
                                         List.of("screened", "trusted")),
                                 Map.of(
                                         "service",
                                         "review",
                                         "address",
-                                        "https://github.com/",
+                                        "https://forge.example/",
                                         "comments",
                                         "EXTENDED",
                                         "projects",
@@ -154,7 +154,7 @@ class AdapterMethodsTest {
                                         "service",
                                         "review",
                                         "address",
-                                        "https://github.com/",
+                                        "https://forge.example/",
                                         "comments",
                                         "TRUSTED",
                                         "projects",

@@ -88,7 +88,7 @@ See [What a task may do](rights.md).
 ## The vault and the broker: the container never holds the credential
 
 You want the agent to use your provider account while keeping its credential on your machine.
-For example, run `porelo vault import claude` to copy an existing login into the **vault**, the encrypted credential store.
+For example, run `porelo vault import <agent>` to copy an existing login into the **vault**, the encrypted credential store.
 See [credentials](credentials.md) for the available ways to sign in.
 
 The task gets a **phantom token**, a stand-in for this task alone.

@@ -509,9 +509,6 @@
           "name": "hostPush"
         },
         {
-          "name": "issue"
-        },
-        {
           "name": "noBuilds"
         },
         {
@@ -558,6 +555,9 @@
         },
         {
           "name": "spec"
+        },
+        {
+          "name": "trailers"
         },
         {
           "name": "upstream"
