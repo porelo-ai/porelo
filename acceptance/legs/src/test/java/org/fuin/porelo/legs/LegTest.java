@@ -121,6 +121,7 @@ class LegTest {
                 .contains("loginctl enable-linger accept2")
                 .contains("/root/.ssh/authorized_keys /home/accept2/.ssh/authorized_keys")
                 .contains("cp -r /home/build/.local/bin /home/accept2/.local/")
+                .contains("/home/build/.local/share/porelo/providers")
                 .endsWith("chown -R accept2:accept2 /home/accept2/.local");
     }
 
@@ -171,10 +172,11 @@ class LegTest {
 
     @org.junit.jupiter.api.Test
     void anAccountBesideTheBuildUserGetsTheReadersTheBuildUserHas() {
-        // Without its own copy, a feature run under that account found no plugin, and only the
-        // legs, which have several accounts, could show it.
+        // Without its own copy, a feature run under that account found no plugin, or no provider
+        // for the stub, and only the legs, which have several accounts, could show it.
         assertThat(Leg.prepare("accept2"))
                 .contains("cp -r /home/build/.local/share/porelo/adapters ")
+                .contains("/home/build/.local/share/porelo/providers ")
                 .contains("/home/accept2/.local/share/porelo/");
     }
 }
