@@ -632,6 +632,7 @@ public final class OldForgeEntries {
         return ForgeAdapters.of(context)
                 .described(context.limits().machines(Duration.ofSeconds(10)))
                 .stream()
+                .filter(ForgeAdapters.Described::servesForge)
                 .map(ForgeAdapters.Described::description)
                 .filter(Objects::nonNull)
                 .toList();

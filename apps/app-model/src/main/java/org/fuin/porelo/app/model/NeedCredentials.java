@@ -217,8 +217,10 @@ public final class NeedCredentials {
         return describedRows;
     }
 
+    /** The forge adapters' describes, which an address's instance is looked for among. */
     private List<AdapterDescription> descriptions() {
         return describedRows().stream()
+                .filter(ForgeAdapters.Described::servesForge)
                 .map(ForgeAdapters.Described::description)
                 .filter(java.util.Objects::nonNull)
                 .toList();

@@ -71,7 +71,7 @@ public final class ForgeAdapters {
      */
     public List<String> names() {
         final TreeSet<String> names = new TreeSet<>();
-        for (final AdapterDirectory.Found found : found(DESCRIBE_WAIT)) {
+        for (final AdapterDirectory.Found found : forgeServing(every(DESCRIBE_WAIT))) {
             names.add(found.name());
         }
         return List.copyOf(names);
@@ -79,22 +79,27 @@ public final class ForgeAdapters {
 
     private static final Duration DESCRIBE_WAIT = Duration.ofSeconds(10);
 
-    /** The adapters that serve a review, a build or an issues service, refused ones among them. */
-    private List<AdapterDirectory.Found> found(final Duration wait) {
-        final List<AdapterDirectory.Found> every;
+    /** The forge services whose adapters {@link #names()} and {@link #describe} look among. */
+    private static final List<ServiceContract> FORGE_SERVICES =
+            List.of(ForgeContracts.REVIEW, ForgeContracts.BUILD, ForgeContracts.ISSUES);
+
+    /** Every installed adapter, refused ones among them. */
+    private List<AdapterDirectory.Found> every(final Duration wait) {
         try {
-            every = new AdapterDirectory(directories).all(wait);
+            return new AdapterDirectory(directories).all(wait);
         } catch (java.io.UncheckedIOException ex) {
             throw new BuildReaderException(String.valueOf(ex.getMessage()), ex);
         }
+    }
+
+    /**
+     * The adapters among those given that serve a review, a build or an issues service, refused
+     * ones among them, each with the refusal of any of those services it names wrongly.
+     */
+    private static List<AdapterDirectory.Found> forgeServing(
+            final List<AdapterDirectory.Found> every) {
         final Map<String, AdapterDirectory.Found> byName = new java.util.TreeMap<>();
-        for (final AdapterDirectory.Found each :
-                AdapterDirectory.serving(
-                        every, ForgeContracts.REVIEW.name(), List.of(ForgeContracts.REVIEW))) {
-            byName.put(each.name(), each);
-        }
-        for (final ServiceContract contract :
-                List.of(ForgeContracts.BUILD, ForgeContracts.ISSUES)) {
+        for (final ServiceContract contract : FORGE_SERVICES) {
             for (final AdapterDirectory.Found each :
                     AdapterDirectory.serving(every, contract.name(), List.of(contract))) {
                 // A refusal of any of its services is the adapter's refusal.
@@ -109,8 +114,10 @@ public final class ForgeAdapters {
 
     /**
      * Returns every adapter with what it describes: Porelo's built-in {@code git} and {@code
-     * packages} first, then each installed one by name, a refused one with its refusal in place of
-     * a describe.
+     * packages} first, then each installed one by name, whichever services it serves, a refused one
+     * with its refusal. One that names a review, a build or an issues service wrongly is refused
+     * for it. A caller that needs only the forge adapters keeps those {@link
+     * Described#servesForge()} picks.
      *
      * @param wait How long one adapter may take to describe itself.
      * @return Them.
@@ -121,7 +128,13 @@ public final class ForgeAdapters {
         all.add(
                 new Described(
                         ForgeContracts.BUILT_IN_PACKAGES, true, ForgeContracts.PACKAGES, null));
-        for (final AdapterDirectory.Found found : found(wait)) {
+        final List<AdapterDirectory.Found> every = every(wait);
+        final Map<String, AdapterDirectory.Found> forge = new java.util.TreeMap<>();
+        for (final AdapterDirectory.Found each : forgeServing(every)) {
+            forge.put(each.name(), each);
+        }
+        for (final AdapterDirectory.Found each : every) {
+            final AdapterDirectory.Found found = forge.getOrDefault(each.name(), each);
             all.add(new Described(found.name(), false, found.description(), found.refusal()));
         }
         return all;
@@ -137,7 +150,7 @@ public final class ForgeAdapters {
      */
     public AdapterDescription describe(final String name, final Duration wait) {
         InstalledBuildReader.find(name, directories);
-        for (final AdapterDirectory.Found found : found(wait)) {
+        for (final AdapterDirectory.Found found : forgeServing(every(wait))) {
             if (found.name().equals(name)) {
                 final AdapterDescription description = found.description();
                 if (description == null || found.refusal() != null) {
@@ -161,5 +174,25 @@ public final class ForgeAdapters {
             String name,
             boolean builtIn,
             @Nullable AdapterDescription description,
-            @Nullable String refused) {}
+            @Nullable String refused) {
+
+        /**
+         * Tells whether it is one of the forge adapters: Porelo's own, one refused as a whole,
+         * which may serve anything, or one whose describe names a review, a build or an issues
+         * service.
+         *
+         * @return Whether it is.
+         */
+        public boolean servesForge() {
+            if (builtIn || description == null) {
+                return true;
+            }
+            for (final ServiceContract contract : FORGE_SERVICES) {
+                if (description.service(contract.name()).isPresent()) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
 }

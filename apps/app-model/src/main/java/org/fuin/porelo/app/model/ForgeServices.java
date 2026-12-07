@@ -165,7 +165,11 @@ public final class ForgeServices {
         try {
             described =
                     adapters.described(DESCRIBE_WAIT).stream()
-                            .filter(each -> !each.builtIn() && each.description() != null)
+                            .filter(
+                                    each ->
+                                            !each.builtIn()
+                                                    && each.servesForge()
+                                                    && each.description() != null)
                             .map(each -> java.util.Objects.requireNonNull(each.description()))
                             .toList();
         } catch (BuildReaderException ex) {

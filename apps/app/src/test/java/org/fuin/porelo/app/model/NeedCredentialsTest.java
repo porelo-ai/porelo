@@ -256,4 +256,45 @@ class NeedCredentialsTest {
             assertThat(found.instance().adapter()).isEqualTo("git");
         }
     }
+
+    // Harm: an adapter that serves only a directory, at any host, takes a git use from the forge
+    // adapter that hosts it, or makes it ambiguous, now that every adapter is listed.
+    @Test
+    void anAdapterThatServesNoForgeServiceIsNoInstanceOfAGitUse() {
+        final org.fuin.porelo.wire.adapter.AdapterDescription forge =
+                org.fuin.porelo.wire.adapter.AdapterDescription.of(
+                        "forgejo",
+                        List.of("https://<host>/"),
+                        org.fuin.porelo.wire.adapter.AdapterDescription.Service.of(
+                                org.fuin.porelo.build.api.ForgeContracts.REVIEW,
+                                List.of("token"),
+                                "read",
+                                "account"));
+        final org.fuin.porelo.wire.adapter.AdapterDescription directory =
+                org.fuin.porelo.wire.adapter.AdapterDescription.of(
+                        "people",
+                        List.of("https://<host>/"),
+                        org.fuin.porelo.wire.adapter.AdapterDescription.Service.of(
+                                org.fuin.porelo.build.api.ForgeContracts.DIRECTORY,
+                                List.of("token"),
+                                "keys"));
+        final List<ForgeAdapters.Described> rows =
+                List.of(
+                        new ForgeAdapters.Described(
+                                "git", true, org.fuin.porelo.build.api.ForgeContracts.GIT, null),
+                        new ForgeAdapters.Described("forgejo", false, forge, null),
+                        new ForgeAdapters.Described("people", false, directory, null));
+
+        assertThat(
+                        java.util.Objects.requireNonNull(
+                                        new NeedCredentials(context())
+                                                .describedBy(rows)
+                                                .gitNeed(
+                                                        "https://forge.example/team/x.git",
+                                                        "fetch"))
+                                .instance()
+                                .adapter())
+                .as("the forge adapter, never the directory one")
+                .isEqualTo("forgejo");
+    }
 }

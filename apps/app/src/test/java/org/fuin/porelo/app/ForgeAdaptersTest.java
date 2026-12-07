@@ -97,6 +97,83 @@ class ForgeAdaptersTest {
                         });
     }
 
+    // Harm: an adapter that serves only a directory or an administration service is missing from
+    // `porelo forge list`, and a credential recorded for it is refused as of an unknown adapter.
+    @Test
+    void anAdapterThatServesNeitherReviewNorBuildIsListedWithItsServices() throws IOException {
+        final String describe =
+                org.fuin.porelo.wire.Json.write(
+                        org.fuin.porelo.wire.adapter.AdapterDescription.of(
+                                        "people",
+                                        List.of(),
+                                        org.fuin.porelo.wire.adapter.AdapterDescription.Service.of(
+                                                org.fuin.porelo.build.api.ForgeContracts.DIRECTORY,
+                                                List.of("token"),
+                                                "keys"),
+                                        org.fuin.porelo.wire.adapter.AdapterDescription.Service.of(
+                                                org.fuin.porelo.build.api.ForgeContracts.ADMIN,
+                                                List.of("token"),
+                                                "deploy-keys"))
+                                .asMap());
+        script("people", "cat <<'EOF'\n" + describe + "\nEOF");
+        script("tracker", "cat <<'EOF'\n" + issuesOnly() + "\nEOF");
+
+        final List<ForgeAdapters.Described> described = adapters().described(WAIT);
+
+        assertThat(described)
+                .filteredOn(row -> row.name().equals("people"))
+                .singleElement()
+                .satisfies(
+                        row -> {
+                            assertThat(row.refused()).as("refused: %s", row.refused()).isNull();
+                            final var description =
+                                    java.util.Objects.requireNonNull(row.description());
+                            assertThat(description.service("directory")).isPresent();
+                            assertThat(description.service("admin")).isPresent();
+                            assertThat(row.servesForge())
+                                    .as("a directory and admin adapter is no forge adapter")
+                                    .isFalse();
+                        });
+        assertThat(described)
+                .filteredOn(ForgeAdapters.Described::servesForge)
+                .extracting(ForgeAdapters.Described::name)
+                .containsExactly("git", "packages", "tracker");
+        assertThat(adapters().names())
+                .as("the names of the forge adapters only")
+                .containsExactly("tracker");
+    }
+
+    // Harm: an adapter whose describe cannot be read is left out of the listing, so the person
+    // never learns why it does nothing.
+    @Test
+    void anAdapterRefusedAsAWholeIsListedWithItsRefusal() throws IOException {
+        script("broken", "echo 'not json'");
+
+        assertThat(adapters().described(WAIT))
+                .filteredOn(row -> row.name().equals("broken"))
+                .singleElement()
+                .satisfies(
+                        row -> {
+                            assertThat(row.description()).isNull();
+                            assertThat(row.refused()).isNotBlank();
+                            assertThat(row.servesForge())
+                                    .as("refused as a whole, it may serve anything")
+                                    .isTrue();
+                        });
+    }
+
+    private static String issuesOnly() {
+        return org.fuin.porelo.wire.Json.write(
+                org.fuin.porelo.wire.adapter.AdapterDescription.of(
+                                "tracker",
+                                List.of(),
+                                org.fuin.porelo.wire.adapter.AdapterDescription.Service.of(
+                                        org.fuin.porelo.build.api.ForgeContracts.ISSUES,
+                                        List.of("token"),
+                                        "read"))
+                        .asMap());
+    }
+
     @Test
     void aDescribeOverTheBoundIsTooLargeNotLate() throws IOException {
         script("large", "head -c 70000 /dev/zero | tr '\\0' 'x'");

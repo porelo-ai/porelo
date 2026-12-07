@@ -50,19 +50,38 @@ public final class CredentialAdapters {
                         new ForgeAdapters.Described(
                                 transport,
                                 false,
-                                AdapterDescription.of(
-                                        transport,
-                                        List.of(),
-                                        new AdapterDescription.Service(
-                                                CHAT,
-                                                "Transport",
-                                                1,
-                                                List.of(READ, REGISTER, SEND),
-                                                List.of("token"))),
+                                AdapterDescription.of(transport, List.of(), chat()),
                                 null));
+            } else {
+                // An installed adapter of the transport's name serves its chat beside its own.
+                for (int i = 0; i < all.size(); i++) {
+                    final ForgeAdapters.Described row = all.get(i);
+                    final AdapterDescription own = row.description();
+                    if (row.name().equals(transport)
+                            && own != null
+                            && own.service(CHAT).isEmpty()) {
+                        final List<AdapterDescription.Service> services =
+                                new ArrayList<>(own.services());
+                        services.add(chat());
+                        all.set(
+                                i,
+                                new ForgeAdapters.Described(
+                                        row.name(),
+                                        row.builtIn(),
+                                        new AdapterDescription(
+                                                own.adapter(), services, own.gitAddresses()),
+                                        row.refused()));
+                    }
+                }
             }
         }
         return all;
+    }
+
+    /** The chat service a transport's records are held under. */
+    private static AdapterDescription.Service chat() {
+        return new AdapterDescription.Service(
+                CHAT, "Transport", 1, List.of(READ, REGISTER, SEND), List.of("token"));
     }
 
     /** Returns its checked adapter against descriptions already asked for. */

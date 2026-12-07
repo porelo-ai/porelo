@@ -1,0 +1,2 @@
+title: The command 'porelo forge list' shows every installed adapter with its services, one that serves only a directory or an administration service among them, and a credential recorded for such an adapter is checked against its describe instead of refused as of an unknown adapter
+type: fixed
