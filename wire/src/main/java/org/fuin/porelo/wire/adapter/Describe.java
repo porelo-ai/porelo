@@ -1,20 +1,10 @@
 package org.fuin.porelo.wire.adapter;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import org.fuin.porelo.wire.ChosenEnvironment;
 import org.fuin.porelo.wire.Json;
 
@@ -51,54 +41,51 @@ final class Describe {
      * @throws Failed When it does not run, answer in time or end well.
      */
     static AdapterDescription run(final Path executable, final Duration wait) {
-        final Process process;
+        return run(executable, wait, DescribeOutput::start);
+    }
+
+    /** Starts the adapter with its output read through a pipe of its own. */
+    @FunctionalInterface
+    interface Starter {
+        DescribeOutput start(ProcessBuilder builder, int mostBytes) throws IOException;
+    }
+
+    /**
+     * Asks an adapter to describe itself, its output read as the starter reads it.
+     *
+     * @param executable The adapter's file.
+     * @param wait How long it may take.
+     * @param starter Starts it with its output read.
+     * @return What it described, not yet checked against a contract.
+     */
+    static AdapterDescription run(
+            final Path executable, final Duration wait, final Starter starter) {
+        final ProcessBuilder builder =
+                new ProcessBuilder(DescribeOutput.inOwnSession(executable.toString(), "describe"));
+        builder.environment().clear();
+        builder.environment().putAll(ChosenEnvironment.base(System.getenv()));
+        builder.redirectError(ProcessBuilder.Redirect.DISCARD)
+                .redirectInput(ProcessBuilder.Redirect.from(Path.of("/dev/null").toFile()));
+        final long deadline = System.nanoTime() + wait.toNanos();
+        final DescribeOutput output;
         try {
-            final ProcessBuilder builder =
-                    new ProcessBuilder(inOwnSession(executable.toString(), "describe"));
-            builder.environment().clear();
-            builder.environment().putAll(ChosenEnvironment.base(System.getenv()));
-            process =
-                    builder.redirectError(ProcessBuilder.Redirect.DISCARD)
-                            .redirectInput(
-                                    ProcessBuilder.Redirect.from(Path.of("/dev/null").toFile()))
-                            .start();
+            output = starter.start(builder, MOST_BYTES);
         } catch (IOException ex) {
             throw new Failed(executable + " does not start: " + ex.getMessage());
+        } catch (IllegalStateException ex) {
+            // No pipe to read it through: this adapter fails, loudly, and the others are asked.
+            throw new Failed(executable + " cannot be asked: " + ex.getMessage());
         }
-        final Set<ProcessHandle> started = new LinkedHashSet<>();
-        boolean ended = false;
-        final long deadline = System.nanoTime() + wait.toNanos();
-        final CompletableFuture<byte[]> reading = new CompletableFuture<>();
-        Thread.ofVirtual()
-                .start(
-                        () -> {
-                            try (InputStream in = process.getInputStream()) {
-                                reading.complete(in.readNBytes(MOST_BYTES + 1));
-                            } catch (IOException ex) {
-                                reading.completeExceptionally(ex);
-                            }
-                        });
-        try {
-            byte[] read = null;
-            while (read == null) {
-                process.descendants().forEach(started::add);
-                final long left = deadline - System.nanoTime();
-                if (left <= 0) {
-                    throw new Failed(
-                            executable
-                                    + " did not describe itself within "
-                                    + wait.toSeconds()
-                                    + " seconds");
-                }
-                try {
-                    read =
-                            reading.get(
-                                    Math.min(left, TimeUnit.MILLISECONDS.toNanos(50)),
-                                    TimeUnit.NANOSECONDS);
-                } catch (TimeoutException ex) {
-                    // Looked at again.
-                }
-            }
+        try (output) {
+            final byte[] read =
+                    output.read(deadline)
+                            .orElseThrow(
+                                    () ->
+                                            new Failed(
+                                                    executable
+                                                            + " did not describe itself within "
+                                                            + wait.toSeconds()
+                                                            + " seconds"));
             if (read.length > MOST_BYTES) {
                 throw new AdapterRefused(
                         AdapterRefused.Reason.DESCRIBE_MALFORMED,
@@ -108,16 +95,16 @@ final class Describe {
                                 + MOST_BYTES
                                 + " bytes: too large");
             }
-            if (!process.waitFor(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS)) {
+            if (!output.ended(deadline)) {
                 throw new Failed(
                         executable
                                 + " did not describe itself within "
                                 + wait.toSeconds()
                                 + " seconds");
             }
-            if (process.exitValue() != 0) {
+            if (output.exitValue() != 0) {
                 throw new Failed(
-                        executable + " did not describe itself (exit " + process.exitValue() + ")");
+                        executable + " did not describe itself (exit " + output.exitValue() + ")");
             }
             final Object parsed;
             try {
@@ -134,51 +121,16 @@ final class Describe {
             }
             final AdapterDescription description =
                     AdapterDescription.parse(answer, executable.toString());
-            ended = true;
+            output.succeeded();
             return description;
-        } catch (ExecutionException ex) {
-            throw new Failed(
-                    executable + " did not describe itself: " + String.valueOf(ex.getCause()));
+        } catch (IOException ex) {
+            throw new Failed(executable + " did not describe itself: " + ex);
+        } catch (IllegalStateException ex) {
+            // Its pipe could not be removed after it: what it said is not taken.
+            throw new Failed(executable + " did not describe itself: " + ex.getMessage());
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new Failed(executable + " was not waited for");
-        } finally {
-            process.descendants().forEach(started::add);
-            started.forEach(ProcessHandle::destroyForcibly);
-            process.destroyForcibly();
-            if (!ended) {
-                endSession(process.pid());
-            }
-            try {
-                process.getInputStream().close();
-            } catch (IOException ex) {
-                // Closed to free the reader; the process is gone either way.
-            }
-        }
-    }
-
-    /** Runs a program as the leader of a session of its own where there is a {@code setsid}. */
-    static List<String> inOwnSession(final String... command) {
-        final Path setsid = Path.of("/usr/bin/setsid");
-        final List<String> all = new ArrayList<>();
-        if (Files.isExecutable(setsid)) {
-            all.add(setsid.toString());
-        }
-        all.addAll(List.of(command));
-        return all;
-    }
-
-    private static void endSession(final long leader) {
-        try {
-            new ProcessBuilder("kill", "-KILL", "--", "-" + leader)
-                    .redirectErrorStream(true)
-                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                    .start()
-                    .waitFor(2, TimeUnit.SECONDS);
-        } catch (IOException ex) {
-            // Nothing more can be done; the process itself was ended.
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
         }
     }
 }

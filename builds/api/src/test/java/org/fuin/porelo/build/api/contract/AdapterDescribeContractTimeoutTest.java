@@ -16,6 +16,10 @@ class AdapterDescribeContractTimeoutTest {
 
     private static final Duration WAIT = Duration.ofSeconds(2);
 
+    private static final String ANSWER =
+            "{\"adapter\":\"acme\",\"services\":[{\"name\":\"review\",\"contract\":\"Review\","
+                    + "\"version\":2,\"functions\":[\"read\"],\"credentialKinds\":[\"token\"]}]}";
+
     @TempDir Path directory;
 
     @Test
@@ -28,6 +32,35 @@ class AdapterDescribeContractTimeoutTest {
                 .hasMessageContaining("in time");
         assertThat(Duration.ofNanos(System.nanoTime() - started))
                 .isLessThan(Duration.ofSeconds(10));
+    }
+
+    @Test
+    void aChildThatHoldsTheOutputAfterTheAdapterEndedIsReportedAndEnded() throws Exception {
+        final Path pidFile = directory.resolve("child.pid");
+        final Path adapter = script("(sleep 30 & echo $! > '" + pidFile + "')");
+        final long started = System.nanoTime();
+
+        assertThatThrownBy(() -> AdapterDescribeContract.printed(adapter, WAIT))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("in time");
+        assertThat(Duration.ofNanos(System.nanoTime() - started))
+                .isLessThan(Duration.ofSeconds(10));
+        final long child = Long.parseLong(Files.readString(pidFile).strip());
+        for (int i = 0;
+                i < 50 && ProcessHandle.of(child).map(ProcessHandle::isAlive).orElse(false);
+                i++) {
+            Thread.sleep(100);
+        }
+        assertThat(ProcessHandle.of(child).map(ProcessHandle::isAlive).orElse(false))
+                .as("the child that held the output is ended")
+                .isFalse();
+    }
+
+    @Test
+    void aDescribeAChildWritesAfterTheAdapterEndedIsRead() throws IOException {
+        final Path adapter = script("(sleep 0.2; cat <<'EOF'\n" + ANSWER + "\nEOF\n) &\nexit 0");
+
+        assertThat(AdapterDescribeContract.printed(adapter, WAIT).adapter()).isEqualTo("acme");
     }
 
     @Test

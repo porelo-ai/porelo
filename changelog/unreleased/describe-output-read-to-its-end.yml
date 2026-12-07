@@ -1,0 +1,2 @@
+title: An adapter's describe output is read until every process holding it has closed it, so a child that writes after the adapter ended is no longer missed
+type: fixed

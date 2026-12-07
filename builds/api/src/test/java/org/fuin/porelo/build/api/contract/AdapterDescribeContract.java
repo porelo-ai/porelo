@@ -17,6 +17,7 @@ import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.adapter.AdapterDescription;
 import org.fuin.porelo.wire.adapter.AdapterProtocol;
 import org.fuin.porelo.wire.adapter.AdapterRefused;
+import org.fuin.porelo.wire.adapter.DescribeOutput;
 import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.fuin.porelo.wire.adapter.ServiceContract;
 import org.fuin.porelo.wire.varlink.VarlinkClient;
@@ -203,60 +204,38 @@ public final class AdapterDescribeContract {
 
     /** Runs the {@code describe} mode within a wait; package-private for the suite's own test. */
     static AdapterDescription printed(final Path executable, final Duration wait) {
-        final Process process;
+        final ProcessBuilder builder =
+                new ProcessBuilder(DescribeOutput.inOwnSession(executable.toString(), "describe"))
+                        .redirectError(ProcessBuilder.Redirect.DISCARD)
+                        .redirectInput(ProcessBuilder.Redirect.from(new java.io.File("/dev/null")));
+        final long deadline = System.nanoTime() + wait.toNanos();
+        final DescribeOutput output;
         try {
-            process =
-                    new ProcessBuilder(inOwnSession(executable.toString(), "describe"))
-                            .redirectError(ProcessBuilder.Redirect.DISCARD)
-                            .redirectInput(
-                                    ProcessBuilder.Redirect.from(new java.io.File("/dev/null")))
-                            .start();
+            output = DescribeOutput.start(builder, MOST_DESCRIBE_BYTES);
         } catch (IOException ex) {
             throw new AssertionError(executable + " could not be started: " + ex.getMessage(), ex);
+        } catch (IllegalStateException ex) {
+            throw new AssertionError(
+                    executable + "'s describe output could not be read: " + ex.getMessage(), ex);
         }
-        final java.util.Set<ProcessHandle> started = new java.util.LinkedHashSet<>();
-        boolean ended = false;
-        final long deadline = System.nanoTime() + wait.toNanos();
-        final java.util.concurrent.CompletableFuture<byte[]> reading =
-                new java.util.concurrent.CompletableFuture<>();
-        // Read apart, so an adapter that never closes its output is given up on at the deadline.
-        Thread.ofVirtual()
-                .start(
-                        () -> {
-                            try (java.io.InputStream in = process.getInputStream()) {
-                                reading.complete(in.readNBytes(MOST_DESCRIBE_BYTES + 1));
-                            } catch (IOException ex) {
-                                reading.completeExceptionally(ex);
-                            }
-                        });
-        try {
-            byte[] read = null;
-            while (read == null) {
-                process.descendants().forEach(started::add);
-                final long left = deadline - System.nanoTime();
-                require(left > 0, executable + " did not end its describe mode in time");
-                try {
-                    read =
-                            reading.get(
-                                    Math.min(left, TimeUnit.MILLISECONDS.toNanos(50)),
-                                    TimeUnit.NANOSECONDS);
-                } catch (java.util.concurrent.TimeoutException ex) {
-                    // Looked at again.
-                }
-            }
+        try (output) {
+            final byte[] read =
+                    output.read(deadline)
+                            .orElseThrow(
+                                    () ->
+                                            new AssertionError(
+                                                    executable
+                                                            + " did not end its describe mode in time"));
             require(
                     read.length <= MOST_DESCRIBE_BYTES,
                     executable
                             + " prints more than "
                             + MOST_DESCRIBE_BYTES
                             + " bytes in describe mode: too large");
+            require(output.ended(deadline), executable + " did not end its describe mode in time");
             require(
-                    process.waitFor(
-                            Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS),
-                    executable + " did not end its describe mode in time");
-            require(
-                    process.exitValue() == 0,
-                    executable + " ends its describe mode with " + process.exitValue());
+                    output.exitValue() == 0,
+                    executable + " ends its describe mode with " + output.exitValue());
             final Object json;
             try {
                 json = Json.parseExact(new String(read, StandardCharsets.UTF_8).strip());
@@ -267,50 +246,13 @@ public final class AdapterDescribeContract {
                     json instanceof Map<?, ?>,
                     executable + " prints no JSON object in describe mode");
             final AdapterDescription printed = parse(executable, (Map<?, ?>) json);
-            ended = true;
+            output.succeeded();
             return printed;
-        } catch (java.util.concurrent.ExecutionException ex) {
-            throw new AssertionError(executable + " could not be read: " + ex.getCause(), ex);
+        } catch (IOException ex) {
+            throw new AssertionError(executable + " could not be read: " + ex, ex);
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new AssertionError("interrupted while asking " + executable, ex);
-        } finally {
-            process.descendants().forEach(started::add);
-            started.forEach(ProcessHandle::destroyForcibly);
-            process.destroyForcibly();
-            if (!ended) {
-                endSession(process.pid());
-            }
-            try {
-                process.getInputStream().close();
-            } catch (IOException ex) {
-                // Closed to free the reader.
-            }
-        }
-    }
-
-    /** Runs a program as the leader of a session of its own, where {@code setsid} is there. */
-    private static java.util.List<String> inOwnSession(final String... command) {
-        final java.util.List<String> all = new java.util.ArrayList<>();
-        if (Files.isExecutable(Path.of("/usr/bin/setsid"))) {
-            all.add("/usr/bin/setsid");
-        }
-        all.addAll(java.util.List.of(command));
-        return all;
-    }
-
-    /** Ends what a program left running in its session, a child that outlived it too. */
-    private static void endSession(final long leader) {
-        try {
-            new ProcessBuilder("kill", "-KILL", "--", "-" + leader)
-                    .redirectErrorStream(true)
-                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                    .start()
-                    .waitFor(2, TimeUnit.SECONDS);
-        } catch (IOException ex) {
-            // Nothing more can be done; the process itself was ended.
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
         }
     }
 
