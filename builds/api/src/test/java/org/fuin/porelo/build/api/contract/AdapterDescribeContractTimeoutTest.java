@@ -37,7 +37,20 @@ class AdapterDescribeContractTimeoutTest {
     @Test
     void aChildThatHoldsTheOutputAfterTheAdapterEndedIsReportedAndEnded() throws Exception {
         final Path pidFile = directory.resolve("child.pid");
-        final Path adapter = script("(sleep 30 & echo $! > '" + pidFile + "')");
+        final Path pidWriting = directory.resolve("child.pid.tmp");
+        // The holder is in place, holding the output, before the adapter ends.
+        final Path adapter =
+                script(
+                        "sh -c 'echo $$ > \""
+                                + pidWriting
+                                + "\"; mv \""
+                                + pidWriting
+                                + "\" \""
+                                + pidFile
+                                + "\"; while :; do sleep 1; done' &\n"
+                                + "while [ ! -s '"
+                                + pidFile
+                                + "' ]; do sleep 0.05; done");
         final long started = System.nanoTime();
 
         assertThatThrownBy(() -> AdapterDescribeContract.printed(adapter, WAIT))
