@@ -72,7 +72,7 @@ class ProcessStartScanTest {
             Pattern.compile("(?:^|[\\s;&|(`])" + FOLDERS + NAMES + "(?=[\\s;&|)`]|$)");
 
     /** Today's size of the frozen list, which it may only fall below. */
-    private static final int FROZEN_BOUND = 37;
+    private static final int FROZEN_BOUND = 36;
 
     /** Today's size of the named list, which it may only fall below. */
     private static final int NAMED_BOUND = 15;
@@ -118,6 +118,10 @@ class ProcessStartScanTest {
     private static final String PINNED =
             "the one argv of an ssh connection that trusts only a pinned host key";
 
+    private static final String GATHER =
+            "the person's gathered push and pull: resolves the system git, which HostGatherFlow runs"
+                    + " against the central forge with the person's token";
+
     /** The files that may start one of the programs, each with its reason. */
     private static final Map<String, String> DESIGNATED =
             Map.ofEntries(
@@ -149,6 +153,7 @@ class ProcessStartScanTest {
                     Map.entry(app("base", "PinnedHostSsh"), PINNED),
                     Map.entry(app("base", "Revocations"), SIGNATURES),
                     Map.entry(app("base", "SignedBy"), COMMIT_OBJECT),
+                    Map.entry(app("project", "HostGatherPush"), GATHER),
                     host("FollowPeople"),
                     host("HostIdentity"),
                     host("HostTaskCheck"),
@@ -182,7 +187,6 @@ class ProcessStartScanTest {
                                     "TaskTarget",
                                     "UpstreamProbe",
                                     "WorkOrigin"),
-                            apps("project", "HostGatherPush"),
                             apps(
                                     "task",
                                     "AgentCertifier",
