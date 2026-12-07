@@ -72,7 +72,7 @@ class ProcessStartScanTest {
             Pattern.compile("(?:^|[\\s;&|(`])" + FOLDERS + NAMES + "(?=[\\s;&|)`]|$)");
 
     /** Today's size of the frozen list, which it may only fall below. */
-    private static final int FROZEN_BOUND = 36;
+    private static final int FROZEN_BOUND = 35;
 
     /** Today's size of the named list, which it may only fall below. */
     private static final int NAMED_BOUND = 15;
@@ -154,6 +154,9 @@ class ProcessStartScanTest {
                     Map.entry(app("base", "Revocations"), SIGNATURES),
                     Map.entry(app("base", "SignedBy"), COMMIT_OBJECT),
                     Map.entry(app("project", "HostGatherPush"), GATHER),
+                    Map.entry(
+                            "apps/app" + MAIN + "org/fuin/porelo/app/MachineReadiness.java",
+                            VERSION),
                     host("FollowPeople"),
                     host("HostIdentity"),
                     host("HostTaskCheck"),
@@ -208,8 +211,7 @@ class ProcessStartScanTest {
                                     "IdentityBackupKeyCommand",
                                     "IdentityFacts",
                                     "IdentityProposeCommand",
-                                    "VaultPutting"),
-                            Set.of("apps/app" + MAIN + "org/fuin/porelo/app/MachineReadiness.java"))
+                                    "VaultPutting"))
                     .flatMap(Set::stream)
                     .collect(Collectors.toUnmodifiableSet());
 
