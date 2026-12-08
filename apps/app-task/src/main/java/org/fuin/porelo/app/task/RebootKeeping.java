@@ -55,7 +55,7 @@ final class RebootKeeping implements LaunchStep<RebootToKeep, RebootKept> {
         ports.saveState();
         final String unkept = ports.keepTokens();
         if (!unkept.isEmpty()) {
-            TaskLaunch.say(notices, "reboot    " + unkept);
+            LaunchStep.say(notices, "reboot    " + unkept);
         }
         final String mcpToken = input.mcpToken();
         if (mcpToken != null) {
@@ -63,7 +63,7 @@ final class RebootKeeping implements LaunchStep<RebootToKeep, RebootKept> {
             // before then pruned the key as a gone task's.
             final String mcpUnkept = ports.keepMcpKey(mcpToken);
             if (!mcpUnkept.isEmpty()) {
-                TaskLaunch.say(notices, "mcp       " + mcpUnkept);
+                LaunchStep.say(notices, "mcp       " + mcpUnkept);
             }
         }
         return new StepOutcome.GoOn<>(new RebootKept());

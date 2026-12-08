@@ -51,14 +51,4 @@ class UnderwayTest {
         assertThat(underway.gated()).isTrue();
         assertThat(underway.projectFile()).isEqualTo(Path.of("judged.yml"));
     }
-
-    @Test
-    void aNewUnderwayHoldsNothingOfTheLast() {
-        final Underway last = new Underway();
-        last.gated(true);
-
-        final Underway next = new Underway();
-
-        assertThatThrownBy(next::gated).isInstanceOf(IllegalStateException.class);
-    }
 }

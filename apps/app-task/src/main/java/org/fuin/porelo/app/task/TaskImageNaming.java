@@ -140,20 +140,21 @@ final class TaskImageNaming implements LaunchStep<RepositorySettled, ImageNamed>
         ports.checking();
         final String note = ports.nameNote();
         if (note != null) {
-            say(notices, note);
+            LaunchStep.say(notices, note);
         }
-        say(notices, "task           " + request.task());
-        say(notices, "project        " + project.name());
-        say(
+        LaunchStep.say(notices, "task           " + request.task());
+        LaunchStep.say(notices, "project        " + project.name());
+        LaunchStep.say(
                 notices,
                 "repository     "
                         + repository.name()
                         + (repository.name().equals(project.name()) ? " (the project's own)" : ""));
         final AgentChoice.Wanted wanted = AgentChoice.wanted(request.agentName(), repository);
         if (wanted.source() == AgentChoice.Source.REPOSITORY && !ports.noAgent()) {
-            say(notices, "agent          " + wanted.name() + " (named for the repository)");
+            LaunchStep.say(
+                    notices, "agent          " + wanted.name() + " (named for the repository)");
         }
-        say(notices, "security class " + project.securityClass().name().toLowerCase());
+        LaunchStep.say(notices, "security class " + project.securityClass().name().toLowerCase());
         // Chosen per repository, one source taken whole and named with where it came from: the
         // image is built as root outside the task's firewall, so which file said what is not a
         // detail. A task that reads every repository has none open behind a gate: it pushes
@@ -194,7 +195,7 @@ final class TaskImageNaming implements LaunchStep<RepositorySettled, ImageNamed>
                             true));
         }
         final Project applied = image.applyTo(settled, repository);
-        say(
+        LaunchStep.say(
                 notices,
                 "base image     "
                         + applied.baseImage()
@@ -206,11 +207,14 @@ final class TaskImageNaming implements LaunchStep<RepositorySettled, ImageNamed>
                                 : "")
                         + ")");
         if (image.snippetFrom() != null) {
-            say(notices, "image lines    from " + image.snippetFrom());
+            LaunchStep.say(notices, "image lines    from " + image.snippetFrom());
         }
         image.envFrom()
-                .forEach((name, from) -> say(notices, "image env      " + name + " from " + from));
-        say(notices, "task image     " + applied.imageName());
+                .forEach(
+                        (name, from) ->
+                                LaunchStep.say(
+                                        notices, "image env      " + name + " from " + from));
+        LaunchStep.say(notices, "task image     " + applied.imageName());
         return new StepOutcome.GoOn<>(
                 new ImageNamed(gated, project, settled, image, previewRefusal, applied));
     }
@@ -226,11 +230,6 @@ final class TaskImageNaming implements LaunchStep<RepositorySettled, ImageNamed>
         return gated
                 && project.securityClass() != org.fuin.porelo.core.project.SecurityClass.OFFLINE
                 && (repository.upstream() != null || ports.request().upstream() != null);
-    }
-
-    private static void say(final StartNotices notices, final String line) {
-        notices.notice(Notice.said(line));
-        notices.flush();
     }
 
     /** Says each setting a repository's own file gives, with the file that gave it. */
@@ -342,7 +341,7 @@ final class TaskImageNaming implements LaunchStep<RepositorySettled, ImageNamed>
             notices.notice(Notice.said("setting        " + RepositorySettingsText.line(each)));
         }
         if (ports.request().dryRun()) {
-            say(
+            LaunchStep.say(
                     notices,
                     "settings       "
                             + asked.toAllow().size()
@@ -352,7 +351,7 @@ final class TaskImageNaming implements LaunchStep<RepositorySettled, ImageNamed>
         if (!allowedImage(asked, asDeclared, repository, notices)) {
             return null;
         }
-        say(
+        LaunchStep.say(
                 notices,
                 "settings       image allowed for "
                         + repository.name()

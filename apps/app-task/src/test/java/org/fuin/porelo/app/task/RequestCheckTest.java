@@ -103,6 +103,23 @@ class RequestCheckTest {
     }
 
     @Test
+    void aSessionEndFaultBesideAMachineNotSetUpIsRefusedForTheSessionEnd() {
+        final LaunchRequest asked = request().keep(false).stopOnExit(true).build();
+
+        final StartResult.Refused refused =
+                refusedBy(
+                        check(
+                                asked,
+                                Optional.of("the container helper is missing"),
+                                Optional.empty()));
+
+        assertThat(refused.reason())
+                .as("the options are judged before the machine is asked")
+                .isEqualTo(StartRefusal.WRONG_USE);
+        assertThat(refused.detail()).containsExactly(asked.sessionEndRefusal());
+    }
+
+    @Test
     void readOnlyBesideAllRepositoriesIsRefusedForTheReadOnly() {
         final LaunchRequest asked = request().readOnly(true).allRepositories(true).build();
 

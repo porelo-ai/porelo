@@ -1224,7 +1224,7 @@ public final class TaskLaunch {
 
             /** {@inheritDoc} */
             @Override
-            public void handedOver() {
+            public void handOver() {
                 cleanup.handOver();
             }
 

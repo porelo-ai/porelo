@@ -531,6 +531,16 @@ final class TaskBringBack {
             final int code,
             final TaskControl.Outcome outcome) {
         final StartRefusal reason = code == 0 ? null : resumeRefusal(outcome);
+        if (reason != null && code != reason.exitCode()) {
+            // Loud, as the answer it maps onto refuses such a pair, whatever word it takes.
+            throw new IllegalArgumentException(
+                    "an answer's code is its reason's exit code: "
+                            + reason
+                            + " answers "
+                            + reason.exitCode()
+                            + ", not "
+                            + code);
+        }
         return switch (outcome) {
             case NEEDS_VAULT -> new BringBackOutcome.NeedsVault(container, project, code, reason);
             case PREDATES_RESTART, TOKENS_NOT_KEPT ->
@@ -541,16 +551,6 @@ final class TaskBringBack {
             default -> {
                 if (reason == null) {
                     yield new BringBackOutcome.NotResumed(container, project, code);
-                }
-                if (code != reason.exitCode()) {
-                    // Loud, as the answer it maps onto refuses such a pair.
-                    throw new IllegalArgumentException(
-                            "an answer's code is its reason's exit code: "
-                                    + reason
-                                    + " answers "
-                                    + reason.exitCode()
-                                    + ", not "
-                                    + code);
                 }
                 yield new BringBackOutcome.Refused(container, project, reason, null);
             }

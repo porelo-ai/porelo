@@ -126,7 +126,7 @@ interface AgentRunPorts {
     boolean cleanUpFailed();
 
     /** Keeps that the start handed its task over long ago. */
-    void handedOver();
+    void handOver();
 
     /**
      * Reads the account's holds on starts.

@@ -470,7 +470,7 @@ class AgentRunTest {
         }
 
         @Override
-        public void handedOver() {
+        public void handOver() {
             handedOver = true;
         }
 

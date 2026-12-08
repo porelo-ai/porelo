@@ -103,7 +103,7 @@ final class EnvironmentSettling implements LaunchStep<EnvironmentAsked, Environm
             // before it starts, and what it kept in was the phantom token: random, task-scoped,
             // and worth nothing to the provider. The real credential is what must not get out,
             // and it never enters the container at all.
-            TaskLaunch.say(
+            LaunchStep.say(
                     notices,
                     "provider  "
                             + plumbing.upstreamHost()

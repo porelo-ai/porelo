@@ -1,6 +1,7 @@
 package org.fuin.porelo.app.task;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.io.PrintWriter;
@@ -425,10 +426,10 @@ class TaskBringBackTest {
                 .isEqualTo(new BringBackOutcome.Resume("c", "p", 0, null));
         assertThat(TaskBringBack.resumeAnswer("c", "p", 0, TaskControl.Outcome.NO_HELPERS_RECORDED))
                 .isEqualTo(new BringBackOutcome.Resume("c", "p", 0, null));
-        assertThat(TaskBringBack.resumeAnswer("c", "p", 69, TaskControl.Outcome.HELPERS_INCOMPLETE))
-                .isEqualTo(new BringBackOutcome.Resume("c", "p", 69, StartRefusal.HELPERS_NOT_UP));
-        assertThat(TaskBringBack.resumeAnswer("c", "p", 69, TaskControl.Outcome.NOT_TAKEN_BACK))
-                .isEqualTo(new BringBackOutcome.Resume("c", "p", 69, StartRefusal.HELPERS_NOT_UP));
+        assertThat(TaskBringBack.resumeAnswer("c", "p", 70, TaskControl.Outcome.HELPERS_INCOMPLETE))
+                .isEqualTo(new BringBackOutcome.Resume("c", "p", 70, StartRefusal.HELPERS_NOT_UP));
+        assertThat(TaskBringBack.resumeAnswer("c", "p", 70, TaskControl.Outcome.NOT_TAKEN_BACK))
+                .isEqualTo(new BringBackOutcome.Resume("c", "p", 70, StartRefusal.HELPERS_NOT_UP));
         assertThat(TaskBringBack.resumeAnswer("c", "p", 0, TaskControl.Outcome.ALREADY_RUNNING))
                 .isEqualTo(new BringBackOutcome.Running("c", "p", 0, null));
     }
@@ -457,6 +458,28 @@ class TaskBringBackTest {
                 .isEqualTo(new BringBackOutcome.Refused("c", "p", StartRefusal.WRONG_USE, null));
         assertThat(TaskBringBack.resumeAnswer("c", "p", 70, TaskControl.Outcome.STOPPED))
                 .isEqualTo(new BringBackOutcome.NotResumed("c", "p", 70));
+    }
+
+    @Test
+    void aResumeWhoseCodeIsNotItsReasonsExitCodeFailsLoudWhateverWordItTakes() {
+        assertThatThrownBy(
+                        () ->
+                                TaskBringBack.resumeAnswer(
+                                        "c", "p", 70, TaskControl.Outcome.NO_CONTAINER))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("an answer's code is its reason's exit code");
+        assertThatThrownBy(
+                        () ->
+                                TaskBringBack.resumeAnswer(
+                                        "c", "p", 70, TaskControl.Outcome.NEEDS_VAULT))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("an answer's code is its reason's exit code");
+        assertThatThrownBy(
+                        () ->
+                                TaskBringBack.resumeAnswer(
+                                        "c", "p", 69, TaskControl.Outcome.HELPERS_INCOMPLETE))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("an answer's code is its reason's exit code");
     }
 
     /** Takes the lines a bring-back says. */

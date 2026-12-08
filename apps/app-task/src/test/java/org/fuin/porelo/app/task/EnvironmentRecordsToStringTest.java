@@ -88,4 +88,13 @@ class EnvironmentRecordsToStringTest {
 
         assertThat(text).contains(KEY).doesNotContain(MARKER);
     }
+
+    @Test
+    void whatKeepingATaskForARebootReadsNamesWhetherATokenIsSetAndNeverItsValue() {
+        final String set = new RebootToKeep(MARKER).toString();
+        final String none = new RebootToKeep(null).toString();
+
+        assertThat(set).contains("set").doesNotContain(MARKER);
+        assertThat(none).contains("none").doesNotContain(MARKER);
+    }
 }

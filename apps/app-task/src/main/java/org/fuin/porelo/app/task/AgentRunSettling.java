@@ -229,7 +229,7 @@ final class AgentRunSettling {
     boolean settledRunEnded(
             final String container, final int code, final PrintWriter out, final PrintWriter err) {
         // Its start handed it over long ago.
-        ports.handedOver();
+        ports.handOver();
         ports.promptEnded(container, code, new PrintedNotices(out, err));
         return !ports.cleanUpFailed();
     }

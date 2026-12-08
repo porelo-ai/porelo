@@ -96,7 +96,7 @@ final class HostCheck implements LaunchStep<RepositorySettled, NotRefused> {
         final LaunchRequest request = input.request();
         final String unmet = request.allRepositories() ? null : ports.unknownHost(request);
         if (unmet != null && ports.trustUnmet(unmet, notices)) {
-            TaskLaunch.say(notices, "trusted   " + unmet);
+            LaunchStep.say(notices, "trusted   " + unmet);
             notices.flush();
         } else if (unmet != null && ports.offer() != Offer.NOBODY) {
             return new StepOutcome.Refused<>(

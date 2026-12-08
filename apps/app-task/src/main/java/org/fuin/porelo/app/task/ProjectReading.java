@@ -40,7 +40,7 @@ final class ProjectReading implements LaunchStep<Requested, ProjectRead> {
                 if ("prompt".equals(request.clearance()) || "allow".equals(request.clearance())) {
                     request = request.toBuilder().clearance("deny").build();
                 }
-                say(
+                LaunchStep.say(
                         notices,
                         "project        "
                                 + DefaultProject.NAME
@@ -55,7 +55,8 @@ final class ProjectReading implements LaunchStep<Requested, ProjectRead> {
                 projectFile = java.util.Objects.requireNonNull(found.file());
                 verifiedAt = found.commit();
                 read = parts.projectFiles().apply(projectFile);
-                say(notices, "source         " + verifiedAt + " (the organization's, judged)");
+                LaunchStep.say(
+                        notices, "source         " + verifiedAt + " (the organization's, judged)");
             }
             project = read;
         } catch (ProjectException ex) {
@@ -103,7 +104,7 @@ final class ProjectReading implements LaunchStep<Requested, ProjectRead> {
         if (task.equals(request.task())) {
             return request;
         }
-        say(
+        LaunchStep.say(
                 notices,
                 "task      '"
                         + request.task()
@@ -116,11 +117,6 @@ final class ProjectReading implements LaunchStep<Requested, ProjectRead> {
     private static StepOutcome<ProjectRead> refusal(final StartRefusal reason, final String line) {
         return new StepOutcome.Refused<>(
                 new StartResult.Refused(reason, java.util.List.of(line), false));
-    }
-
-    private static void say(final StartNotices notices, final String line) {
-        notices.notice(Notice.said(line));
-        notices.flush();
     }
 
     /**

@@ -94,7 +94,7 @@ final class ValuesAndBranchSettling implements LaunchStep<RepositorySettled, Val
         }
         values.forEach(
                 (name, given) ->
-                        say(
+                        LaunchStep.say(
                                 notices,
                                 "value          "
                                         + name
@@ -114,7 +114,7 @@ final class ValuesAndBranchSettling implements LaunchStep<RepositorySettled, Val
             if (refused != null) {
                 return refused(refused);
             }
-            say(
+            LaunchStep.say(
                     notices,
                     "branch         "
                             + ports.forgeBranch()
@@ -142,10 +142,5 @@ final class ValuesAndBranchSettling implements LaunchStep<RepositorySettled, Val
     private static StepOutcome<ValuesSettled> refused(final String line) {
         return new StepOutcome.Refused<>(
                 new StartResult.Refused(StartRefusal.WRONG_USE, List.of(line), true));
-    }
-
-    private static void say(final StartNotices notices, final String line) {
-        notices.notice(Notice.said(line));
-        notices.flush();
     }
 }

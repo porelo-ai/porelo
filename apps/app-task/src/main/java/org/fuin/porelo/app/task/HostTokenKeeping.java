@@ -84,7 +84,7 @@ final class HostTokenKeeping implements LaunchStep<HostTokensToKeep, HostTokensK
             // Without its key in the vault the gate cannot sign: say so, as for the tokens.
             final String unsigned = ports.keepSigning(issued);
             if (!unsigned.isEmpty()) {
-                TaskLaunch.say(notices, "signing   " + unsigned);
+                LaunchStep.say(notices, "signing   " + unsigned);
             }
             // Taken only once its key is kept, which is what has a removal end it: taken earlier,
             // a start that failed on the way left it live until its certificate ran out.
@@ -101,7 +101,7 @@ final class HostTokenKeeping implements LaunchStep<HostTokensToKeep, HostTokensK
             try {
                 ports.keepCertificate(issued);
             } catch (java.io.IOException ex) {
-                TaskLaunch.say(
+                LaunchStep.say(
                         notices, "trace     the certificate is not kept: " + ex.getMessage());
             }
         } else if (input.hasWorkspace()
@@ -118,7 +118,7 @@ final class HostTokenKeeping implements LaunchStep<HostTokensToKeep, HostTokensK
 
     private static void said(final StartNotices notices, final String unkeptToken) {
         if (!unkeptToken.isEmpty()) {
-            TaskLaunch.say(notices, "forge     " + unkeptToken);
+            LaunchStep.say(notices, "forge     " + unkeptToken);
         }
     }
 }

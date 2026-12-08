@@ -126,14 +126,14 @@ final class DryRun implements LaunchStep<RepositorySettled, NotPreviewed> {
                                     null, null, "", AgentChoice.Source.OPTION, List.of())
                             : ports.consider(agents, request.agentName(), repository);
             if (ports.noAgent()) {
-                say(notices, "agent          none, started with --no-agent");
+                LaunchStep.say(notices, "agent          none, started with --no-agent");
             }
             // The provider it was found signed in to is the one its model is settled for.
             agentSelection.decided(choice);
             AgentSelection.sayFoundWarnings(choice, notices);
             agentSelection.sayChoice(choice, notices);
             if (choice.refusal() == AgentChoice.AgentRefusal.SEVERAL_AGENTS) {
-                say(
+                LaunchStep.say(
                         notices,
                         "note           name an agent with --agent to include its hosts and refusals");
             } else if (choice.refusal() != null) {
@@ -175,7 +175,7 @@ final class DryRun implements LaunchStep<RepositorySettled, NotPreviewed> {
                 && !project.repositories().isEmpty()) {
             // Said, because otherwise a project-level plan reads as a task's. A repository adds
             // to this, so what a task actually reaches is this or more - never less.
-            say(
+            LaunchStep.say(
                     notices,
                     "note      this is what every repository of '"
                             + project.name()
@@ -193,10 +193,5 @@ final class DryRun implements LaunchStep<RepositorySettled, NotPreviewed> {
     /** A refusal whose lines were said already as notices. */
     private static StepOutcome<NotPreviewed> said(final StartRefusal reason) {
         return new StepOutcome.Refused<>(new StartResult.Refused(reason, List.of(), false));
-    }
-
-    private static void say(final StartNotices notices, final String line) {
-        notices.notice(Notice.said(line));
-        notices.flush();
     }
 }
