@@ -826,7 +826,7 @@ type AdapterService (
   contract: string,
   version: int,
   # The functions it serves, as the contract names them: review's read, open, comment, thread-open,
-  # thread-resolve, approve, merge, account; build's read-status, read-log; git's fetch, push.
+  # thread-resolve, approve, merge, account; build's read-status, read-log; git's fetch, push, admin.
   functions: []string,
   # The credential kinds it takes, lower case: token, ssh-key, basic, header, ...
   credentialKinds: []string

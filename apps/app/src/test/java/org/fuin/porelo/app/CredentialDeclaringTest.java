@@ -175,6 +175,79 @@ class CredentialDeclaringTest {
                 .isEmpty();
     }
 
+    /**
+     * Harm guarded: a refusal names a declaration that the declare command itself refuses, so an
+     * organization owner can never declare the admin token that host refresh and repository
+     * creation ask for.
+     */
+    @Test
+    void theDeclarationAnAdminRefusalNamesIsTakenAndFoundAgain(@TempDir final Path dir)
+            throws Exception {
+        final PoreloContext context = context(dir);
+        final org.fuin.porelo.organization.ForgeAddress address =
+                org.fuin.porelo.organization.ForgeAddress.of("https://forge.example/acme/o.git");
+        final java.util.List<String> line =
+                java.util.List.of(
+                        org.fuin.porelo.app.model.OrganizationAccess.adminMissing(address)
+                                .split("porelo credentials declare ")[1]
+                                .split(" "));
+        final String instance = line.get(line.indexOf("--instance") + 1);
+        final String service = line.get(line.indexOf("--service") + 1);
+        final String kind = line.get(line.indexOf("--kind") + 1);
+        final Credential named =
+                new Credential(
+                        line.get(line.indexOf("--id") + 1).replace("<id>", "admin-token"),
+                        Credential.Instance.at(
+                                instance.substring(0, instance.indexOf('@')),
+                                instance.substring(instance.indexOf('@') + 1)),
+                        new Credential.Scope(
+                                service.substring(0, service.indexOf(':')),
+                                java.util.List.of(service.substring(service.indexOf(':') + 1))),
+                        new Credential.Holder("PERSON", null),
+                        null,
+                        kind,
+                        Map.of(),
+                        Map.of(),
+                        Credential.Source.FILE,
+                        file.toString(),
+                        null,
+                        false);
+
+        final var result = declare(declaring(context, null), named, false);
+
+        assertThat(result.outcome()).as("the line the refusal names is taken").isEqualTo("READY");
+        assertThat(org.fuin.porelo.app.model.OrganizationAccess.adminToken(context, address))
+                .as("and the organization's admin lookup finds that record")
+                .isEqualTo("marker");
+        final var needs = new org.fuin.porelo.app.model.NeedCredentials(context);
+        final String url = "https://forge.example/acme/o.git";
+        assertThat(needs.git(url, "push")).as("an admin token is never a push's").isNull();
+        assertThat(needs.git(url, "fetch")).as("nor a fetch's").isNull();
+        assertThat(needs.git(url, null)).as("nor git's credential helper's").isNull();
+    }
+
+    @Test
+    void aGitFunctionThatDoesNotExistIsStillRefused(@TempDir final Path dir) throws Exception {
+        final PoreloContext context = context(dir);
+        final Credential unknown =
+                new Credential(
+                        "odd",
+                        Credential.Instance.at("git", "https://forge.example/"),
+                        new Credential.Scope("git", java.util.List.of("nonesuch")),
+                        new Credential.Holder("PERSON", null),
+                        null,
+                        "token",
+                        Map.of(),
+                        Map.of(),
+                        Credential.Source.FILE,
+                        file.toString(),
+                        null,
+                        false);
+        assertThat(declare(declaring(context, null), unknown, false).outcome())
+                .as("git has no such function")
+                .isEqualTo("FUNCTION_UNKNOWN");
+    }
+
     @Test
     void aRecordNamingAnUnknownAdapterOrServiceIsRefusedByName(@TempDir final Path dir)
             throws Exception {

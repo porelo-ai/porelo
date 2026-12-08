@@ -58,6 +58,20 @@ class CredentialGitServiceTest {
     }
 
     @Test
+    void adminIsAGitFunctionOfAForgeInstance() {
+        assertThatCode(
+                        () ->
+                                CredentialAdapters.validate(
+                                        FORGE,
+                                        at(
+                                                "forge",
+                                                new Credential.Scope("git", List.of("admin")),
+                                                "token")))
+                .as("git:admin at forge@https://forge.example/ is no FUNCTION_UNKNOWN")
+                .doesNotThrowAnyException();
+    }
+
+    @Test
     void gitHasItsOwnFunctionsAndKindsWhereTheAdapterListsNoSuchService() {
         assertThatThrownBy(
                         () ->

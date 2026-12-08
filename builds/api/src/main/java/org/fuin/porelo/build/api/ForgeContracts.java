@@ -86,7 +86,8 @@ public final class ForgeContracts {
 
     /**
      * Porelo's own git: one service {@code git} fetching and pushing with a token, an ssh key or a
-     * login and password, at whatever address a project names.
+     * login and password, at whatever address a project names; its {@code admin} function is the
+     * organization owner's token for the forge's administration, which is not a fetch or a push.
      */
     public static final AdapterDescription GIT =
             new AdapterDescription(
@@ -96,7 +97,7 @@ public final class ForgeContracts {
                                     "git",
                                     "Git",
                                     1,
-                                    List.of("fetch", "push"),
+                                    List.of("fetch", "push", "admin"),
                                     List.of("token", "ssh-key", "basic"))),
                     List.of());
 
