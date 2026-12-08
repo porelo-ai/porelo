@@ -6542,7 +6542,7 @@ public class TaskRunCommandTest {
     @Test
     void aSessionEndThatCannotBeKeptOnceTheTaskIsUpEndsTheStartWith70AndSaysItThenItsCleanUp(
             @TempDir Path dir) throws IOException {
-        assertThat(saidWhenHandOverFailsWith(dir, new TaskLaunch.ProfileNotKept("marker profile")))
+        assertThat(saidWhenHandOverFailsWith(dir, new TaskRecords.ProfileNotKept("marker profile")))
                 .isEqualTo(
                         """
                         porelo: the container reports no process, so no clearance watcher was started; blocked connections will stay blocked

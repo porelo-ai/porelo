@@ -224,6 +224,8 @@ public final class TaskLaunch {
 
     private final PoreloContext context;
 
+    private final TaskRecords records;
+
     private final StartSteps steps;
 
     private final HostPerson host;
@@ -494,6 +496,7 @@ public final class TaskLaunch {
             OrganizationProjects projects,
             java.util.function.Supplier<InstalledAgents> agents) {
         this.context = context;
+        this.records = new TaskRecords(context);
         this.installedAgents = agents;
         this.launchState = new LaunchState(request);
         this.cleanup = new LaunchCleanup(context, cleanupPort());
@@ -3026,7 +3029,7 @@ public final class TaskLaunch {
                             ? StartRefusal.MCP_MISSING
                             : StartRefusal.MCP_FAILED,
                     String.valueOf(ex.getMessage()));
-        } catch (ProfileNotKept ex) {
+        } catch (TaskRecords.ProfileNotKept ex) {
             steps.reasoned(java.util.List.of(String.valueOf(ex.getMessage())));
             return failed(
                     runner,
@@ -3870,52 +3873,14 @@ public final class TaskLaunch {
                     McpWiring.Refusal.NO_GATEWAY,
                     "the gateway did not come up, so this task's MCP endpoint is unreachable");
         }
-        if (!launchState.values.isEmpty()) {
-            // With each value's origin, so a branch named from one can be traced back; fixed
-            // for the task's life, as its environment is.
-            final java.util.Map<String, Object> recorded = new java.util.LinkedHashMap<>();
-            launchState.values.forEach(
-                    (name, given) ->
-                            recorded.put(
-                                    name,
-                                    java.util.Map.of(
-                                            "values", given.values(), "origin", given.origin())));
-            try {
-                java.nio.file.Files.writeString(
-                        context.paths()
-                                .tasks()
-                                .containerState(container)
-                                .resolve(TaskInventory.PARAMETERS_FILE),
-                        org.fuin.porelo.wire.Json.write(recorded),
-                        java.nio.charset.StandardCharsets.UTF_8);
-            } catch (java.io.IOException ex) {
-                warn(
-                        reporter.notices(),
-                        StartLines.PREFIX
-                                + "could not record the values this task was started with: "
-                                + ex.getMessage());
-            }
-        }
+        // With each value's origin, so a branch named from one can be traced back.
+        records.writeParameters(container, launchState.values, reporter.notices());
         if (!launchState.extras.isEmpty()) {
             // By name and destination, for anything that asks what the task holds; never a
             // token.
-            final java.util.Map<String, Object> given = new java.util.LinkedHashMap<>();
+            final java.util.Map<String, String> given = new java.util.LinkedHashMap<>();
             launchState.extras.forEach((name, destination) -> given.put(name, destination.name()));
-            try {
-                java.nio.file.Files.writeString(
-                        context.paths()
-                                .tasks()
-                                .containerState(container)
-                                .resolve(TaskInventory.CREDENTIALS_FILE),
-                        org.fuin.porelo.wire.Json.write(given),
-                        java.nio.charset.StandardCharsets.UTF_8);
-            } catch (java.io.IOException ex) {
-                warn(
-                        reporter.notices(),
-                        StartLines.PREFIX
-                                + "could not record which credentials this task holds: "
-                                + ex.getMessage());
-            }
+            records.writeCredentials(container, given, reporter.notices());
             GrantRecord.record(
                     context, container, project.name(), launchState.extras.keySet(), err);
         }
@@ -5319,63 +5284,38 @@ public final class TaskLaunch {
      * @param selected The agent, or {@code null} when the task has none.
      * @param branch Ref the work goes to, or {@code null}.
      * @param notices Where a failure to record is said.
-     * @throws ProfileNotKept When a session end was chosen and cannot be recorded.
+     * @throws TaskRecords.ProfileNotKept When a session end was chosen and cannot be recorded.
      */
     private void writeProfile(
             String container,
             @Nullable InstalledAgent selected,
             @Nullable String branch,
             StartNotices notices) {
-        try {
-            new org.fuin.porelo.wire.TaskProfile(
-                            org.fuin.porelo.wire.TaskProfile.VERSION,
-                            selected == null ? null : selected.definition().name(),
-                            launchState.request.mode(),
-                            launchState.request.prompt(),
-                            branch,
-                            java.time.Instant.now().toString(),
-                            launchState.request.clearance(),
-                            null,
-                            launchState.servingName,
-                            launchState.model.model(),
-                            launchState.forgeBranch,
-                            launchState.subagents,
-                            launchState.request.parent(),
-                            launchState.model.from(),
-                            launchState.model.label().isEmpty() ? null : launchState.model.label(),
-                            launchState.request.named(),
-                            launchState.ownSettingsHash.isEmpty()
-                                    ? null
-                                    : launchState.ownSettingsHash,
-                            launchState.callerKey,
-                            launchState.request.effort(),
-                            launchState.request.stopOnExit(),
-                            launchState.request.endWithAgent())
-                    .writeTo(context.paths().tasks().containerState(container));
-        } catch (java.io.IOException ex) {
-            if (launchState.request.stopOnExit()) {
-                throw new ProfileNotKept(
-                        "could not record what this task is ("
-                                + ex.getMessage()
-                                + "), so "
-                                + (launchState.request.endWithAgent()
-                                        ? "--end-with-agent"
-                                        : "--stop-on-exit")
-                                + " could not be kept; nothing was started");
-            }
-            warn(
-                    notices,
-                    StartLines.PREFIX + "could not record what this task is: " + ex.getMessage());
-        }
-    }
-
-    /** A start whose chosen session end cannot be recorded, and so is no start. */
-    static final class ProfileNotKept extends RuntimeException {
-        private static final long serialVersionUID = 1L;
-
-        ProfileNotKept(final String message) {
-            super(message);
-        }
+        records.writeProfile(
+                container,
+                new org.fuin.porelo.wire.TaskProfile(
+                        org.fuin.porelo.wire.TaskProfile.VERSION,
+                        selected == null ? null : selected.definition().name(),
+                        launchState.request.mode(),
+                        launchState.request.prompt(),
+                        branch,
+                        java.time.Instant.now().toString(),
+                        launchState.request.clearance(),
+                        null,
+                        launchState.servingName,
+                        launchState.model.model(),
+                        launchState.forgeBranch,
+                        launchState.subagents,
+                        launchState.request.parent(),
+                        launchState.model.from(),
+                        launchState.model.label().isEmpty() ? null : launchState.model.label(),
+                        launchState.request.named(),
+                        launchState.ownSettingsHash.isEmpty() ? null : launchState.ownSettingsHash,
+                        launchState.callerKey,
+                        launchState.request.effort(),
+                        launchState.request.stopOnExit(),
+                        launchState.request.endWithAgent()),
+                notices);
     }
 
     /**
@@ -5392,38 +5332,20 @@ public final class TaskLaunch {
             String projectName,
             @Nullable InstalledAgent selected,
             StartNotices notices) {
-        try {
-            new TaskRunRecords(context)
-                    .started(
-                            container,
-                            projectName,
-                            launchState.workedOn == null ? null : launchState.workedOn.name(),
-                            launchState.values,
-                            selected == null ? null : selected.definition().name(),
-                            launchState.model.model(),
-                            launchState.model.from(),
-                            launchState.request.effort(),
-                            launchState.callerKey,
-                            launchState.startParts.parts(),
-                            launchState.recordedPlace);
-        } catch (java.io.IOException ex) {
-            warn(
-                    notices,
-                    StartLines.PREFIX
-                            + "could not start this task's work record: "
-                            + ex.getMessage());
-        }
-        final String parent = launchState.request.parent();
-        if (parent != null) {
-            // Who started what, where a person reads the log: a task its parent stops is one the
-            // log shows it started.
-            EventLog.record(
-                    context,
-                    EventLog.STARTED,
-                    projectName,
-                    container,
-                    "started by " + parent + " through its MCP endpoint");
-        }
+        records.recordStart(
+                container,
+                projectName,
+                launchState.workedOn == null ? null : launchState.workedOn.name(),
+                launchState.values,
+                selected == null ? null : selected.definition().name(),
+                launchState.model.model(),
+                launchState.model.from(),
+                launchState.request.effort(),
+                launchState.callerKey,
+                launchState.startParts.parts(),
+                launchState.recordedPlace,
+                launchState.request.parent(),
+                notices);
     }
 
     /**
@@ -6064,20 +5986,7 @@ public final class TaskLaunch {
     }
 
     private void writeResumeRecord(String container, StartNotices notices) {
-        if (launchState.startedHelpers.isEmpty()) {
-            return;
-        }
-        try {
-            new TaskHelpers(java.util.List.copyOf(launchState.startedHelpers))
-                    .writeTo(context.paths().tasks().containerState(container));
-        } catch (java.io.IOException ex) {
-            // The task runs regardless; only resuming it later is lost.
-            warn(
-                    notices,
-                    StartLines.PREFIX
-                            + "could not record how to resume this task: "
-                            + ex.getMessage());
-        }
+        records.writeResumeRecord(container, launchState.startedHelpers, notices);
     }
 
     /**
@@ -6669,11 +6578,8 @@ public final class TaskLaunch {
             String container, TaskCertification.Issued issued, String hostRepository)
             throws java.io.IOException {
         final java.nio.file.Path file =
-                context.paths().tasks().containerState(container).resolve(TaskState.CERTIFIERS);
-        java.nio.file.Files.writeString(file, issued.signers());
-        TaskState.certifiedUntil(
-                context.paths().tasks().containerState(container),
-                issued.certificate().validBefore());
+                records.writeCertifiers(
+                        container, issued.signers(), issued.certificate().validBefore());
         return new GateWiring.Certified(
                 issued.principal(),
                 file,
