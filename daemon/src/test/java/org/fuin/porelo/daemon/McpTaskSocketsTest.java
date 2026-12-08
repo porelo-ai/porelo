@@ -1522,6 +1522,7 @@ class McpTaskSocketsTest {
         refusedOnes.put("stopOnExit", true);
         refusedOnes.put("endWithAgent", true);
         refusedOnes.put("certify", true);
+        refusedOnes.put("callerKey", "offer-17");
         refusedOnes.put("parent", "porelo-uc-other");
 
         refusedOnes.forEach(

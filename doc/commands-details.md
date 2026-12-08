@@ -332,6 +332,16 @@ takes another task's waiting push only while its head is that full commit (40 or
 refused as `PlaceUnreadable: MovedSinceReview` (exit 69, nothing made) once it has moved: what is started is what
 was reviewed.
 
+#### A caller's key
+
+`--caller-key KEY`, like `Start`'s `callerKey`: a key of the starting program's own, kept with the task and given back
+by `List`, `Watch` and `porelo task records --json`. It names one task of the project for ever, for as long as the
+project's records are kept (`records.kept_days`): a start with a key that a task of the project has or had, running,
+ended or removed, makes nothing, says which task holds the key and exits 65 (`Start` answers `CallerKeyUsed`). The
+key is claimed before anything is made; a start that made nothing frees it, and so does one whose process died before
+it made its task. A start that brings an existing task back by its name keeps that task's key and claims nothing. The
+key proves nothing about its caller, and a task's own endpoint cannot give one.
+
 #### Trying waiting work without an agent
 
 `porelo task start PROJECT --place push:NAME@COMMIT --no-agent` starts a task at another task's waiting push to build

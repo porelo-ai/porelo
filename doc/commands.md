@@ -88,6 +88,7 @@ Choose start options for the job:
 | Ask for a text file back | `--result NAME` |
 | Choose run permissions and review work | `--right NAME`, `--read-landed TASK`, `--place URL\|own\|push:NAME[@COMMIT]` |
 | Try waiting work without an agent | `--no-agent`, `--place push:NAME@COMMIT`, `--detach --json` |
+| Start a task once for a caller's key | `--caller-key KEY` |
 | Choose the credential kind | `--credential-type` |
 | Restart tasks interrupted by reboot | `--restarted` |
 | Preview a start or control its questions | `--dry-run`, `--no-input`, `--yes` |

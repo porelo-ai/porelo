@@ -170,6 +170,15 @@ final class LaunchState {
 
     TaskReservations.@Nullable ContainerNameTaken nameTaken;
 
+    /** The claim this start made of its caller's key, until the task is made or the claim freed. */
+    CallerKeyClaims.@Nullable Held callerKeyClaim;
+
+    /** Whether the claim of the caller's key was told the task is made. */
+    boolean callerKeyMade;
+
+    /** The refusal of a start whose caller's key a task of the project has or had. */
+    CallerKeyClaims.@Nullable Used callerKeyUsed;
+
     /** Why a start whose reservation found the vault shut is refused. */
     StartRefusal reservationVaultRefusal = StartRefusal.VAULT_LOCKED;
 

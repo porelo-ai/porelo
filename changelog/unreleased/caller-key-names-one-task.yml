@@ -1,0 +1,2 @@
+title: "A caller key given to `Tasks1.Start` or `porelo task start --caller-key` names one task of the project for ever: a second start with it, also after that task ended or was removed, makes nothing and answers that task (`CallerKeyUsed`)"
+type: added

@@ -119,6 +119,7 @@ final class TaskStart {
         credentialRefused(launch.credentialRefusal());
         final int code = existing != null ? runExisting(existing, launch) : launchNew(launch);
         containerNameRefused(launch.containerNameTaken());
+        callerKeyRefused(launch.callerKeyUsed());
         credentialRefused(launch.credentialRefusal());
         if (existing == null && code != 0) {
             refuseTyped(launch, code);
@@ -596,6 +597,17 @@ final class TaskStart {
         if (taken.ownerProject != null) fields.put("ownerProject", taken.ownerProject);
         if (taken.ownerTask != null) fields.put("ownerTask", taken.ownerTask);
         throw new VarlinkException(INTERFACE + ".ContainerNameTaken", fields);
+    }
+
+    /** A key a task of the project has or had is the contract's error, naming that task. */
+    static void callerKeyRefused(
+            final org.fuin.porelo.app.task.CallerKeyClaims.@Nullable Used used) {
+        if (used == null) {
+            return;
+        }
+        throw new VarlinkException(
+                INTERFACE + ".CallerKeyUsed",
+                Map.of("task", used.task, "startedAt", used.startedAt, "ended", used.ended));
     }
 
     static void credentialRefused(TaskLaunch.@Nullable CredentialRefusal refused) {

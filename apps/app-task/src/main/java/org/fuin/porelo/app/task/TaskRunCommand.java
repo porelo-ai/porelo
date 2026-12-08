@@ -265,7 +265,10 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                             + " finds every task it started. Opaque to Porelo, never a caption, never"
                             + " changed by a label; at most "
                             + TaskLaunch.CALLER_KEY_MOST
-                            + " characters, no control characters.")
+                            + " characters, no control characters. A key names one task of the"
+                            + " project for ever: a start with a key that a task has or had,"
+                            + " running, ended or removed, makes nothing, names that task and"
+                            + " exits non-zero.")
     private @Nullable String callerKey;
 
     @Option(

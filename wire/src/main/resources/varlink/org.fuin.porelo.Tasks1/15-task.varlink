@@ -1114,6 +1114,7 @@ method Start(
   # "machine_unsupported" (69): podman, OpenSSH or the commit hooks are below what a task needs.
   # "tool_settings_refused" (69): the tool repositories cannot be matched to a credential or set up.
   # "name_taken" (64): another task already holds the container's name.
+  # "caller_key_used" (65): a task of the project has or had the caller's key, and none is made.
   # "leftover_not_deleted" (70): what an earlier start left under the name could not be deleted.
   # "vault_locked" (69): the vault is shut and the start needs it open.
   # "vault_needed" (77): the vault is shut and the task's messages or shell are not allowed without it.

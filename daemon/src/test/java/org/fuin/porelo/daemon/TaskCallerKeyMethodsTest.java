@@ -34,4 +34,29 @@ class TaskCallerKeyMethodsTest {
                     .hasMessageContaining("InvalidParameter");
         }
     }
+
+    @Test
+    void aKeyATaskHoldsIsTheContractsErrorNamingThatTask() {
+        assertThatThrownBy(
+                        () ->
+                                TaskStart.callerKeyRefused(
+                                        new org.fuin.porelo.app.task.CallerKeyClaims.Used(
+                                                "porelo-p_work", "2026-11-12T10:00:00Z", true)))
+                .isInstanceOfSatisfying(
+                        VarlinkException.class,
+                        refused -> {
+                            assertThat(refused.getErrorName())
+                                    .isEqualTo("org.fuin.porelo.Tasks1.CallerKeyUsed");
+                            assertThat(refused.getParameters())
+                                    .containsOnly(
+                                            Map.entry("task", "porelo-p_work"),
+                                            Map.entry("startedAt", "2026-11-12T10:00:00Z"),
+                                            Map.entry("ended", true));
+                        });
+    }
+
+    @Test
+    void aStartNoTaskHoldsTheKeyOfRefusesNothing() {
+        TaskStart.callerKeyRefused(null);
+    }
 }

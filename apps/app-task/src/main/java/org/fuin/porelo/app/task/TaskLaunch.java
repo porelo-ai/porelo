@@ -3395,7 +3395,49 @@ public final class TaskLaunch {
                         .start(project.name(), launchState.request.task(), container);
     }
 
+    /**
+     * Claims the caller's key for the task this start makes, before anything is made: a key that a
+     * task of the project has or had refuses the start.
+     */
+    private void claimCallerKey(final Project project, final String container)
+            throws java.io.IOException {
+        final String key = launchState.callerKey;
+        launchState.callerKeyMade = false;
+        if (key == null) {
+            return;
+        }
+        launchState.callerKeyClaim =
+                new CallerKeyClaims(context).claim(project.name(), key, container);
+    }
+
+    /**
+     * Gives the claim of the caller's key back when this start made no task, as the name's claim is
+     * withdrawn.
+     */
+    private void releaseCallerKey() {
+        final CallerKeyClaims.Held held = launchState.callerKeyClaim;
+        if (held == null || launchState.callerKeyMade && !launchState.forgotten) {
+            return;
+        }
+        launchState.callerKeyClaim = null;
+        try {
+            held.free();
+        } catch (java.io.IOException | RuntimeException ex) {
+            // Best effort: a claim whose holder is gone is taken over by the next start.
+        }
+    }
+
+    /**
+     * The refusal of a start whose caller's key a task of the project has or had.
+     *
+     * @return The task that holds the key, or {@code null} when the start was not refused for it.
+     */
+    public CallerKeyClaims.@Nullable Used callerKeyUsed() {
+        return launchState.callerKeyUsed;
+    }
+
     private void releaseReservation() {
+        releaseCallerKey();
         final TaskReservations.Lease held = launchState.reservation;
         launchState.reservation = null;
         if (held != null) {
@@ -3427,6 +3469,7 @@ public final class TaskLaunch {
      */
     public StartResult launch(StartNotices notices, AfterStart after) {
         launchState.credentialRefusal = null;
+        launchState.callerKeyUsed = null;
         steps.started(StartStep.Step.SOURCE);
         final StartNotices fed = new StepsFed(notices, steps);
         final NoticeWriter out = NoticeWriter.of(fed, Notice.Stream.OUT);
@@ -3453,6 +3496,14 @@ public final class TaskLaunch {
                     notices,
                     new StartResult.Refused(
                             StartRefusal.NAME_TAKEN,
+                            java.util.List.of(String.valueOf(ex.getMessage())),
+                            false));
+        } catch (final CallerKeyClaims.Used ex) {
+            launchState.callerKeyUsed = ex;
+            return ended(
+                    notices,
+                    new StartResult.Refused(
+                            StartRefusal.CALLER_KEY_USED,
                             java.util.List.of(String.valueOf(ex.getMessage())),
                             false));
         } catch (final TaskReservations.LeftoverNotDeleted ex) {
@@ -3803,6 +3854,7 @@ public final class TaskLaunch {
         }
 
         if (!launchState.request.dryRun()) {
+            claimCallerKey(project, startContainer(project));
             reserveTask(project, startContainer(project), reporter.err());
             try {
                 final StartRefusal credential =
@@ -4989,6 +5041,11 @@ public final class TaskLaunch {
         Directories.create(state);
         // First, so a start that fails from here on is still found by its caller's key.
         TaskInventory.writeCallerKey(state, launchState.callerKey);
+        final CallerKeyClaims.Held claimed = launchState.callerKeyClaim;
+        if (claimed != null) {
+            claimed.made();
+            launchState.callerKeyMade = true;
+        }
         // Beside the key: a task with a gate works at a push, one without has no place at all.
         launchState.recordedPlace =
                 gatedAtStart()

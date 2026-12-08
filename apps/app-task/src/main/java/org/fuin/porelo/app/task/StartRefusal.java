@@ -37,6 +37,9 @@ public enum StartRefusal {
     /** Another task already holds the container's name. */
     NAME_TAKEN(64),
 
+    /** A task of the project has or had the caller's key, and none is made. */
+    CALLER_KEY_USED(65),
+
     /** What an earlier start left behind under the name could not be deleted. */
     LEFTOVER_NOT_DELETED(70),
 
