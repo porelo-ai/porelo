@@ -729,11 +729,15 @@ public final class PullRequestReviewSteps {
                                         + " --count "
                                         + count
                                         + " --until \"$until\" || exit 1;"
-                                        + " d=$(mktemp -d) || exit 1; for i in $(seq 1 "
+                                        // A key of this run's own: a project's records keep
+                                        // every key a start was given, and an account is
+                                        // used again.
+                                        + " r=$(date +%s%N); d=$(mktemp -d) || exit 1;"
+                                        + " for i in $(seq 1 "
                                         + count
                                         + "); do (timeout 900 porelo task start --project \"$p\""
                                         + " --repository \"$p\" --agent stub --detach --clearance deny"
-                                        + " --certified-ahead acceptance --caller-key \"caller-$i\""
+                                        + " --certified-ahead acceptance --caller-key \"caller-$r-$i\""
                                         + " > \"$d/$i\" 2>&1; echo \"exit $?\" >> \"$d/$i\") & done;"
                                         + " wait; cat \"$d\"/*; rm -rf \"$d\""));
         world.output(output);
