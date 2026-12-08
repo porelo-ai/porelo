@@ -56,7 +56,7 @@ class TaskRecordsTest {
     private static TaskProfile profile(final boolean stopOnExit, final boolean endWithAgent) {
         return new TaskProfile(
                 TaskProfile.VERSION,
-                "stub",
+                "agent-a",
                 TaskMode.AGENT,
                 "echo marker",
                 "refs/x",
@@ -86,7 +86,7 @@ class TaskRecordsTest {
         new TaskRecords(context).writeProfile(CONTAINER, profile(false, false), notices);
 
         final Path file = state.resolve(TaskProfile.FILE);
-        assertThat(Files.readString(file)).contains("\"agent\"").contains("stub");
+        assertThat(Files.readString(file)).contains("\"agent\"").contains("agent-a");
         assertThat(Files.getPosixFilePermissions(file))
                 .isEqualTo(PosixFilePermissions.fromString("rw-------"));
         assertThat(notices.lines).isEmpty();

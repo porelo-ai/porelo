@@ -37,9 +37,9 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class ContainerCreationTest {
 
-    private static final Destination GITHUB =
+    private static final Destination FORGE_A =
             new Destination(
-                    "github", "GitHub", "https://github.example", "Authorization", "", null);
+                    "forge-a", "Forge A", "https://forge-a.example", "Authorization", "", null);
 
     @TempDir Path dir;
 
@@ -462,8 +462,8 @@ class ContainerCreationTest {
     void aCredentialIsRecordedAsGivenOnlyWhereTheBrokerGaveATokenForIt() throws IOException {
         world = new StepWorld(dir);
         final Map<String, Destination> extras = new LinkedHashMap<>();
-        extras.put("forge", GITHUB);
-        extras.put("other", GITHUB);
+        extras.put("forge", FORGE_A);
+        extras.put("other", FORGE_A);
         final CredentialWiring.CredentialPlumbing plumbing =
                 new CredentialWiring.CredentialPlumbing(
                         dir.resolve("vault.sock"),
@@ -474,13 +474,13 @@ class ContainerCreationTest {
 
         run(
                 asked(
-                        AgentSideFixture.request(TaskMode.AGENT, Map.of("forge", "github"), false),
+                        AgentSideFixture.request(TaskMode.AGENT, Map.of("forge", "forge-a"), false),
                         null,
                         TaskParts.ownWork(),
                         extras,
                         new LinkedHashMap<>(),
                         plumbing));
 
-        assertThat(credentialsGiven).containsExactly("forge for github, given with --credential");
+        assertThat(credentialsGiven).containsExactly("forge for forge-a, given with --credential");
     }
 }

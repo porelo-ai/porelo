@@ -14,7 +14,7 @@ class CredentialNameCheckTest {
     private static final String DECLARED =
             """
             credentials:
-              forge: "github"
+              forge: "forge-a"
             """;
 
     private static StepOutcome<CredentialsNamed> run(
@@ -30,25 +30,25 @@ class CredentialNameCheckTest {
     void theRunsCredentialsAreAddedToTheProjectsInTheOrderNamed() {
         final Map<String, String> added = new LinkedHashMap<>();
         added.put("npm", "registry");
-        added.put("forge", "github");
+        added.put("forge", "forge-a");
 
         final StepOutcome<CredentialsNamed> outcome = run(DECLARED, added);
 
         assertThat(outcome).isInstanceOf(StepOutcome.GoOn.class);
         assertThat(((StepOutcome.GoOn<CredentialsNamed>) outcome).value().declaredOrAdded())
-                .containsExactly(Map.entry("forge", "github"), Map.entry("npm", "registry"));
+                .containsExactly(Map.entry("forge", "forge-a"), Map.entry("npm", "registry"));
     }
 
     @Test
     void aRunThatPointsAProjectCredentialElsewhereRefusesAndSaysNothingWasMadeNothingOf() {
         final StartResult.Refused refused =
-                AgentSideFixture.refusal(run(DECLARED, Map.of("forge", "gitlab")));
+                AgentSideFixture.refusal(run(DECLARED, Map.of("forge", "forge-b")));
 
         assertThat(refused.reason()).isEqualTo(StartRefusal.PROJECT_REFUSED);
         assertThat(refused.detail())
                 .isEqualTo(
                         List.of(
-                                "the project already names credential 'forge' for 'github'; a run"
+                                "the project already names credential 'forge' for 'forge-a'; a run"
                                         + " adds credentials and cannot point one of the project's"
                                         + " elsewhere"));
         assertThat(refused.nothingCreated()).isFalse();

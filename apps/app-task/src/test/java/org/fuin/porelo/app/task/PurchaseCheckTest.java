@@ -17,9 +17,9 @@ import org.junit.jupiter.api.io.TempDir;
 /** Tests {@link PurchaseCheck} alone, over fake ports and an agent that only describes itself. */
 class PurchaseCheckTest {
 
-    private static final Destination GITHUB =
+    private static final Destination FORGE_A =
             new Destination(
-                    "github", "GitHub", "https://github.example", "Authorization", "", null);
+                    "forge-a", "Forge A", "https://forge-a.example", "Authorization", "", null);
 
     @TempDir Path dir;
 
@@ -72,14 +72,14 @@ class PurchaseCheckTest {
 
     @Test
     void whatCanBeBoughtOrNeedsNoPurchaseGoesOnSayingNothing() {
-        agentCredential = "anthropic";
+        agentCredential = "provider-a";
         final RecordedNotices notices = new RecordedNotices();
         try (InstalledAgents installed = DescribedAgents.installed(dir, "agent-a")) {
-            assertThat(run(installed, TaskMode.AGENT, Map.of("forge", GITHUB), notices))
+            assertThat(run(installed, TaskMode.AGENT, Map.of("forge", FORGE_A), notices))
                     .isEqualTo(new StepOutcome.GoOn<>(new NotRefused()));
         }
         assertThat(notices.lines).isEmpty();
-        assertThat(seen).containsExactly("buy forge", "buy anthropic");
+        assertThat(seen).containsExactly("buy forge", "buy provider-a");
     }
 
     @Test
@@ -91,7 +91,7 @@ class PurchaseCheckTest {
                             run(
                                     installed,
                                     TaskMode.AGENT,
-                                    Map.of("forge", GITHUB),
+                                    Map.of("forge", FORGE_A),
                                     new RecordedNotices()));
 
             assertThat(refused.reason()).isEqualTo(StartRefusal.CREDENTIAL_REFUSED);
@@ -109,7 +109,7 @@ class PurchaseCheckTest {
         notBought.put("forge", "the server is not reachable");
         final RecordedNotices notices = new RecordedNotices();
         try (InstalledAgents installed = DescribedAgents.installed(dir, "agent-a")) {
-            assertThat(run(installed, TaskMode.SHELL, Map.of("forge", GITHUB), notices))
+            assertThat(run(installed, TaskMode.SHELL, Map.of("forge", FORGE_A), notices))
                     .isInstanceOf(StepOutcome.GoOn.class);
         }
         assertThat(notices.lines)
@@ -122,15 +122,15 @@ class PurchaseCheckTest {
 
     @Test
     void theAgentsOwnCredentialIsTriedToo() {
-        agentCredential = "anthropic";
-        notBought.put("anthropic", "nobody has granted it yet");
+        agentCredential = "provider-a";
+        notBought.put("provider-a", "nobody has granted it yet");
         try (InstalledAgents installed = DescribedAgents.installed(dir, "agent-a")) {
             final StartResult.Refused refused =
                     AgentSideFixture.refusal(
                             run(installed, TaskMode.AGENT, Map.of(), new RecordedNotices()));
 
             assertThat(refused.detail().get(0))
-                    .isEqualTo("credential 'anthropic': nobody has granted it yet");
+                    .isEqualTo("credential 'provider-a': nobody has granted it yet");
         }
     }
 
@@ -139,7 +139,7 @@ class PurchaseCheckTest {
         notBought.put("forge", "nobody has granted it yet");
         ungranted = true;
         try (InstalledAgents installed = DescribedAgents.installed(dir, "agent-a")) {
-            run(installed, TaskMode.AGENT, Map.of("forge", GITHUB), new RecordedNotices());
+            run(installed, TaskMode.AGENT, Map.of("forge", FORGE_A), new RecordedNotices());
         }
         assertThat(seen).containsExactly("buy forge", "grant forge c1 uc");
     }

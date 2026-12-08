@@ -20,9 +20,9 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class DestinationSettlingTest {
 
-    private static final Destination GITHUB =
+    private static final Destination FORGE_A =
             new Destination(
-                    "github", "GitHub", "https://github.example", "Authorization", "", null);
+                    "forge-a", "Forge A", "https://forge-a.example", "Authorization", "", null);
 
     @TempDir Path dir;
 
@@ -113,25 +113,25 @@ class DestinationSettlingTest {
 
     @Test
     void aNamedCredentialIsResolvedByItsDestinationAndItsKind() {
-        declared.put("github", GITHUB);
+        declared.put("forge-a", FORGE_A);
         final Map<String, String> named = new LinkedHashMap<>();
-        named.put("forge", "github");
+        named.put("forge", "forge-a");
         try (InstalledAgents installed = DescribedAgents.installed(dir, "agent-a")) {
             final StepOutcome<DestinationsSettled> outcome = run(installed, named);
 
             assertThat(((StepOutcome.GoOn<DestinationsSettled>) outcome).value().extras())
-                    .containsExactly(Map.entry("forge", GITHUB));
+                    .containsExactly(Map.entry("forge", FORGE_A));
         }
-        assertThat(seen).contains("open true", "resolve github api-key");
+        assertThat(seen).contains("open true", "resolve forge-a api-key");
     }
 
     @Test
     void aReviewerIsGivenNoneOfThem() {
-        declared.put("github", GITHUB);
+        declared.put("forge-a", FORGE_A);
         reviewer = true;
         try (InstalledAgents installed = DescribedAgents.installed(dir, "agent-a")) {
             final StepOutcome<DestinationsSettled> outcome =
-                    run(installed, Map.of("forge", "github"));
+                    run(installed, Map.of("forge", "forge-a"));
 
             assertThat(((StepOutcome.GoOn<DestinationsSettled>) outcome).value().extras())
                     .isEmpty();
@@ -142,12 +142,12 @@ class DestinationSettlingTest {
     void aDestinationNobodyDeclaredRefusesNamingTheFileToDeclareItIn() {
         try (InstalledAgents installed = DescribedAgents.installed(dir, "agent-a")) {
             final StartResult.Refused refused =
-                    AgentSideFixture.refusal(run(installed, Map.of("forge", "github")));
+                    AgentSideFixture.refusal(run(installed, Map.of("forge", "forge-a")));
 
             assertThat(refused.reason()).isEqualTo(StartRefusal.CREDENTIAL_REFUSED);
             assertThat(refused.detail())
                     .containsExactly(
-                            "the project names credential 'forge' for 'github', and no destination"
+                            "the project names credential 'forge' for 'forge-a', and no destination"
                                     + " or provider of that name is declared here",
                             "nothing was created; declare it in "
                                     + dir.resolve("destinations")
@@ -162,7 +162,7 @@ class DestinationSettlingTest {
                 new StartResult.Refused(
                         StartRefusal.CREDENTIAL_REFUSED, List.of("the key is refused"), true);
         try (InstalledAgents installed = DescribedAgents.installed(dir, "agent-a")) {
-            assertThat(AgentSideFixture.refusal(run(installed, Map.of("forge", "github"))))
+            assertThat(AgentSideFixture.refusal(run(installed, Map.of("forge", "forge-a"))))
                     .isSameAs(credential);
         }
         assertThat(seen).noneMatch(line -> line.startsWith("resolve"));
