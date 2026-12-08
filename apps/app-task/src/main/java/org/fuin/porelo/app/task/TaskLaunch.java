@@ -3577,15 +3577,21 @@ public final class TaskLaunch {
      * Claims the caller's key and, for a start that draws from a stock, draws the key: the oldest
      * certified key of exactly the purpose names the task and leaves the stock. The claim is made
      * first, so a start refused for its caller's key draws nothing.
+     *
+     * <p>A start that draws reserves the key's task name before the draw: the draw keeps the key in
+     * the vault under the task's name, which a reservation made after it would read as another
+     * task's.
+     *
+     * @return Whether the task's name is reserved already, by the draw.
      */
-    private void claimCallerKeyAndDraw(final Project project, final PrintWriter err)
+    private boolean claimCallerKeyAndDraw(final Project project, final PrintWriter err)
             throws java.io.IOException {
         final String purpose = launchState.certifiedAhead;
         launchState.drawn = null;
         launchState.drawnSpent = false;
         if (purpose == null) {
             claimCallerKey(project, startContainer(project));
-            return;
+            return false;
         }
         final String refused =
                 certifiedAheadRefusal(
@@ -3618,21 +3624,31 @@ public final class TaskLaunch {
             launchState.request = launchState.request.withTask(name);
             claimCallerKey(project, startContainer(project));
             try {
+                reserveTask(project, startContainer(project), err);
+            } catch (final TaskReservations.ContainerNameTaken held) {
+                // Another start, or what is left of one, holds the name: its key stays for a
+                // later start, and the next oldest is looked at.
+                releaseCallerKey();
+                continue;
+            }
+            try {
                 final java.util.Optional<KeyStock.Drawn> drawn =
                         stock.draw(project.name(), purpose, name, startContainer(project));
                 if (drawn.isPresent()) {
                     launchState.drawn = drawn.get();
                     launchState.drawnProject = project.name();
                     launchState.drawnContainer = startContainer(project);
-                    return;
+                    return true;
                 }
             } catch (final KeyStock.VaultLocked locked) {
+                releaseLease();
                 releaseCallerKey();
                 throw new org.fuin.porelo.vault.VaultException(
                         String.valueOf(locked.getMessage()), locked);
             }
             // That key cannot be used, or another start took it between the listing and the
-            // draw: the claim is freed and the next oldest is looked at.
+            // draw: the name and the claim are freed and the next oldest is looked at.
+            releaseLease();
             releaseCallerKey();
         }
         throw new NoCertifiedKey(project.name(), purpose);
@@ -3727,8 +3743,17 @@ public final class TaskLaunch {
     }
 
     private void releaseReservation() {
-        giveBackDrawn();
-        releaseCallerKey();
+        try {
+            releaseLease();
+        } finally {
+            // Only now: a key in the stock never names a task another start still holds, and the
+            // name's reservation is gone before another start can draw the key.
+            giveBackDrawn();
+            releaseCallerKey();
+        }
+    }
+
+    private void releaseLease() {
         final TaskReservations.Lease held = launchState.reservation;
         launchState.reservation = null;
         if (held != null) {
@@ -4220,8 +4245,9 @@ public final class TaskLaunch {
         }
 
         if (!launchState.request.dryRun()) {
-            claimCallerKeyAndDraw(project, reporter.err());
-            reserveTask(project, startContainer(project), reporter.err());
+            if (!claimCallerKeyAndDraw(project, reporter.err())) {
+                reserveTask(project, startContainer(project), reporter.err());
+            }
             try {
                 final StartRefusal credential =
                         credentialRefusal(project, projectFile, repository, reporter);

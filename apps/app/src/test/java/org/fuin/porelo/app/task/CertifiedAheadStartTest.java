@@ -20,6 +20,7 @@ import org.fuin.porelo.app.NoPodman;
 import org.fuin.porelo.app.OwnPorelo;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.base.TaskReservations;
 import org.fuin.porelo.app.messaging.HostPerson;
 import org.fuin.porelo.app.model.StartSteps;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -216,6 +217,23 @@ class CertifiedAheadStartTest {
     }
 
     @Test
+    void aStartThatDrawsAKeyIsNeverRefusedForTheNameOfTheTaskItMakes() throws Exception {
+        machine(1);
+        final String name = stock.left("p", PURPOSE).get(0).name();
+
+        final StartResult result = launch(launchWith(PURPOSE));
+
+        assertThat(leftDuring).as("the start drew the key").contains(0);
+        assertThat(result instanceof StartResult.Refused refused ? refused.reason() : null)
+                .as("the vault's copy of the drawn key is the task's own, never another's")
+                .isNotEqualTo(StartRefusal.NAME_TAKEN);
+        assertThat(stock.left("p", PURPOSE))
+                .extracting(KeyStock.Left::name)
+                .as("the machine of this test cannot run a task, so the key is back")
+                .containsExactly(name);
+    }
+
+    @Test
     void aKeyThatCannotBeUsedDoesNotStopTheNextOneFromBeingDrawn() throws Exception {
         machine(2);
         final String broken = stock.left("p", PURPOSE).get(0).name();
@@ -226,9 +244,11 @@ class CertifiedAheadStartTest {
                         .replaceAll(
                                 "\"certificate\": ?\"[^\"]*\"", "\"certificate\": \"garbage\""));
 
-        final StartResult result = launch(launchWith(PURPOSE));
+        final TaskLaunch launch = launchWith(PURPOSE);
 
-        assertThat(result.exitCode()).isNotEqualTo(StartRefusal.NO_CERTIFIED_KEY.exitCode());
+        launch(launch);
+
+        assertThat(launch.noCertifiedKey()).as("a key was drawn").isNull();
         assertThat(leftDuring)
                 .as("the second key was drawn while the broken one stayed")
                 .contains(1);
@@ -289,9 +309,73 @@ class CertifiedAheadStartTest {
         assertThat(drawn.stream().filter(each -> each.endsWith("/signing-key")))
                 .as("each drew a key of its own")
                 .hasSize(2);
-        assertThat(launch(launchWith(PURPOSE, null, "three", step -> {})).exitCode())
+        final TaskLaunch third = launchWith(PURPOSE, null, "three", step -> {});
+        launch(third);
+        assertThat(third.noCertifiedKey())
                 .as("both keys were given back, so a third start draws one again")
-                .isNotEqualTo(StartRefusal.NO_CERTIFIED_KEY.exitCode());
+                .isNull();
+    }
+
+    @Test
+    void aKeyWhoseNameAnotherStartHoldsIsLeftInTheStockAndNeverRefusesThisStart() throws Exception {
+        machine(2);
+        final List<KeyStock.Left> both = stock.left("p", PURPOSE);
+        final String held = both.get(0).name();
+        final String other = both.get(1).name();
+        try (TaskReservations.Lease ignored =
+                new TaskReservations(context).start("p", held, "porelo-p_" + held)) {
+            final TaskLaunch launch = launchWith(PURPOSE);
+
+            final StartResult result = launch(launch);
+
+            assertThat(launch.containerNameTaken())
+                    .as("the held name is no refusal of this start")
+                    .satisfiesAnyOf(
+                            taken -> assertThat(taken).isNull(),
+                            taken -> assertThat(taken.container).isNotEqualTo("porelo-p_" + held));
+            assertThat(leftDuring)
+                    .as("the start drew the other key, the held name's stayed")
+                    .contains(1);
+            assertThat(result.exitCode())
+                    .as("refused, as this machine cannot run a task")
+                    .isNotZero();
+        }
+        assertThat(stock.left("p", PURPOSE))
+                .extracting(KeyStock.Left::name)
+                .as("the held name's key stayed, the other went back after the refusal")
+                .containsExactlyInAnyOrder(held, other);
+    }
+
+    @Test
+    void aStartWhoseOnlyKeyNamesAHeldReservationWaitsForThePerson() throws Exception {
+        machine(1);
+        final String held = stock.left("p", PURPOSE).get(0).name();
+        try (TaskReservations.Lease ignored =
+                new TaskReservations(context).start("p", held, "porelo-p_" + held)) {
+            final TaskLaunch launch = launchWith(PURPOSE);
+
+            final StartResult result = launch(launch);
+
+            assertThat(launch.containerNameTaken()).isNull();
+            assertThat(result.exitCode()).isEqualTo(StartRefusal.NO_CERTIFIED_KEY.exitCode());
+            assertThat(stock.left("p", PURPOSE))
+                    .extracting(KeyStock.Left::name)
+                    .containsExactly(held);
+        }
+    }
+
+    // Harm: a start that died holding a name, its key back in the stock, would leave that key
+    // undrawable for good while the stock still counts it, and every start waits for a person.
+    @Test
+    void aKeyWhoseNameOnlyADeadStartHeldIsDrawnAgain() throws Exception {
+        machine(1);
+        final String held = stock.left("p", PURPOSE).get(0).name();
+        new TaskReservations(context).start("p", held, "porelo-p_" + held).close();
+        final TaskLaunch launch = launchWith(PURPOSE);
+
+        launch(launch);
+
+        assertThat(launch.noCertifiedKey()).as("the key is drawn, not passed over").isNull();
     }
 
     private Path onlyStockFile(final String name) throws IOException {

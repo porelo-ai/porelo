@@ -708,6 +708,49 @@ public final class PullRequestReviewSteps {
     }
 
     /**
+     * Fills a project's stock with keys certified ahead by the scenario's own key, then starts that
+     * many tasks at once, each drawing one, and asserts that each made a task of its own: the
+     * stock's starts as a program that works through several offers makes them.
+     *
+     * @param count How many keys and starts.
+     * @param project The project, which names its repository.
+     * @throws IOException If the machine cannot be reached.
+     */
+    @When(
+            "{int} tasks are started at once in {string} for the stub agent from a stock certified ahead")
+    public void tasksFromAStock(int count, String project) throws IOException {
+        placedProjects.add(project);
+        final Ssh.Output output =
+                world.run(
+                        certified(
+                                placed(project)
+                                        + "until=$(date -u -d '+1 day' +%Y-%m-%dT%H:%M:%SZ) || exit 1;"
+                                        + " porelo task certify --stock \"$p\" --for acceptance"
+                                        + " --count "
+                                        + count
+                                        + " --until \"$until\" || exit 1;"
+                                        + " d=$(mktemp -d) || exit 1; for i in $(seq 1 "
+                                        + count
+                                        + "); do (timeout 900 porelo task start --project \"$p\""
+                                        + " --repository \"$p\" --agent stub --detach --clearance deny"
+                                        + " --certified-ahead acceptance --caller-key \"caller-$i\""
+                                        + " > \"$d/$i\" 2>&1; echo \"exit $?\" >> \"$d/$i\") & done;"
+                                        + " wait; cat \"$d\"/*; rm -rf \"$d\""));
+        world.output(output);
+        final Matcher container = CONTAINER.matcher(output.all());
+        final java.util.Set<String> made = new java.util.HashSet<>();
+        while (container.find()) {
+            made.add(container.group(1));
+        }
+        assertThat(output.all())
+                .as("every start drew a key and made its task:%n%s", world.redact(output.all()))
+                .doesNotContainPattern("(?m)^exit [1-9]");
+        assertThat(made)
+                .as("each start made a task of its own:%n%s", world.redact(output.all()))
+                .hasSize(count);
+    }
+
+    /**
      * Opens the scenario's vault to its own daemon, as {@code porelo vault unlock} does: the daemon
      * signs a task's messages with the task's key, which the vault holds, and waits while it is
      * shut.
