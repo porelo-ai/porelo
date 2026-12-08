@@ -534,6 +534,48 @@ public record TaskRunRecords(PoreloContext context) {
         return read(file).get("startedAt") instanceof String startedAt ? startedAt : null;
     }
 
+    /**
+     * Answers the tasks whose record is not ended: a task nothing has stopped, removed or finished.
+     *
+     * @return Their container names, in name order.
+     * @throws IOException If the directory cannot be listed or locked; a record that cannot be read
+     *     is left out, for it says nothing of its task.
+     */
+    public java.util.Set<String> open() throws IOException {
+        final Path directory = context.paths().tasks().workRecords();
+        if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) {
+            return java.util.Set.of();
+        }
+        return locked(
+                () -> {
+                    final java.util.Set<String> open = new java.util.TreeSet<>();
+                    try (var entries = Files.list(directory)) {
+                        for (final Path file : entries.toList()) {
+                            final String name = file.getFileName().toString();
+                            if (!name.endsWith(".json")
+                                    || name.contains(RETAINED)
+                                    || !Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+                                continue;
+                            }
+                            final String task = name.substring(0, name.length() - ".json".length());
+                            if (!TaskUsage.validTask(task)) {
+                                continue;
+                            }
+                            try {
+                                if (read(file).get("end") == null) {
+                                    open.add(task);
+                                }
+                            } catch (final IOException | RuntimeException unreadable) {
+                                // A record that cannot be read says nothing about its task, and
+                                // a panic reaches the others whatever one holds.
+                                continue;
+                            }
+                        }
+                    }
+                    return open;
+                });
+    }
+
     private Path file(final String container) {
         return context.paths().tasks().workRecord(container);
     }

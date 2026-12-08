@@ -902,6 +902,7 @@ final class TaskLifecycleMethods {
         final Map<String, Object> answer = new LinkedHashMap<>();
         answer.put("tasks", result.tasks().stream().map(TaskPanic.Stopped::asMap).toList());
         answer.put("surviving", result.surviving());
+        answer.put("unrecorded", result.unrecorded());
         answer.put("previewed", result.previewed());
         answer.put("journalled", result.journalled());
         replies.last(answer);

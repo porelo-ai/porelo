@@ -96,6 +96,63 @@ class TaskStopperTest {
         return new TaskStopper(context, HostPerson::new);
     }
 
+    /** The task's work record, as a start writes it, and its container as a restart left it. */
+    private void restartedWithOpenRecord(final PoreloContext context) throws Exception {
+        new TaskRunRecords(context)
+                .started(CONTAINER, "uc", null, Map.of(), "an-agent", null, "default");
+        runner.answering("ps", CONTAINER + "\tExited (0)\t\t\tuc\tguarded\t\t\t" + ID + "\n");
+        runner.answering("{{.State.Status}} " + ID, "exited");
+    }
+
+    private Map<String, Object> record(final PoreloContext context) throws Exception {
+        return new TaskRunRecords(context).since("uc", java.time.Instant.EPOCH).getFirst();
+    }
+
+    @Test
+    void aStopOfATaskWhoseContainerARestartStoppedWritesItsEnd() throws Exception {
+        final PoreloContext context = running();
+        restartedWithOpenRecord(context);
+
+        final TaskControl.Stopped stopped = stopper(context).stop(CONTAINER);
+
+        assertThat(stopped.outcome()).isEqualTo(TaskControl.Outcome.STOPPED);
+        assertThat(stopped.clean()).isTrue();
+        assertThat(record(context))
+                .containsEntry("end", "stopped")
+                .doesNotContainEntry("endedAt", null);
+    }
+
+    @Test
+    void aStopOfARestartStoppedTaskWhoseRecordEndedKeepsThatEnd() throws Exception {
+        final PoreloContext context = running();
+        restartedWithOpenRecord(context);
+        final TaskRunRecords records = new TaskRunRecords(context);
+        records.runStarted(CONTAINER);
+        records.runSettled(CONTAINER, 0);
+        assertThat(record(context)).containsEntry("end", "done");
+
+        stopper(context).stop(CONTAINER);
+
+        assertThat(record(context)).containsEntry("end", "done");
+    }
+
+    @Test
+    void aStopWhoseEndCannotBeWrittenSaysSoAndIsNotClean() throws Exception {
+        final PoreloContext context = running();
+        restartedWithOpenRecord(context);
+        final Path file = context.paths().tasks().workRecord(CONTAINER);
+        // Where the write stages its file: a directory there cannot be written, whoever runs this.
+        Files.createDirectory(file.resolveSibling(file.getFileName() + ".new"));
+
+        final TaskControl.Stopped stopped = stopper(context).stop(CONTAINER);
+
+        assertThat(stopped.surviving()).isEmpty();
+        assertThat(stopped.clean()).as("nothing survived").isTrue();
+        assertThat(stopped.recorded()).isFalse();
+        assertThat(stopped.unrecorded())
+                .contains("the end of " + CONTAINER + "'s work record was not written");
+    }
+
     @Test
     void aNameOfNoTaskIsRefusedAndTheRuntimeIsNotAsked() throws Exception {
         final PoreloContext context = running();

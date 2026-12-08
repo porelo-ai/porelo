@@ -155,12 +155,15 @@ public class TaskStopCommand implements Callable<Integer>, PoreloFactory.Context
         for (final String alive : result.surviving()) {
             err.println("porelo: still running: " + alive);
         }
+        if (!result.recorded()) {
+            err.println("porelo: " + result.unrecorded());
+        }
         if (result.state() != null) {
             out.println("start     porelo task start, to bring it back with the work it has");
             out.println("logs      " + result.state());
         }
         out.flush();
         err.flush();
-        return result.clean() ? 0 : 70;
+        return result.clean() && result.recorded() ? 0 : 70;
     }
 }

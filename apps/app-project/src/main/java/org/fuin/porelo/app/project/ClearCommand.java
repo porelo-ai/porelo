@@ -90,8 +90,9 @@ public class ClearCommand implements Callable<Integer>, PoreloFactory.ContextAwa
                 for (final String alive : result.surviving()) {
                     err.println("porelo: still running: " + alive);
                 }
+                if (!result.recorded()) err.println("porelo: " + result.unrecorded());
                 err.flush();
-                if (!result.clean()) return 70;
+                if (!result.clean() || !result.recorded()) return 70;
             }
             if (!stopped.isEmpty()) {
                 listed = new Clearing(context).account(listOnly, forced);

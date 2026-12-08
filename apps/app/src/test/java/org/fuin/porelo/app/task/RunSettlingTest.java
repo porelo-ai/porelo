@@ -291,6 +291,22 @@ class RunSettlingTest {
     }
 
     @Test
+    void aStopOfATaskWhoseRunEndedByItselfKeepsHowItEnded() throws IOException {
+        // The stop settles as the machine is, so the run belongs to this boot.
+        task(new RunLimit.Run(RUN.id(), MachineBoot.current(), true), false);
+        log("finished\n", 90);
+        exit(0);
+
+        final TaskControl.Stopped stopped =
+                new TaskControl(context().recognizingTasks()).stop(TASK);
+
+        assertThat(stopped.recorded()).isTrue();
+        assertThat(record())
+                .as("a run that ended done is not rewritten as a stop of it")
+                .containsEntry("end", "done");
+    }
+
+    @Test
     void aRecordSomethingEndedAlreadyKeepsThatEnd() throws IOException {
         final RunLimitWatch watch = task(RUN, true);
         new TaskRunRecords(context()).stopped(TASK);

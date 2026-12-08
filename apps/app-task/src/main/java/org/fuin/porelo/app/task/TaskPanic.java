@@ -7,6 +7,7 @@ import java.util.Map;
 import org.fuin.porelo.app.base.EventLog;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.TaskLifecycle;
+import org.fuin.porelo.runtime.Podman.ContainerState;
 import org.fuin.porelo.wire.Directories;
 
 /**
@@ -53,9 +54,15 @@ public final class TaskPanic {
      * @param tasks Every task whose identity was not confirmed inactive, in stop order.
      * @param surviving Every container and helper that outlived its stop, across all tasks.
      * @param previewed Whether this only listed what would happen.
+     * @param journalled The journal's line, or empty.
+     * @param unrecorded Why the end of a task's record could not be written, one line per task.
      */
     public record Result(
-            List<Stopped> tasks, List<String> surviving, boolean previewed, String journalled) {
+            List<Stopped> tasks,
+            List<String> surviving,
+            boolean previewed,
+            String journalled,
+            List<String> unrecorded) {
 
         /**
          * @return How many tasks stopped with nothing left running.
@@ -97,11 +104,12 @@ public final class TaskPanic {
      */
     public Result panic(boolean preview, String via) {
 
-        final List<String> running = candidates();
+        final List<String> unrecorded = new ArrayList<>();
+        final Map<String, ContainerState> running = reached(unrecorded);
 
         if (preview) {
             return new Result(
-                    running.stream()
+                    running.keySet().stream()
                             .map(
                                     task ->
                                             new Stopped(
@@ -115,26 +123,35 @@ public final class TaskPanic {
                             .toList(),
                     List.of(),
                     true,
-                    "");
+                    "",
+                    List.copyOf(unrecorded));
         }
 
         final TaskControl control = new TaskControl(context);
         final List<Stopped> stopped = new ArrayList<>();
         final List<String> surviving = new ArrayList<>();
 
-        for (final String task : running) {
+        for (final var entry : running.entrySet()) {
+            final String task = entry.getKey();
             // Through the same operation 'task stop' uses, so a panic writes down what a task held
             // that never reached the gate, exactly as a deliberate stop does. A faster path that
             // skipped that would lose the one record of what was lost.
             try {
-                final TaskControl.Stopped result =
-                        control.stop(
-                                task, org.fuin.porelo.runtime.Podman.ContainerState.UNCONFIRMED);
+                final TaskControl.Stopped result = control.stop(task, entry.getValue());
                 stopped.add(new Stopped(task, result.helpers(), result.surviving()));
                 surviving.addAll(result.surviving());
+                if (!result.recorded()) {
+                    unrecorded.add(result.unrecorded());
+                }
             } catch (final RuntimeException ex) {
                 // A panic stops every task whatever its records say: one it cannot stop the usual
                 // way is stopped by the id Porelo recorded, and one it cannot stop at all is named.
+                if (entry.getValue() == ContainerState.TERMINAL) {
+                    // Nothing runs to stop: what failed is its end, which stays open.
+                    unrecorded.add(task + ": its end was not written: " + ex.getMessage());
+                    stopped.add(new Stopped(task, 0, List.of()));
+                    continue;
+                }
                 final String id = context.recordedId(task);
                 if (id != null && context.podman().stop(id)) {
                     stopped.add(new Stopped(task, 0, List.of()));
@@ -148,11 +165,55 @@ public final class TaskPanic {
                 List.copyOf(stopped),
                 List.copyOf(surviving),
                 false,
-                journal(via, stopped.stream().map(Stopped::name).toList(), surviving));
+                journal(via, stopped.stream().map(Stopped::name).toList(), surviving),
+                List.copyOf(unrecorded));
     }
 
-    /** Public for {@code app}, {@code app.project}, which use it from their own packages. */
+    /**
+     * Public for {@code app}, {@code app.project}, which use it from their own packages.
+     *
+     * @return The tasks whose container is not confirmed inactive; never one a restart stopped.
+     */
     public List<String> candidates() {
+        final Map<String, String> identities = identities();
+        return context.podman().containerStates().stream()
+                .filter(row -> row.state() == ContainerState.UNCONFIRMED)
+                .filter(row -> identities.containsKey(row.id()))
+                .map(
+                        row ->
+                                java.util.Objects.requireNonNull(
+                                        identities.get(row.id()), "matched recorded identity"))
+                .toList();
+    }
+
+    /**
+     * The tasks a panic reaches, each with the state its container was found in: those not
+     * confirmed inactive, and those whose container does not run but whose work record is still
+     * open, which a restart of the machine leaves. Records that cannot be read add nothing but a
+     * line to {@code unrecorded}: every task not confirmed inactive is stopped whatever they say.
+     */
+    private Map<String, ContainerState> reached(final List<String> unrecorded) {
+        final Map<String, String> identities = identities();
+        java.util.Set<String> open = java.util.Set.of();
+        try {
+            open = new TaskRunRecords(context).open();
+        } catch (final java.io.IOException | RuntimeException ex) {
+            unrecorded.add("the work records could not be read: " + ex.getMessage());
+        }
+        final Map<String, ContainerState> found = new LinkedHashMap<>();
+        for (final var row : context.podman().containerStates()) {
+            final String name = identities.get(row.id());
+            if (name == null) continue;
+            if (row.state() == ContainerState.UNCONFIRMED
+                    || row.state() == ContainerState.TERMINAL && open.contains(name)) {
+                found.put(name, row.state());
+            }
+        }
+        return found;
+    }
+
+    /** The recorded tasks by their container id. */
+    private Map<String, String> identities() {
         // Inventory rows follow current names and display state, so they can hide a task still
         // stopping.
         final java.util.Set<String> names = new java.util.TreeSet<>();
@@ -176,18 +237,7 @@ public final class TaskPanic {
             final String id = context.recordedId(name);
             if (id != null) identities.put(id, name);
         }
-        return context.podman().containerStates().stream()
-                .filter(
-                        row ->
-                                row.state()
-                                        == org.fuin.porelo.runtime.Podman.ContainerState
-                                                .UNCONFIRMED)
-                .filter(row -> identities.containsKey(row.id()))
-                .map(
-                        row ->
-                                java.util.Objects.requireNonNull(
-                                        identities.get(row.id()), "matched recorded identity"))
-                .toList();
+        return identities;
     }
 
     /**

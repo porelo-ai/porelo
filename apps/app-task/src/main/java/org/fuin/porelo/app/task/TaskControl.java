@@ -122,12 +122,14 @@ public final class TaskControl {
      * @param helpers How many helpers were running when this started.
      * @param surviving Containers and helpers that survived, named as container or pid and command.
      * @param state The task's state directory, or {@code null} once it was removed.
-     * @param detail Why a rescue could not happen, or {@code null}. Three cases with three
-     *     different fixes: a task with no gate ref, one that pushes straight to its upstream, and a
-     *     push that did not arrive.
+     * @param detail Why a rescue could not happen, or what is still running, or {@code null}. A
+     *     rescue has three cases with three different fixes: a task with no gate ref, one that
+     *     pushes straight to its upstream, and a push that did not arrive.
      * @param discarded How many paths the container had that its image did not - what the agent
      *     installed inside it - counted only when it was removed, because that is when they stopped
      *     existing. Zero otherwise.
+     * @param unrecorded Why the end of the task's work record could not be written, or {@code null}
+     *     when it was, or none had to be.
      */
     public record Stopped(
             Outcome outcome,
@@ -138,13 +140,47 @@ public final class TaskControl {
             List<String> surviving,
             @Nullable Path state,
             @Nullable String detail,
-            long discarded) {
+            long discarded,
+            @Nullable String unrecorded) {
 
         /**
-         * @return Whether anything is left running that should not be.
+         * @return Whether nothing is left running that should not be; says nothing of the work
+         *     record, which {@link #recorded()} does.
          */
         public boolean clean() {
             return surviving.isEmpty();
+        }
+
+        /**
+         * @return Whether the end of the task's work record was written, or none had to be: false
+         *     only for a stop whose end could not be written, which {@code unrecorded} says why.
+         */
+        public boolean recorded() {
+            return unrecorded == null;
+        }
+
+        /** A result whose end write did not fail. */
+        public Stopped(
+                Outcome outcome,
+                @Nullable String work,
+                @Nullable String rescuedRef,
+                boolean removed,
+                int helpers,
+                List<String> surviving,
+                @Nullable Path state,
+                @Nullable String detail,
+                long discarded) {
+            this(
+                    outcome,
+                    work,
+                    rescuedRef,
+                    removed,
+                    helpers,
+                    surviving,
+                    state,
+                    detail,
+                    discarded,
+                    null);
         }
     }
 

@@ -87,6 +87,10 @@ You want to check that your tasks remain after a daemon restart. Run
 
 See [task process scopes](running-details.md#a-task-outlives-the-daemon).
 
+A restart of the machine stops the containers and ends no work record. `porelo task stop TASK` and
+`porelo panic` write the end of such a task's record as a stop of a running task does; when the end cannot be
+written, the stop says why and exits 70.
+
 ### The socket
 
 You want to connect a local client to the daemon. Point it at `$XDG_RUNTIME_DIR/porelo/porelod.sock`.

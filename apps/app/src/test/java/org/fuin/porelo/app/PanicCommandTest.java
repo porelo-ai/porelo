@@ -116,6 +116,147 @@ class PanicCommandTest {
     }
 
     @Test
+    void reachesATaskWithAnOpenRecordWhoseContainerARestartStopped(@TempDir Path dir)
+            throws IOException {
+
+        // A restart stops the container and ends nothing: the record stays open, and a panic after
+        // it is the one thing an operator reaches for.
+        final PoreloContext context = context(dir);
+        runner.answering("ps", "111111111111\texited\n");
+        runner.answering("{{.State.Status}} 111111111111", "exited");
+        stateOf("porelo-uc-shell-1");
+        new org.fuin.porelo.app.task.TaskRunRecords(context)
+                .started(
+                        "porelo-uc-shell-1",
+                        "uc",
+                        null,
+                        java.util.Map.of(),
+                        "an-agent",
+                        null,
+                        "default");
+
+        assertThat(execute(context, "panic", "--dry-run")).isZero();
+        assertThat(out.toString()).contains("would stop porelo-uc-shell-1");
+
+        assertThat(execute(context, "panic")).isZero();
+
+        assertThat(
+                        new org.fuin.porelo.app.task.TaskRunRecords(context)
+                                .since("uc", java.time.Instant.EPOCH)
+                                .getFirst())
+                .containsEntry("end", "stopped");
+        assertThat(new org.fuin.porelo.app.task.TaskRunRecords(context).open()).isEmpty();
+    }
+
+    @Test
+    void aStopWhoseEndCannotBeWrittenSaysSoAndEndsNonZero(@TempDir Path dir) throws IOException {
+
+        final PoreloContext context = context(dir);
+        runner.answering("ps", "111111111111\texited\n");
+        runner.answering("{{.State.Status}} 111111111111", "exited");
+        stateOf("porelo-uc-shell-1");
+        new org.fuin.porelo.app.task.TaskRunRecords(context)
+                .started(
+                        "porelo-uc-shell-1",
+                        "uc",
+                        null,
+                        java.util.Map.of(),
+                        "an-agent",
+                        null,
+                        "default");
+        final Path record = context.paths().tasks().workRecord("porelo-uc-shell-1");
+        // Where the write stages its file: a directory there cannot be written, whoever runs this.
+        Files.createDirectory(record.resolveSibling(record.getFileName() + ".new"));
+
+        assertThat(execute(context, "panic")).isEqualTo(70);
+
+        assertThat(err.toString()).contains("work record was not written");
+    }
+
+    /** A task of project {@code uc} with an open record, its container as a restart left it. */
+    private PoreloContext restartedTask(Path dir) throws IOException {
+        final PoreloContext context = context(dir);
+        runner.answering("ps", "111111111111\texited\n");
+        runner.answering("{{.State.Status}} 111111111111", "exited");
+        stateOf("porelo-uc-shell-1");
+        new org.fuin.porelo.app.task.TaskRunRecords(context)
+                .started(
+                        "porelo-uc-shell-1",
+                        "uc",
+                        null,
+                        java.util.Map.of(),
+                        "an-agent",
+                        null,
+                        "default");
+        return context;
+    }
+
+    @Test
+    void leavesARestartStoppedTaskWhoseRecordEndedDoneAlone(@TempDir Path dir) throws IOException {
+        final PoreloContext context = restartedTask(dir);
+        final var records = new org.fuin.porelo.app.task.TaskRunRecords(context);
+        records.runStarted("porelo-uc-shell-1");
+        records.runSettled("porelo-uc-shell-1", 0);
+
+        assertThat(execute(context, "panic")).isZero();
+
+        assertThat(out.toString()).contains("nothing is running");
+        assertThat(records.since("uc", java.time.Instant.EPOCH).getFirst())
+                .containsEntry("end", "done");
+    }
+
+    @Test
+    void neverReachesATaskThroughARetainedRecord(@TempDir Path dir) throws IOException {
+        final PoreloContext context = restartedTask(dir);
+        final Path record = context.paths().tasks().workRecord("porelo-uc-shell-1");
+        final var records = new org.fuin.porelo.app.task.TaskRunRecords(context);
+        Files.copy(record, record.resolveSibling("porelo-uc-shell-1.removed-1.json"));
+        records.stopped("porelo-uc-shell-1");
+
+        assertThat(records.open()).isEmpty();
+        assertThat(execute(context, "panic")).isZero();
+        assertThat(out.toString()).contains("nothing is running");
+    }
+
+    @Test
+    void candidatesNeverNameATaskARestartStopped(@TempDir Path dir) throws IOException {
+        // What VaultClearing and keep ask: a restart-stopped task does not run, whatever its
+        // record says.
+        final PoreloContext context = restartedTask(dir);
+
+        assertThat(new org.fuin.porelo.app.task.TaskPanic(context).candidates()).isEmpty();
+    }
+
+    @Test
+    void unreadableRecordsNeverHoldBackTheStopOfARunningTask(@TempDir Path dir) throws IOException {
+        final PoreloContext context = context(dir);
+        runner.answering("ps", "111111111111\trunning\n");
+        stateOf("porelo-uc-shell-1");
+        final Path records = context.paths().tasks().workRecords();
+        Files.createDirectories(records.resolve(".lock"));
+
+        assertThat(execute(context, "panic")).isEqualTo(70);
+
+        assertThat(runner.lines())
+                .anyMatch(line -> line.startsWith("podman stop") && line.endsWith("111111111111"));
+        assertThat(err.toString()).contains("the work records could not be read");
+    }
+
+    @Test
+    void taskStopOfATaskWhoseEndCannotBeWrittenExitsNonZeroAndSaysWhyOnce(@TempDir Path dir)
+            throws IOException {
+        final PoreloContext context = restartedTask(dir);
+        final Path record = context.paths().tasks().workRecord("porelo-uc-shell-1");
+        Files.createDirectory(record.resolveSibling(record.getFileName() + ".new"));
+
+        assertThat(execute(context, "task", "stop", "porelo-uc-shell-1")).isEqualTo(70);
+
+        assertThat(err.toString().split("work record was not written", -1))
+                .as("said once")
+                .hasSize(2);
+    }
+
+    @Test
     void saysSoWhenThereIsNothingToStop(@TempDir Path dir) {
 
         assertThat(execute(context(dir), "panic")).isZero();

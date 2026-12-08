@@ -1,0 +1,2 @@
+title: A stop of a task whose container does not run, panic's included, writes the task's end, and porelo panic reaches a task with an open record whose container a restart stopped
+type: fixed

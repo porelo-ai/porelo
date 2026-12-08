@@ -1591,6 +1591,7 @@ class PoreloDaemonTest {
                         final Map<String, Object> reply =
                                 client.call(PoreloDaemon.INTERFACE + ".Panic", Map.of());
 
+                        assertThat(reply.get("unrecorded")).isEqualTo(List.of());
                         assertThat((String) reply.get("journalled"))
                                 .contains("via=daemon")
                                 .contains("stopped=none");
@@ -3663,6 +3664,39 @@ class PoreloDaemonTest {
                 });
 
         assertThat(runner.lines()).noneMatch(line -> line.startsWith("podman stop"));
+    }
+
+    @Test
+    void panicAnswersWhyTheEndOfARestartStoppedTasksRecordWasNotWritten(@TempDir Path dir)
+            throws Exception {
+
+        // A restart stopped the container and left its record open; the end cannot be written, so
+        // the answer names the task and says why, and the stop itself stands.
+        runner.answering("ps", "111111111111\texited\n");
+        final PoreloContext context = context(dir);
+        recorded(context, "porelo-uc-shell-1", "uc", "shell-1", "111111111111");
+        runner.answering("{{.State.Status}} 111111111111", "exited");
+        new org.fuin.porelo.app.task.TaskRunRecords(context)
+                .started("porelo-uc-shell-1", "uc", null, Map.of(), "an-agent", null, "default");
+        final Path record = context.paths().tasks().workRecord("porelo-uc-shell-1");
+        // Where the write stages its file: a directory there cannot be written, whoever runs this.
+        Files.createDirectory(record.resolveSibling(record.getFileName() + ".new"));
+        servingContext(
+                context,
+                dir,
+                socket -> {
+                    try (VarlinkClient client = new VarlinkClient(socket)) {
+                        final Map<String, Object> reply =
+                                client.call(PoreloDaemon.INTERFACE + ".Panic", Map.of());
+
+                        assertThat(reply.get("unrecorded"))
+                                .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.LIST)
+                                .singleElement()
+                                .asString()
+                                .contains("porelo-uc-shell-1");
+                        assertThat(reply.get("surviving")).isEqualTo(List.of());
+                    }
+                });
     }
 
     @Test

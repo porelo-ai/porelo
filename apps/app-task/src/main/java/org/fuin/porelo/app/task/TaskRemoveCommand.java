@@ -194,8 +194,9 @@ public class TaskRemoveCommand implements Callable<Integer>, PoreloFactory.Conte
                         for (final String alive : stopped.surviving()) {
                             err.println("porelo: still running: " + alive);
                         }
+                        if (!stopped.recorded()) err.println("porelo: " + stopped.unrecorded());
                         err.flush();
-                        if (!stopped.clean()) return 70;
+                        if (!stopped.clean() || !stopped.recorded()) return 70;
                     }
                     case "start" ->
                             context.exec()

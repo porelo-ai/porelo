@@ -145,7 +145,7 @@ The `watch-builds` and `check-certificate` commands in the table are helpers run
 | `porelo task logs TASK [LOG]` | Shows the task helpers’ logs. |
 | `porelo task logs TASK --zip [FILE] [--with-agent-output]` | Saves logs and task information in an archive. |
 | `porelo task attach TASK` | Opens the task’s session; Ctrl+b then d leaves it. |
-| `porelo task stop TASK` | Stops the task and keeps its workspace. |
+| `porelo task stop TASK` | Stops the task and keeps its workspace. Writes the end of its work record when that is still open, whether or not its container ran; an end a run already wrote is kept. Exits 70 when a process survived or when the end could not be written. |
 | `porelo task remove TASK` | Removes the task and its workspace. |
 | `porelo task label TASK [CAPTION]` | Sets a caption for the task. |
 | `porelo task give TASK FILE [--as NAME]` | Gives a file to the task to read. |
@@ -652,6 +652,9 @@ Options: `--dry-run` previews the operation; `--force` also clears waiting work 
 You want to stop all tasks and helpers.
 Run `porelo panic` or `porelo task stop --all`.
 Porelo stops them and keeps their workspaces.
+It also reaches a task whose container a restart of the machine stopped but whose work record is still open,
+and writes that record's end.
+It exits 70 when a process survived or when an end cannot be written.
 
 Use `porelo panic --dry-run` to preview the stops.
 

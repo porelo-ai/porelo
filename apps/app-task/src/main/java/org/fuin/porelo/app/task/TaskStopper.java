@@ -558,42 +558,61 @@ final class TaskStopper {
                             + (purge ? " still exists" : " stop unconfirmed")
                             + (removal.refused() == null ? "" : ": " + removal.refused()));
         }
+        @Nullable String unrecorded = null;
         if (!purge) {
             if (!gone && observed != ContainerState.TERMINAL) {
                 forgetNote(state);
                 forgetNote(context.paths().tasks().taskRecord(container));
-            } else if (running) {
-                if (held.readable()) UnhandedWork.note(state, held);
-                else forgetNote(state);
-                // Whatever stopped it ended its run: left open, its deadline ended the task again
-                // once somebody brought it back after the deadline.
-                try {
-                    RunLimit.closed(state);
-                } catch (java.io.IOException ex) {
-                    System.err.println(
-                            "porelo: "
-                                    + container
-                                    + "'s time limit was not closed: "
-                                    + ex.getMessage());
+            } else {
+                if (running) {
+                    if (held.readable()) UnhandedWork.note(state, held);
+                    else forgetNote(state);
+                    // Whatever stopped it ended its run: left open, its deadline ended the task
+                    // again once somebody brought it back after the deadline.
+                    try {
+                        RunLimit.closed(state);
+                    } catch (java.io.IOException ex) {
+                        System.err.println(
+                                "porelo: "
+                                        + container
+                                        + "'s time limit was not closed: "
+                                        + ex.getMessage());
+                    }
+                    new TaskState(context).save(container);
                 }
-                new TaskState(context).save(container);
+                // Whether it ran when asked or something else stopped it before: the stop is its
+                // end, and a record left open would show a task nobody can stop as running. A run
+                // that ended by itself and was never settled is settled first, so it keeps its own
+                // end, which a stop only writes into a record still open.
                 try {
-                    new TaskRunRecords(context).stopped(container);
+                    final RunSettling.Before settled =
+                            running
+                                    ? RunSettling.Before.NOTHING
+                                    : RunSettling.of(context).keepBeforeStart(container, false);
+                    // Too soon to say how it ended: left open for its settlement, not called a
+                    // stop.
+                    if (settled != RunSettling.Before.TOO_SOON) {
+                        new TaskRunRecords(context).stopped(container);
+                    }
                 } catch (java.io.IOException ex) {
-                    // Not what the stop left running: said, and the stop stands.
-                    System.err.println(
-                            "porelo: "
+                    unrecorded =
+                            "the end of "
                                     + container
-                                    + "'s work record was not completed: "
-                                    + ex.getMessage());
+                                    + "'s work record was not written: "
+                                    + ex.getMessage();
                 }
-                try {
-                    // Taken again, so Result answers what its agent wrote, though a listing at
-                    // its start found the file missing; a file once handed stays as handed.
-                    new TaskResult(context.paths()).take(container);
-                } catch (java.io.IOException ex) {
-                    System.err.println(
-                            "porelo: " + container + "'s result was not taken: " + ex.getMessage());
+                if (running) {
+                    try {
+                        // Taken again, so Result answers what its agent wrote, though a listing
+                        // at its start found the file missing; a file once handed stays as handed.
+                        new TaskResult(context.paths()).take(container);
+                    } catch (java.io.IOException ex) {
+                        System.err.println(
+                                "porelo: "
+                                        + container
+                                        + "'s result was not taken: "
+                                        + ex.getMessage());
+                    }
                 }
             }
         }
@@ -673,7 +692,8 @@ final class TaskStopper {
                 List.copyOf(surviving),
                 removed || !Files.isDirectory(state) ? null : state,
                 surviving.isEmpty() ? null : "still running: " + String.join(", ", surviving),
-                removed ? discarded : 0);
+                removed ? discarded : 0,
+                unrecorded);
     }
 
     /**

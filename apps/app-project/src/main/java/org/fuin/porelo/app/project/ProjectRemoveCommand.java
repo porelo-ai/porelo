@@ -130,8 +130,9 @@ public class ProjectRemoveCommand
                     for (final String alive : result.surviving()) {
                         err.println("porelo: still running: " + alive);
                     }
+                    if (!result.recorded()) err.println("porelo: " + result.unrecorded());
                     err.flush();
-                    if (!result.clean()) return 70;
+                    if (!result.clean() || !result.recorded()) return 70;
                 }
                 deleted = new ProjectDeletion(context).delete(name, false, force);
             } else {

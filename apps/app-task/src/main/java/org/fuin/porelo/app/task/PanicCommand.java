@@ -99,12 +99,14 @@ public class PanicCommand implements Callable<Integer>, PoreloFactory.ContextAwa
                         : "journal   " + context.paths().stopJournal());
         out.flush();
 
+        result.unrecorded().forEach(why -> err.println("porelo: " + why));
+        err.flush();
         if (!surviving.isEmpty()) {
             // Named rather than counted: these are processes an operator has to kill themselves.
             surviving.forEach(alive -> err.println("porelo: still running: " + alive));
             err.flush();
             return 70;
         }
-        return 0;
+        return result.unrecorded().isEmpty() ? 0 : 70;
     }
 }
