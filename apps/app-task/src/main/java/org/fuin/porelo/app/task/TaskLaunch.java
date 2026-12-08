@@ -5168,7 +5168,7 @@ public final class TaskLaunch {
         at.workspace(workspace);
         // Refused here, as the start would refuse it after its broker holds the credential:
         // only an actual workspace needs a certificate, and it is known from this line on.
-        if (workspace != null && host.present()) {
+        if (agentMustCertify(workspace != null, host.present(), launchState.drawn != null)) {
             final java.util.List<String> certifiers = TaskCertifying.certifiers(context, project);
             if (!TaskCertifying.canCertify(
                             project.name(),
@@ -7302,6 +7302,21 @@ public final class TaskLaunch {
                         : "no repository of '" + project + "' could be read here")
                 + ", so this task would have nothing to"
                 + " read; fix what is said above and start again";
+    }
+
+    /**
+     * Whether a start's own agent must be able to certify its task before the workspace's
+     * credential is held: on a host, for a task with a workspace, unless the start drew a key the
+     * person certified ahead, which certifies the task itself.
+     *
+     * @param workspace Whether the start opened a workspace.
+     * @param host Whether this machine is a host.
+     * @param drawn Whether the start drew a key from a stock.
+     * @return Whether the agent must certify.
+     */
+    static boolean agentMustCertify(
+            final boolean workspace, final boolean host, final boolean drawn) {
+        return workspace && host && !drawn;
     }
 
     static String subagentsFrom(@Nullable Integer flag) {
