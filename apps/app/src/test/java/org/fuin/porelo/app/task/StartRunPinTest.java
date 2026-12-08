@@ -657,7 +657,7 @@ class StartRunPinTest {
                 .replace(dir.toString(), "<dir>");
     }
 
-    private int launch(final PoreloContext context, final TaskLaunch.Request request) {
+    private int launch(final PoreloContext context, final LaunchRequest request) {
         ended =
                 launcher(context, request)
                         .launch(
@@ -677,7 +677,7 @@ class StartRunPinTest {
         return ((StartResult.Refused) java.util.Objects.requireNonNull(ended)).reason();
     }
 
-    private TaskLaunch launcher(final PoreloContext context, final TaskLaunch.Request request) {
+    private TaskLaunch launcher(final PoreloContext context, final LaunchRequest request) {
         return new TaskLaunch(
                 context,
                 request,
@@ -686,8 +686,8 @@ class StartRunPinTest {
                 null);
     }
 
-    static TaskLaunch.Request.Builder request(final Path file) {
-        return TaskLaunch.Request.builder()
+    static LaunchRequest.Builder request(final Path file) {
+        return LaunchRequest.builder()
                 .task("t1")
                 .projectFile(file)
                 .agentName(null)

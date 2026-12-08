@@ -13,6 +13,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.app.model.AgentEnding;
 import org.fuin.porelo.app.model.RunLimit;
+import org.fuin.porelo.app.task.LaunchRequest;
 import org.fuin.porelo.app.task.PrintingNotices;
 import org.fuin.porelo.app.task.TaskControl;
 import org.fuin.porelo.app.task.TaskLaunch;
@@ -249,8 +250,8 @@ class TaskRunLimitTest {
         assertThat(out.toString()).contains("kept      " + TASK);
     }
 
-    private static TaskLaunch.Request readingAll(final Path dir) {
-        return TaskLaunch.Request.builder()
+    private static LaunchRequest readingAll(final Path dir) {
+        return LaunchRequest.builder()
                 .task("all")
                 .projectFile(dir.resolve("project.yml"))
                 .agentName("an-agent")

@@ -429,7 +429,7 @@ class StartsHoldsTest {
         throw new AssertionError("a refused start must never be handed over");
     }
 
-    private static TaskLaunch.Request.Builder request(final Path dir) throws IOException {
+    private static LaunchRequest.Builder request(final Path dir) throws IOException {
         return StartRunPinTest.request(StartRunPinTest.projectFile(dir, StartRunPinTest.MINIMAL));
     }
 
@@ -437,8 +437,7 @@ class StartsHoldsTest {
         return StartRunPinTest.context(runner, dir);
     }
 
-    private static TaskLaunch launcher(
-            final PoreloContext context, final TaskLaunch.Request request) {
+    private static TaskLaunch launcher(final PoreloContext context, final LaunchRequest request) {
         return new TaskLaunch(
                 context,
                 request,

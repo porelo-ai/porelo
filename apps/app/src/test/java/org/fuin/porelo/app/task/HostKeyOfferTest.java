@@ -50,7 +50,7 @@ class HostKeyOfferTest {
                 new PoreloContext(runner, new PoreloPaths(xdg, dir.resolve("bin")), arguments -> 0);
         return new TaskLaunch(
                         context,
-                        TaskLaunch.Request.builder()
+                        LaunchRequest.builder()
                                 .task("t")
                                 .projectFile(dir.resolve("project.yml"))
                                 .agentName(null)

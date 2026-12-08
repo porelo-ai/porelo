@@ -224,7 +224,8 @@ class StartCheckTest {
                         java.util.Map.of());
         assertThat(beside.outcome()).isEqualTo(StartCheck.Outcome.READ_ONLY_REFUSED);
         assertThat(beside.detail())
-                .isEqualTo(TaskLaunch.readOnlyBeside(java.util.List.of("--branch", "--no-gate")));
+                .isEqualTo(
+                        LaunchRequest.readOnlyBeside(java.util.List.of("--branch", "--no-gate")));
         assertThat(
                         readOnly(context(dir), project, null, false, null, true, java.util.Map.of())
                                 .outcome())
@@ -273,7 +274,7 @@ class StartCheckTest {
         final StartCheck.Result refused = readOnlyBeside(dir, "main", null);
         assertThat(refused.outcome()).isEqualTo(StartCheck.Outcome.READ_ONLY_REFUSED);
         assertThat(refused.detail())
-                .isEqualTo(TaskLaunch.readOnlyBeside(java.util.List.of("--from")));
+                .isEqualTo(LaunchRequest.readOnlyBeside(java.util.List.of("--from")));
         assertThat(dir.resolve("data")).doesNotExist();
     }
 
@@ -283,7 +284,7 @@ class StartCheckTest {
                 readOnlyBeside(dir, null, "https://forge.example/acme/shop.git");
         assertThat(refused.outcome()).isEqualTo(StartCheck.Outcome.READ_ONLY_REFUSED);
         assertThat(refused.detail())
-                .isEqualTo(TaskLaunch.readOnlyBeside(java.util.List.of("--upstream")));
+                .isEqualTo(LaunchRequest.readOnlyBeside(java.util.List.of("--upstream")));
         assertThat(dir.resolve("data")).doesNotExist();
     }
 
@@ -369,10 +370,10 @@ class StartCheckTest {
         final StartCheck.Result named = reading(context(dir), project, "backend", false, null);
         assertThat(named.outcome()).isEqualTo(StartCheck.Outcome.ALL_REPOSITORIES_REFUSED);
         assertThat(named.detail())
-                .isEqualTo(TaskLaunch.allRepositoriesBeside(java.util.List.of("--repository")));
+                .isEqualTo(LaunchRequest.allRepositoriesBeside(java.util.List.of("--repository")));
         assertThat(reading(context(dir), project, null, true, "porelo/reading").detail())
                 .isEqualTo(
-                        TaskLaunch.allRepositoriesBeside(
+                        LaunchRequest.allRepositoriesBeside(
                                 java.util.List.of("--branch", "--no-gate")));
 
         final StartCheck.Result alone = reading(context(dir), project, null, false, null);

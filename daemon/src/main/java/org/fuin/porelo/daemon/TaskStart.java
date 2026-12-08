@@ -17,6 +17,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.task.LaunchExisting;
+import org.fuin.porelo.app.task.LaunchRequest;
 import org.fuin.porelo.app.task.Notice;
 import org.fuin.porelo.app.task.StartRefusal;
 import org.fuin.porelo.app.task.StartResult;
@@ -135,11 +137,11 @@ final class TaskStart {
         final @Nullable String callerKey = callerKey(parameters);
         // Chosen once: the name the task runs under and the note about it are one value.
         final org.fuin.porelo.app.model.TaskNames.Chosen unnamed = unnamed(parameters, context);
-        final TaskLaunch.Request asked = request(parameters, context, unnamed);
+        final LaunchRequest asked = request(parameters, context, unnamed);
         final TaskLaunch launch = launchOf(asked, unnamed, callerKey);
         // A task that already exists is brought back, not created again - the same call the CLI
         // makes first, so a stopped task answers the same over the socket as at a terminal.
-        final TaskLaunch.Existing existing = launch.startExisting(answer, false);
+        final LaunchExisting existing = launch.startExisting(answer, false);
         startsHeld(launch);
         // A new task's hold before the host keys, the vault and the credentials are asked.
         if (existing == null && launch.heldBeforeAnything()) {
@@ -233,7 +235,7 @@ final class TaskStart {
      * can grow a behavior the other lacks.
      */
     private TaskLaunch launchOf(
-            final TaskLaunch.Request asked,
+            final LaunchRequest asked,
             final org.fuin.porelo.app.model.TaskNames.@Nullable Chosen unnamed,
             final @Nullable String callerKey) {
         // Checked before anything is made, whether the task runs or not.
@@ -302,7 +304,7 @@ final class TaskStart {
      * contract's error rather than a line among others.
      */
     private void refuseBroughtBack(
-            final TaskLaunch.@Nullable Existing existing, final TaskLaunch launch) {
+            final @Nullable LaunchExisting existing, final TaskLaunch launch) {
         if (existing != null && empty(parameters, "prompt") != null) {
             org.fuin.porelo.app.model.NoAgent.requireAgent(context, existing.container());
         }
@@ -326,7 +328,7 @@ final class TaskStart {
      */
     private boolean refusedBeforeAnythingIsMade(
             final org.fuin.porelo.app.task.TaskStarting starting,
-            final TaskLaunch.Request asked,
+            final LaunchRequest asked,
             final TaskLaunch launch)
             throws IOException {
         if (asked.allRepositoriesRefusal() != null
@@ -395,7 +397,7 @@ final class TaskStart {
     }
 
     /** A task that exists runs again, or only comes back, and its code is the start's. */
-    private int runExisting(final TaskLaunch.Existing existing, final TaskLaunch launch) {
+    private int runExisting(final LaunchExisting existing, final TaskLaunch launch) {
         started.set(existing.container());
         // Brought back with a prompt, it runs - continuing its session where the agent can - as a
         // new task with a prompt does. A start that ignored it would report a run nobody
@@ -561,7 +563,7 @@ final class TaskStart {
      * What Start did, or the refusal it answered with - on the final reply, as the contract says.
      */
     private void reply(
-            final TaskLaunch.@Nullable Existing existing, final int code, final TaskLaunch launch)
+            final @Nullable LaunchExisting existing, final int code, final TaskLaunch launch)
             throws IOException {
         // The one trace a start leaves on the machine: what was output went to the caller only.
         final String container = java.util.Objects.requireNonNullElse(started.get(), "");

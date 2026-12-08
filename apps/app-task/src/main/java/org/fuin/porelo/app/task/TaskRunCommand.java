@@ -1308,7 +1308,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             }
             if (!named.isEmpty()) {
                 // Before any question; the start never sees these options together.
-                return refused(err, StartRefusal.WRONG_USE, TaskLaunch.noAgentBeside(named));
+                return refused(err, StartRefusal.WRONG_USE, LaunchRequest.noAgentBeside(named));
             }
         }
 
@@ -1323,7 +1323,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             if (upstream != null) named.add("--upstream");
             if (!named.isEmpty()) {
                 // Before any question; the start refuses the same, but only after them.
-                return refused(err, StartRefusal.WRONG_USE, TaskLaunch.readOnlyBeside(named));
+                return refused(err, StartRefusal.WRONG_USE, LaunchRequest.readOnlyBeside(named));
             }
         }
 
@@ -1339,7 +1339,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
             if (!named.isEmpty()) {
                 // Before any question; the start refuses the same, but only after them.
                 return refused(
-                        err, StartRefusal.WRONG_USE, TaskLaunch.allRepositoriesBeside(named));
+                        err, StartRefusal.WRONG_USE, LaunchRequest.allRepositoriesBeside(named));
             }
         }
 
@@ -1703,7 +1703,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
         final TaskLaunch launch =
                 new TaskLaunch(
                                 context,
-                                TaskLaunch.Request.builder()
+                                LaunchRequest.builder()
                                         .task(task)
                                         .projectFile(projectFile)
                                         .agentName(agentName)
@@ -1801,7 +1801,7 @@ public class TaskRunCommand implements Callable<Integer>, PoreloFactory.ContextA
                 NoAgent.requireAgent(context, known.identity().container());
             }
         }
-        final TaskLaunch.Existing existing;
+        final LaunchExisting existing;
         try {
             existing = launch.startExisting(notices, goingIn);
         } finally {

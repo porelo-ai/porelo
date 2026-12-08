@@ -212,7 +212,7 @@ class NoAgentTaskTest {
         final TaskLaunch launch =
                 new TaskLaunch(
                         context,
-                        TaskLaunch.Request.builder()
+                        LaunchRequest.builder()
                                 .task("t")
                                 .projectFile(dir.resolve("project.yml"))
                                 .agentName(null)
@@ -312,7 +312,7 @@ class NoAgentTaskTest {
     private TaskLaunch launch(PoreloContext context) {
         return new TaskLaunch(
                 context,
-                TaskLaunch.Request.builder()
+                LaunchRequest.builder()
                         .task("t")
                         .projectFile(dir.resolve("project.yml"))
                         .agentName(null)

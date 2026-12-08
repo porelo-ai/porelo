@@ -829,7 +829,7 @@ class McpTaskSocketsTest {
         asked.put("readOnly", true);
         asked.put("given", Map.of("the-item.md", "# The item\n"));
 
-        final org.fuin.porelo.app.task.TaskLaunch.Request reading =
+        final org.fuin.porelo.app.task.LaunchRequest reading =
                 TaskRequestMapper.request(asked, context);
 
         assertThat(reading.readOnly()).isTrue();
@@ -914,7 +914,7 @@ class McpTaskSocketsTest {
         asked.put("stopOnExit", true);
         asked.put("endWithAgent", true);
 
-        final org.fuin.porelo.app.task.TaskLaunch.Request request =
+        final org.fuin.porelo.app.task.LaunchRequest request =
                 TaskRequestMapper.request(asked, context);
 
         assertThat(request.task()).isEqualTo("named-task");
@@ -954,7 +954,7 @@ class McpTaskSocketsTest {
         assertThat(request.effort()).isEqualTo("high");
         assertThat(request.stopOnExit()).isTrue();
         assertThat(request.endWithAgent()).isTrue();
-        assertThat(org.fuin.porelo.app.task.TaskLaunch.Request.class.getRecordComponents())
+        assertThat(org.fuin.porelo.app.task.LaunchRequest.class.getRecordComponents())
                 .as("every component is asserted above")
                 .hasSize(33);
     }
@@ -1063,7 +1063,7 @@ class McpTaskSocketsTest {
     void aStartThatReadsEveryRepositoryIsAskedForItAndNamedForIt() throws IOException {
         final PoreloContext context = context(HEAD + SECTION);
 
-        final org.fuin.porelo.app.task.TaskLaunch.Request reading =
+        final org.fuin.porelo.app.task.LaunchRequest reading =
                 TaskRequestMapper.request(
                         Map.of("project", "uc", "allRepositories", true), context);
         assertThat(reading.allRepositories()).isTrue();

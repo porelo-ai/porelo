@@ -842,7 +842,7 @@ class StartRefusalPinTest {
 
     private void assertEarlyRefusal(
             final PoreloContext context,
-            final TaskLaunch.Request.Builder request,
+            final LaunchRequest.Builder request,
             final int code,
             final String expected) {
         assertRefusal(context, request, code, expected);
@@ -851,7 +851,7 @@ class StartRefusalPinTest {
 
     private void assertRefusal(
             final PoreloContext context,
-            final TaskLaunch.Request.Builder request,
+            final LaunchRequest.Builder request,
             final int code,
             final String expected) {
         assertRefusal(launch(context, request.build()), code, expected);
@@ -913,7 +913,7 @@ class StartRefusalPinTest {
         };
     }
 
-    private TaskLaunch launch(final PoreloContext context, final TaskLaunch.Request request) {
+    private TaskLaunch launch(final PoreloContext context, final LaunchRequest request) {
         return new TaskLaunch(
                 context,
                 request,
@@ -922,8 +922,8 @@ class StartRefusalPinTest {
                 null);
     }
 
-    private static TaskLaunch.Request.Builder request(final Path file) {
-        return TaskLaunch.Request.builder()
+    private static LaunchRequest.Builder request(final Path file) {
+        return LaunchRequest.builder()
                 .task("t1")
                 .projectFile(file)
                 .agentName(null)

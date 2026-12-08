@@ -49,8 +49,8 @@ import org.fuin.porelo.app.model.EndpointRights;
 import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.model.StartParts;
 import org.fuin.porelo.app.model.TaskInventory;
+import org.fuin.porelo.app.task.LaunchRequest;
 import org.fuin.porelo.app.task.TaskControl;
-import org.fuin.porelo.app.task.TaskLaunch;
 import org.fuin.porelo.core.project.McpEndpoint;
 import org.fuin.porelo.core.project.ProjectException;
 import org.fuin.porelo.core.project.ProjectReader;
@@ -362,7 +362,7 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
         // task is told are one value.
         final org.fuin.porelo.app.model.TaskNames.Chosen first =
                 unnamed ? TaskRequestMapper.unnamed(parameters, context) : null;
-        final TaskLaunch.Request request = TaskRequestMapper.request(parameters, context, first);
+        final LaunchRequest request = TaskRequestMapper.request(parameters, context, first);
         final Object token = new Object();
         final Map<String, Object> held;
         synchronized (starting) {
@@ -453,7 +453,7 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
             final String project,
             final McpEndpoint endpoint,
             final Map<String, Object> parameters,
-            final TaskLaunch.Request request,
+            final LaunchRequest request,
             final org.fuin.porelo.app.model.TaskNames.@Nullable Chosen first,
             final TaskParts parent,
             final StartParts taken,
@@ -497,7 +497,7 @@ final class McpTaskSockets implements McpDaemonSockets.Opener, AutoCloseable {
     private Place placeOf(
             final TaskIdentities identities,
             final String project,
-            final TaskLaunch.Request request,
+            final LaunchRequest request,
             final org.fuin.porelo.app.model.TaskNames.@Nullable Chosen first,
             final TaskIdentities.Result selected,
             final boolean unnamed)

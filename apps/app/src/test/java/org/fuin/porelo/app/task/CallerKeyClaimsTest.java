@@ -262,7 +262,7 @@ class CallerKeyClaimsTest {
         final TaskLaunch launch = new TaskLaunch(context, request(files).build()).keyedBy(KEY);
         final List<Notice> notices = new ArrayList<>();
 
-        final TaskLaunch.Existing existing =
+        final LaunchExisting existing =
                 launch.startExisting(
                         new StartNotices() {
                             @Override
@@ -371,8 +371,8 @@ class CallerKeyClaimsTest {
         RunPlace.recordParts(context.paths().tasks().taskRecord(CONTAINER), TaskParts.ownWork());
     }
 
-    private static TaskLaunch.Request.Builder request(final Path file) {
-        return TaskLaunch.Request.builder()
+    private static LaunchRequest.Builder request(final Path file) {
+        return LaunchRequest.builder()
                 .task("work")
                 .projectFile(file)
                 .agentName(null)

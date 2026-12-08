@@ -5939,7 +5939,7 @@ class PoreloDaemonTest {
                                             ? "main"
                                             : "https://forge.example/acme/shop.git");
                             final String detail =
-                                    org.fuin.porelo.app.task.TaskLaunch.readOnlyBeside(
+                                    org.fuin.porelo.app.task.LaunchRequest.readOnlyBeside(
                                             List.of("--" + option));
 
                             assertThat(

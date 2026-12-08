@@ -9,6 +9,7 @@ import org.fuin.porelo.app.base.AccountConfig;
 import org.fuin.porelo.app.base.Offer;
 import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloPaths;
+import org.fuin.porelo.app.task.LaunchRequest;
 import org.fuin.porelo.app.task.TaskLaunch;
 import org.fuin.porelo.core.config.XdgPaths;
 import org.fuin.porelo.core.project.Project;
@@ -115,7 +116,7 @@ class UpstreamProbeTest {
         final var launch =
                 new TaskLaunch(
                                 context,
-                                TaskLaunch.Request.builder()
+                                LaunchRequest.builder()
                                         .task("task")
                                         .projectFile(dir.resolve("project.yml"))
                                         .agentName(null)
@@ -311,7 +312,7 @@ class UpstreamProbeTest {
         final var launch =
                 new TaskLaunch(
                                 context(dir),
-                                TaskLaunch.Request.builder()
+                                LaunchRequest.builder()
                                         .task("task")
                                         .projectFile(dir.resolve("project.yml"))
                                         .agentName(null)

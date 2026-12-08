@@ -383,7 +383,7 @@ final class RunSettling {
     private TaskLaunch launch(final boolean kept) {
         return new TaskLaunch(
                 context,
-                TaskLaunch.Request.builder()
+                LaunchRequest.builder()
                         .task("")
                         .projectFile(Path.of(""))
                         .agentName(null)

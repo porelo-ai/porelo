@@ -74,8 +74,7 @@ class StartExistingPinTest {
         final PoreloContext context = context(dir);
         task(context, STOPPED);
 
-        final TaskLaunch.Existing existing =
-                start(context, request(dir).branch("feature/x"), false);
+        final LaunchExisting existing = start(context, request(dir).branch("feature/x"), false);
 
         assertRefused(
                 existing,
@@ -92,7 +91,7 @@ class StartExistingPinTest {
         final PoreloContext context = context(dir);
         task(context, STOPPED);
 
-        final TaskLaunch.Existing existing =
+        final LaunchExisting existing =
                 start(context, request(dir).base(new TaskBase("main", "FROM")), false);
 
         assertRefused(
@@ -110,7 +109,7 @@ class StartExistingPinTest {
         final PoreloContext context = context(dir);
         task(context, STOPPED);
 
-        final TaskLaunch.Existing existing = start(context, request(dir).subagents(2), false);
+        final LaunchExisting existing = start(context, request(dir).subagents(2), false);
 
         assertRefused(
                 existing,
@@ -126,7 +125,7 @@ class StartExistingPinTest {
         final PoreloContext context = context(dir);
         task(context, STOPPED);
 
-        final TaskLaunch.Existing existing =
+        final LaunchExisting existing =
                 start(
                         context,
                         request(dir)
@@ -149,7 +148,7 @@ class StartExistingPinTest {
         final PoreloContext context = context(dir);
         task(context, STOPPED);
 
-        final TaskLaunch.Existing existing =
+        final LaunchExisting existing =
                 start(context, request(dir).given(Map.of("notes.txt", "/tmp/none")), false);
 
         assertRefused(
@@ -167,7 +166,7 @@ class StartExistingPinTest {
         final PoreloContext context = context(dir);
         task(context, STOPPED);
 
-        final TaskLaunch.Existing existing = start(context, request(dir).result("notes"), false);
+        final LaunchExisting existing = start(context, request(dir).result("notes"), false);
 
         assertRefused(
                 existing,
@@ -184,7 +183,7 @@ class StartExistingPinTest {
         final PoreloContext context = context(dir);
         task(context, STOPPED);
 
-        final TaskLaunch.Existing existing = start(context, request(dir).stopOnExit(true), false);
+        final LaunchExisting existing = start(context, request(dir).stopOnExit(true), false);
 
         assertRefused(
                 existing,
@@ -201,7 +200,7 @@ class StartExistingPinTest {
         task(context, STOPPED);
         profile(context, "{\"version\":5,\"agent\":\"example\",\"mode\":\"shell\"}");
 
-        final TaskLaunch.Existing existing = start(context, request(dir).model("other"), false);
+        final LaunchExisting existing = start(context, request(dir).model("other"), false);
 
         assertRefused(
                 existing,
@@ -218,7 +217,7 @@ class StartExistingPinTest {
         task(context, STOPPED);
         profile(context, "{\"version\":5,\"agent\":\"example\",\"mode\":\"shell\"}");
 
-        final TaskLaunch.Existing existing = start(context, request(dir).effort("high"), false);
+        final LaunchExisting existing = start(context, request(dir).effort("high"), false);
 
         assertRefused(
                 existing,
@@ -245,7 +244,7 @@ class StartExistingPinTest {
                     upstream: "https://example.org/b.git"
                 """);
 
-        final TaskLaunch.Existing existing = start(context, request(dir).repository("b"), false);
+        final LaunchExisting existing = start(context, request(dir).repository("b"), false);
 
         assertRefused(
                 existing,
@@ -261,8 +260,7 @@ class StartExistingPinTest {
         final PoreloContext context = context(dir);
         task(context, STOPPED);
 
-        final TaskLaunch.Existing existing =
-                start(context, request(dir).repository("nowhere"), false);
+        final LaunchExisting existing = start(context, request(dir).repository("nowhere"), false);
 
         assertRefused(
                 existing, 64, "porelo: Project 'p' has no repository 'nowhere'. It works in: p\n");
@@ -274,7 +272,7 @@ class StartExistingPinTest {
         installHooks(context);
         task(context, RUNNING);
 
-        final TaskLaunch.Existing existing = start(context, request(dir), false);
+        final LaunchExisting existing = start(context, request(dir), false);
 
         assertThat(existing.code()).isEqualTo(65);
         assertThat(existing.action()).isEqualTo("RUNNING");
@@ -296,7 +294,7 @@ class StartExistingPinTest {
         installHooks(context);
         task(context, RUNNING);
 
-        final TaskLaunch.Existing existing = start(context, request(dir), true);
+        final LaunchExisting existing = start(context, request(dir), true);
 
         assertThat(existing.code()).isZero();
         assertThat(existing.action()).isEqualTo("RUNNING");
@@ -323,7 +321,7 @@ class StartExistingPinTest {
                 "{\"project\":\"p\",\"revision\":\"c0\","
                         + "\"address\":\"https://forge.example/p.git\",\"signing_keys\":[]}");
 
-        final TaskLaunch.Existing existing = start(context, request(dir), true);
+        final LaunchExisting existing = start(context, request(dir), true);
 
         assertThat(existing.code()).as("said: %s", err).isZero();
         assertThat(existing.action()).isEqualTo("RUNNING");
@@ -346,7 +344,7 @@ class StartExistingPinTest {
                 "{\"project\":\"p\",\"revision\":\"c0\","
                         + "\"address\":\"https://forge.example/p.git\",\"signing_keys\":[]}");
 
-        final TaskLaunch.Existing with =
+        final LaunchExisting with =
                 start(
                         context,
                         request(dir)
@@ -365,7 +363,7 @@ class StartExistingPinTest {
         final PoreloContext context = context(dir);
         task(context, RUNNING);
 
-        final TaskLaunch.Existing existing = start(context, request(dir), false);
+        final LaunchExisting existing = start(context, request(dir), false);
 
         assertRefused(
                 existing,
@@ -380,7 +378,7 @@ class StartExistingPinTest {
         final PoreloContext context = context(dir);
         task(context, STOPPED);
 
-        final TaskLaunch.Existing existing = start(context, request(dir), false);
+        final LaunchExisting existing = start(context, request(dir), false);
 
         assertRefused(
                 existing,
@@ -396,7 +394,7 @@ class StartExistingPinTest {
         task(context, STOPPED);
         savedGate(context);
 
-        final TaskLaunch.Existing existing = start(context, request(dir), false);
+        final LaunchExisting existing = start(context, request(dir), false);
 
         assertThat(existing.code()).isEqualTo(69);
         assertThat(existing.action()).isEqualTo("PREDATES_RESTART");
@@ -428,8 +426,7 @@ class StartExistingPinTest {
                 context,
                 "{\"version\":5,\"agent\":\"example\",\"mode\":\"agent\",\"provider\":\"anthropic\"}");
 
-        final TaskLaunch.Existing existing =
-                start(context, request(dir).mode(TaskMode.AGENT), false);
+        final LaunchExisting existing = start(context, request(dir).mode(TaskMode.AGENT), false);
 
         assertThat(existing.code()).isEqualTo(69);
         assertThat(err.toString())
@@ -453,7 +450,7 @@ class StartExistingPinTest {
 
         final TaskLaunch launch =
                 new TaskLaunch(context, request(dir).task("x").repository("web-app").build());
-        final TaskLaunch.Existing existing =
+        final LaunchExisting existing =
                 launch.startExisting(
                         new PrintedNotices(new PrintWriter(out, true), new PrintWriter(err, true)),
                         false);
@@ -624,7 +621,7 @@ class StartExistingPinTest {
                         Integer.MAX_VALUE, "2026-11-14T08:59:00Z"),
                 new org.fuin.porelo.app.model.RunLimit.Run("aaaa", MachineBoot.current(), true));
 
-        final TaskLaunch.Existing existing = start(context, request(dir), false);
+        final LaunchExisting existing = start(context, request(dir), false);
 
         assertThat(existing.code()).isEqualTo(75);
         assertThat(err.toString())
@@ -637,12 +634,12 @@ class StartExistingPinTest {
     }
 
     private void assertRefused(
-            final TaskLaunch.Existing existing, final int code, final String expected) {
+            final LaunchExisting existing, final int code, final String expected) {
         assertRefused(existing, code, expected, "");
     }
 
     private void assertRefused(
-            final TaskLaunch.Existing existing,
+            final LaunchExisting existing,
             final int code,
             final String expected,
             final String said) {
@@ -721,12 +718,12 @@ class StartExistingPinTest {
                         new PrintWriter(java.io.Writer.nullWriter()), new PrintWriter(err, true)));
     }
 
-    private TaskLaunch.Existing start(
+    private LaunchExisting start(
             final PoreloContext context,
-            final TaskLaunch.Request.Builder request,
+            final LaunchRequest.Builder request,
             final boolean goingIn) {
         final TaskLaunch launch = new TaskLaunch(context, request.build());
-        final TaskLaunch.Existing existing =
+        final LaunchExisting existing =
                 launch.startExisting(
                         new PrintedNotices(new PrintWriter(out, true), new PrintWriter(err, true)),
                         goingIn);
@@ -734,12 +731,12 @@ class StartExistingPinTest {
         return existing;
     }
 
-    private static TaskLaunch.Request.Builder request(final Path dir) throws IOException {
+    private static LaunchRequest.Builder request(final Path dir) throws IOException {
         final Path file = dir.resolve("project.yml");
         if (!Files.exists(file)) {
             Files.writeString(file, PROJECT);
         }
-        return TaskLaunch.Request.builder()
+        return LaunchRequest.builder()
                 .task("work")
                 .projectFile(file)
                 .agentName(null)

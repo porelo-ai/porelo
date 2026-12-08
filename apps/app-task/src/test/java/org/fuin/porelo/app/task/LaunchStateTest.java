@@ -13,8 +13,8 @@ import org.junit.jupiter.api.Test;
  */
 class LaunchStateTest {
 
-    private static TaskLaunch.Request request(final String effort) {
-        return TaskLaunch.Request.builder()
+    private static LaunchRequest request(final String effort) {
+        return LaunchRequest.builder()
                 .task("marker")
                 .projectFile(Path.of("porelo.yml"))
                 .agentName(null)
@@ -89,7 +89,7 @@ class LaunchStateTest {
 
     @Test
     void aLaunchKeepsItsRequestAndTheEffortItAsked() {
-        final TaskLaunch.Request asked = request("high");
+        final LaunchRequest asked = request("high");
 
         final LaunchState state = new LaunchState(asked);
 

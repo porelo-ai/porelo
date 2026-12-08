@@ -19,7 +19,6 @@ import org.fuin.porelo.app.model.UpstreamProbe;
 import org.fuin.porelo.app.task.TaskLaunch.BranchTaken;
 import org.fuin.porelo.app.task.TaskLaunch.CredentialRefusal;
 import org.fuin.porelo.app.task.TaskLaunch.PartsRefused;
-import org.fuin.porelo.app.task.TaskLaunch.Request;
 import org.fuin.porelo.app.task.TaskLaunch.RunStarts;
 import org.fuin.porelo.app.vault.AgentSignInRuns;
 import org.fuin.porelo.core.project.Project;
@@ -56,7 +55,7 @@ final class LaunchState {
     long runLinesDropped;
 
     /** What to start. Replaced once, when a container name given as the task is taken apart. */
-    Request request;
+    LaunchRequest request;
 
     /** What a start without a prompt runs an unattended task's agent with, or {@code null}. */
     @Nullable String inboxPrompt;
@@ -880,7 +879,7 @@ final class LaunchState {
      *
      * @param request What to start.
      */
-    LaunchState(final TaskLaunch.Request request) {
+    LaunchState(final LaunchRequest request) {
         this.request = request;
         this.runEffort = request.effort();
     }

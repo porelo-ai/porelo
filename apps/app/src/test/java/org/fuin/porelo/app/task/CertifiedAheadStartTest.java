@@ -410,7 +410,7 @@ class CertifiedAheadStartTest {
         final Path file = Files.writeString(dir.resolve("project.yml"), PROJECT_FILE);
         return new TaskLaunch(
                         context,
-                        TaskLaunch.Request.builder()
+                        LaunchRequest.builder()
                                 .task("shell")
                                 .projectFile(file)
                                 .agentName(null)

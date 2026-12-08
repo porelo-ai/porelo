@@ -15,6 +15,7 @@ import org.fuin.porelo.app.base.PoreloContext;
 import org.fuin.porelo.app.base.PoreloPaths;
 import org.fuin.porelo.app.model.StartStep;
 import org.fuin.porelo.app.model.StartSteps;
+import org.fuin.porelo.app.task.LaunchRequest;
 import org.fuin.porelo.app.task.PrintingNotices;
 import org.fuin.porelo.app.task.TaskLaunch;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -110,8 +111,8 @@ class StartStepsTest {
                             events.add(event);
                         });
         try {
-            final TaskLaunch.Request request =
-                    TaskLaunch.Request.builder()
+            final LaunchRequest request =
+                    LaunchRequest.builder()
                             .task("work")
                             .projectFile(projectFile)
                             .agentName(null)
@@ -218,8 +219,8 @@ class StartStepsTest {
                                 }
                             }
                         });
-        final TaskLaunch.Request request =
-                TaskLaunch.Request.builder()
+        final LaunchRequest request =
+                LaunchRequest.builder()
                         .task("work")
                         .projectFile(projectFile)
                         .agentName(null)
@@ -303,8 +304,8 @@ class StartStepsTest {
                             events.add(event);
                             StartSteps.render(out, event);
                         });
-        final TaskLaunch.Request request =
-                TaskLaunch.Request.builder()
+        final LaunchRequest request =
+                LaunchRequest.builder()
                         .task("work")
                         .projectFile(dir.resolve("absent.yml"))
                         .agentName(null)

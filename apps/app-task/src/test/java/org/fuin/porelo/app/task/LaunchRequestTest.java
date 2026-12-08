@@ -16,15 +16,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
-/** Tests the one way a {@code TaskLaunch.Request} is built. */
-class TaskLaunchRequestTest {
+/** Tests the one way a {@code LaunchRequest} is built. */
+class LaunchRequestTest {
 
-    private static final RecordComponent[] COMPONENTS =
-            TaskLaunch.Request.class.getRecordComponents();
+    private static final RecordComponent[] COMPONENTS = LaunchRequest.class.getRecordComponents();
 
     /** A record with every component set to a value its default is not. */
-    private static TaskLaunch.Request full() {
-        return TaskLaunch.Request.builder()
+    private static LaunchRequest full() {
+        return LaunchRequest.builder()
                 .task("t1")
                 .projectFile(Path.of("p.yml"))
                 .agentName("a")
@@ -62,9 +61,9 @@ class TaskLaunchRequestTest {
     }
 
     /** A builder given every required component and nothing else, but without the one named. */
-    private static TaskLaunch.Request.Builder requiredBut(final String left) {
-        final TaskLaunch.Request.Builder builder = TaskLaunch.Request.builder();
-        final java.util.Map<String, Consumer<TaskLaunch.Request.Builder>> each =
+    private static LaunchRequest.Builder requiredBut(final String left) {
+        final LaunchRequest.Builder builder = LaunchRequest.builder();
+        final java.util.Map<String, Consumer<LaunchRequest.Builder>> each =
                 new java.util.LinkedHashMap<>();
         each.put("task", b -> b.task("t1"));
         each.put("projectFile", b -> b.projectFile(Path.of("p.yml")));
@@ -87,32 +86,32 @@ class TaskLaunchRequestTest {
     }
 
     static List<String> required() {
-        return TaskLaunch.Request.Builder.REQUIRED;
+        return LaunchRequest.Builder.REQUIRED;
     }
 
     @Test
     void everyComponentHasASetterOfItsOwnNameAndType() throws NoSuchMethodException {
         for (final RecordComponent component : COMPONENTS) {
             assertThat(
-                            TaskLaunch.Request.Builder.class
+                            LaunchRequest.Builder.class
                                     .getMethod(component.getName(), component.getType())
                                     .getReturnType())
                     .as(component.getName())
-                    .isEqualTo(TaskLaunch.Request.Builder.class);
+                    .isEqualTo(LaunchRequest.Builder.class);
         }
     }
 
     @Test
     void theRequiredComponentsAreTheOnesTheShortestFormDemanded() {
         assertThat(Arrays.stream(COMPONENTS).map(RecordComponent::getName).toList())
-                .containsAll(TaskLaunch.Request.Builder.REQUIRED);
+                .containsAll(LaunchRequest.Builder.REQUIRED);
     }
 
     @Test
     void onlyTheRequiredComponentsGiveEveryOtherItsDefault() {
         assertThat(requiredBut("").build())
                 .isEqualTo(
-                        new TaskLaunch.Request(
+                        new LaunchRequest(
                                 "t1",
                                 Path.of("p.yml"),
                                 "a",
@@ -153,40 +152,40 @@ class TaskLaunchRequestTest {
     void aRequiredComponentLeftOutFailsAtBuildNamingIt(final String left) {
         assertThatThrownBy(() -> requiredBut(left).build())
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessage("TaskLaunch.Request is missing: " + left);
+                .hasMessage("LaunchRequest is missing: " + left);
     }
 
     @Test
     void nullForANonNullComponentFailsAtItsSetter() {
-        assertThatThrownBy(() -> TaskLaunch.Request.builder().task(null))
+        assertThatThrownBy(() -> LaunchRequest.builder().task(null))
                 .isInstanceOf(NullPointerException.class)
                 .hasMessage("task");
-        assertThatThrownBy(() -> TaskLaunch.Request.builder().projectFile(null))
+        assertThatThrownBy(() -> LaunchRequest.builder().projectFile(null))
                 .isInstanceOf(NullPointerException.class)
                 .hasMessage("projectFile");
-        assertThatThrownBy(() -> TaskLaunch.Request.builder().clearance(null))
+        assertThatThrownBy(() -> LaunchRequest.builder().clearance(null))
                 .isInstanceOf(NullPointerException.class)
                 .hasMessage("clearance");
-        assertThatThrownBy(() -> TaskLaunch.Request.builder().mode(null))
+        assertThatThrownBy(() -> LaunchRequest.builder().mode(null))
                 .isInstanceOf(NullPointerException.class)
                 .hasMessage("mode");
-        assertThatThrownBy(() -> TaskLaunch.Request.builder().credentials(null))
+        assertThatThrownBy(() -> LaunchRequest.builder().credentials(null))
                 .isInstanceOf(NullPointerException.class)
                 .hasMessage("credentials");
-        assertThatThrownBy(() -> TaskLaunch.Request.builder().parameters(null))
+        assertThatThrownBy(() -> LaunchRequest.builder().parameters(null))
                 .isInstanceOf(NullPointerException.class)
                 .hasMessage("parameters");
-        assertThatThrownBy(() -> TaskLaunch.Request.builder().given(null))
+        assertThatThrownBy(() -> LaunchRequest.builder().given(null))
                 .isInstanceOf(NullPointerException.class)
                 .hasMessage("given");
     }
 
     @Test
     void theFullRecordSetsEveryComponentApartFromItsDefault() throws ReflectiveOperationException {
-        final TaskLaunch.Request full = full();
-        final TaskLaunch.Request minimal = requiredBut("").build();
+        final LaunchRequest full = full();
+        final LaunchRequest minimal = requiredBut("").build();
         for (final RecordComponent component : COMPONENTS) {
-            if (TaskLaunch.Request.Builder.REQUIRED.contains(component.getName())) {
+            if (LaunchRequest.Builder.REQUIRED.contains(component.getName())) {
                 continue;
             }
             assertThat(component.getAccessor().invoke(full))
@@ -197,7 +196,7 @@ class TaskLaunchRequestTest {
 
     @Test
     void everyComponentHoldsTheValueGivenToItsSetter() {
-        final TaskLaunch.Request full = full();
+        final LaunchRequest full = full();
         assertThat(full.task()).as("task").isEqualTo("t1");
         assertThat(full.projectFile()).as("projectFile").isEqualTo(Path.of("p.yml"));
         assertThat(full.agentName()).as("agentName").isEqualTo("a");
@@ -237,14 +236,14 @@ class TaskLaunchRequestTest {
 
     @Test
     void toBuilderBuildsAnEqualCopy() {
-        final TaskLaunch.Request full = full();
+        final LaunchRequest full = full();
         assertThat(full.toBuilder().build()).isEqualTo(full);
         assertThat(requiredBut("").build().toBuilder().build()).isEqualTo(requiredBut("").build());
     }
 
     @Test
     void toBuilderCountsEveryRequiredComponentAsGivenAnExplicitNullIncluded() {
-        final TaskLaunch.Request built =
+        final LaunchRequest built =
                 requiredBut("")
                         .agentName(null)
                         .providerName(null)
@@ -256,7 +255,7 @@ class TaskLaunchRequestTest {
 
     @Test
     void theSetterOrderDoesNotMatter() {
-        final TaskLaunch.Request.Builder reversed = TaskLaunch.Request.builder();
+        final LaunchRequest.Builder reversed = LaunchRequest.builder();
         reversed.endWithAgent(true);
         reversed.stopOnExit(true);
         reversed.effort("high");
@@ -312,7 +311,7 @@ class TaskLaunchRequestTest {
     void theGivenFilesAreCopiedAndUnchangeable() {
         final java.util.Map<String, String> files =
                 new java.util.LinkedHashMap<>(Map.of("f", "text"));
-        final TaskLaunch.Request built = requiredBut("").given(files).build();
+        final LaunchRequest built = requiredBut("").given(files).build();
         files.put("g", "more");
         assertThat(built.given()).containsOnlyKeys("f");
         assertThatThrownBy(() -> built.given().put("h", "x"))

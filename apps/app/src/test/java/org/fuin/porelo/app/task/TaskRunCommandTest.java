@@ -1121,7 +1121,7 @@ public class TaskRunCommandTest {
             code =
                     new TaskLaunch(
                                     context,
-                                    TaskLaunch.Request.builder()
+                                    LaunchRequest.builder()
                                             .task("first")
                                             .projectFile(projectFile)
                                             .agentName("preview")
@@ -1826,7 +1826,7 @@ public class TaskRunCommandTest {
             final int code =
                     new TaskLaunch(
                                     context,
-                                    TaskLaunch.Request.builder()
+                                    LaunchRequest.builder()
                                             .task("shell")
                                             .projectFile(projectFile)
                                             .agentName(null)
@@ -3765,12 +3765,10 @@ public class TaskRunCommandTest {
         final TaskLaunch second = rerunLaunch(context, dir);
         final PrintWriter said = new PrintWriter(err);
 
-        final TaskLaunch.Existing found =
-                first.startExisting(new PrintedNotices(said, said), false);
+        final LaunchExisting found = first.startExisting(new PrintedNotices(said, said), false);
         assertThat(found).isNotNull();
         assertThat(found.action()).as("said: %s", err).isEqualTo(TaskLaunch.RERUN);
-        final TaskLaunch.Existing between =
-                second.startExisting(new PrintedNotices(said, said), false);
+        final LaunchExisting between = second.startExisting(new PrintedNotices(said, said), false);
 
         assertThat(between).isNotNull();
         assertThat(between.action())
@@ -3788,7 +3786,7 @@ public class TaskRunCommandTest {
                                                 new PrintedNotices(said, said))
                                         .exitCode());
         assertThat(ran).as("said: %s", err).isZero();
-        final TaskLaunch.Existing after =
+        final LaunchExisting after =
                 rerunLaunch(context, dir).startExisting(new PrintedNotices(said, said), false);
         assertThat(after).isNotNull();
         assertThat(after.code())
@@ -3833,7 +3831,7 @@ public class TaskRunCommandTest {
         recordedTasks(context);
         unsettled(context);
 
-        final TaskLaunch.Existing refused =
+        final LaunchExisting refused =
                 rerunLaunch(context, dir)
                         .startExisting(
                                 new PrintedNotices(new PrintWriter(out), new PrintWriter(err)),
@@ -3867,7 +3865,7 @@ public class TaskRunCommandTest {
     private static TaskLaunch rerunLaunch(PoreloContext context, Path dir) {
         return new TaskLaunch(
                 context,
-                TaskLaunch.Request.builder()
+                LaunchRequest.builder()
                         .task("shell")
                         .projectFile(dir.resolve("project.yml"))
                         .agentName(null)
@@ -4523,7 +4521,7 @@ public class TaskRunCommandTest {
 
         new TaskLaunch(
                         context,
-                        TaskLaunch.Request.builder()
+                        LaunchRequest.builder()
                                 .task("t")
                                 .projectFile(dir.resolve("project.yml"))
                                 .agentName(null)
@@ -5221,7 +5219,7 @@ public class TaskRunCommandTest {
         final int code =
                 new TaskLaunch(
                                 context,
-                                TaskLaunch.Request.builder()
+                                LaunchRequest.builder()
                                         .task("shell")
                                         .projectFile(dir.resolve("project.yml"))
                                         .agentName("preview")
@@ -5984,7 +5982,7 @@ public class TaskRunCommandTest {
         try {
             return new TaskLaunch(
                             context,
-                            TaskLaunch.Request.builder()
+                            LaunchRequest.builder()
                                     .task("shell")
                                     .projectFile(dir.resolve("project.yml"))
                                     .agentName("preview")
@@ -6112,7 +6110,7 @@ public class TaskRunCommandTest {
         try {
             return new TaskLaunch(
                             context,
-                            TaskLaunch.Request.builder()
+                            LaunchRequest.builder()
                                     .task("shell")
                                     .projectFile(dir.resolve("project.yml"))
                                     .agentName("preview")
@@ -6300,7 +6298,7 @@ public class TaskRunCommandTest {
         try {
             return new TaskLaunch(
                             context,
-                            TaskLaunch.Request.builder()
+                            LaunchRequest.builder()
                                     .task("shell")
                                     .projectFile(dir.resolve("project.yml"))
                                     .agentName("preview")
@@ -6587,7 +6585,7 @@ public class TaskRunCommandTest {
             final int code =
                     new TaskLaunch(
                                     context,
-                                    TaskLaunch.Request.builder()
+                                    LaunchRequest.builder()
                                             .task("shell")
                                             .projectFile(dir.resolve("project.yml"))
                                             .agentName("preview")
@@ -7005,7 +7003,7 @@ public class TaskRunCommandTest {
     }
 
     /** A reviewer recorded at a pull request, brought back without a place, resumable here. */
-    private TaskLaunch.@org.jspecify.annotations.Nullable Existing reviewerResumed(
+    private @org.jspecify.annotations.Nullable LaunchExisting reviewerResumed(
             final PoreloContext context,
             final Path dir,
             final Path podman,
@@ -7032,14 +7030,14 @@ public class TaskRunCommandTest {
         final PoreloContext context = context(dir, true);
         final List<String> order = new ArrayList<>();
 
-        final TaskLaunch.@org.jspecify.annotations.Nullable Existing resumed =
+        final @org.jspecify.annotations.Nullable LaunchExisting resumed =
                 reviewerResumed(context, dir, loggingPodman(dir, false), order);
 
         assertThat(order).as("its run began").containsExactly("run");
         assertThat(resumed)
                 .as("brought back, for its agent to run: %s", err)
                 .isNotNull()
-                .extracting(TaskLaunch.Existing::code)
+                .extracting(LaunchExisting::code)
                 .isEqualTo(0);
         assertThat(said(dir))
                 .as("its workspace fetched and stood at its pinned head")
@@ -7054,13 +7052,13 @@ public class TaskRunCommandTest {
         final PoreloContext context = context(dir, true);
         final List<String> order = new ArrayList<>();
 
-        final TaskLaunch.@org.jspecify.annotations.Nullable Existing resumed =
+        final @org.jspecify.annotations.Nullable LaunchExisting resumed =
                 reviewerResumed(context, dir, loggingPodman(dir, true), order);
 
         assertThat(resumed)
                 .as("refused, so its agent does not run: %s", err)
                 .isNotNull()
-                .extracting(TaskLaunch.Existing::code)
+                .extracting(LaunchExisting::code)
                 .isEqualTo(69);
         assertThat(err.toString())
                 .as("says its workspace, never a token")
@@ -7957,7 +7955,7 @@ public class TaskRunCommandTest {
             final TaskLaunch losing =
                     new TaskLaunch(
                             context,
-                            TaskLaunch.Request.builder()
+                            LaunchRequest.builder()
                                     .task("shell")
                                     .projectFile(projectFile)
                                     .agentName("preview")
@@ -8240,7 +8238,7 @@ public class TaskRunCommandTest {
                     () ->
                             new TaskLaunch(
                                             context,
-                                            TaskLaunch.Request.builder()
+                                            LaunchRequest.builder()
                                                     .task("shell")
                                                     .projectFile(projectFile)
                                                     .agentName(null)
@@ -8282,7 +8280,7 @@ public class TaskRunCommandTest {
                             + "\tshell\n");
 
             final TaskLaunch again = launch.get();
-            final TaskLaunch.Existing existing =
+            final LaunchExisting existing =
                     again.startExisting(
                             new PrintedNotices(
                                     new PrintWriter(out, true), new PrintWriter(err, true)),
@@ -8561,7 +8559,7 @@ public class TaskRunCommandTest {
     private static final String RESUMED = "porelo-uc_shell";
 
     /** A stopped task brought back by a start that names no role and no place. */
-    private TaskLaunch.@org.jspecify.annotations.Nullable Existing resumedWithoutAPlace(
+    private @org.jspecify.annotations.Nullable LaunchExisting resumedWithoutAPlace(
             final PoreloContext context, final Path dir, final TaskLaunch.RunStarts starts)
             throws IOException {
         final String id = "e".repeat(64);
@@ -8575,7 +8573,7 @@ public class TaskRunCommandTest {
         projectFile(dir, MINIMAL);
         return new TaskLaunch(
                         context,
-                        TaskLaunch.Request.builder()
+                        LaunchRequest.builder()
                                 .task("shell")
                                 .projectFile(dir.resolve("project.yml"))
                                 .agentName(null)
@@ -8672,14 +8670,14 @@ public class TaskRunCommandTest {
         RunPlace.ownPush("uc", null, "shell").writeTo(state);
         final List<String> begun = new ArrayList<>();
 
-        final TaskLaunch.@org.jspecify.annotations.Nullable Existing resumed =
+        final @org.jspecify.annotations.Nullable LaunchExisting resumed =
                 resumedWithoutAPlace(context, dir, (container, place) -> begun.add(container));
 
         assertThat(begun).as("no run begins at a gate push: %s", err).isEmpty();
         assertThat(resumed)
                 .as("it is brought back, as before: %s", err)
                 .isNotNull()
-                .extracting(TaskLaunch.Existing::container)
+                .extracting(LaunchExisting::container)
                 .isEqualTo(RESUMED);
         assertThat(err.toString())
                 .as("it goes on to its resume, which the stand-in runtime has no container for")
@@ -9037,7 +9035,7 @@ public class TaskRunCommandTest {
             code =
                     new TaskLaunch(
                                     context,
-                                    TaskLaunch.Request.builder()
+                                    LaunchRequest.builder()
                                             .task("shell")
                                             .projectFile(dir.resolve("project.yml"))
                                             .agentName(null)
@@ -9337,7 +9335,7 @@ public class TaskRunCommandTest {
             code =
                     new TaskLaunch(
                                     context,
-                                    TaskLaunch.Request.builder()
+                                    LaunchRequest.builder()
                                             .task("shell")
                                             .projectFile(dir.resolve("project.yml"))
                                             .agentName(null)
@@ -9390,7 +9388,7 @@ public class TaskRunCommandTest {
         try {
             new TaskLaunch(
                             context,
-                            TaskLaunch.Request.builder()
+                            LaunchRequest.builder()
                                     .task("shell")
                                     .projectFile(dir.resolve("project.yml"))
                                     .agentName(null)
@@ -9484,7 +9482,7 @@ public class TaskRunCommandTest {
     private static TaskLaunch unattended(final PoreloContext context, final Path dir) {
         return new TaskLaunch(
                 context,
-                TaskLaunch.Request.builder()
+                LaunchRequest.builder()
                         .task("shell")
                         .projectFile(dir.resolve("project.yml"))
                         .agentName(null)
@@ -9916,7 +9914,7 @@ public class TaskRunCommandTest {
         final int code =
                 new TaskLaunch(
                                 context,
-                                TaskLaunch.Request.builder()
+                                LaunchRequest.builder()
                                         .task("shell")
                                         .projectFile(Path.of(projectFile(dir, MINIMAL)))
                                         .agentName(null)
@@ -10051,7 +10049,7 @@ public class TaskRunCommandTest {
         final PrintWriter said = new PrintWriter(err, true);
         return new TaskLaunch(
                         context,
-                        TaskLaunch.Request.builder()
+                        LaunchRequest.builder()
                                 .task("shell")
                                 .projectFile(dir.resolve("project.yml"))
                                 .agentName("preview")
@@ -10276,7 +10274,7 @@ public class TaskRunCommandTest {
             code =
                     new TaskLaunch(
                                     context,
-                                    TaskLaunch.Request.builder()
+                                    LaunchRequest.builder()
                                             .task("shell")
                                             .projectFile(dir.resolve("project.yml"))
                                             .agentName(null)
@@ -11239,7 +11237,7 @@ public class TaskRunCommandTest {
         final int code =
                 new TaskLaunch(
                                 context,
-                                TaskLaunch.Request.builder()
+                                LaunchRequest.builder()
                                         .task("shell")
                                         .projectFile(projectFile)
                                         .agentName(null)
@@ -11307,7 +11305,7 @@ public class TaskRunCommandTest {
         final int code =
                 new TaskLaunch(
                                 context,
-                                TaskLaunch.Request.builder()
+                                LaunchRequest.builder()
                                         .task("shell")
                                         .projectFile(projectFile)
                                         .agentName(null)
@@ -11523,7 +11521,7 @@ public class TaskRunCommandTest {
         final var launch =
                 new TaskLaunch(
                         context,
-                        TaskLaunch.Request.builder()
+                        LaunchRequest.builder()
                                 .task("shell")
                                 .projectFile(projectFile)
                                 .agentName(null)
@@ -11663,7 +11661,7 @@ public class TaskRunCommandTest {
         final var launch =
                 new TaskLaunch(
                         context,
-                        TaskLaunch.Request.builder()
+                        LaunchRequest.builder()
                                 .task("shell")
                                 .projectFile(dir.resolve("project.yml"))
                                 .agentName(null)
@@ -14505,8 +14503,8 @@ public class TaskRunCommandTest {
         // A start given the container's name goes on as the task's own name, and the run's
         // credentials were dropped on the way: the task started without them, and a destination
         // nobody declared was never refused.
-        final TaskLaunch.Request asked =
-                TaskLaunch.Request.builder()
+        final LaunchRequest asked =
+                LaunchRequest.builder()
                         .task("porelo-uc-t")
                         .projectFile(Path.of("project.yml"))
                         .agentName(null)

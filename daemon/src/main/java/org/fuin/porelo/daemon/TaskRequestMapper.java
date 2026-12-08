@@ -18,6 +18,7 @@ import java.nio.file.Path;
 import java.util.Map;
 import java.util.Objects;
 import org.fuin.porelo.app.base.PoreloContext;
+import org.fuin.porelo.app.task.LaunchRequest;
 import org.fuin.porelo.app.task.TaskLaunch;
 import org.jspecify.annotations.Nullable;
 
@@ -55,7 +56,7 @@ final class TaskRequestMapper {
                         context, text(parameters, "project"), repository);
     }
 
-    static TaskLaunch.Request request(Map<String, Object> parameters, PoreloContext context) {
+    static LaunchRequest request(Map<String, Object> parameters, PoreloContext context) {
         return request(parameters, context, unnamed(parameters, context));
     }
 
@@ -67,7 +68,7 @@ final class TaskRequestMapper {
      * @param unnamed What {@link #unnamed} chose for this start, once, or {@code null}.
      * @return The request.
      */
-    static TaskLaunch.Request request(
+    static LaunchRequest request(
             Map<String, Object> parameters,
             PoreloContext context,
             org.fuin.porelo.app.model.TaskNames.@Nullable Chosen unnamed) {
@@ -75,7 +76,7 @@ final class TaskRequestMapper {
         final Path projectFile = projectFile(parameters, context);
         final String repository = repositoryKey(projectFile, parameters);
         final boolean allRepositories = flag(parameters, "allRepositories");
-        return TaskLaunch.Request.builder()
+        return LaunchRequest.builder()
                 .task(taskName(parameters, unnamed))
                 // A name, resolved here rather than taken as a path. The machine prefers the file
                 // it verified; a client has no filesystem here to point at one.

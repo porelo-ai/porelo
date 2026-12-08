@@ -123,7 +123,7 @@ public final class StartCheck {
         }
         if (!named.isEmpty()) {
             return refused(
-                    Outcome.ALL_REPOSITORIES_REFUSED, TaskLaunch.allRepositoriesBeside(named));
+                    Outcome.ALL_REPOSITORIES_REFUSED, LaunchRequest.allRepositoriesBeside(named));
         }
         // Otherwise as a start without a gate: on the project's own repository's agent, image
         // and egress, with no repository to name and none behind a gate.
@@ -145,7 +145,7 @@ public final class StartCheck {
     private static Result readOnlyRule(
             final PoreloContext context, final StartCheckRequest request) {
         final String refused =
-                TaskLaunch.readOnlyRefusal(
+                LaunchRequest.readOnlyRefusal(
                         request.allRepositories(),
                         request.branch(),
                         request.from(),

@@ -20,6 +20,8 @@ import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.model.StartStep;
 import org.fuin.porelo.app.model.StartSteps;
 import org.fuin.porelo.app.model.TaskInventory;
+import org.fuin.porelo.app.task.LaunchExisting;
+import org.fuin.porelo.app.task.LaunchRequest;
 import org.fuin.porelo.app.task.PrintingNotices;
 import org.fuin.porelo.app.task.TaskLaunch;
 import org.fuin.porelo.core.config.XdgPaths;
@@ -78,8 +80,8 @@ class StartProgressReviewTest {
         return file;
     }
 
-    private TaskLaunch.Request request(Path project) {
-        return TaskLaunch.Request.builder()
+    private LaunchRequest request(Path project) {
+        return LaunchRequest.builder()
                 .task("work")
                 .projectFile(project)
                 .agentName(null)
@@ -488,7 +490,7 @@ class StartProgressReviewTest {
         adapter.toFile().setExecutable(true);
         final List<StartStep> events = new ArrayList<>();
         try {
-            final TaskLaunch.Existing result =
+            final LaunchExisting result =
                     new TaskLaunch(context, request(projectFile(true)), new StartSteps(events::add))
                             .startExisting(
                                     new PrintingNotices(
@@ -528,7 +530,7 @@ class StartProgressReviewTest {
         RunPlace.recordParts(
                 context.paths().tasks().containerState("porelo-p-work"), TaskParts.ownWork());
         final List<StartStep> events = new ArrayList<>();
-        final TaskLaunch.Existing result =
+        final LaunchExisting result =
                 new TaskLaunch(context, request(projectFile(false)), new StartSteps(events::add))
                         .startExisting(
                                 new PrintingNotices(

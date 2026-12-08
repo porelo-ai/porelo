@@ -302,7 +302,7 @@ class StartRunReasonTest {
                 step -> StartSteps.render(writer, step), new PrintWriter(new StringWriter()));
     }
 
-    private static TaskLaunch.Request.Builder request(final Path dir) throws IOException {
+    private static LaunchRequest.Builder request(final Path dir) throws IOException {
         return StartRunPinTest.request(StartRunPinTest.projectFile(dir, MINIMAL));
     }
 
@@ -310,14 +310,13 @@ class StartRunReasonTest {
         return StartRunPinTest.context(runner, dir);
     }
 
-    private static TaskLaunch launcher(
-            final PoreloContext context, final TaskLaunch.Request request) {
+    private static TaskLaunch launcher(final PoreloContext context, final LaunchRequest request) {
         return launcher(
                 context, request, new StartSteps(step -> {}, new PrintWriter(new StringWriter())));
     }
 
     private static TaskLaunch launcher(
-            final PoreloContext context, final TaskLaunch.Request request, final StartSteps steps) {
+            final PoreloContext context, final LaunchRequest request, final StartSteps steps) {
         return new TaskLaunch(context, request, steps, new HostPerson(context), null);
     }
 }

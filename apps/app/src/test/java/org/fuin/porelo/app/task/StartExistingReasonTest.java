@@ -90,7 +90,7 @@ class StartExistingReasonTest {
         final PoreloContext context = context(dir);
         task(context, STOPPED);
 
-        final TaskLaunch.Existing existing =
+        final LaunchExisting existing =
                 new TaskLaunch(context, request(dir).branch("feature/x").build())
                         .startExisting(recording, false);
 
@@ -121,7 +121,7 @@ class StartExistingReasonTest {
                 context.paths().tasks().taskRecord(CONTAINER),
                 java.time.Instant.parse("2026-01-01T00:00:00Z"));
 
-        final TaskLaunch.Existing existing =
+        final LaunchExisting existing =
                 new TaskLaunch(context, request(dir).build()).startExisting(recording, false);
 
         assertThat(existing).isNotNull();
@@ -144,7 +144,7 @@ class StartExistingReasonTest {
                 context.paths().tasks().taskRecord(CONTAINER),
                 java.time.Instant.now().plus(java.time.Duration.ofHours(1)));
 
-        final TaskLaunch.Existing existing =
+        final LaunchExisting existing =
                 new TaskLaunch(context, request(dir).build()).startExisting(recording, false);
 
         assertThat(existing).isNotNull();
@@ -167,7 +167,7 @@ class StartExistingReasonTest {
                         + " \"endedAt\": \"2026-01-01T01:00:00Z\", \"end\": \"stopped\"}");
 
         Files.createDirectories(context.paths().tasks().containerState(CONTAINER));
-        final TaskLaunch.Existing existing =
+        final LaunchExisting existing =
                 new TaskLaunch(context, request(dir).build()).startExisting(recording, false);
 
         assertThat(existing).isNotNull();
@@ -194,7 +194,7 @@ class StartExistingReasonTest {
         installHooks(context);
         task(context, STOPPED.replace("Exited (0)", "Up 4 minutes"));
 
-        final TaskLaunch.Existing existing =
+        final LaunchExisting existing =
                 new TaskLaunch(context, request(dir).build()).startExisting(recording, false);
 
         assertThat(existing).isNotNull();
@@ -214,7 +214,7 @@ class StartExistingReasonTest {
         installHooks(context);
         task(context, STOPPED.replace("Exited (0)", "Up 4 minutes"));
 
-        final TaskLaunch.Existing existing =
+        final LaunchExisting existing =
                 new TaskLaunch(context, request(dir).build()).startExisting(recording, true);
 
         assertThat(existing).isNotNull();
@@ -230,7 +230,7 @@ class StartExistingReasonTest {
         final PoreloContext context = context(dir);
         task(context, STOPPED);
 
-        final TaskLaunch.Existing existing =
+        final LaunchExisting existing =
                 new TaskLaunch(context, request(dir).build()).startExisting(recording, false);
 
         assertThat(existing).isNotNull();
@@ -258,7 +258,7 @@ class StartExistingReasonTest {
 
         final TaskLaunch launch =
                 new TaskLaunch(context, request(dir).mode(TaskMode.AGENT).build());
-        final TaskLaunch.Existing existing = launch.startExisting(recording, false);
+        final LaunchExisting existing = launch.startExisting(recording, false);
 
         assertThat(existing).isNotNull();
         assertThat(existing.reason()).isEqualTo(StartRefusal.SIGN_IN_NEEDED);
@@ -285,7 +285,7 @@ class StartExistingReasonTest {
         assertThat(launch.credentialRefusal()).isNotNull();
 
         Files.writeString(dir.resolve("project.yml"), PROJECT + "credentials: {forge: nowhere}\n");
-        final TaskLaunch.Existing again = launch.startExisting(recording, false);
+        final LaunchExisting again = launch.startExisting(recording, false);
 
         assertThat(again).isNotNull();
         assertThat(again.reason()).isEqualTo(StartRefusal.CREDENTIAL_REFUSED);
@@ -384,7 +384,7 @@ class StartExistingReasonTest {
                 "project: {name: web-app, short: w, security_class: guarded}\n"
                         + "image: {from: 'ubuntu:24.04'}\n");
 
-        final TaskLaunch.Existing existing =
+        final LaunchExisting existing =
                 new TaskLaunch(context, request(dir).task("x").repository("web-app").build())
                         .startExisting(recording, false);
 
@@ -403,7 +403,7 @@ class StartExistingReasonTest {
                 context.paths().tasks().taskRecord(CONTAINER),
                 TaskParts.anothersWork(List.of(Right.PUSH)));
 
-        final TaskLaunch.Existing existing =
+        final LaunchExisting existing =
                 new TaskLaunch(context, request(dir).build()).startExisting(recording, false);
 
         assertThat(existing).isNotNull();
@@ -419,7 +419,7 @@ class StartExistingReasonTest {
         LegacyTaskFixture.record(context, CONTAINER, "p", "c0ffeec0ffee");
         runner.answering("ps", STOPPED);
 
-        final TaskLaunch.Existing existing =
+        final LaunchExisting existing =
                 new TaskLaunch(context, request(dir).build()).startExisting(recording, false);
 
         assertThat(existing).isNotNull();
@@ -445,7 +445,7 @@ class StartExistingReasonTest {
                 new RunLimit.Waiter(Integer.MAX_VALUE, "2026-11-14T08:59:00Z"),
                 new RunLimit.Run("aaaa", MachineBoot.current(), true));
 
-        final TaskLaunch.Existing existing =
+        final LaunchExisting existing =
                 new TaskLaunch(context, request(dir).build()).startExisting(recording, false);
 
         assertThat(existing).isNotNull();
@@ -465,7 +465,7 @@ class StartExistingReasonTest {
                         + FixtureAgent.name()
                         + "\",\"mode\":\"shell\",\"effort\":\"high\"}");
 
-        final TaskLaunch.Existing existing =
+        final LaunchExisting existing =
                 new TaskLaunch(context, request(dir).build()).startExisting(recording, false);
 
         assertThat(existing).isNotNull();
@@ -480,7 +480,7 @@ class StartExistingReasonTest {
         final PoreloContext context = context(dir);
         task(context, STOPPED);
 
-        final TaskLaunch.Existing existing =
+        final LaunchExisting existing =
                 new TaskLaunch(context, request(dir).repository("nowhere").build())
                         .startExisting(recording, false);
 
@@ -496,7 +496,7 @@ class StartExistingReasonTest {
         task(context, STOPPED);
         Files.writeString(dir.resolve("project.yml"), PROJECT + "credentials: {forge: nowhere}\n");
 
-        final TaskLaunch.Existing existing =
+        final LaunchExisting existing =
                 new TaskLaunch(context, request(dir).mode(TaskMode.UNATTENDED).build())
                         .startExisting(recording, false);
 
@@ -520,7 +520,7 @@ class StartExistingReasonTest {
                                         TaskHelpers.AFTER)))
                 .writeTo(Files.createDirectories(context.paths().tasks().taskRecord(CONTAINER)));
 
-        final TaskLaunch.Existing existing =
+        final LaunchExisting existing =
                 new TaskLaunch(context, request(dir).build()).startExisting(recording, false);
 
         assertThat(existing).isNotNull();
@@ -571,7 +571,7 @@ class StartExistingReasonTest {
         retiredAndVanishing(context);
         shutVault(context);
 
-        final TaskLaunch.Existing existing =
+        final LaunchExisting existing =
                 new TaskLaunch(context, request(dir).build()).startExisting(recording, false);
 
         assertThat(existing).isNotNull();
@@ -590,7 +590,7 @@ class StartExistingReasonTest {
         retiredAndVanishing(context);
         shutVault(context);
 
-        final TaskLaunch.Existing existing =
+        final LaunchExisting existing =
                 new TaskLaunch(context, request(dir).mode(TaskMode.AGENT).build())
                         .startExisting(recording, false);
 
@@ -619,7 +619,7 @@ class StartExistingReasonTest {
         Files.setPosixFilePermissions(
                 mailbox.accepted(),
                 java.nio.file.attribute.PosixFilePermissions.fromString("r-x------"));
-        final TaskLaunch.Existing existing;
+        final LaunchExisting existing;
         try {
             existing =
                     new TaskLaunch(context, request(dir).build()).startExisting(recording, false);
@@ -651,7 +651,7 @@ class StartExistingReasonTest {
         listings.add(STOPPED);
         listings.add(STOPPED.replace("\tp\tguarded", "\tother\tguarded"));
 
-        final TaskLaunch.Existing existing =
+        final LaunchExisting existing =
                 new TaskLaunch(context, request(dir).build()).startExisting(recording, false);
 
         assertThat(existing).as("said: %s", notices).isNotNull();
@@ -686,7 +686,7 @@ class StartExistingReasonTest {
         Files.writeString(RunLimit.exitFile(state, "aaaa"), "0");
         Files.writeString(context.paths().tasks().workRecord(CONTAINER), "echo marker");
 
-        final TaskLaunch.Existing existing =
+        final LaunchExisting existing =
                 new TaskLaunch(context, request(dir).build()).startExisting(recording, false);
 
         assertThat(existing).isNotNull();
@@ -712,7 +712,7 @@ class StartExistingReasonTest {
                 .writeTo(context.paths().tasks().taskRecord(CONTAINER));
         runner.answering("container inspect", "c0ffeec0ffee");
 
-        final TaskLaunch.Existing existing =
+        final LaunchExisting existing =
                 new TaskLaunch(context, request(dir).build()).startExisting(recording, false);
 
         assertThat(existing).isNotNull();
@@ -744,7 +744,7 @@ class StartExistingReasonTest {
                         Files.createDirectories(context.paths().tasks().containerState(CONTAINER)));
         runner.answering("container inspect", "c0ffeec0ffee");
 
-        final TaskLaunch.Existing existing =
+        final LaunchExisting existing =
                 new TaskLaunch(context, request(dir).build()).startExisting(recording, false);
 
         assertThat(existing).isNotNull();
@@ -795,16 +795,12 @@ class StartExistingReasonTest {
     @Test
     void anAnswerWhoseCodeIsNotItsReasonsCodeIsRefused() {
         assertThatThrownBy(
-                        () ->
-                                new TaskLaunch.Existing(
-                                        CONTAINER, "p", 64, null, StartRefusal.NOT_SET_UP))
+                        () -> new LaunchExisting(CONTAINER, "p", 64, null, StartRefusal.NOT_SET_UP))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("NOT_SET_UP answers 69, not 64");
-        assertThat(
-                        new TaskLaunch.Existing(CONTAINER, "p", 69, null, StartRefusal.NOT_SET_UP)
-                                .code())
+        assertThat(new LaunchExisting(CONTAINER, "p", 69, null, StartRefusal.NOT_SET_UP).code())
                 .isEqualTo(69);
-        assertThat(new TaskLaunch.Existing(CONTAINER, "p", 0, "RUNNING").reason()).isNull();
+        assertThat(new LaunchExisting(CONTAINER, "p", 0, "RUNNING").reason()).isNull();
     }
 
     private static void profile(final PoreloContext context, final String json) throws IOException {
@@ -835,12 +831,12 @@ class StartExistingReasonTest {
         executable.toFile().setExecutable(true);
     }
 
-    private static TaskLaunch.Request.Builder request(final Path dir) throws IOException {
+    private static LaunchRequest.Builder request(final Path dir) throws IOException {
         final Path file = dir.resolve("project.yml");
         if (!Files.exists(file)) {
             Files.writeString(file, PROJECT);
         }
-        return TaskLaunch.Request.builder()
+        return LaunchRequest.builder()
                 .task("work")
                 .projectFile(file)
                 .agentName(null)

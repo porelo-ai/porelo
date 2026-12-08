@@ -41,7 +41,7 @@ class CredentialOfferTest {
                         });
         return new TaskLaunch(
                 context,
-                TaskLaunch.Request.builder()
+                LaunchRequest.builder()
                         .task("t")
                         .projectFile(dir.resolve("project.yml"))
                         .agentName(null)

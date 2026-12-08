@@ -18,6 +18,8 @@ import org.fuin.porelo.app.model.RepositoryAllowance;
 import org.fuin.porelo.app.model.RepositoryOwnSettings;
 import org.fuin.porelo.app.model.RunPlace;
 import org.fuin.porelo.app.model.TaskSecrets;
+import org.fuin.porelo.app.task.LaunchExisting;
+import org.fuin.porelo.app.task.LaunchRequest;
 import org.fuin.porelo.app.task.PrintingNotices;
 import org.fuin.porelo.app.task.TaskLaunch;
 import org.fuin.porelo.app.task.TaskRunCommandTest;
@@ -114,7 +116,7 @@ class StartCredentialEffectsTest {
                 """);
         return new TaskLaunch(
                 context,
-                TaskLaunch.Request.builder()
+                LaunchRequest.builder()
                         .task("work")
                         .projectFile(project)
                         .agentName(AGENT)
@@ -200,7 +202,7 @@ class StartCredentialEffectsTest {
                 .writeTo(
                         Files.createDirectories(
                                 context.paths().tasks().taskRecord("porelo-p-work")));
-        final TaskLaunch.Existing existing =
+        final LaunchExisting existing =
                 launch.startExisting(new PrintingNotices(sink, sink), false);
         assertThat(existing).as("the stopped task is refused: %s", text).isNotNull();
         assertThat(existing.code()).as("no model credential means no resume").isEqualTo(69);
@@ -242,7 +244,7 @@ class StartCredentialEffectsTest {
         Files.createDirectories(context.vault().path().getParent());
         context.vault().write(Map.of(), "test passphrase".toCharArray());
 
-        final TaskLaunch.Existing existing =
+        final LaunchExisting existing =
                 launch.startExisting(new PrintingNotices(sink, sink), false);
 
         assertThat(existing).as("the saved task is refused").isNotNull();
@@ -288,7 +290,7 @@ class StartCredentialEffectsTest {
                                         TaskHelpers.AFTER)))
                 .writeTo(saved);
 
-        final TaskLaunch.Existing existing =
+        final LaunchExisting existing =
                 launch.startExisting(new PrintingNotices(sink, sink), false);
 
         assertThat(existing).as("the saved task is refused: %s", text).isNotNull();
@@ -344,7 +346,7 @@ class StartCredentialEffectsTest {
             final TaskLaunch launch =
                     new TaskLaunch(
                             context,
-                            TaskLaunch.Request.builder()
+                            LaunchRequest.builder()
                                     .task("work")
                                     .projectFile(project)
                                     .agentName(null)
@@ -389,7 +391,7 @@ class StartCredentialEffectsTest {
         final TaskLaunch launch =
                 new TaskLaunch(
                         context,
-                        TaskLaunch.Request.builder()
+                        LaunchRequest.builder()
                                 .task("work")
                                 .projectFile(project)
                                 .agentName(null)
@@ -451,7 +453,7 @@ class StartCredentialEffectsTest {
             final TaskLaunch launch =
                     new TaskLaunch(
                             context,
-                            TaskLaunch.Request.builder()
+                            LaunchRequest.builder()
                                     .task("work")
                                     .projectFile(project)
                                     .agentName(null)
@@ -504,7 +506,7 @@ class StartCredentialEffectsTest {
         final TaskLaunch launch =
                 new TaskLaunch(
                         context,
-                        TaskLaunch.Request.builder()
+                        LaunchRequest.builder()
                                 .task("work")
                                 .projectFile(defaults.file())
                                 .agentName(null)
@@ -588,8 +590,7 @@ class StartCredentialEffectsTest {
                 .writeTo(
                         Files.createDirectories(
                                 context.paths().tasks().taskRecord("porelo-p-work")));
-        final TaskLaunch.Existing refused =
-                launch.startExisting(new PrintingNotices(sink, sink), false);
+        final LaunchExisting refused = launch.startExisting(new PrintingNotices(sink, sink), false);
         assertThat(refused).as("the recorded provider credential is missing").isNotNull();
         assertThat(refused.code())
                 .as("a missing recorded credential refuses the start")
@@ -671,7 +672,7 @@ class StartCredentialEffectsTest {
         final TaskLaunch launch =
                 new TaskLaunch(
                         context,
-                        TaskLaunch.Request.builder()
+                        LaunchRequest.builder()
                                 .task("work")
                                 .projectFile(project)
                                 .agentName(AGENT)

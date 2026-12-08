@@ -20,6 +20,8 @@ import org.fuin.porelo.app.model.TaskTarget;
 import org.fuin.porelo.app.project.ProjectDeletion;
 import org.fuin.porelo.app.project.Prune;
 import org.fuin.porelo.app.project.VaultClearing;
+import org.fuin.porelo.app.task.LaunchExisting;
+import org.fuin.porelo.app.task.LaunchRequest;
 import org.fuin.porelo.app.task.PrintingNotices;
 import org.fuin.porelo.app.task.TaskControl;
 import org.fuin.porelo.app.task.TaskLaunch;
@@ -69,7 +71,7 @@ class TaskReservationsTest {
         final TaskLaunch launch =
                 new TaskLaunch(
                         context,
-                        TaskLaunch.Request.builder()
+                        LaunchRequest.builder()
                                 .task("x")
                                 .projectFile(project)
                                 .agentName(null)
@@ -86,8 +88,7 @@ class TaskReservationsTest {
                                 .repository("web-app")
                                 .build());
         final var sink = new java.io.PrintWriter(java.io.Writer.nullWriter());
-        final TaskLaunch.Existing refused =
-                launch.startExisting(new PrintingNotices(sink, sink), false);
+        final LaunchExisting refused = launch.startExisting(new PrintingNotices(sink, sink), false);
         assertThat(refused).isNotNull();
         assertThat(refused.code()).isEqualTo(64);
         assertThat(launch.containerNameTaken().ownerProject).isEqualTo("web");
